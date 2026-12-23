@@ -30,6 +30,7 @@ for (const [label, options] of hosts) {
       assert.equal(page.uri, uri);
       const html = page.text;
       assert.equal((html.match(/window\.workshopReviewVisual = /gu) || []).length, 1, name);
+      assert.equal((html.match(/window\.workshopReviewGuide = /gu) || []).length, 1, name);
       assert.equal(html.includes('window.workshopReviewShell = '), uri === PROJECT_WORKSHOP_UI.resourceUri, name);
       assert.match(html, /class="workshop-review-surface"/u, name);
       assert.match(html, /\.workshop-visual-tree /u, name);

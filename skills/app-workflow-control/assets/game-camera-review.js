@@ -222,14 +222,18 @@ function createGameCameraReview({ onChange, regenerate }) {
     if (settings) return { selectedId, selectionDetails: { settings, ...(additionalViews.length && { additionalViews }) } };
   }
 
+  /** 整卡和视角区共用实际选择校验，区分尚未勾选与已选参数缺失。 */
+  function blocker() {
+    if (!selectedId) return '请至少选择一个视角。';
+    return selection() ? '' : '请展开已选视角的高级参数，确保每项填写 1 至 500 字。';
+  }
+
   /** 折叠参数后仍提示缺项，避免用户无法判断不能确认的原因。 */
   function updateHint() {
     const selected = rows.filter(row => row.checkbox.checked);
     const primary = selected.find(row => row.id === selectedId);
     hint.hidden = current.decision !== 'PENDING';
-    hint.textContent = !primary ? '请至少选择一个视角。'
-      : '已选 ' + selected.length + ' 个视角，主视角为「' + primary.label + '」。'
-        + (selection() ? '' : '请展开已选视角的高级参数，确保每项填写 1 至 500 字。');
+    hint.textContent = (primary ? '已选 ' + selected.length + ' 个视角，主视角为「' + primary.label + '」。' : '') + blocker();
   }
 
   /** 只锁定能改变结果的控件，历史卡仍可放大图片和查看参数。 */
@@ -277,5 +281,5 @@ function createGameCameraReview({ onChange, regenerate }) {
   }
 
   refresh.addEventListener('click', () => { if (!refresh.disabled) regenerate(); });
-  return { valid, matches, selection, render };
+  return { valid, matches, selection, render, blocker };
 }

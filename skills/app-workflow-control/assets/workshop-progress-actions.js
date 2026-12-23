@@ -23,6 +23,12 @@ function workshopBlockedPath(stage, item, overview) {
 
 /** 当前页可能是下游模块。从项目进度直达最早失效的阶段或受阻项，点击时再读取正式卡片。 */
 function renderWorkshopProgressLinks(container, snapshot, makeElement, selectStage) {
+  container.replaceChildren();
+  for (const value of Array.isArray(snapshot.warnings) ? snapshot.warnings : []) {
+    const text = typeof value === 'string' ? value : value?.message || value?.reason || value?.description;
+    if (text) container.append(makeElement('li', '', text));
+  }
+  container.hidden = container.childElementCount === 0;
   const items = (snapshot.workItems || []).filter((item) => item.projectId === snapshot.current?.projectId);
   for (const item of items) {
     const stale = item.staleStageIds?.[0];
@@ -76,12 +82,16 @@ function workshopActionable(row) {
   return isCurrentWorkshopReview(row) && workshopReviewState(row) === 'PENDING' && row.openable === true;
 }
 
+/** 仅当前轮次中需重新核对的记录可以阻断下一步。 */
+function workshopRequiresRecheck(row) {
+  return row.recheck && row.current !== false && !['RESET', 'SUPERSEDED', 'NOT_REQUIRED'].includes(row.status);
+}
+
 /** 只有已明确指向同一工作项的前置审阅才可直接打开。跨阶段先读取目标详情。 */
 function renderWorkshopProgress({ container, snapshot, stage, modulePath, records, reviews, notice, makeElement,
   selectStage, openReview, history, upstream }) {
   const blocked = workshopBlockedItems(snapshot, stage.id, modulePath);
-  const rechecks = records.filter((row) => row.recheck && row.current !== false
-    && !['RESET', 'SUPERSEDED', 'NOT_REQUIRED'].includes(row.status));
+  const rechecks = records.filter(workshopRequiresRecheck);
   const ready = reviews.filter(workshopActionable);
   const actions = [...rechecks.filter(workshopActionable), ...ready];
   const issues = blocked.length || rechecks.length || notice || upstream || ['blocked', 'stale'].includes(stage.status);
@@ -93,7 +103,7 @@ function renderWorkshopProgress({ container, snapshot, stage, modulePath, record
   function addAction(row) {
     if (buttons.has(row)) return;
     const line = makeElement('div', 'workshop-recheck');
-    const owner = snapshot.workItems?.find((item) => item.path === row.workItemPath);
+    const owner = snapshot.workItems?.find((item) => item.path === row.workItemPath && item.projectId === snapshot.current?.projectId);
     const title = [owner?.title, row.visualStage, row.title, row.batchId].filter(Boolean).join(' · ');
     line.append(makeElement('strong', '', title + (row.recheck ? ' · 需重新确认' : ' · 待审阅')));
     if (row.recheck) line.append(makeElement('span', '', row.recheck.message));
@@ -166,10 +176,62 @@ function renderWorkshopProgress({ container, snapshot, stage, modulePath, record
   if (matches.length === 1 && buttons.get(matches[0])) return { row: matches[0], button: buttons.get(matches[0]) };
 }
 
+/** 只用详情回读后仍然存在的入口提示操作，提交成功本身不代表阶段完成或新稿已就绪。 */
+function workshopReviewHint(snapshot, stage, reviewed, reviews, { records = [], notice, items, modulePath, selectedReviewId }) {
+  const modules = items?.filter((item) => item.state !== 'COMPLETE' && !item.unavailable) || [];
+  const rows = [...reviews, ...modules.flatMap((item) => item.reviews)];
+  const ready = rows.filter((row) => row.id !== reviewed.id && row.entryId !== reviewed.id && workshopActionable(row));
+  const recheck = records.find(workshopRequiresRecheck);
+  const problem = notice || recheck?.recheck;
+  if (problem?.upstreamStageId || problem?.upstreamReviewId) {
+    const prior = snapshot.stages.find((row) => row.id === problem.upstreamStageId);
+    return prior && prior.id !== stage.id ? '下一步请前往「' + prior.label + '」，先核对前置审阅。'
+      : '下一步请按下方提示先核对前置审阅。';
+  }
+  if (recheck && !notice && workshopActionable(recheck)) {
+    const action = recheck.recheck.returnRequired ? '重新审阅' : '立即处理';
+    return '下一步请重新核对「' + recheck.title + '」，点击「' + action + '」。';
+  }
+  if (problem || stage.status === 'stale') return '下一步请按下方提示核对材料，重新确认失效的审阅。';
+
+  // 模块概览的回读晚于工坊快照，已完成的模块和未能读取的材料都不能当作新待办。
+  const blocked = items ? modules.find((item) => item.blockedReason || item.state === 'BLOCKED')
+    : workshopBlockedItems(snapshot, stage.id, modulePath)[0];
+  if (blocked || (!modulePath && stage.status === 'blocked')) {
+    const name = blocked?.title || stage.label;
+    const action = blocked && ready.find((row) => row.workItemPath === (blocked.workItemPath || blocked.path));
+    if (action) return '「' + name + '」受阻。请先在「' + action.title + '」旁点击「立即处理」。';
+    return '下一步请先处理「' + name + '」的阻断，按下方提示核对原因并恢复验证。';
+  }
+  const target = ready.find((row) => row.id === selectedReviewId) || ready.find((row) => row.workItemPath === reviewed.workItemPath) || ready[0];
+  if (target) {
+    const module = modules.find((item) => item.workItemPath === target.workItemPath);
+    const owner = module || snapshot.workItems?.find((item) => item.path === target.workItemPath && item.projectId === snapshot.current?.projectId);
+    const name = [owner?.title, target.visualStage || owner?.visualStage, target.title, target.batchId].filter(Boolean).join(' · ');
+    const multiple = module ? module.reviews.filter((row) => workshopReviewState(row) === 'PENDING').length > 1
+      : !items && reviews.filter(workshopActionable).length > 1;
+    return '下一步请审阅「' + name + '」，点击「' + (multiple ? '立即处理' : '打开审阅卡') + '」。';
+  }
+  if (items?.some((item) => item.unavailable)) return '部分工作项暂时无法读取，请刷新工坊核对待办。';
+  const pending = rows.find((row) => workshopReviewState(row) === 'PENDING' && !['game_balance', 'local-reference'].includes(row.kind));
+  if (pending) return pending.id === reviewed.id || pending.entryId === reviewed.id
+    ? '本次审阅仍显示待审，请刷新工坊核对结果，无需重复提交。'
+    : '「' + pending.title + '」尚未送审，请回到原对话等待 Codex 补齐材料并送审。';
+  if (rows.some((row) => workshopReviewState(row) === 'ROUTES_SELECTED')) return '已选择路线，请等待 Codex 同步相关章节，再刷新工坊。';
+  if (rows.some((row) => workshopReviewState(row) === 'REJECTED')) return '请等待 Codex 按修改意见调整并重新送审，可在原对话查看进度。';
+  return '当前阶段暂无待审项。请回到原 Codex 对话查看进度，有新送审时刷新工坊。';
+}
+
 /** 提交后只定位下一项，不把选中状态当作用户点击或新送审指令。 */
 function workshopNextReview(snapshot, stageId, reviewed, followStage) {
-  const eligible = snapshot.reviewEntries.filter((row) => row.id !== reviewed && workshopActionable(row)
+  const owner = snapshot.workItems?.find((item) => item.path === reviewed.workItemPath && item.projectId === snapshot.current?.projectId);
+  const eligible = snapshot.reviewEntries.filter((row) => row.id !== reviewed.id && workshopActionable(row)
     && snapshot.stages.some((stage) => stage.id === row.stageId));
+  // 概览里其他模块也会有待审项。先核对本次提交所属工作项的依赖、阻断和同批待审。
+  if (owner?.staleStageIds?.length) return { stageId: owner.staleStageIds[0] };
+  if (owner && workshopItemBlocked(owner)) return { stageId: owner.stageId, workItemPath: owner.path, visualStage: owner.visualStage };
+  const sibling = eligible.find((row) => row.stageId === stageId && row.workItemPath === reviewed.workItemPath);
+  if (sibling) return sibling;
   const local = eligible.find((row) => row.stageId === stageId);
   if (local) return local;
   const stale = snapshot.stages.find((stage) => stage.status === 'stale');

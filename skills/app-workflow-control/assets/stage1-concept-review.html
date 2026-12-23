@@ -418,22 +418,58 @@
       return [...notes, tabEdits.feedback(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n');
     }
 
+    /** 每轮只说明本次确认的用途，后续阶段仍以实际审阅结果为准。 */
+    function reviewGuideText() {
+      const routes = snapshot.technicalRoutes?.length;
+      return ({
+        'critical-decisions': [`核对${snapshot.reviewLabel || '关键决定'}是否符合立项目标。`, '将按这些决定核对立项材料。'],
+        monetization: [languageSelection ? '核对盈利模式、支持语言、默认语言和手动切换设置。' : '核对本版盈利模式。', '将按所选设置准备产品方案。'],
+        'gdd-positioning': ['核对游戏定位和预期的游玩体验。', '将按游戏需要准备视角选择或核心玩法审阅。'],
+        'game-camera': ['对比示意图，核对主视角和操作方式。', '将按所选视角准备核心玩法与流程。'],
+        'gdd-game-loop': ['核对一轮游戏的流程、规则和状态变化。', '将继续梳理版本范围、成长与验收。'],
+        'gdd-release-scope': ['核对首版内容、成长节奏和验收标准。', '将按定稿准备完整游戏循环试玩。'],
+        'core-loop': ['实际玩完一轮，核对操作反馈和结算结果。', '将记录试玩结论，核对游戏产品方案。'],
+        'prd-positioning': ['核对目标用户、使用场景和要解决的问题。', '将继续梳理用户流程与功能。'],
+        'prd-user-journey': ['核对用户完成任务的步骤和功能依赖。', '将继续梳理交付范围与验收。'],
+        'prd-release-scope': ['核对首版交付范围与验收标准。', '将据此核对产品需求定稿。'],
+        requirements: ['核对用户需求和功能范围。', '将记录本轮产品需求决定。'],
+        'technical-plan': [routes ? '核对各项技术路线及其对方案正文的影响。' : '核对架构、模块分工和数据约定。',
+          routes ? '将按所选路线同步需要调整的章节并校验方案。' : '将以确认的方案为依据核对技术设计。'],
+      })[snapshot.reviewKind] || ['核对项目要为谁解决什么问题，以及首版要做什么。', '将继续走查立项构想中的关键取舍。'];
+    }
+
     /** 输入时只更新确认入口，保留正在编辑的输入框和光标。 */
     function syncReviewButton() {
       const complete = snapshot.decision !== 'PENDING';
       elements.approve.textContent = complete ? '重试通知' : '确认审阅';
       const camera = snapshot.reviewKind === 'game-camera' && !complete;
-      const rejecting = Boolean(snapshot.choiceGroups && !complete && reviewFeedback());
+      const feedback = complete ? snapshot.feedback || '' : reviewFeedback();
+      const rejecting = Boolean(snapshot.choiceGroups && !complete && feedback);
       const missingChoices = choiceReview.sync(snapshot, busy || complete, rejecting);
       if (rejecting) elements.approve.textContent = '提交修改意见';
-      if (camera) elements.approve.textContent = reviewFeedback() ? '提交修改意见' : '确认游戏视角';
+      if (camera) elements.approve.textContent = feedback ? '提交修改意见' : '确认游戏视角';
       elements.approve.hidden = complete && handoffSent;
-      elements.approve.disabled = busy || (complete ? handoffSent : pendingEdits() || missingChoices
-        || (routeReview && routeReview.incomplete())
-        || (camera && !reviewFeedback() && !cameraReview.selection())
-        || (snapshot.reviewKind === 'monetization' && (!selectedId || languageSelection?.languages.length === 0) && !reviewFeedback())
-        || (hasPrototype(snapshot) && !prototypeOpened && !reviewFeedback()));
-      elements.refreshDeletions.hidden = complete || !stage3Deletions().length;
+      // 门禁和提示使用同一判断。退回可跳过必答项，但不能遗漏未保存的编辑或半份路线。
+      const mode = snapshot.reviewKind === 'monetization';
+      let blocker = complete ? '' : editBlocker() || (routeReview && routeReview.blocker())
+        || (missingChoices && `点击「${document.getElementById('choice-jump').textContent}」，逐题选择答案。`)
+        || (!feedback && camera && cameraReview.blocker())
+        || (!feedback && mode && !selectedId && '请在「选择本版盈利模式」中选一项。')
+        || (!feedback && mode && languageSelection?.languages.length === 0 && '请在「支持的界面语言」中至少勾选一种语言。')
+        || (!feedback && hasPrototype(snapshot) && !prototypeOpened && '请点击「打开 HTML 原型」，实际操作一遍完整流程。') || '';
+      elements.approve.disabled = busy || (complete ? handoffSent : Boolean(blocker));
+      const deletions = stage3Deletions();
+      elements.refreshDeletions.hidden = complete || !deletions.length;
+      // 以下情况仍需保留原按钮入口，用于请求分析或展示原有校验信息。
+      if (deletions.some(({ deletionPlan }) => !deletionPlan || deletionPlan.stale)) {
+        blocker ||= '点击卡底「确认审阅」请求分析删除影响。分析完成后点「刷新删除计划」。';
+      } else if (deletions.some(({ deletionPlan }) => !deletionPlan.approval)) {
+        blocker ||= '请打开待删除的全局数据实体，核对删除影响计划并在计划内点「确认审阅」。';
+      } else if (feedback.length > 4000) blocker ||= '请将各章节的修改说明合计缩减至 4000 字以内。';
+      const [task, after] = reviewGuideText();
+      window.workshopReviewGuide?.(elements.status, elements.approve, {
+        busy, complete, sent: handoffSent, feedback: Boolean(feedback), blocker, task, after,
+      });
       elements.refreshDeletions.disabled = busy || tabEdits.saving();
       globalEntityReview.syncDelete({
         entity: globalEntityForReview, fieldDrafts: globalFieldDrafts,
@@ -644,10 +680,12 @@
     }
 
     /** 多个审阅区共享已保存意见，但各自的未保存草稿均阻止整卡提交。 */
-    function pendingEdits() {
-      return tabEdits.pending() || childEdits.pending()
-        || globalEntityReview.hasPendingAdditionDraft()
-        || [...globalFieldDrafts.values()].some(({ description, original }) => description !== original);
+    function editBlocker() {
+      if (tabEdits.saving() || childEdits.saving()) return '正在保存编辑，请稍候。';
+      if (tabEdits.pending() || childEdits.pending()) return '请回到未保存的章节，点击「保存」或「取消编辑」。';
+      if (globalEntityReview.hasPendingAdditionDraft()) return '请在全局数据实体中点击「保存新增请求」或「取消」。';
+      return [...globalFieldDrafts.values()].some(({ description, original }) => description !== original)
+        ? '请在全局数据实体中找到正在编辑的属性，点击「保存」或「取消」。' : '';
     }
 
     /** Codex 恢复旧对话时可能将整个工具响应放入一个文本块，只解包一层。 */
@@ -746,7 +784,7 @@
     async function submit() {
       if (!snapshot || busy) return;
       if (snapshot.decision !== 'PENDING') return handoff();
-      if (pendingEdits() || (routeReview && routeReview.incomplete())) return;
+      if (editBlocker() || (routeReview && routeReview.blocker())) return;
       capturePlanNote();
       const deletions = stage3Deletions();
       if (deletions.some(({ deletionPlan }) => !deletionPlan || deletionPlan.stale)) return requestDeletionAnalysis();

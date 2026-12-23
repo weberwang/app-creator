@@ -4,7 +4,7 @@ import { DISPLAY_KINDS, groupChangeScope, groupSourcePaths } from './change-grou
 import { changeFileIdentity, engineeringScope, relatedChanges } from './change-peers.mjs';
 import { fileIdentityKey, pathMatch, repoPath, WorkflowError } from './io.mjs';
 import { inspectExecution } from './execution-state.mjs';
-import { moduleChangeRoute, sharedConsumers } from './module-change-policy.mjs';
+import { expansionTarget, moduleChangeRoute, sharedConsumers } from './module-change-policy.mjs';
 
 /** 只接受已理解的字段，避免把拼错的依赖或显示结论当成无需处理。 */
 export function checkImpactFields(value, allowed, label) {
@@ -38,7 +38,7 @@ function synchronizations(spec) {
 
 /** 只读推导本次调整的可见影响；工作项、分组、实际文件或关联工作项变化后先前判断即过期。 */
 export function buildChangeScope(repo, workItem, work, spec, data) {
-  checkImpactFields(spec, ['scope', 'reason', 'groupIds', 'relatedGroupIds', 'paths', 'relatedWorkItemPaths', 'assessment', 'changes'], '修改计划');
+  checkImpactFields(spec, ['scope', 'reason', 'groupIds', 'relatedGroupIds', 'paths', 'relatedWorkItemPaths', 'assessment', 'changes', 'newModule'], '修改计划');
   if (typeof spec.reason !== 'string' || !spec.reason.trim()) throw new WorkflowError('须说明修改原因 reason');
   if (spec.scope !== undefined && !['production', 'implementation'].includes(spec.scope)) throw new WorkflowError('修订范围 scope 无效');
   const paths = uniquePaths(repo, spec.paths ?? [], '待改路径');
@@ -47,7 +47,12 @@ export function buildChangeScope(repo, workItem, work, spec, data) {
   const bySource = (data?.groups ?? []).filter(group =>
     groupSourcePaths(group).some(path => sources.has(fileIdentityKey(repo, path)))).map(group => group.id);
   const direct = spec.groupIds === undefined ? bySource : impactList(spec.groupIds, '直接修改组', true);
-  const route = moduleChangeRoute(work, spec, direct);
+  const target = expansionTarget(repo, work, spec);
+  const route = moduleChangeRoute(work, spec, direct, target);
+  // 以新模块为依赖起点。来源页面不自动成为新机制的宿主、修改目标或显示验收对象。
+  const expansion = route?.newModule;
+  const subject = expansion ? { projectId: work.projectId, stack: work.stack, workItemType: 'MODULE',
+    workItemId: expansion.id, gameProjectRef: work.gameProjectRef, productProjectRef: work.productProjectRef } : work;
   const consumers = sharedConsumers(repo, workItem, work, route?.rows);
   const related = new Set(impactList(spec.relatedGroupIds ?? [], '补充关联组'));
   for (const id of bySource) if (!direct.includes(id)) related.add(id);
@@ -62,7 +67,7 @@ export function buildChangeScope(repo, workItem, work, spec, data) {
     for (const path of groupSourcePaths(group)) sources.set(fileIdentityKey(repo, path), path);
   }
   const keys = new Set(sources.keys());
-  const engineering = engineeringScope(repo, work, keys);
+  const engineering = engineeringScope(repo, subject, keys);
   // 正在实现的单元内纠偏可继续执行。已交付、尚未激活或越出原计划的文件仍须重新规划。
   if (route?.phase === 'V3' && route.action === 'return' && work.globalState === 'IMPLEMENTING'
       && !direct.length && route.rows.every(row => row.kind === 'fix')) {
@@ -75,17 +80,20 @@ export function buildChangeScope(repo, workItem, work, spec, data) {
   const external = spec.assessment?.relatedWorkItems ?? [];
   if (!Array.isArray(external)) throw new WorkflowError('assessment.relatedWorkItems 必须是数组');
   const modifying = external.filter(row => row?.action === 'modify').map(row => row.workItemPath);
-  const relatedWorkItems = relatedChanges(repo, workItem, work, keys, [...declared, ...consumers], modifying);
-  const displayRequired = Boolean(work.visual || ['DISPLAY_LAYER', 'PAGE', 'SCENE'].includes(work.workItemType)
+  const relatedWorkItems = relatedChanges(repo, expansion?.workItemPath ?? workItem, subject, keys, [...declared, ...consumers], modifying, route);
+  const displayRequired = Boolean(subject.visual || ['DISPLAY_LAYER', 'PAGE', 'SCENE'].includes(subject.workItemType)
     || scope.groups.some(group => DISPLAY_KINDS.has(group.kind)) || engineering.displayUnit
     || relatedWorkItems.some(row => row.objectId || ['DISPLAY_LAYER', 'PAGE', 'SCENE'].includes(row.workItemType)));
   const preview = {
     ...(route && { route }),
     ...scope, ...engineering, relatedWorkItems, displayRequired,
     ...(displayRequired && { displayChecks: DISPLAY_CHECKS }),
-    ...(work.visual?.hostId && { hostId: work.visual.hostId }),
+    ...(subject.visual?.hostId && { hostId: subject.visual.hostId }),
     files: [...sources.values()].map(path => changeFileIdentity(repo, path)),
   };
+  if (expansion && preview.files.some(file => file.sha256 !== null)) {
+    throw new WorkflowError('新模块只登记新增路径，已有文件请在所属模块单独评估');
+  }
   // 联动候选和状态范围相同就沿用本次预览，避免只填写复验理由也触发新一轮分析。
   const basis = { workItem: fileIdentityKey(repo, workItem), work, reason: spec.reason, scope: spec.scope, paths, declared,
     ...preview, groups: preview.groups.map(group => group.id),

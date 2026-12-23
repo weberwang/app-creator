@@ -6,6 +6,7 @@ import { targetReviewProgress } from './target-review.mjs';
 import { APP_FRAME_RULE, APP_STYLE_STACKS, APP_TASK_RULE, ASSET_LAYERING_RULE, GAME_BACKGROUND_RULE, GAME_FRAME_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
 import { sceneOwner } from './v3-scene-routing.mjs';
 import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
+import { explorationInstruction, requirementExploration } from './requirement-exploration.mjs';
 import { getWorkGameCamera, getWorkMonetization, getWorkSource } from './work-source.mjs';
 import { hasModulePlanReview } from './stage5-review-records.mjs';
 import { loadingIdeation } from './stage4-sketch-directions.mjs';
@@ -168,6 +169,10 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const composition = [];
   // 纯数据扩关已有完整的机制和实体方案，只交接新增内容与回归范围。
   const contentOnly = levelTask?.plan?.kind === 'content';
+  // 只有首次筹备主动推荐。查询和既有模块仍可读取记录，绝不把可选讨论变成阻断项。
+  const exploration = requirementExploration(repo, work, metadata.workItemPath);
+  const explore = status === 'PASS' && !contentOnly && !pendingBatch && !metadata.impact
+    && explorationInstruction(exploration, work);
   const draftingModule = needsModuleComposition(work);
   const composingModule = !contentOnly && draftingModule;
   const preparingPlan = draftingModule || (work?.stageId === 'scene-production' && (work.visual?.stage ?? work.moduleStage) === 'V1'
@@ -279,6 +284,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     blocking,
     next: content?.pending ? [content.instruction] : levelTask?.pending ? [levelTask.instruction] : [
       ...(uniTask?.warning && !blocking.includes(uniTask.warning) ? [uniTask.warning] : []),
+      ...(explore ? [explore] : []),
       ...(persistent ? [persistent] : []),
       // 游戏和非游戏都先确定路线，避免默认推荐覆盖尚未答复的选择。
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
@@ -301,6 +307,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(uniTask && { uniTask }),
       ...(content?.progress && { contentProgress: content.progress }),
       ...(analysis && { productionAnalysis: analysis }),
+      ...(exploration && { requirementExploration: exploration }),
       ...(content?.pending && { contentProductionBlocked: true }),
       ...(work?.moduleRevision && { moduleRevision: work.moduleRevision }),
       ...(work?.moduleChanges && { pendingChanges: work.moduleChanges.filter(row => row.status === 'pending') }),

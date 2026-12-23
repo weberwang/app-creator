@@ -7,6 +7,7 @@ import { productionIdentity } from './production-scope.mjs';
 import { assertBusinessEntity, assertFinalizedModuleEntityReview, entityReviewDesignSha256, moduleReviewEntities } from './module-entity-review.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
 import { assertProductProjectReady } from './product-stage-gates.mjs';
+import { assertModuleSharedData, sameSharedBaseline } from './module-shared-data.mjs';
 
 /** 只有正式阶段 4 建立全局契约，本地轻量修复继续使用已有依据。 */
 export function needsFoundationData(work) {
@@ -53,21 +54,27 @@ function validateContract(plan, work) {
   }
   if (layer.noDataReason !== undefined) throw new WorkflowError('已有全局实体时请移除 noDataReason', 'GLOBAL_DATA_REQUIRED');
   for (const record of layer.records) {
-    assertBusinessEntity(record, 'GLOBAL_DATA_REQUIRED');
-    for (const key of ['meaning', 'identity', 'owner', 'source', 'access', 'persistence', 'lifecycle', 'verification']) {
-      requiredText(record[key], `全局实体 ${record.id}.${key}`);
-    }
+    assertSharedRecord(record);
+    requiredText(record.verification, `全局实体 ${record.id}.verification`);
     if (!flows.has(record.verification)) throw new WorkflowError(`全局实体 ${record.id} 缺少已核对的数据流引用`, 'GLOBAL_DATA_REQUIRED');
-    if (!Array.isArray(record.consumers) || !record.consumers.length
-      || record.consumers.some((value) => typeof value !== 'string' || !value.trim())
-      || new Set(record.consumers.map((value) => value.trim())).size !== record.consumers.length) {
-      throw new WorkflowError(`全局实体 ${record.id} 缺少有效消费者`, 'GLOBAL_DATA_REQUIRED');
-    }
-    indexItems(record.fields, `全局实体 ${record.id} 的字段`);
-    for (const field of record.fields) {
-      requiredText(field.type, `全局属性 ${field.id} 的类型`);
-      requiredText(field.meaning, `全局属性 ${field.id} 的含义`);
-    }
+  }
+}
+
+/** 全局清单和模块新增的共享记录遵守同一完整性要求，验收分别指向流程和模块条目。 */
+export function assertSharedRecord(record) {
+  assertBusinessEntity(record, 'GLOBAL_DATA_REQUIRED');
+  for (const key of ['meaning', 'identity', 'owner', 'source', 'access', 'persistence', 'lifecycle']) {
+    requiredText(record[key], `全局实体 ${record.id}.${key}`);
+  }
+  if (!Array.isArray(record.consumers) || !record.consumers.length
+    || record.consumers.some((value) => typeof value !== 'string' || !value.trim())
+    || new Set(record.consumers.map((value) => value.trim())).size !== record.consumers.length) {
+    throw new WorkflowError(`全局实体 ${record.id} 缺少有效消费者`, 'GLOBAL_DATA_REQUIRED');
+  }
+  indexItems(record.fields, `全局实体 ${record.id} 的字段`);
+  for (const field of record.fields) {
+    requiredText(field.type, `全局属性 ${field.id} 的类型`);
+    requiredText(field.meaning, `全局属性 ${field.id} 的含义`);
   }
 }
 
@@ -118,13 +125,6 @@ export function assertFrozenFoundationData(repo, work) {
   return readFoundationData(repo, work, { requireApproved: true });
 }
 
-/** 同一项目和架构版本才可共享实体，跨项目或跨栈引用不会混用。 */
-function sameFoundation(work, source) {
-  return needsFoundationData(source) && source.projectId === work.projectId && source.stack === work.stack
-    && source.gameProjectRef?.sha256 === work.gameProjectRef?.sha256
-    && source.gameProjectRef?.path === work.gameProjectRef?.path;
-}
-
 /** 模块已有正式基础视觉来源时，数据与视觉必须引用同一个基础工作项。 */
 function visualFoundationPath(repo, work) {
   if (!work.foundationVisualRef) return null;
@@ -137,10 +137,11 @@ function visualFoundationPath(repo, work) {
 /** 只核对模块实际使用的已冻结实体，允许其他共享实体独立演进。 */
 export function assertModuleGlobalData(repo, work, plan) {
   const source = plan.dataLayer?.globalData;
+  const moduleIds = assertModuleSharedData(repo, work, plan);
   // 扩展沿用原实体的身份、所有者和恢复规则，不能用差异说明代替真实的阶段 4 引用。
   for (const row of work.moduleChanges ?? []) {
     if (row.kind !== 'shared-add' || !['pending', 'effective'].includes(row.status)) continue;
-    if (!Array.isArray(source?.records) || !source.records.some(record => record?.id === row.entityId)) {
+    if (!moduleIds.has(row.entityId) && (!Array.isArray(source?.records) || !source.records.some(record => record?.id === row.entityId))) {
       throw new WorkflowError('共享扩展必须引用原冻结实体 ' + row.entityId, 'GLOBAL_DATA_REQUIRED');
     }
   }
@@ -155,7 +156,7 @@ export function assertModuleGlobalData(repo, work, plan) {
     throw new WorkflowError('V1 全局数据必须与基础视觉绑定同一个基础工程', 'GLOBAL_DATA_REQUIRED');
   }
   const foundation = readJson(repo, source.foundationWorkItemPath, '阶段 4 全局数据来源');
-  if (!sameFoundation(work, foundation) || foundation.globalState !== 'COMPLETE') {
+  if (!needsFoundationData(foundation) || !sameSharedBaseline(repo, work, foundation) || foundation.globalState !== 'COMPLETE') {
     throw new WorkflowError('V1 全局数据来源须为同项目、同架构且已完成的基础工程', 'GLOBAL_DATA_REQUIRED');
   }
   // 引用全局实体时仍须确认来源基础工程绑定当前项目方案。

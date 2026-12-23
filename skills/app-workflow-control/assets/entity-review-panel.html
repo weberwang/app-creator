@@ -106,6 +106,8 @@
     let projectPanelState = 'waiting';
     let projectEvents;
     let continueFailed = false;
+    // 交接回执只属于发起时的实体快照，刷新后以读回的待办为准。
+    let notifiedState;
 
     /** 向宿主发送一条 MCP Apps 消息。 */
     function send(message) {
@@ -121,8 +123,11 @@
 
     /** 外层工具转发与子卡使用相同等待时限，避免提前截断提交或回读。 */
     function rawRequest(method, params, onTimeout) {
-      // 断线时子卡不能借用检查工具的名字发送聊天消息或重放提交。
-      if (projectEvents?.blocked?.() && !(method === 'tools/call' && params?.name === 'read_workshop_refresh')) {
+      // 只有总览按钮持有本次重启参数。子卡不能借用工具名发送聊天消息或重放提交。
+      const blocked = method === 'tools/call' && projectEvents?.allowsTool
+        ? !projectEvents.allowsTool(params?.name, params?.arguments)
+        : projectEvents?.blocked?.() || params?.name === 'restart_workshop_service';
+      if (blocked) {
         return Promise.reject(new Error('工坊连接已中断，请先恢复插件连接。'));
       }
       const id = ++nextId;
@@ -385,10 +390,32 @@
                 : currentState.reviewScope === 'global' ? `无需独立全局实体：${currentState.noDataReason || ''}`
                   : '当前模块没有需审阅的数据实体。';
       if (currentState.noDataReason) window.workshopReviewVisual?.compact(elements.finalNote, '查看无独立实体的依据');
+      // 有待回写请求时，同一个确认按钮只请求 Codex 处理，不能将它描述成最终确认。
+      const notified = notifiedState === currentState;
+      // 同一个“确认审阅”在计划内批准删除影响，在卡底只请求分析。优先引导处理尚未批准的计划。
+      const deletion = all.find(({ pendingEntityChange: change }) => change?.operation === 'delete'
+        && (!change.deletionPlan?.approval || change.deletionPlan.stale));
+      const plan = deletion?.pendingEntityChange.deletionPlan;
+      const analyze = deletion && (!plan || plan.stale);
+      let blocker = '';
+      if (draftKeys.size) blocker = '请在标有草稿的实体中保存或清除修改。';
+      else if (analyze) blocker = '点击卡底「确认审阅」请求分析删除影响，再点击「刷新状态」核对计划。';
+      else if (deletion) blocker = `查看「${deletion.name || deletion.key}」的删除影响，核对后点击计划内的「确认审阅」。`;
+      else if (!pendingCount && !canFinalize) blocker = currentState.entityRemoved || currentState.entity
+        ? '返回模块审阅卡，核对其余实体和待回写项。' : '本卡无需确认。返回工坊查看其余待办。';
+      const waiting = analyze ? '等待 Codex 分析删除影响，再点击「刷新状态」核对计划。'
+        : deletion ? '' : '等待 Codex 回写，再点击「刷新状态」核对结果。';
+      window.workshopReviewGuide?.(elements.finalNote, elements.finalize, {
+        busy, complete: finalized, sent: notified && finalized, blocker,
+        waiting: notified && pendingCount && !draftKeys.size ? waiting : '',
+        task: pendingCount ? `核对 ${pendingCount} 项变更` : all.length ? '核对实体归属和属性' : '核对无需独立实体的依据',
+        after: pendingCount ? '本次只请求回写，回写后再做最终确认' : '确认后交给 Codex 继续处理',
+      });
     }
 
     /** 仅在本次封存成功或用户重试时交接，失败保留已封存状态。 */
     async function continueWorkflow() {
+      const requested = currentState;
       try {
         const text = currentState?.workshopContinuation?.message || currentState?.handoffText
             || window.workshopCardClient?.reviewHandoffText?.({ ...currentState, title: currentState?.scopeName, decision: 'APPROVED' })
@@ -398,6 +425,7 @@
         }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达');
         continueFailed = false;
+        notifiedState = requested;
         showNotice('已请求 Codex 继续工作流。');
       } catch (error) {
         continueFailed = true;
@@ -468,6 +496,7 @@
     async function requestHandoff() {
       if (!selectedToken || busy) return;
       const token = selectedToken;
+      const requested = currentState;
       busy = true;
       render();
       try {
@@ -477,7 +506,10 @@
           : `$app-creator-workshop:app-creator-workflow 请按 V1 数据实体审阅流程处理卡片中的待回写请求。用 list_v1_entities 及 linkToken 读取当前请求。令牌 ${token}`;
         const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '请求未送达');
-        if (token === selectedToken) showNotice('已请求 Codex 处理。完成后可刷新状态。');
+        if (token === selectedToken && requested === currentState) {
+          notifiedState = requested;
+          showNotice('已请求 Codex 处理。完成后可刷新状态。');
+        }
       } catch (error) {
         if (token === selectedToken) showNotice(`提交已保留，未能通知 Codex：${error.message}`, true);
       } finally {

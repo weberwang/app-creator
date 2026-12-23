@@ -494,8 +494,8 @@
     if (result?.isError || result?.error) throw new Error('改进请求发送失败，请重试。');
   }
 
-  /** 只有对话宿主可以发出改进消息，本机编辑器只展示已有评分。 */
-  function canRequestWorkshopImprovement() {
+  /** 只有对话宿主可以发起需求讨论或评分改进，本机编辑器只展示已有记录。 */
+  function canSendWorkshopFeedback() {
     return window.workshopCardClient?.localHost === false && typeof window.workshopCardClient.forward === 'function';
   }
 
@@ -506,11 +506,15 @@
   }
 
   /** 用纯文本分组展示分析依据，缺口和专项评分不复用 V1 审阅卡。 */
-  function renderWorkshopProductionAnalysis(elements, analysis, args, rawRequest, makeElement, callTool) {
+  function renderWorkshopProductionAnalysis(elements, data, args, rawRequest, makeElement, callTool) {
+    const { productionAnalysis: analysis, requirementExploration } = data;
     if (!analysis) throw new Error('未能读取生产分析，请刷新工坊。');
     const { issues, rows, quality, editable } = analysis;
     elements.stageState.hidden = true;
     elements.previewStatus.textContent = workshopAnalysisSummary(analysis);
+    if (requirementExploration) {
+      renderWorkshopRequirementExploration(elements.previewContent, requirementExploration, args, rawRequest, makeElement, callTool);
+    }
     const card = makeElement('article', 'workshop-output workshop-module-card');
     card.append(makeElement('h4', 'workshop-preview-title', 'V0 · 生产分析'));
     if (issues.length) {
@@ -522,7 +526,7 @@
     if (quality && globalThis.WorkshopQuality) {
       const panel = makeElement('div', '');
       const { sourceVersion, qualityKey } = quality;
-      const canEdit = editable === true && sourceVersion && qualityKey && canRequestWorkshopImprovement();
+      const canEdit = editable === true && sourceVersion && qualityKey && canSendWorkshopFeedback();
       globalThis.WorkshopQuality.render(panel, quality, canEdit ? {
         /** 重新核对模块与稿件。冻结后即使分数未变，也不能投递旧卡的改进请求。 */
         async onOptimize(selection) {
@@ -530,7 +534,7 @@
           const latest = fresh.productionAnalysis;
           if (fresh.stageId !== args.stageId || fresh.visualStage !== args.visualStage || fresh.workItemPath !== args.workItemPath
             || latest?.editable !== true || latest.quality?.sourceVersion !== sourceVersion || latest.quality.qualityKey !== qualityKey
-            || !canRequestWorkshopImprovement()) throw new Error('生产分析已变更或冻结，请刷新工坊。');
+            || !canSendWorkshopFeedback()) throw new Error('生产分析已变更或冻结，请刷新工坊。');
           return requestOutputImprovement(rawRequest, { ...args, sourceVersion, qualityKey }, selection);
         },
       } : { readOnly: true });
@@ -556,7 +560,7 @@
       const panel = makeElement('div', '');
       const scope = { projectPath, workItemPath, stageId: data.stageId, visualStage: data.visualStage,
         sourceVersion: quality.sourceVersion, qualityKey: quality.qualityKey };
-      const canSend = canRequestWorkshopImprovement();
+      const canSend = canSendWorkshopFeedback();
       /** 收到补分结果后只更新本对象的面板，后续改进必须使用新评分标识。 */
       function draw(current) {
         scope.qualityKey = current.qualityKey;
@@ -976,6 +980,10 @@
       if (item.productionAnalysis && /^V[1-4]$/.test(item.visualStage)) {
         const score = globalThis.WorkshopQuality?.compact(item.productionAnalysis.quality) || '未评分';
         card.append(makeElement('p', 'workshop-muted', '生产分析 · ' + workshopAnalysisSummary(item.productionAnalysis) + ' · 专项评分 ' + score));
+        if (item.canExploreRequirements) {
+          card.append(makeElement('p', 'workshop-muted', canSendWorkshopFeedback()
+            ? '在 V0 可讨论项目与模块的需求拓展。' : '在 V0 可查看需求拓展记录。'));
+        }
         actions.append(makeWorkshopModuleAction(makeElement, 'V0 · 生产分析', `查看${item.title}的 V0 生产分析`, () => openDetails(item, 'V0')));
       }
       actions.append(makeWorkshopModuleAction(makeElement, '查看详情', `查看${item.title}详情`, () => openDetails(item)));

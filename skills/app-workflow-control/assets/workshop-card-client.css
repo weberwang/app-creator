@@ -20,8 +20,8 @@ main :is(.notice, .meta) { overflow-wrap: anywhere; }
 .workshop-review-state > p { margin: 0; min-height: 0; overflow-wrap: anywhere; }
 .workshop-review-state > .workshop-card-continuation { padding: 0; border: 0; }
 .workshop-review-state > p:empty,
-.workshop-review-state:has(> .notice:not(:empty)) > p:first-child,
-.workshop-review-state:has(> .workshop-card-continuation:not(:empty)) > p:first-child,
+.workshop-review-state:has(> .notice:not(:empty)) > #status,
+.workshop-review-state:has(> .workshop-card-continuation:not(:empty)) > #status,
 .workshop-review-state:has(> .workshop-card-continuation:not(:empty)) > .notice:not(.error),
 .workshop-review-state:has(> .workshop-card-continuation:is([data-workshop-state="delivery-unknown"],[data-workshop-state="blocked"])) > .notice,
 .workshop-review-state:has(> .notice.error:not(:empty)) > .workshop-card-continuation:not([data-workshop-state="delivery-unknown"]):not([data-workshop-state="blocked"]),

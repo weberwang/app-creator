@@ -438,6 +438,20 @@ test('卡内导航按原入口返回，重置草稿须确认，隐藏或过期�
   assert.deepEqual(ui.draftResets, [{ workItemPath: 'work.json', reviewId: 'review', action: 'reset' }]);
 });
 
+test('内嵌审阅不能请求重启工坊，拒绝后仍可操作原草稿', async () => {
+  const calls = [];
+  const ui = await createInlineView((...args) => calls.push(args));
+  ui.view.open(sketch('draft'), 'original-entry');
+  await ui.send({ method: 'ui/notifications/initialized' });
+  await ui.send({ method: 'ui/notifications/workshop-editing' });
+  for (const args of [{}, { editorId: 'draft', token: 'draft-token' }]) {
+    await ui.send({ id: 1, method: 'tools/call', params: { name: 'restart_workshop_service', arguments: args } });
+    assert.match(ui.messages.at(-1).error.message, /工坊总览/);
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(ui.find('workshop-reset-draft').hidden, false);
+});
+
 test('放弃模块草稿沿用原工作项和入口，不带缓存前缀，也不读取子卡伪造的目标', async () => {
   const calls = [];
   const ui = await createInlineView((...args) => calls.push(args));

@@ -332,6 +332,13 @@
       elements.approve.hidden = complete && handoffSent;
       elements.approve.disabled = busy || (complete ? handoffSent : waitingForResearch || (!feedback && researchMissing));
       elements.researchOnline.disabled = busy || complete || waitingForResearch || feedback;
+      // 退修不要求先补调研，只有准备确认方向时才提示缺失的参考。
+      window.workshopReviewGuide?.(elements.status, elements.approve, { busy, complete, sent: handoffSent,
+        feedback: complete ? snapshot.decision === 'REJECTED' : feedback,
+        waiting: waitingForResearch ? '等待 Codex 补充参考后再审阅更新稿。' : '',
+        blocker: !feedback && researchMissing ? '展开「已有调研与参考」，核对缺项并点击「联网补充参考」，或填写修改意见。' : '',
+        task: isGame ? '核对画法是否符合游戏题材' : '核对视觉方向和界面策略',
+        after: isGame ? '随后比较配色、光影与氛围' : '随后比较三张完整页面草图' });
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
 

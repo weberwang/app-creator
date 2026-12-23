@@ -5,6 +5,7 @@ import { listWorkshopCardReviews } from './workshop-review-results.mjs';
 import { qualitySummary, summarizeReviewQuality } from './workshop-quality-overview.mjs';
 import { readOutputQuality } from './workshop-output-quality.mjs';
 import { productionAnalysisSummary, readProductionAnalysis } from './production-analysis.mjs';
+import { canExploreRequirements } from './requirement-exploration.mjs';
 import { findEntityPanelToken } from './module-entity-panel-links.mjs';
 import { persistentModulePhase } from './task-policy.mjs';
 import { getWorkSource } from './work-source.mjs';
@@ -108,6 +109,7 @@ export function readModuleOverview(root, dashboard) {
       const productionAnalysis = stage && productionAnalysisSummary(readProductionAnalysis(root, work));
       return { workItemPath: item.path, title: item.title, state: item.state, stateLabel: item.stateLabel,
         ...(productionAnalysis && { productionAnalysis }),
+        ...(productionAnalysis && canExploreRequirements(work) && { canExploreRequirements: true }),
         ...(quality && { quality }), ...(outputQuality && { outputQuality }),
         ...(levelPlan && { levelPlan }), ...(repair && { repair }),
         ...(stage && { visualStage: stage }), ...(item.blocking?.length && { blockedReason: item.blocking[0] }), nextStep, reviews: entries };

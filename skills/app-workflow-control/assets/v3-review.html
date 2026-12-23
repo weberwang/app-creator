@@ -354,6 +354,12 @@ function status() {
           : changed ? '确认后提交修改意见。' : '等待审阅。';
   el.approve.textContent = complete ? '重试通知' : '确认审阅';
   el.approve.disabled = busy || (complete ? handoffSent : tabEdits.saving());
+  // 此卡整批提交时同步保存草稿，不能误导用户逐项再保存一次。
+  window.workshopReviewGuide?.(el.status, el.approve, { busy, complete, sent: handoffSent,
+    feedback: complete ? snapshot.decision === 'REJECTED' : changed,
+    blocker: tabEdits.saving() ? '正在保存修改，完成后再提交。' : '',
+    task: snapshot.kind === 'layout' ? '核对各节点层级和位置' : '核对拆解结果和各项属性',
+    after: '交给 Codex 核对本批后续实现与验证' });
   el.feedback.disabled = busy || complete;
   el['save-entry'].hidden = !requireSavedEdits || complete || Boolean(selectedEntry?.deleted);
   const selectedKey = snapshot.kind === 'layout' ? 'layout:' + selected : selected;

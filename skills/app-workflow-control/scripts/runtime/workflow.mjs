@@ -4,6 +4,7 @@ import { buildChangeScope } from './change-scope.mjs';
 import { confirmRevisionImpact } from './change-assessment.mjs';
 import { acceptChanges, registerChanges } from './module-change-history.mjs';
 import { changeInstruction } from './module-change-policy.mjs';
+import { assertNewSharedIds, sameSharedBaseline } from './module-shared-data.mjs';
 import { currentModuleStage, modulePlan, readProduction, reviseModuleLocked } from './module-production.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { response } from './responses.mjs';
@@ -11,7 +12,8 @@ import { commitReturn, enterReturn, planReturn } from './workflow-return.mjs';
 import { progressCleanup } from './workflow-cleanup.mjs';
 export { inferReturnState } from './workflow-return.mjs';
 export { response } from './responses.mjs';
-export { initializeWork } from './work-initialization.mjs';
+import { initializeWork } from './work-initialization.mjs';
+export { initializeWork };
 export { inspectProductionDependencySource } from './production-dependency-inspector.mjs';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -715,6 +717,39 @@ export function assessChange({ repo, workItem, spec }) {
   return response({ repo, work, status: 'PASS', metadata: { impact }, next });
 }
 
+/** 复核合并后的占用关系，允许原对象更新待审定义，禁止换对象抢占相同实体名。 */
+function checkSharedNames(repo, work, rows, creating = false) {
+  if (!rows.some(row => row.kind === 'shared-new')) return;
+  const replaced = new Set(rows.map(row => row.object));
+  const retained = (work.moduleChanges ?? []).filter(row => row.status === 'effective'
+    || (row.status === 'pending' && !replaced.has(row.object)));
+  const ids = [...retained, ...rows].filter(row => row.kind === 'shared-new').map(row => row.entityId);
+  assertNewSharedIds(repo, work, ids, { creating });
+}
+
+/** 新机制以自身初始快照登记，不复制发起方的验收、执行范围和生产进度。 */
+async function createExpansion(repo, workItem, source, preview, impact) {
+  const { id, objective } = preview.route.newModule;
+  const args = { id, objective, type: 'MODULE', stack: source.stack, 'project-id': source.projectId,
+    'game-project': source.gameProjectRef?.path };
+  const origin = { workItemPath: workItem, workItemId: source.workItemId, revision: source.revision };
+  /** 在新工作项排他锁内核对实际绑定版本，避免评估期间项目换版后混入旧决定。 */
+  async function prepare(work, path) {
+    bindWorkSource(work, path);
+    if (!sameSharedBaseline(repo, work, source)) throw new WorkflowError('新模块与来源项目基线不一致，请重新核对来源');
+    checkSharedNames(repo, work, preview.route.rows, true);
+    const archive = work.evidenceRoot + '/module-change-1.json';
+    if (existsSync(repoPath(repo, archive).absolute)) throw new WorkflowError('新模块已有变更归档，拒绝覆盖');
+    await atomicWriteJson(repo, archive, { work, preview, impact, origin });
+    work.revision = 1;
+    work.transitionHistory = [{ from: 'INTAKE', to: 'INTAKE', revision: 1, reason: impact.reason }];
+    registerChanges(work, preview, fileDigest(repo, archive));
+  }
+  const result = await initializeWork({ repo, args, prepare });
+  Object.assign(result.metadata, { origin, route: preview.route, impact });
+  return result;
+}
+
 /** 按最早受影响的环节合并登记，一次写入全部差异，绝不在此重置项目或代签确认。 */
 async function applyModuleChanges(repo, workItem, work, plan) {
   const data = changeGroups(repo, work);
@@ -722,7 +757,9 @@ async function applyModuleChanges(repo, workItem, work, plan) {
   const { preview, impact } = confirmed;
   const { action, phase, scope } = preview.route;
   const from = work.globalState;
+  if (action === 'new-module') return createExpansion(repo, workItem, work, preview, impact);
   if (['RETURN', 'BLOCKED', 'COMPLETE'].includes(from)) throw new WorkflowError('须先恢复当前工作项或开启新批次');
+  checkSharedNames(repo, work, preview.route.rows);
   if (action === 'revise') {
     await reviseModuleLocked(repo, workItem, work, { ...plan, scope }, { ...confirmed, data });
     return response({ repo, work, changed: true, status: 'PASS', metadata: { impact, route: preview.route } });
@@ -743,14 +780,18 @@ async function applyModuleChanges(repo, workItem, work, plan) {
 
 /** 结构化差异统一分流，单纯已有组的返修继续遵守原生产边界。 */
 export async function reviseModule({ repo, workItem, spec }) {
-  return withWorkLock(repo, workItem, async () => {
+  const plan = readJson(repo, spec, '修订计划');
+  /** 锁内重新加载来源，预览、分流与归档使用同一份计划快照。 */
+  const apply = () => withWorkLock(repo, workItem, async () => {
     const work = loadWork(repo, workItem);
     assertLevelRelease(repo, work);
-    const plan = readJson(repo, spec, '修订计划');
     if (plan.changes !== undefined) return applyModuleChanges(repo, workItem, work, plan);
     const impact = await reviseModuleLocked(repo, workItem, work, plan);
     return response({ repo, work, changed: true, status: 'PASS', metadata: { impact } });
   });
+  // 先锁项目内的登记入口，再锁来源和新目标。两个模块同时声明同一实体时只有首个可以登记。
+  const registering = plan?.newModule !== undefined || (Array.isArray(plan?.changes) && plan.changes.some(row => row?.kind === 'shared-new'));
+  return registering ? withWorkLock(repo, '.workflow-control/module-registration', apply) : apply();
 }
 /** status 与 check 共用只读诊断，不执行工作命令也不改 JSON。 */
 export function inspect({ repo, workItem, check = false }) {

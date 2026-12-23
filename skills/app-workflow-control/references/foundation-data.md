@@ -143,6 +143,30 @@ V1 模块实际使用共享实体时，在 `dataLayer.globalData` 指定已完�
 }
 ```
 
-本模块未使用全局实体时省略 `globalData`。按 [D09 模块私有实体归属](../../app-creator-workflow/references/workflow.md#module-entity-ownership)将新增、实质变化和同一工作项中仍适用的已登记模块定义保留在 `dataLayer.records`，并按 [V1 数据实体审阅](../../app-creator-workflow/references/module-entity-review.md)处理。模块对共享字段记录实际读取、计算和交接，权威定义留在全局清单。仅调整模块内部实现且共享契约未变时，沿用有效的全局引用。
+本模块未使用阶段 4 实体时省略 `globalData`。按 [D09 模块私有实体归属](../../app-creator-workflow/references/workflow.md#module-entity-ownership)将新增、实质变化和同一工作项中仍适用的已登记模块定义保留在 `dataLayer.records`，并按 [V1 数据实体审阅](../../app-creator-workflow/references/module-entity-review.md)处理。阶段 4 已定义的共享字段继续引用全局清单。仅调整模块内部实现且共享契约未变时，沿用有效的全局引用。
 
-若现有约定允许增加可选字段，且原消费者、权威来源及恢复规则继续成立，按[模块增量](change-impact.md#module-change)登记 `shared-add`，引用原实体并验证相关消费者。若需删除字段、改变含义、所有者或恢复规则，按 `global-data` 回阶段 4 更新并重新冻结。只有引用了发生变化的实体的模块需要更新该引用并复核验收。清单目录、排版和其他实体的变更不影响当前实体摘要。
+### 阶段 5 新增共享实体和跨模块引用
+
+新功能需要独立共享记录时，先核对 [D06 独立实体成立条件](../../app-creator-workflow/references/workflow.md#independent-entity)和已有定义。若既有权威、消费者及恢复约定仍成立，在负责该记录的正式模块按[模块增量](change-impact.md#module-change)登记 `shared-new`，从本模块 V1 确认，不重开阶段 4。来源工作项须放在 `.workflow-control/work-items/` 下，便于查重和汇总。同项目、同技术栈、同一方案基线内，不能占用阶段 4 已冻结的 ID 或其他模块待审、已生效的共享 ID。
+
+1. 变更行填写 `entityId`、实际 `consumers` 和复验方式。来源模块在 V1 的 `dataLayer.records` 中登记唯一同名定义。按 [D11](#global-entity-completeness) 补齐业务含义、身份、权威、来源、读写、保存、生命周期、消费者及字段。消费者应与本次变更登记一致，顺序不限。此处的 `verification` 使用 V1 的 `{ "kind": "function", "id": "submit-order" }` 等引用，必须指向本方案的实际验收条目。
+2. 随 V1 审阅并冻结定义，按正常生产流程完成 V4 人工验收。仅已生效的 `shared-new` 定义可供引用，模块私有实体、待审稿及已撤销的批准均不可用。纯逻辑 MODULE 同样适用，省略 `objectId` 时使用工作项 ID 核算实体摘要。运行冻结记录的 `sharedDefinitions` 保存本轮共享实体 ID 和摘要，后续修改功能时仍按首次验收的定义复核。
+3. 消费模块在 V1 的 `dataLayer.moduleData` 数组中按实际使用的实体各列一项，使用来源工作项路径、实体 ID 和该实体审阅摘要。可从当前数据字典核对来源与摘要。不能填整个方案文件的摘要、引用自身或在本地及 `globalData` 中再登记同名实体。没有模块共享引用时省略 `moduleData`。
+
+例如，订单列表只读取下单模块验收的订单，消费方的 `dataLayer` 可以这样填写。
+
+```json
+{
+  "records": [],
+  "noDataReason": "订单列表仅展示已提交的订单，不独立维护业务数据。",
+  "moduleData": [
+    {
+      "workItemPath": ".workflow-control/work-items/checkout.json",
+      "id": "order",
+      "sha256": "<订单实体的实际审阅 SHA-256>"
+    }
+  ]
+}
+```
+
+若现有约定允许增加可选字段，且原消费者、权威来源及恢复规则继续成立，登记 `shared-add`，通过 `globalData` 或 `moduleData` 引用原实体并复验相关消费者。若需删除字段、改变含义、所有者或恢复规则，按 `global-data` 评估冲突并复核受影响的原决定。只有引用了发生变化的实体的模块需要更新该引用并复核验收。清单目录、排版和其他实体的变更不影响当前实体摘要。

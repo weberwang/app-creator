@@ -24,6 +24,8 @@ export async function panel(viewerFactory, codexPreview = false, decodeImage) {
       getAttribute(name) { return attributes.get(name); },
       removeAttribute(name) { delete this[name]; attributes.delete(name); },
       append(...children) { this.children.push(...children); },
+      // 引导和原状态并存，重复更新不能把错误信息替换掉。
+      before(node) { this.previousElementSibling = node; },
       replaceChildren(...children) { this.children = children; },
       addEventListener(name, callback) { handlers.set(name, callback); },
       dispatch(name) { handlers.get(name)?.({ preventDefault() {} }); },

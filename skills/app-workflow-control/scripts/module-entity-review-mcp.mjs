@@ -6,7 +6,7 @@ import { markReviewPhase, withReviewSubmission } from './runtime/review-submissi
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { createInterface } from 'node:readline';
+import { finishCancellation, receive, send } from './runtime/workshop-rpc.mjs';
 import {
   inspectEntityReview,
   inspectEntityReviewForFinalization,
@@ -81,7 +81,6 @@ const pendingRequests = new Map();
 const activeCalls = new Map();
 let clientCapabilities = {};
 let initialized = false;
-let nextRequestId = 0;
 
 /** 安装包和源码运行均读取插件清单，避免宿主得到过期的服务版本。 */
 function workshopVersion() {
@@ -321,11 +320,6 @@ const publicTools = workshopCatalog(tools);
 const reviewIndex = createReviewIndex();
 const refreshRegistry = createWorkshopRefresh();
 
-/** 用单行 JSON-RPC 传送消息，stdout 保持 MCP 协议专用。 */
-function send(message) {
-  process.stdout.write(`${JSON.stringify(message)}\n`);
-}
-
 /** 将存储层状态同时交给客户端和模型，便于继续对照实际定义。 */
 function result(value, text = JSON.stringify(value)) {
   const structuredContent = value && typeof value === 'object' && !Array.isArray(value) ? value : { value };
@@ -401,7 +395,8 @@ function restrictLinkedState(state, binding) {
 /** 发起 MCP 客户端请求，客户端取消时同步撤销尚未返回的原生表单。 */
 function askClient(method, params, signal) {
   if (signal.aborted) return Promise.reject(new Error('请求已取消'));
-  const id = `entity-review-${++nextRequestId}`;
+  // 重启后旧表单仍可能送达，不能让递增序号在新线程中重新命中。
+  const id = `entity-review-${randomUUID()}`;
   return new Promise((resolve, reject) => {
     const abort = () => {
       if (!pendingRequests.delete(id)) return;
@@ -967,22 +962,12 @@ async function dispatch(message) {
         content: [{ type: 'text', text: error.message }] } });
     } finally {
       activeCalls.delete(id);
+      if (controller.signal.aborted) finishCancellation(id);
     }
   } catch (error) {
     send({ jsonrpc: '2.0', id, error: { code: -32600, message: error.message } });
   }
 }
 
-/** stdio 消息以换行分隔；单条非法消息不能终止后续有效请求。 */
-const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-input.on('close', () => { void workshopEditor.close().catch(() => {}); });
-input.on('line', (line) => {
-  let message;
-  try {
-    message = JSON.parse(line);
-  } catch {
-    send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON 解析失败' } });
-    return;
-  }
-  void dispatch(message);
-});
+// 关闭只释放本轮窗口，审阅材料由原有存储层管理。
+receive(dispatch, () => { void workshopEditor.close().catch(() => {}); });

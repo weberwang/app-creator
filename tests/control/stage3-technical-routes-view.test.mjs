@@ -236,15 +236,25 @@ test('改选与路线补充意见不构成退回，确认会等待最后的草�
 test('自定义允许先暂存，填完后按已选路线交接同步且历史只读', async () => {
   const value = plan();
   const view = await start(value);
+  const guide = view.getNode('status').previousElementSibling;
+  assert.match(guide.textContent, /技术路线.*确认审阅/u);
   select(view, 1, 3);
   const empty = await save(view, value, { routeSyncRequired: ['goal-1'] });
   assert.equal(view.getNode('approve').disabled, true);
   assert.equal(view.getNode('technical-route-count').textContent, '已选择 1 / 2');
+  assert.match(guide.textContent, /技术路线.*列表加载.*自定义方案/u);
+  const feedback = view.getNode('feedback');
+  feedback.value = '调整列表';
+  feedback.dispatch('input');
+  assert.match(guide.textContent, /列表加载.*自定义方案/u);
+  feedback.value = '';
+  feedback.dispatch('input');
   assert.equal(empty.selectionDetails.technicalRoutes[1].customText, '');
   const custom = fields(view, 1).custom;
   custom.value = '按连接质量调整批次';
   custom.dispatch('input');
   assert.equal(view.getNode('approve').disabled, false);
+  assert.match(guide.textContent, /确认审阅.*同步.*校验/u);
   view.getNode('approve').dispatch('click');
   const ready = await save(view, empty);
   assert.equal(args(view, 'submit_stage3_review').decision, 'APPROVED');
@@ -294,6 +304,7 @@ test('过期回放无法编辑，失败和错版回执均不交接或覆盖本�
   const value = plan();
   const stale = await start(value, decided(value));
   assert.equal(stale.getNode('approve').disabled, true);
+  assert.match(stale.getNode('status').previousElementSibling.textContent, /重新打开卡片/u);
   assert.match(stale.getNode('notice').textContent, /重新打开/u);
   const view = await start(value);
   select(view, 0, 1);

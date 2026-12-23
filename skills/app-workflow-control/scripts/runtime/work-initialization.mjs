@@ -12,12 +12,12 @@ import { bindReleaseIntegration } from './release-integration.mjs';
 import { registeredProjects } from './project-presence.mjs';
 
 /** 创建不覆盖已有文件的最小 Work Item 与固定目录布局。 */
-export async function initializeWork({ repo, args, workflowEntry = false, probeCodex = probeDesignCodex }) {
+export async function initializeWork({ repo, args, workflowEntry = false, probeCodex = probeDesignCodex, prepare }) {
   requireText(args?.id, '--id');
   validateDesignOptions(args);
   const workPath = args['work-item'] ?? `.workflow-control/work-items/${args.id}.json`;
   /** 同名工作项始终在自身锁内创建。 */
-  const create = () => withWorkLock(repo, workPath, () => initializeWorkLocked({ repo, args, workflowEntry, probeCodex }));
+  const create = () => withWorkLock(repo, workPath, () => initializeWorkLocked({ repo, args, workflowEntry, probeCodex, prepare }));
   // 不同 ID 的并发立项也要串行复核唯一性，防止两个草稿同时阻塞后续生产。
   return args.type === 'PROJECT' ? withWorkLock(repo, '.workflow-control/project-registration', create) : create();
 }
@@ -53,7 +53,7 @@ function validateDesignOptions(args) {
 }
 
 /** 在已取得 Work Item 排他锁后执行初始化，避免同名并发创建竞争。 */
-async function initializeWorkLocked({ repo, args, workflowEntry, probeCodex }) {
+async function initializeWorkLocked({ repo, args, workflowEntry, probeCodex, prepare }) {
   const id = args.id;
   const stack = args.stack;
   const type = args.type ?? 'FOUNDATION';
@@ -137,6 +137,11 @@ async function initializeWorkLocked({ repo, args, workflowEntry, probeCodex }) {
   bindProductionScope(repo, work, { scopePath: args['production-scope'], batchId: args['production-batch'], dependenciesPath: args['production-dependencies'] });
   validateWork(work, { repo });
   return withInitializedImageRoutes(repo, work, args, { workflowEntry, workPath, probeCodex }, async (imageRoutes) => {
+    // 新机制的首批差异和初始状态必须一起发布，不能先留下没有待审记录的空工作项。
+    if (prepare) {
+      await prepare(work, workPath);
+      validateWork(work, { repo });
+    }
     await atomicWriteJson(repo, workPath, work);
     return response({ repo, status: 'PASS', work, changed: true, metadata: { workItemPath: workPath, stackProfile: profile.displayName, ...(imageRoutes ? { imageRoutes } : {}) } });
   });

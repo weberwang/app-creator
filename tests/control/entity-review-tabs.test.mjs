@@ -662,11 +662,10 @@ test('模块标签包含全部实体，各自保留草稿，最后统一确认',
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: initial } });
   const tabs = panel.getNode('entity-tabs');
   const [registrationTab, checkInTab] = tabs.children;
-  const finalButton = panel.getNode('finalize');
+  const finalButton = panel.getNode('finalize'), guide = panel.getNode('final-note').previous;
   assert.deepEqual(Array.from(tabs.children, (tab) => tab.children[0].textContent), ['报名记录', '签到记录']);
   assert.equal(registrationTab.attributes.get('aria-selected'), 'true');
   assert.equal(finalButton.disabled, false);
-
   /** 两个实体共用字段 ID 时，切换标签仍保留各自的输入和编辑状态。 */
   const firstRow = () => panel.getNode('fields').children[0].children;
   firstRow()[3].children[0].children[0].dispatch('click');
@@ -679,6 +678,7 @@ test('模块标签包含全部实体，各自保留草稿，最后统一确认',
   assert.equal(firstRow()[2].textContent, '签到记录的状态');
   assert.equal(checkInTab.children[1].textContent, '待确认');
   assert.equal(finalButton.disabled, true);
+  assert.match(guide.textContent, /草稿/u);
   registrationTab.dispatch('click');
   assert.equal(firstRow()[2].children[0].value, '报名状态草稿');
   firstRow()[3].children[0].children[0].dispatch('click');
@@ -689,13 +689,13 @@ test('模块标签包含全部实体，各自保留草稿，最后统一确认',
   await panel.deliver({ id: edit.id, result: { structuredContent: { ...initial, pendingCount: 1, canFinalize: false, entities: [waiting, checkIn] } } });
   assert.equal(registrationTab.children[1].textContent, '等待回写');
   assert.equal(finalButton.disabled, false);
-
+  assert.match(guide.textContent, /只请求回写/u);
   panel.getNode('refresh').dispatch('click');
   const refreshed = { ...registration, sha256: 'f'.repeat(64) };
   const updated = { ...initial, planSha256: '9'.repeat(64), entities: [refreshed, checkIn] };
   await panel.deliver({ id: panel.current().id, result: { structuredContent: updated } });
   assert.equal(finalButton.disabled, false);
-
+  assert.match(guide.textContent, /核对实体归属和属性/u);
   firstRow()[3].children[0].children[0].dispatch('click');
   firstRow()[2].children[0].value = '待修改的报名属性';
   firstRow()[2].children[0].dispatch('input');
@@ -809,14 +809,14 @@ test('删除影响计划默认保留功能，勾选后批准并交接原聊天',
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: initial } });
   const section = panel.getNode('entity-deletion-plan');
   assert.equal(section.hidden, false);
+  assert.match(panel.getNode('final-note').previous.textContent, /删除影响.*计划内的「确认审阅」/u);
   const list = section.children[1];
   assert.equal(list.children.length, 2);
   assert.equal(list.children[0].children[0].textContent, '功能：报名');
   assert.equal(list.children[0].children[1].textContent, '影响设计：报名页面');
   assert.equal(list.children[0].children[2].textContent, '影响验收：报名流程');
   assert.equal(list.children[0].children[3].textContent, '接手方式：改由账号管理');
-  const first = list.children[0].children[4].children[0];
-  const second = list.children[1].children[4].children[0];
+  const [first, second] = list.children.map(row => row.children[4].children[0]);
   assert.equal(first.checked, false);
   assert.equal(second.checked, false);
   first.checked = true;
@@ -847,12 +847,12 @@ test('删除计划缺失或失效时保留实体并提示重新分析', async ()
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: state } });
   const section = panel.getNode('entity-deletion-plan');
   assert.match(section.children[0].textContent, /卡底「确认审阅」请求分析/);
+  assert.match(panel.getNode('final-note').previous.textContent, /卡底「确认审阅」请求分析/u);
   assert.equal(panel.getNode('fields').children.length, 1);
   panel.getNode('refresh').dispatch('click');
-  const read = panel.current();
   const changed = { ...state, entity: { ...state.entity, pendingEntityChange: { ...state.entity.pendingEntityChange,
     deletionPlan: { version: 1, stale: true, impacts: [] } } } };
-  await panel.deliver({ id: read.id, result: { structuredContent: changed } });
+  await panel.deliver({ id: panel.current().id, result: { structuredContent: changed } });
   assert.match(section.children[0].textContent, /失效/);
   assert.equal(panel.getNode('entity-revert').hidden, false);
 });

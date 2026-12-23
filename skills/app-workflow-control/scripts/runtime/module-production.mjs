@@ -5,6 +5,7 @@ import { changeFileIdentity } from './change-peers.mjs';
 import { checkLayoutPeers } from './change-groups.mjs';
 export { revisionImpact } from './change-groups.mjs';
 import { assertGameFeedback } from './module-feedback.mjs';
+import { assertModuleGlobalData } from './foundation-data.mjs';
 import { assertUIPlan, assertUIProduction } from './module-ui.mjs';
 import { assertProductionAnalysis } from './production-analysis.mjs';
 import { assertPlacementPeers, assertPlacementPlan, plannedControls } from './module-placements.mjs';
@@ -46,6 +47,7 @@ export function modulePlan(repo, work, options) {
   assertUIPlan(plan, false);
   assertPlacementPlan(work, plan);
   if (!options?.historical) assertPlacementPeers(repo, work, plan);
+  if (!options?.historical) assertModuleGlobalData(repo, work, plan);
   if (work.moduleStage === 'V1' && work.workflowMode !== 'light') assertProductionAnalysis(plan);
   return plan;
 }

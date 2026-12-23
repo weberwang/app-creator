@@ -27,6 +27,7 @@
   /** 断线只暂停自动读取。恢复连接本身不应重发上一次操作。 */
   function setDisconnected(value) {
     disconnected = value;
+    window.workshopReviewGuide?.connection?.(value);
   }
 
   /** 工具失败和宿主 RPC 失败都可能表明原通道已经关闭。 */
@@ -306,6 +307,8 @@
 
   /** 展示实际已知的交接阶段，等待与送达由服务器状态决定。 */
   function showStatus(status, detail) {
+    // 按投递回执更新引导，避免本地保留的决定被误读为已送达。
+    window.workshopReviewGuide?.delivery?.(status);
     const labels = { registered: '等待发送给 Codex。', delivering: '正在发送给 Codex…', queuing: '正在交给工坊编辑器…',
       'ack-failed': '未能确认审阅卡已打开，请重新打开卡片。',
       'delivery-unknown': '发送结果尚未确定，请查询状态。', waiting: '宿主已接收，等待 Codex 处理。',

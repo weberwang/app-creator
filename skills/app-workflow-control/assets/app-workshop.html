@@ -5,9 +5,10 @@
     <button id="workshop-refresh" type="button">刷新</button>
   </div>
   <p id="workshop-connection" class="workshop-notice" role="status" hidden></p>
+  <button id="workshop-restart" type="button" hidden>重启工坊</button>
+  <button id="workshop-reconnect" type="button" hidden>检查连接</button>
   <code id="workshop-restart-command" hidden><!-- WORKSHOP_RESTART_COMMAND --></code>
   <button id="workshop-copy-restart" type="button" hidden>复制重启命令</button>
-  <button id="workshop-reconnect" type="button" hidden>检查连接</button>
   <p id="workshop-notice" class="workshop-notice" role="status" aria-live="polite"></p>
   <section class="workshop-section" aria-labelledby="workshop-flow-title">
     <div class="workshop-flow-heading">
@@ -46,6 +47,7 @@
         </div>
         <button id="workshop-stage-reset" type="button" data-workshop-preview-control hidden>重置阶段</button>
       </div>
+      <p id="workshop-next-step" class="workshop-notice" role="status" aria-live="polite"></p>
       <div id="workshop-stage-summary" class="workshop-muted" hidden></div>
       <p id="workshop-preview-status" class="workshop-muted" role="status" aria-live="polite">选择阶段查看审阅结果</p>
       <button id="workshop-module-overview-back" type="button" data-workshop-preview-control hidden>返回工作项概览</button>
@@ -88,9 +90,9 @@
   /** 使用宿主提供的快照和编辑器入口挂载项目工坊。 */
   function mountProjectWorkshop({ callTool: invoke, rawRequest, projectPath, snapshot, sendMessage, onPlatformResultOpened }) {
     const root = document.getElementById('app-workshop');
-    /** 断线期间只允许读取刷新版本，确认插件恢复前保留原视图。 */
+    /** 总览和宿主消息入口共同核验断线期间的请求权限。 */
     async function callTool(name, args) {
-      if (updates?.blocked?.() && name !== 'read_workshop_refresh') throw new Error('请先恢复工坊连接。');
+      if (updates?.allowsTool && !updates.allowsTool(name, args)) throw new Error('请先恢复工坊连接。');
       try { return await invoke(name, args); }
       catch (error) { updates?.disconnect?.(error); throw error; }
     }
@@ -103,12 +105,12 @@
         await refresh();
         if (!inlineReview?.active) window.workshopReviewShell?.restoreFocus(origin);
       }, onSettled: () => updates?.settled(), onFailure: error => updates?.disconnect?.(error),
-      onReviewed: (id) => id ? updates?.notify({ stageChanged: true, reviewed: { id, previewVersion } }) : updates?.request?.() });
+      onReviewed: (id) => id ? updates?.notify({ stageChanged: true, reviewed: { id, previewVersion, workItemPath: reviewOwner } }) : updates?.request?.() });
     /** 统一定位重置控件，结果提示独立于可收起的表单。 */
     const resetField = (name) => document.getElementById('workshop-reset-' + name);
     const elements = {
       notice: document.getElementById('workshop-notice'), refresh: document.getElementById('workshop-refresh'),
-      warnings: document.getElementById('workshop-warnings'),
+      warnings: document.getElementById('workshop-warnings'), nextStep: document.getElementById('workshop-next-step'),
       history: document.getElementById('workshop-history'),
       counts: document.getElementById('workshop-counts'), tracking: document.getElementById('workshop-tracking'),
       stages: document.getElementById('workshop-stages'), flowScroll: document.getElementById('workshop-flow-scroll'),
@@ -143,7 +145,7 @@
     let resetVersion = 0, resetToken = '';
     let resetBusy = false, resetTarget = null, resetOrigin;
     let activeReviews = [];
-    let selectedReviewId = '';
+    let selectedReviewId = '', reviewOwner = '';
     let openingVersion = -1;
     let focusReviewId = snapshot.focusReviewId;
     let platformResult = snapshot, openedResult;
@@ -151,7 +153,6 @@
     let disposeImages, disposePlatform, reviewHistory, updates;
     elements.resetPanel.hidden = true;
     for (const group of [elements.moduleTabs, elements.visualTabs, elements.reviewTabs]) wireWorkshopTabs(group);
-
     /** 核对及执行期间锁定表单和工作项选择，结果始终对应用户确认的范围。 */
     function setResetBusy(value) {
       resetBusy = value;
@@ -167,17 +168,6 @@
       if (className) element.className = className;
       if (value !== undefined && value !== null) element.textContent = String(value);
       return element;
-    }
-
-    /** 在列表中展示记录中的阻断与读取提示。 */
-    function renderTextList(element, values) {
-      element.replaceChildren();
-      const items = Array.isArray(values) ? values : [];
-      for (const value of items) {
-        const text = typeof value === 'string' ? value : value?.message || value?.reason || value?.description;
-        if (text) element.append(makeElement('li', '', text));
-      }
-      element.hidden = element.childElementCount === 0;
     }
 
     /** 切换目标或修改输入后丢弃旧的重试凭据。这里只更新确认按钮，不请求后台。 */
@@ -317,7 +307,6 @@
       elements.stages.replaceChildren();
       stageButtons.clear();
       // 回读详情发现换稿时，进度入口和阶段计数同步剔除失效会话。
-      renderTextList(elements.warnings, currentData.warnings);
       renderWorkshopProgressLinks(elements.warnings, currentData, makeElement, selectStage);
       const totals = { '待审阅': 0, '待送审': 0, '待同步': 0, '待修改': 0, '受阻': 0, '需重新确认': 0 };
       for (const stage of currentData?.stages || []) {
@@ -392,6 +381,7 @@
         tab.addEventListener('click', () => {
           if (resetBusy || review.id === selectedReviewId) return;
           closeReset();
+          elements.nextStep.textContent = '';
           selectedReviewId = review.id;
           renderReviews(data, container);
         });
@@ -628,6 +618,7 @@
         if (recheck && data.resumeReviewId !== review.id && data.resumeReviewId) target = { reviewId: data.resumeReviewId };
         elements.previewStatus.textContent = '';
         // 重审的校验值只供首次点击。刷新后总览按原记录定位草稿，仍由服务端核验新代次。
+        reviewOwner = workItemPath;
         inlineReview.open(data, recheck ? review.id : review.entryId || review.id, target.recheckKey ? undefined : connect);
         return true;
       } catch (error) {
@@ -690,7 +681,7 @@
     }
 
     /** 使用请求序号避免快速切换时旧响应覆盖新模块或阶段。 */
-    async function selectStage(stageId, afterReset = false, reviewId, upstream) {
+    async function selectStage(stageId, afterReset = false, reviewId, upstream, reviewed) {
       const stage = currentData?.stages?.find((item) => item.id === stageId);
       if (!stage || updates?.blocked?.() || (resetBusy && !afterReset) || (upstream && resetTarget)
         || inlineReview?.leave?.() === false) return;
@@ -712,6 +703,7 @@
       for (const [id, button] of stageButtons) button.setAttribute('aria-pressed', String(id === stageId));
       if (stageChanged) revealSelectedStage();
       const version = ++previewVersion;
+      elements.nextStep.textContent = '';
       elements.previewStatus.textContent = '正在读取审阅结果…';
       const isModuleStage = stageId === 'scene-production';
       if (isModuleStage && selectedModulePath && !moduleItems().some(({ path }) => path === selectedModulePath)) {
@@ -750,9 +742,9 @@
         if (isModuleStage && !moduleOverview && (data.workItemPath !== workItemPath || (args.visualStage && data.visualStage !== args.visualStage))) {
           throw new Error('模块输出与所选范围不一致。');
         }
-        // V0 只展示独立分析，不合并模块待审项、阶段说明和产出评分。
+        // V0 展示需求拓展和生产分析，不合并模块待审项、阶段说明和产出评分。
         if (analysisView) {
-          renderWorkshopProductionAnalysis(elements, data.productionAnalysis, args, rawRequest, makeElement, callTool);
+          renderWorkshopProductionAnalysis(elements, data, args, rawRequest, makeElement, callTool);
           return true;
         }
         // 只有整阶段回读才能替换节点摘要，单个模块不能覆盖其他模块的得分。
@@ -782,7 +774,8 @@
           }
           renderWorkshopModuleOverview({ container: elements.previewContent, items, stage, makeElement, repairDelivery,
             openDetails: openModuleDetails, openReview: openPendingReview, openHistory: reviewHistory?.open, reviewStatus, selectStage });
-          return;
+          if (reviewed) elements.nextStep.textContent = workshopReviewHint(currentData, stage, reviewed, activeReviews, { items });
+          return true;
         }
         const records = data.reviews || [];
         // 合并当前审阅会滤去需重新确认的行，提前保留其阻断效果。
@@ -827,6 +820,8 @@
           renderReviews(data);
           renderOutputs(data);
         }
+        if (reviewed) elements.nextStep.textContent = workshopReviewHint(currentData, stage, reviewed, activeReviews,
+          { records, notice: data.recheckNotice, modulePath: selectedModulePath, selectedReviewId });
         if (direct && version === previewVersion) await openPendingReview(direct.row, direct.row, direct.button);
         return version === previewVersion;
       } catch (error) {
@@ -880,6 +875,7 @@
       const pendingId = update?.focusReviewId;
       const version = ++requestVersion;
       elements.refresh.disabled = true;
+      elements.nextStep.textContent = '';
       elements.notice.classList.remove('is-error');
       elements.notice.textContent = '正在读取工作流…';
       try {
@@ -894,8 +890,10 @@
           return;
         }
         // 用户已切换阶段或模块时，迟到的交接结果不得带走当前视图。
-        const reviewed = update?.reviewed;
-        if (reviewed && reviewed.previewVersion !== previewVersion) { elements.notice.textContent = ''; return; }
+        const submitted = update?.reviewed;
+        if (submitted && submitted.previewVersion !== previewVersion) { elements.notice.textContent = ''; return; }
+        // 新送审、显式定位或项目切换都不得沿用上一张卡的交接提示。
+        const reviewed = !pendingId && !update?.editorSelection && currentData.current?.projectId === data.current?.projectId && submitted;
         if (inlineReview?.leave?.() === false) return;
         if (!afterReset) closeReset();
         previewVersion += 1;
@@ -913,8 +911,8 @@
           selectedReviewId = focusReviewId = next.id;
         }
         elements.notice.textContent = '';
-        if (reviewed && !pendingId && !update.editorSelection) {
-          const target = workshopNextReview(currentData, selectedStageId, reviewed.id, follow?.stage);
+        if (reviewed) {
+          const target = workshopNextReview(currentData, selectedStageId, reviewed, follow?.stage);
           selectedReviewId = target?.id || '';
           if (target) {
             selectedStageId = target.stageId;
@@ -923,7 +921,7 @@
           }
         }
         const stage = reviewed ? selectedStageId : follow?.stage || selectedStageId;
-        const loaded = stage ? await selectStage(stage, afterReset) : true;
+        const loaded = stage ? await selectStage(stage, afterReset, undefined, undefined, reviewed) : true;
         if (!stage) { clearPreview(); elements.previewStatus.textContent = '选择阶段查看审阅结果'; }
         if (update?.manual && version === requestVersion && !updates.blocked?.()) {
           elements.notice.textContent = loaded ? '已刷新 · ' + new Date().toLocaleTimeString('zh-CN') : '阶段详情未刷新，请核对当前阶段。';

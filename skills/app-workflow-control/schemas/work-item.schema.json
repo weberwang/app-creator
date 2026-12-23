@@ -36,7 +36,7 @@
         "properties": {
           "id": {"$ref": "#/$defs/text"}, "object": {"$ref": "#/$defs/text"}, "source": {"$ref": "#/$defs/text"},
           "before": {"$ref": "#/$defs/text"}, "after": {"$ref": "#/$defs/text"}, "reason": {"$ref": "#/$defs/text"},
-          "kind": {"enum": ["fix", "detail", "private-data", "design", "groups", "feature", "decision", "shared-add", "content"]},
+          "kind": {"enum": ["fix", "detail", "private-data", "design", "groups", "feature", "decision", "new-module", "shared-new", "shared-add", "content"]},
           "entityId": {"$ref": "#/$defs/text"}, "level": {"enum": ["L0", "L1", "L2"]}, "phase": {"enum": ["V1", "V2", "V3"]},
           "consumers": {"$ref": "#/$defs/impactIds"}, "verification": {"$ref": "#/$defs/impactIds", "minItems": 1},
           "status": {"enum": ["pending", "effective", "superseded", "rejected"]}, "revision": {"type": "integer", "minimum": 1},

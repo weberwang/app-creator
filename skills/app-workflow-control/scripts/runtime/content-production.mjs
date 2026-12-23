@@ -43,7 +43,7 @@ export function productionAnalysis(repo, work, phase) {
   if (phase === 'V1') {
     const card = repo && readProductionAnalysis(repo, work);
     if (card) analysis.card = { ...productionAnalysisSummary(card), issues: card.issues };
-    instructions.push('先按 skills/app-workflow-control/references/content-production.md 做 V0 内部分析。在模块方案填写 productionAnalysis 和专项评分，绑定 modulePlanRef 后查看独立的 V0 卡片，补齐缺口再送审 V1。先验通用能力，合并同类内容，分别划分生产、审阅和验证。已有前置 V4 且行为范围未变时可用 content-delta 复用方案图。');
+    instructions.push('按 skills/app-workflow-control/references/content-production.md 做 V0 内部分析。拓展对话可跳过，生产分析仍须完成。在模块方案填写 productionAnalysis 和专项评分，绑定 modulePlanRef 后查看独立的 V0 卡片，补齐缺口再送审 V1。先验通用能力，合并同类内容，分别划分生产、审阅和验证。已有前置 V4 且行为范围未变时可用 content-delta 复用方案图。');
   }
   if (phase === 'V2') instructions.push('先核实已确认母稿能否复用。仅内容对象变化时用 content-design 集中审阅对象图，纯配置用清单；新机制、新布局和关键视觉差异仍按原合同送审。');
   if (phase === 'V4' && analysis.collections?.some(row => row.mode === 'expandable' && !row.confirmed)) {

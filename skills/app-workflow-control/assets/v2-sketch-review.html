@@ -282,6 +282,15 @@
       elements.research.hidden = !['PENDING', 'NOT_REQUIRED'].includes(snapshot.decision);
       elements.research.disabled = busy || handoffSent || researchRequested || hasPendingEdits()
         || Boolean(tabEdits.feedback() || elements.feedback.value.trim());
+      // 单状态没有草图审批，主按钮选择沿用当前参考，不能暗示会再签发决定。
+      const local = snapshot.decision === 'NOT_REQUIRED';
+      const feedback = Boolean(tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments?.());
+      window.workshopReviewGuide?.(elements.status, elements.approve, { busy, complete, sent: handoffSent,
+        feedback: complete ? snapshot.decision === 'REJECTED' : feedback,
+        waiting: researchRequested ? '等待 Codex 补充参考后再核对草图。' : '',
+        blocker: hasPendingEdits() ? '请先在未保存的条目点击「保存」或「取消编辑」。' : '',
+        task: local ? '沿用当前参考时' : '核对各状态的草图、图例和差异',
+        after: local ? '需要更多参考可改选「联网补充参考」' : '交给 Codex 准备正式设计稿' });
       if (complete) elements.feedback.value = snapshot.feedback || '';
     }
 

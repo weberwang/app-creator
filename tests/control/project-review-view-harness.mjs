@@ -18,6 +18,8 @@ export async function panel(uri = 'ui://app-workshop/v4/stage1-concept-review.ht
       classList: { toggle() {}, add() {} },
       setAttribute(name, value) { this[name] = value; },
       removeAttribute(name) { delete this[name]; },
+      /** 提交栏把下一步提示插入到原有审阅状态之前。 */
+      before(node) { this.previousElementSibling = node; },
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
       addEventListener(name, callback) { handlers.set(name, callback); },

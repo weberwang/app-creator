@@ -200,6 +200,12 @@ function status() {
   el.approve.textContent = complete ? '重试通知' : '确认审阅';
   el.approve.disabled = busy || (complete ? handoffSent : (!ready && !feedback));
   el.export.disabled = busy || complete || !frames.some((frame) => frame.selected);
+  // 帧改动会使上次导出失效，退修则不要求先导出。
+  window.workshopReviewGuide?.(el.status, el.approve, { busy, complete, sent: handoffSent,
+    feedback: complete ? snapshot.decision === 'REJECTED' : Boolean(feedback),
+    blocker: ready || feedback ? '' : el.export.disabled ? '先勾选要保留的帧，再点击「导出图集」。'
+      : '核对帧顺序和偏移，点击「导出图集」后再确认。需要返工可直接填写修改意见。',
+    task: '核对当前导出的图集和播放效果', after: '交给 Codex 继续处理动画资产' });
   el.feedback.disabled = busy || complete;
   el.rotation.disabled = busy || complete || !snapshot.animation.rotationSupported;
   el['offset-x'].disabled = busy || complete;

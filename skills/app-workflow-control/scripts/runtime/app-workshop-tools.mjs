@@ -102,7 +102,7 @@ export const appWorkshopTools = [
       type: 'object', required: ['projectPath', 'stageId'], additionalProperties: false,
       properties: {
         stageId: { type: 'string', enum: STAGES },
-        visualStage: { type: 'string', enum: ['V0', ...VISUAL_STAGES], description: '第 5 阶段模块卡片，V0 仅读取生产分析，V1–V4 读取模块进度。须与模块 workItemPath 一起提供。' },
+        visualStage: { type: 'string', enum: ['V0', ...VISUAL_STAGES], description: '第 5 阶段模块卡片，V0 读取生产分析和项目、模块的需求拓展记录，V1–V4 读取模块进度。须与模块 workItemPath 一起提供。' },
         moduleOverview: { type: 'boolean', description: '只读汇总当前项目阶段 5 工作项及其当前审阅。' },
         designHistoryPage: { type: 'integer', minimum: 1, description: '仅阶段 4 使用，按页读取一张已确认的历史设计稿。' },
         projectPath: projectPathInput, workItemPath: workItemPathInput,
@@ -366,7 +366,7 @@ async function readWorkshopView(uri) {
   }
   const projectView = uri === PROJECT_WORKSHOP_UI.resourceUri;
   if (!projectView && uri !== ENTITY_FILE_URI) throw new Error('未知的 App 制作工坊资源');
-  const [shell, dashboard, releaseStyle, releaseScript, imageScript, cardActions, stageOverview, progressActions] = await Promise.all([
+  const [shell, dashboard, releaseStyle, releaseScript, imageScript, cardActions, stageOverview, exploration, progressActions] = await Promise.all([
     readFile(new URL('../../assets/entity-review-panel.html', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/app-workshop.html', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/workshop-platform-release.css', import.meta.url), 'utf8'),
@@ -374,6 +374,7 @@ async function readWorkshopView(uri) {
     readFile(new URL('../../assets/workshop-image-generation.js', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/workshop-card-actions.js', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/workshop-stage-overview.html', import.meta.url), 'utf8'),
+    readFile(new URL('../../assets/workshop-requirement-exploration.html', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/workshop-progress-actions.js', import.meta.url), 'utf8'),
   ]);
   const [trackingStyle, trackingScript] = await Promise.all(['css', 'js'].map((extension) =>
@@ -385,7 +386,7 @@ async function readWorkshopView(uri) {
   const viewer = projectView && existsSync(bundle) ? (await readFile(bundle, 'utf8')).replace(/<\/script/gi, '<\\/script') : '';
   const overview = dashboard.replace('<!-- WORKSHOP_PLATFORM_RELEASE -->', () => `<style>${releaseStyle}\n${trackingStyle}\n${historyStyle}</style><script>${viewer}\n${historyScript}\n${trackingScript}\n${cardActions}\n${releaseScript}</script>`)
     .replace('<!-- WORKSHOP_IMAGE_GENERATION -->', () => `<script>${imageScript}</script>`)
-    .replace('<!-- WORKSHOP_STAGE_OVERVIEW -->', () => stageOverview + '<script>' + progressActions + '</script>');
+    .replace('<!-- WORKSHOP_STAGE_OVERVIEW -->', () => stageOverview + exploration + '<script>' + progressActions + '</script>');
   const text = shell.replace('<!-- APP_WORKSHOP_VIEW -->', () => overview)
     .replace('/* ENTITY_FILE_VIEW */ false', String(uri === ENTITY_FILE_URI))
     .replace('/* PROJECT_WORKSHOP_VIEW */ false', String(projectView));

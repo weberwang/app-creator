@@ -9,6 +9,7 @@ import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runti
 import { assertEngineeringReviews } from '../../skills/app-workflow-control/scripts/runtime/engineering-review-gate.mjs';
 import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { foundationNext } from '../../skills/app-workflow-control/scripts/runtime/foundation-handoff.mjs';
+import { exploreRequirements } from '../../skills/app-workflow-control/scripts/runtime/requirement-exploration.mjs';
 import { initializeWork, inspect, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
@@ -124,6 +125,9 @@ test('没有工程卡时基础工程完成直接交给阶段 5，重读不重复
   assert.match(inspect({ repo, workItem }).next.join(''), /transition --to COMPLETE/);
   const done = await transitionWork({ repo, workItem, to: 'COMPLETE', args: {} });
   assert.match(done.next.join(''), /自动进入阶段 5.*init.*PAGE.*V1/);
+  assert.equal(done.metadata.requirementExploration.project.state, 'suggest');
+  assert.equal(done.metadata.requirementExploration.module, undefined);
+  assert.match(done.next.join(''), /V0 需求拓展.*项目全局.*开发顺序/);
   assert.match(done.next.join(''), /V1–V3 使用 Codex 持续模式/);
   assert.deepEqual(inspect({ repo, workItem, check: true }).next, done.next);
   const dashboard = readAppWorkshop(repo);
@@ -132,7 +136,14 @@ test('没有工程卡时基础工程完成直接交给阶段 5，重读不重复
   assert.equal(dashboard.workItems.length, 1);
   await initializeWork({ repo, args: { id: 'other', stack: 'flutter', type: 'PAGE', 'project-id': 'other', objective: '其他项目' } });
   assert.equal(readAppWorkshop(repo, { workItemPath: workItem }).stages[4].status, 'pending');
-  await initializeWork({ repo, args: { id: 'home', stack: 'flutter', type: 'PAGE', objective: '首页' } });
+  // 以基础工程作锚点跳过全局讨论。首个真实页面应沿用决定并只推荐模块专项探索。
+  const spec = await putJson(repo, 'skip-project.json', { action: 'skip', reason: '本轮直接按原路线',
+    basisSha256: done.metadata.requirementExploration.project.basisSha256 });
+  await exploreRequirements({ repo, workItem, loadWork, scope: 'project', spec });
+  const home = await initializeWork({ repo, args: { id: 'home', stack: 'flutter', type: 'PAGE', objective: '首页' } });
+  assert.equal(home.metadata.requirementExploration.project.state, 'skipped');
+  assert.equal(home.metadata.requirementExploration.module.state, 'suggest');
+  assert.match(home.next.join(''), /主动分析当前模块/);
   const pinned = readAppWorkshop(repo, { workItemPath: workItem });
   assert.equal(pinned.current.path, workItem);
   assert.equal(pinned.stages[3].status, 'completed');

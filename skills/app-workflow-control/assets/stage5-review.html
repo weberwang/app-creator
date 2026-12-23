@@ -358,8 +358,7 @@
     /** 对审阅者展示具体的当前状态和操作是否可用。 */
     function renderStatus() {
       const complete = snapshot.decision !== 'PENDING';
-      const artPhase = snapshot.kind === 'global-style-sketches' ? 'sketches'
-        : snapshot.kind === 'global-character-design' ? 'characters' : null;
+      const artPhase = snapshot.kind === 'global-style-sketches' ? 'sketches' : snapshot.kind === 'global-character-design' ? 'characters' : null;
       renderStage4ArtProgress(document.getElementById('stage4-art-progress'), artPhase, snapshot.decision, snapshot.hasCharacters, snapshot.appArt);
       const selectedItem = snapshot.items.find(({ id }) => id === selectedItemId);
       const needsRevision = Boolean(tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments());
@@ -404,8 +403,9 @@
       elements.selectionSummary.textContent = selectedItem ? `已选 ${selectedItem.title}` : '';
       if (complete) elements.feedback.value = snapshot.feedback || '';
       deliveryReview?.render(snapshot, busy, needsRevision);
+      window.workshopReviewGuide?.stage5?.(elements, snapshot, { busy, sent: handoffSent, feedback: needsRevision, mustSelect, missingChoices,
+        pending: tabEdits.pending(), designReview, ready: visualsReady(), groupBlocked: deliveryReview?.blocked() });
     }
-
     /** 同一创意在两个场景中有不同表现，只展示当前标签的动作，备选不占用稿件预览空间。 */
     function renderLoadingIdeas(item) {
       const root = elements.loadingIdeas;

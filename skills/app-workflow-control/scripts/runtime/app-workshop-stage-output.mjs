@@ -1,5 +1,6 @@
 import { stageRecheckNotice } from './workshop-recheck.mjs';
 import { readProductionAnalysis } from './production-analysis.mjs';
+import { requirementExploration } from './requirement-exploration.mjs';
 import { realpathSync } from 'node:fs';
 import { extname } from 'node:path';
 import { TextDecoder } from 'node:util';
@@ -120,7 +121,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     ...(designHistoryPage !== undefined && { designHistory: { page: 1, total: 0 } }) };
   if (visualStage && (current.stageId !== 'scene-production' || !current.visualStage)) throw new WorkflowError('当前工作项没有模块阶段');
   const identity = stageId === 'scene-production' ? { workItemPath: current.path, ...(visualStage && { visualStage }) } : {};
-  // V0 没有自己的审阅、重置或图片生产流程，不借用当前阶段的操作与产出。
+  // V0 对话与生产分析各自读取，不借用当前阶段的审批、重置或图片生产动作。
   if (visualStage === 'V0') {
     const work = readJson(root, current.path, '工作项');
     if (fileIdentityKey(root, current.path) !== fileIdentityKey(root, workItemPath)
@@ -131,7 +132,8 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     if (productionAnalysis?.editable && productionAnalysis.quality
       && listWorkshopCardReviews(root, current.path, work, stageId, 'V1')
         .some(row => row.kind === 'module-plan' && row.decision === 'APPROVED')) productionAnalysis.editable = false;
-    return { stageId, ...identity, productionAnalysis,
+    const exploration = requirementExploration(root, work, current.path);
+    return { stageId, ...identity, productionAnalysis, ...(exploration && { requirementExploration: exploration }),
       outputs: [], records: [], summaries: [], reviews: [], unavailableCount: 0 };
   }
   const showModuleArtifacts = Boolean(visualStage || (stageId === 'scene-production' && current.stageId === stageId && !current.visualStage));

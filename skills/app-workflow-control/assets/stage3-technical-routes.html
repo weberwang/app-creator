@@ -318,6 +318,7 @@
         if (current === session) {
           progress.textContent = '无法恢复本轮路线，请重新打开卡片。';
           showNotice(error.message, true);
+          onChange();
         }
       }
     }
@@ -341,8 +342,13 @@
         progress.textContent = '';
         if (!session.ready) void restore(session, receiptAttempt);
       },
-      /** 自定义尚未填写完整时，即使存在正文反馈也不能提交半份选择。 */
-      incomplete() { return session && (!session.ready || !session.rows.every(complete)); },
+      /** 恢复中和自定义留空都会阻止整卡提交，即使正文已有反馈也须补全路线。 */
+      blocker() {
+        if (!session) return '';
+        if (!session.ready) return progress.textContent || '正在读取技术路线，请稍候。';
+        const missing = session.rows.find(row => !complete(row));
+        return missing ? `请在「技术路线」中填写「${missing.goal.title}」的自定义方案，或改选已有方案。` : '';
+      },
       /** 最终决定必须与最后收到的草稿和本地实际单选状态同时一致。 */
       matches(value) {
         return session && sameChoices(selections(), value.selectionDetails)

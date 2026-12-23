@@ -17,10 +17,11 @@ function startModule(work) {
       ? '服务端按首条业务路径建立非视觉 MODULE。'
       : '按首条核心业务路径选择 PAGE、DISPLAY_LAYER 或非视觉 MODULE。';
   return '在已授权的项目范围内，本轮自动进入阶段 5（scene-production），无需再问是否继续。'
+    + '先读取 explore-requirements --scope project 的 V0 记录。首次交接按 skills/app-workflow-control/references/requirement-exploration.md 主动分析并推荐模块与开发顺序，已讨论的直接沿用。仅将明确采纳项带入对应模块，不因可选建议等待或回退。'
     + scope
     + '先核对同项目、同技术栈、同一方案下的工作项，已有对应模块就从实际进度续作，已完成的范围不重复创建。'
     + '缺少对应工作项时用 init 沿用 --project-id 和 --stack，按真实模块确定 --id、--objective 和 --type。'
-    + target + '正式模块从 V1 开始，V1–V3 使用 Codex 持续模式。按当前阶段的 next 开展工作，推进至首个适用审阅或实际阻断。用户明确限定只做基础工程时到此结束。';
+    + target + '新模块在 V1 前做 V0 专项探索，允许跳过对话。正式模块从 V1 开始，V1–V3 使用 Codex 持续模式。按当前阶段的 next 开展工作，推进至首个适用审阅或实际阻断。用户明确限定只做基础工程时到此结束。';
 }
 
 /** 只在成功的控制器响应中交接，PASSED 仍需通过关闭时的证据复核。 */

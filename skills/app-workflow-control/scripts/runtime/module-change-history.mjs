@@ -92,6 +92,12 @@ export function validateModuleChanges(repo, work) {
     if (ref) {
       const archive = readJson(repo, productionIdentity(repo, ref, '模块增量归档'));
       const before = archive.work;
+      // 新机制只允许在自己的初始轮次登记，后续单独演进，无需依赖发起方仍停留在原轮次。
+      const target = archive.preview?.route?.newModule;
+      if (target && (target.id !== work.workItemId || before?.objective !== target.objective || revision !== 1
+        || !archive.origin?.workItemPath || archive.origin.workItemId === work.workItemId || work.workItemType !== 'MODULE')) {
+        throw new WorkflowError('独立机制归档与新模块身份不符');
+      }
       if (before?.workItemId !== work.workItemId || before.projectId !== work.projectId || before.stack !== work.stack
         || before.revision + 1 !== revision || !isDeepStrictEqual(before.moduleChanges ?? [], rows)
         || archive.preview?.basisSha256 !== archive.impact?.assessment?.basisSha256

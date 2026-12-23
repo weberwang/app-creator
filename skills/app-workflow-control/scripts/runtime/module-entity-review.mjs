@@ -104,9 +104,9 @@ export function assertModuleEntityReview(plan, review = plan.entityReview) {
   }
 }
 
-/** 最终确认只绑定本批数据实体，模块中独立的显示设计调整不应使其失效。 */
+/** 最终确认绑定本批定义及消费的模块实体版本，独立的显示设计调整不应使其失效。 */
 export function entityReviewScopeSha256({ workItemId, objectId, dataLayer }) {
-  const scope = { workItemId, objectId, records: dataLayer?.records ?? [] };
+  const scope = { workItemId, objectId, records: dataLayer?.records ?? [], moduleData: dataLayer?.moduleData };
   return createHash('sha256').update(JSON.stringify(canonical(scope))).digest('hex');
 }
 

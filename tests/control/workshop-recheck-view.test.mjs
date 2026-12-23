@@ -40,35 +40,123 @@ function element(tag) {
 }
 
 /** 只模拟工具边界和子卡挂载，阶段、标签、返回确认与子卡挂载都由实际脚本处理。 */
-async function mount({ reviews = [], recheckNotice, previous = [], entry, respond } = {}) {
+async function mount({ reviews = [], recheckNotice, previous = [], entry, respond, initial, read } = {}) {
   const nodes = new Map(), calls = [], history = [], opened = [], draftIds = [];
+  let reviewed;
   /** 每个控件在多次重绘中使用同一个节点。 */
   const get = (id) => nodes.get(id) ?? nodes.set(id, element(id)).get(id);
   const window = {
-    mountWorkshopHistory: () => ({ open: (...args) => history.push(args) }),
-    mountWorkshopInlineReview: () => ({
-      /** 跨刷新只核对草稿身份，不以旧会话 ID 恢复字段。 */
-      open(data, id) { opened.push(data); draftIds.push(id); },
-    }) };
+    mountWorkshopHistory: () => ({ open: (...args) => history.push(args), dispose() {} }),
+    /** 通过真实子卡回调触发交接，保留开卡记录以检查是否重复提交。 */
+    mountWorkshopInlineReview({ onReviewed }) {
+      reviewed = onReviewed;
+      return {
+        /** 跨刷新只核对草稿身份，不以旧会话 ID 恢复字段。 */
+        open(data, id) { opened.push(data); draftIds.push(id); },
+      };
+    } };
   const context = createContext({ window, document: { getElementById: get, createElement: element } });
   runInContext(await readFile(new URL('workshop-progress-actions.js', assets), 'utf8'), context);
   for (const file of ['workshop-stage-overview.html', 'app-workshop.html']) {
     const source = await readFile(new URL(file, assets), 'utf8');
     for (const [, script] of source.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   }
-  const snapshot = { editorSession: 'editor', current: { stageId }, focusReviewId: entry?.id,
+  const snapshot = initial || { editorSession: 'editor', current: { stageId }, focusReviewId: entry?.id,
     reviewEntries: entry ? [entry] : [], stages: [{ id: upstream, label: '立项' }, { id: stageId, label: '范围', status: 'stale' }] };
   /** 分阶段返回材料，所有写入或开卡意图都留下可断言的调用记录。 */
   async function callTool(name, args) {
     calls.push({ name, ...args });
+    if (read && name !== 'open_workshop_inline_review') return read(name, args);
     if (name !== 'read_app_workshop_stage') return respond?.();
     return args.stageId === stageId ? { stageId, reviews, recheckNotice } : { stageId: upstream, reviews: previous };
   }
   context.mountProjectWorkshop({ callTool, projectPath: 'D:/项目', snapshot });
   await settle();
-  return { calls, opened, draftIds, history, card: get('workshop-preview-content'),
+  return { calls, opened, draftIds, history, get, reviewed, hint: get('workshop-next-step'), card: get('workshop-preview-content'),
     summary: get('workshop-stage-summary'), status: get('workshop-preview-status') };
 }
+
+/** 模拟一次真实交接后的两次读取，允许阶段详情比全局快照更新。 */
+async function afterReview({ entries = [], details = {}, projectId = 'p', current, workItems, stage = stageId } = {}) {
+  const stages = [{ id: upstream, label: '立项' }, { id: stage, label: '范围', status: 'current' }];
+  const entry = { id: 'sent', stageId: stage, title: '已送审', decision: 'PENDING', openable: true,
+    workItemPath: current?.path || '@project' };
+  const initial = { editorSession: 'editor', stages, current: current || { stageId: stage, projectId: 'p' }, workItems,
+    focusReviewId: entry.id, reviewEntries: [entry] };
+  let refreshed = false;
+  const panel = await mount({ initial, respond: () => ({ html: '审阅卡' }),
+    /** 首屏按焦点开卡，提交后从新快照和正式记录恢复。 */
+    read(name, args) {
+      if (name === 'read_app_workshop') {
+        refreshed = true;
+        return { stages, current: { ...initial.current, projectId }, workItems, reviewEntries: entries };
+      }
+      if (refreshed && details instanceof Error) throw details;
+      return { ...args, reviews: [], moduleOverview: [], ...(refreshed && details) };
+    } });
+  assert.deepEqual(panel.draftIds, [entry.id]);
+  assert.equal(panel.hint.textContent, '');
+  panel.reviewed(entry.id);
+  await settle();
+  assert.deepEqual(panel.calls.map((call) => call.name), ['read_app_workshop_stage', 'open_workshop_inline_review',
+    'read_app_workshop', 'read_app_workshop_stage']);
+  return panel;
+}
+
+test('交接后只提示回读可打开的下一项，用户点击才开卡，切换阶段清除提示', async () => {
+  const next = { ...record, stageId, id: 'next', title: '核对范围', decision: 'PENDING', openable: true };
+  const panel = await afterReview({ entries: [{ ...next, id: 'old', title: '旧稿', status: 'SUPERSEDED' }, next] });
+  assert.match(panel.hint.textContent, /下一步.*核对范围.*打开审阅卡/);
+  assert.doesNotMatch(panel.hint.textContent, /旧稿|已通过/);
+  panel.card.button('打开审阅卡').click();
+  await settle();
+  assert.deepEqual(panel.draftIds, ['sent', 'next']);
+  panel.get('workshop-stages').children[0].children[0].click();
+  await settle();
+  assert.equal(panel.hint.textContent, '');
+});
+
+test('提交后按本次开卡的模块定位同阶段待办，不指向其他工作项', async () => {
+  const stage = 'scene-production';
+  const current = { stageId: stage, projectId: 'p', path: 'home.json', title: '首页', visualStage: 'V2' };
+  const other = { ...current, path: 'login.json', title: '登录页' };
+  const next = { stageId: stage, visualStage: 'V2', workItemPath: current.path, id: 'home', title: '设计图', decision: 'PENDING', openable: true };
+  const panel = await afterReview({ stage, current, workItems: [other, current],
+    entries: [{ ...next, id: 'login', workItemPath: other.path }, next] });
+  assert.equal(panel.calls.at(-1).workItemPath, current.path);
+  assert.match(panel.hint.textContent, /首页.*V2.*设计图.*打开审阅卡/);
+  panel.get('workshop-module-tabs').children[0].click();
+  await settle();
+  assert.equal(panel.hint.textContent, '');
+});
+
+test('提交后优先处理前置审阅和受阻原因，等待同步、返修及无待办时不许诺已推进', async () => {
+  const next = { ...record, id: 'next', title: '同级待审', decision: 'PENDING', openable: true };
+  const prior = await afterReview({ details: { reviews: [next], recheckNotice: { upstreamStageId: upstream, message: '先确认立项。' } } });
+  assert.match(prior.hint.textContent, /立项.*前置审阅/);
+  assert.ok(prior.summary.button('前往上游阶段'));
+  const blocked = { stageId, projectId: 'p', title: '范围', path: 'scope.json', state: 'BLOCKED', blocking: ['材料缺失'] };
+  const panel = await afterReview({ current: blocked, workItems: [blocked] });
+  assert.match(panel.hint.textContent, /范围.*阻断/);
+  assert.match(panel.summary.textContent, /材料缺失/);
+  for (const [decision, expected] of [['ROUTES_SELECTED', /等待 Codex 同步/], ['REJECTED', /等待 Codex.*重新送审/],
+    ['APPROVED', /暂无待审项.*原 Codex 对话/], ['PENDING', /尚未送审/]]) {
+    const result = await afterReview({ details: { reviews: [{ ...record, decision, openable: false }] } });
+    assert.match(result.hint.textContent, expected);
+    assert.doesNotMatch(result.hint.textContent, /已通过|已进入|打开审阅卡/);
+  }
+});
+
+test('交接后换项目或回读失败不显示下一步，失效版本不再提示打开', async () => {
+  const next = { ...record, id: 'old', stageId, decision: 'PENDING', reviewVersion: 'old', openable: true };
+  const expired = await afterReview({ entries: [next] });
+  assert.doesNotMatch(expired.hint.textContent, /打开审阅卡|需求范围/);
+  const changed = await afterReview({ projectId: 'another' });
+  assert.equal(changed.hint.textContent, '');
+  const failed = await afterReview({ details: new Error('阶段读取失败') });
+  assert.equal(failed.hint.textContent, '');
+  assert.equal(failed.status.textContent, '阶段读取失败');
+});
 
 test('重新审阅保留历史入口，不自动打开旧会话，点击才以原记录和当前校验值打开卡内审阅', async () => {
   const entry = { ...record, stageId, id: 'old-session', decision: 'PENDING', openable: true };

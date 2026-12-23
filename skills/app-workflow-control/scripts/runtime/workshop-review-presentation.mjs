@@ -7,6 +7,7 @@ export function workshopReviewPresentation({ dashboard = false } = {}) {
   const style = ['workshop-card-client.css', 'workshop-review-surface.css', 'workshop-review-visual.css', 'workshop-quality.css']
     .map(asset).join('\n');
   const script = [asset('workshop-review-visual.js'), asset('workshop-quality.js'),
+    asset('workshop-review-guide.js'),
     dashboard ? asset('workshop-review-shell.js') : asset('workshop-quality-actions.js')]
     .join('\n;\n').replace(/<\/script/gi, '<\\/script');
   return { style, script };

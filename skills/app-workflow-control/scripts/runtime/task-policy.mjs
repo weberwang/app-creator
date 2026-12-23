@@ -25,6 +25,7 @@ export function moduleFontInstruction(work) {
 
 /** 先按决定归属划分变更，防止把模块新增细节回填到已签署的上游材料。 */
 export const moduleChangeBoundary = '模块内新增或修改留在阶段 5，沿用阶段 1–4 的有效决定，不回写冻结原稿。'
+  + '独立道具、任务等机制优先用 new-module 新建业务模块，新增共享实体用 shared-new 随 V1 确认。'
   + '用 assess-change 的 changes 合并评估，L0 修复和 L1 细化保留方案，L2 集中确认模块差异，只有 L3 上游冲突才复核相关决定。';
 
 /** 控制器与工坊续作沿用同一提醒，恢复时以当前阶段为准，不重复索取已生效的确认。 */

@@ -28,6 +28,7 @@
     let revision = snapshot.refreshRevision;
     if (!Number.isSafeInteger(revision)) return;
     const status = document.getElementById('workshop-connection');
+    const restartButton = document.getElementById('workshop-restart');
     const button = document.getElementById('workshop-reconnect');
     const command = document.getElementById('workshop-restart-command');
     const copy = document.getElementById('workshop-copy-restart');
@@ -35,47 +36,66 @@
     const terminal = restart.startsWith('& ') ? 'PowerShell' : '终端';
     let stopped = false, offline = false, manual = false;
     let reading, announced = 0;
-    let interrupted;
+    let interrupted, restartArgs, attempt = 0;
 
-    /** 命令在载入卡片时就已准备好，断线后展示和复制均不访问宿主。 */
+    /** 两层调用入口都核对本次点击创建的空对象，外部请求即便同名同参也无法借用。 */
+    function allowsTool(name, args) {
+      if (stopped) return false;
+      if (name === 'restart_workshop_service') return offline && Boolean(restartArgs) && args === restartArgs;
+      return !offline || name === 'read_workshop_refresh';
+    }
+
+    /** 首次断线只提示卡内恢复，失败后再展示载入卡片时预备的本机命令。 */
     function disconnect(error, failedProbe = false) {
-      if (stopped || (!failedProbe && (offline || !connectionLost(error)))) return;
+      if (stopped || !root.isConnected || (!failedProbe && (offline || !connectionLost(error)))) return;
       offline = true;
       window.workshopCardActions?.setDisconnected?.(true);
-      command.hidden = copy.hidden = !restart;
+      // 守护入口仍在等待原操作完成，强关插件或运行重启命令都可能中断写入。
+      if (failedProbe && /工坊仍有操作未完成/u.test(error?.message)) {
+        restartButton.hidden = command.hidden = copy.hidden = true;
+        status.hidden = button.hidden = false;
+        status.textContent = '工坊仍有操作未完成，当前输入已保留。请稍后点击「检查连接」并核对操作结果。';
+        return;
+      }
+      command.hidden = copy.hidden = !failedProbe || !restart;
       status.textContent = failedProbe
-        ? '工坊仍未连接。请在 Codex 的「插件」中确认「App 制作工坊」已重新启用，再点「检查连接」。'
-        : '工坊连接已中断，当前页面和未提交的内容已保留。'
-          + (restart ? `请在本机 ${terminal} 运行下方命令，关闭再启用工坊插件，然后点击「检查连接」。`
-            : '请在 Codex 的「插件」中关闭再启用「App 制作工坊」，然后点击「检查连接」。');
-      status.hidden = button.hidden = false;
+        ? '工坊仍未连接，当前输入已保留。请在 Codex 的「插件」设置中关闭再启用「App 制作工坊」，然后点击「检查连接」。'
+          + (restart ? `也可以在本机 ${terminal} 运行下方命令后再检查。` : '')
+        : '工坊连接已中断，当前页面和未提交的内容已保留。点击「重启工坊」后将自动检查连接。';
+      status.hidden = button.hidden = restartButton.hidden = false;
     }
 
     /** 复制受限时保留可手选的完整命令，复制成功也不代表插件已经恢复。 */
     async function copyCommand() {
-      if (stopped || !offline || !restart || copy.disabled) return;
+      if (stopped || !offline || !restart || copy.hidden || copy.disabled || button.disabled) return;
+      const requested = attempt;
       copy.disabled = true;
+      let message;
       try {
         await copyWorkshopText(restart);
-        if (offline && !stopped && !reading) status.textContent = `命令已复制。请在本机 ${terminal} 运行，再点击「检查连接」。`;
+        message = `命令已复制。请在本机 ${terminal} 运行，再点击「检查连接」。`;
       } catch {
-        if (offline && !stopped && !reading) status.textContent = `请手动复制下方命令，在本机 ${terminal} 运行后点击「检查连接」。`;
+        message = `请手动复制下方命令，在本机 ${terminal} 运行后点击「检查连接」。`;
       } finally { copy.disabled = false; }
+      // 剪贴板授权可能跨过整轮重试，不覆盖新一轮的失败提示。
+      if (requested === attempt && offline && !stopped && root.isConnected) status.textContent = message;
     }
 
     /** 检查通过或原卡退役后，不再保留可点击的重启入口。 */
     function hideRecovery() {
-      button.hidden = status.hidden = copy.hidden = command.hidden = true;
+      restartButton.hidden = button.hidden = status.hidden = copy.hidden = command.hidden = true;
     }
 
     /** 旧卡退役或卸载后，迟到的结果不能刷新新窗口。 */
     function stop() {
+      if (stopped) return;
       stopped = true;
       queue.take();
       document.removeEventListener('visibilitychange', activate);
       window.removeEventListener('focus', activate);
       window.removeEventListener('pagehide', stop);
-      button.removeEventListener('click', recover);
+      restartButton.removeEventListener('click', restartService);
+      button.removeEventListener('click', checkConnection);
       copy.removeEventListener('click', copyCommand);
       hideRecovery();
     }
@@ -97,11 +117,9 @@
         }
         if (!Number.isSafeInteger(update.revision) || update.revision < revision) throw new Error('工坊版本无法核对，请刷新。');
         if (offline && !probe) return;
-        if (probe) {
-          offline = false;
-          window.workshopCardActions?.setDisconnected?.(false);
-        }
-        hideRecovery();
+        // 版本核验通过后才能按原路径换证，待换证或刷新完成再收起恢复提示。
+        if (probe) offline = false;
+        else hideRecovery();
         const changed = update.revision > revision;
         // 宿主重启会重建序号，单纯的恢复标记不能挤掉尚未成功打开的送审位置。
         const next = changed && !(update.reconnected && interrupted && !update.focusReviewId) ? update : interrupted;
@@ -133,7 +151,7 @@
 
     /** 同时到达的焦点、可见性和点击共用一次读取。只为读取期间新到的、更高版本的送审补读一次。 */
     function request(force = false, probe = false) {
-      if (stopped || document.hidden || (offline && !probe)) return;
+      if (stopped || (!probe && (document.hidden || offline))) return;
       if (!root.isConnected) return stop();
       manual ||= force;
       if (reading) return reading;
@@ -160,21 +178,51 @@
     /** 断线期间切到终端或返回卡片都不自动访问断开的通道。 */
     function activate() { void request(); }
 
-    /** 只在用户明确检查时发起一次只读探测，不重放断线前的操作。 */
-    async function recover() {
-      if (stopped || !offline || reading || button.disabled || !root.isConnected) return;
-      button.disabled = true;
-      try { await request(false, true); }
-      finally { button.disabled = false; }
+    /** 两个按钮共用同一把锁。守护进程就绪只代表可以探测，不能据此恢复业务操作。 */
+    async function recover(restartFirst) {
+      if (stopped || !offline || reading || button.disabled || !root.isConnected || document.hidden
+        || (restartFirst && restartButton.hidden)) return;
+      attempt += 1;
+      restartButton.disabled = button.disabled = true;
+      command.hidden = copy.hidden = true;
+      try {
+        if (restartFirst) {
+          status.textContent = '正在重启工坊，当前输入已保留…';
+          restartArgs = Object.freeze({});
+          const result = await callTool('restart_workshop_service', restartArgs);
+          restartArgs = undefined;
+          if (stopped || !root.isConnected) return stop();
+          if (result?.ready !== true || typeof result.restarted !== 'boolean') throw new Error('工坊服务未就绪。');
+        }
+        status.textContent = '正在检查工坊连接和当前审阅…';
+        await request(false, true);
+        if (stopped || !root.isConnected) return stop();
+        if (!offline) {
+          window.workshopCardActions?.setDisconnected?.(false);
+          hideRecovery();
+        }
+      } catch (error) {
+        disconnect(error, true);
+      } finally {
+        restartArgs = undefined;
+        restartButton.disabled = button.disabled = false;
+      }
     }
+
+    /** 只有父卡的重启按钮能授权启动服务。 */
+    function restartService() { return recover(true); }
+
+    /** 手动检查只读取版本，不额外请求重启。 */
+    function checkConnection() { return recover(false); }
 
     document.addEventListener('visibilitychange', activate);
     window.addEventListener('focus', activate);
     window.addEventListener('pagehide', stop, { once: true });
-    button.addEventListener('click', recover);
+    restartButton.addEventListener('click', restartService);
+    button.addEventListener('click', checkConnection);
     copy.addEventListener('click', copyCommand);
     activate();
-    return { request, notice, disconnect, blocked: () => stopped || offline };
+    return { request, notice, disconnect, allowsTool, blocked: () => stopped || offline };
   };
 
   /** 在当前工坊中承载一张已绑定的审阅卡，保留宿主与工具通信边界。 */
@@ -487,11 +535,11 @@
         return;
       }
       if (id === undefined || !method) return;
-      // 父卡专用交接不能由子卡发起，也不能把被拒绝的请求误记为已写入而锁死草稿。
-      if (method === 'tools/call' && ['prepare_workshop_draft_reset', 'begin_workshop_continuation_delivery',
+      // 父卡专用操作不能由子卡发起，也不能把被拒绝的请求误记为已写入而锁死草稿。
+      if (method === 'tools/call' && ['restart_workshop_service', 'prepare_workshop_draft_reset', 'begin_workshop_continuation_delivery',
         'finish_workshop_continuation_delivery', 'reconcile_workshop_continuation_delivery'].includes(params?.name)) {
         current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id,
-          error: { code: -32603, message: '卡内续作由工坊统一发送' } }, '*');
+          error: { code: -32603, message: params.name === 'restart_workshop_service' ? '请从工坊总览重启服务。' : '卡内续作由工坊统一发送' } }, '*');
         return;
       }
       const submitting = method === 'tools/call' && typeof params?.name === 'string' && (params.name.startsWith('submit_')

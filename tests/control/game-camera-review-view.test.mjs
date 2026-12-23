@@ -96,13 +96,17 @@ test('切换视角保留各自草稿，只提交所选的全量参数，拒绝�
   const [side, follow] = findAll(root, 'input');
   const [first, second] = findAll(root, 'details');
   const field = findAll(second, 'textarea')[0];
+  const guide = ui.getNode('status').previousElementSibling;
+  assert.match(guide.textContent, /至少选择一个视角/u);
   toggle(follow);
+  assert.match(guide.textContent, /主视角.*确认游戏视角/u);
   assert.equal(second.hidden, false);
   assert.equal(first.hidden, true);
   assert.equal(field.disabled, false);
   field.value = '   ';
   field.dispatch('input');
   assert.equal(ui.getNode('approve').disabled, true);
+  assert.match(guide.textContent, /展开.*高级参数/u);
   toggle(side);
   assert.equal(ui.getNode('approve').disabled, true);
   toggle(follow);

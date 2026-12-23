@@ -57,6 +57,16 @@ main.workshop-review-surface, main:has(> .workshop-review-surface) {
   border-color: var(--review-accent);
 }
 .workshop-review-surface button:disabled, .workshop-review-bar button:disabled { cursor: default; opacity: .55; }
+/* 与提交按钮同栏，宽度不足时自然换行，错误原因和恢复操作保留在下方。 */
+.workshop-review-surface .workshop-review-guide {
+  color: CanvasText;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.workshop-review-surface #final-section > .workshop-review-guide { flex: 1 0 100%; order: -2; margin: 0; }
 .workshop-review-surface :is(.workshop-review-submit, #final-section) {
   display: flex;
   align-items: center;

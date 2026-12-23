@@ -1,4 +1,5 @@
 import { currentModuleStage } from './module-production.mjs';
+import { sharedDefinitionHashes } from './module-shared-data.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { readModulePlan, samePlanRef } from './module-plan.mjs';
@@ -71,6 +72,8 @@ export async function freezeModuleRuntime(repo, work, files, fileDigest) {
   await atomicWriteJson(repo, path, {
     schemaVersion: '1.0', workItemId: work.workItemId,
     planRef: work.modulePlanDecisionRef, designRef: work.productionGroupsRef,
+    // 以真实验收绑定首版实体摘要，避免后续普通功能调整悄然改变已经发布的共享契约。
+    sharedDefinitions: sharedDefinitionHashes(repo, work),
     evidenceRoot: work.evidenceRoot, files, evidence: [...new Set(evidence)].map((item) => fileDigest(repo, item)),
   });
   work.moduleRunRef = fileDigest(repo, path);

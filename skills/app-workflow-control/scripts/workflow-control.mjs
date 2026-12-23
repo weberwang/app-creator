@@ -16,6 +16,8 @@ import { advanceGameStage, gameArchitectureTemplate } from './runtime/game-proje
 import { checkStage4StyleDraft } from './runtime/stage4-style-review-tools.mjs';
 import { visualTarget } from './runtime/target-command.mjs';
 import { currentRequirements } from './runtime/current-requirements.mjs';
+import { exploreRequirements } from './runtime/requirement-exploration.mjs';
+import { exportCurrentRequirements } from './runtime/current-requirements-export.mjs';
 import { verifyFoundation } from './runtime/artifacts.mjs';
 
 /** CLI 每个命令允许的参数，用于尽早拒绝拼错和越权操作。 */
@@ -25,7 +27,8 @@ const OPTIONS = Object.freeze({
   status: ['repo', 'work-item', 'progress'], check: ['repo', 'work-item'], run: ['repo', 'work-item'],
   'recover-lock': ['repo', 'work-item', 'lock-id'],
   'assess-change': ['repo', 'work-item', 'spec'],
-  'current-requirements': ['repo', 'work-item'],
+  'explore-requirements': ['repo', 'work-item', 'scope', 'spec'],
+  'current-requirements': ['repo', 'work-item', 'write'],
   'revise-module': ['repo', 'work-item', 'spec'],
   'visual-target': ['repo', 'work-item', 'step', 'spec', 'groups', 'dry-run'],
   transition: ['decision', 'repo', 'work-item', 'to', 'reason', 'affected-scope', 'return-resolution'],
@@ -124,7 +127,15 @@ export async function main(argv = process.argv.slice(2)) {
     requireText(args.to, '--to');
     return output(await transitionWork({ repo, workItem: args['work-item'], to: args.to, args }));
   }
-  if (command === 'current-requirements') return output(currentRequirements(repo, args['work-item'], loadWork, verifyFoundation));
+  if (command === 'explore-requirements') {
+    if (args.spec !== undefined) requireText(args.spec, '--spec');
+    return output(await exploreRequirements({ repo, workItem: args['work-item'], scope: args.scope, spec: args.spec, loadWork }));
+  }
+  if (command === 'current-requirements') {
+    if (args.write !== undefined && args.write !== true) throw new WorkflowError('--write 不接受参数值');
+    const result = currentRequirements(repo, args['work-item'], loadWork, verifyFoundation);
+    return output(args.write ? exportCurrentRequirements(repo, result) : result);
+  }
   if (command === 'assess-change') {
     requireText(args.spec, '--spec');
     return output(assessChange({ repo, workItem: args['work-item'], spec: args.spec }));

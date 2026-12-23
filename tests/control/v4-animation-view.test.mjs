@@ -16,6 +16,7 @@ async function panel() {
     const attributes = new Map();
     return {
       children: [], style: {}, hidden: false, value: '', disabled: false, checked: false,
+      before(node) { this.previousElementSibling = node; },
       classList: { toggle() {} },
       setAttribute(name, value) { attributes.set(name, value); },
       getAttribute(name) { return attributes.get(name); },
@@ -48,6 +49,7 @@ async function panel() {
   });
   // 让卡片运行共享图解代码，核对送审内容与当前选中项的实际绑定。
   runInContext(await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-visual.js', import.meta.url), 'utf8'), context);
+  runInContext(await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-guide.js', import.meta.url), 'utf8'), context);
   const html = await readFile(new URL('../../skills/app-workflow-control/assets/v4-frame-animation.html', import.meta.url), 'utf8');
   const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
   for (const [, script] of markdown.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
@@ -102,6 +104,7 @@ test('帧可选取、键盘调整顺序并按实际参数导出和确认', async
   assert.match(ui.node('meta').textContent, /200 × 100/);
   ui.node('offset-x').value = '15';
   ui.node('offset-x').dispatch('change');
+  assert.match(ui.node('status').previousElementSibling.textContent, /点击「导出图集」/u);
   const rows = () => ui.node('frames').children;
   rows()[1].children[0].checked = false;
   rows()[1].children[0].dispatch('change');

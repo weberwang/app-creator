@@ -10,6 +10,7 @@
 | 实际变化 | 处理位置 |
 | --- | --- |
 | 已批准扩展范围内追加同类配置或内容 | 走[内容增量](content-production.md)，遵守批次、首批验收和交付承诺。新增行为或界面走正常模块流程。 |
+| 新增可独立验收的道具、任务等机制，原有承诺和架构仍成立 | 优先在阶段 5 新建业务模块，独立走 V1–V4。原模块保留进度，接入点分别评估。 |
 | 补充异常处理、反馈或私有字段，原业务决定仍成立 | 记入本批差异，复验实现。新增可见稿在 V2 集中确认，不重开 V1。 |
 | 本模块扩展能力、改变用户可见行为或出现新的成本、风险取舍 | 合并到本批 V1 方案，关联需求、使用方和验收。未确认的草案直接补齐，改变已确认的模块决定时只修订对应项。 |
 | 业务决定不变，新增组件、调整布局或替换素材 | 从本模块 V2 处理，复用未变部分。新设计稿和必要差异稿在 V2.1 集中确认。 |
@@ -31,7 +32,8 @@
 | `detail` 原约束内补全、`private-data` 私有实体或字段 | L1，V3。已确认行为不变，不单独送审 |
 | `design` 调整设计、`groups` 增删生产组 | L1，V2。只处理本轮设计及依赖，必要稿件合并到原 V2.1 |
 | `content` 同类关卡或内容 | L1，已开始生产的批次转到 content-delta。新批次先核对内容计划、前置验收和承诺，按既有内容入口交付 |
-| `feature` 扩展能力、`decision` 行为或重要取舍变化、`shared-add` 共享实体非破坏性扩展 | L2，V1 集中呈现差异。新增符合原架构的模块在自己的工作项登记 |
+| `feature` 扩展本模块能力、`decision` 行为或重要取舍变化、`shared-add` 共享实体非破坏性扩展 | L2，本模块 V1 集中呈现差异 |
+| `new-module` 独立机制、`shared-new` 首次定义共享实体 | L2，新业务模块从自己的 V1 开始。已有模块新增共享实体时在所属模块 V1 登记 |
 | `goal` 项目目标、`product` 产品承诺、`architecture` 架构和职责冲突 | L3，分别定位阶段 1、2、3 |
 | `global-data` 共享含义、归属、生命周期或删除冲突，`global-visual` 全局视觉冲突，`foundation` 必备公共能力改变 | L3，仅复核阶段 4 的对应决定及依赖 |
 
@@ -49,12 +51,35 @@
 }
 ~~~
 
-1. 读 `metadata.impact.route` 的 `level`、`phase`、`action`、`upstream` 和逐项 `rows`。每条有独立 id，object 取稳定对象名，后续修订从上次 after 接续。共享实体的两类变化都要提供 `entityId` 和非空 `consumers`，核对自动发现的同栈引用，并用 `relatedWorkItemPaths` 补齐动态或跨栈引用。可选字段作为增补记录，不改阶段 4 已签署的实体原件。若涉及定义冲突，按 `global-data` 处理。
+1. 读 `metadata.impact.route` 的 `level`、`phase`、`action`、`upstream` 和逐项 `rows`。每条有独立 id，object 取稳定对象名，后续修订从上次 after 接续。共享实体变化须提供 `entityId` 和非空 `consumers`，核对自动发现的同栈引用，并用 `relatedWorkItemPaths` 补齐动态或跨栈引用。可选字段作为增补记录，不改阶段 4 已签署的实体原件。若涉及定义冲突，按 `global-data` 处理。
 2. `merge` 留当前进度，`revise` 按原有组局部返修，`return` 一次回到本模块最早受影响环节。按下文补齐 assessment 的摘要、联动与显示判断，执行 `revise-module`。无分组时可省略 decisions。使用 changes 时省略 scope。已按聊天决定回退的，先读状态，再登记剩余差异，避免重复回退。原稿仍适用且显示五项全部仅复验时，可在本轮 V2 简报使用 `mode: "reuse"` 和 `scope: "local"`，说明 reason。控制器复核本轮归档、原稿与决定，不能借此换图。
 3. `review-upstream` 只读列出冲突，不能写入。合并复核相关决定，独立差异可拆开继续。`content-delta` 沿用内容路径，`new-batch` 从新工作项登记。三者均不在原批写入。
 4. 尚未生效的提议可以用 `withdraw` 撤回，提供新 id、相同 object、反向的 before 和 after、来源及复验范围。退修不等于批准。审阅卡先列本轮差异，完整材料仍可查看。V1 只签署本轮方案，V4 绑定本批全部差异，真实验收通过后才把 pending 变为 effective。同对象旧版标记 superseded，撤回项标记 rejected。
 
-只读执行 `current-requirements --repo . --work-item <当前模块路径>`，读取 `metadata.baseline` 的冻结来源和 `metadata.documents` 中按工作项、批次区分的 GDD 或 PRD、数据字典、设计与工程增补。汇总使用同项目同栈同一批准版本，只纳入已验收差异，保留原始文档。阶段 4 普通业务文件更名或移除按[基础文件接管](foundation-evolution.md)事前声明。
+### 从现有模块新增独立机制
+
+例如战斗规则、胜负和存档归属不变，新增独立的任务进度和领奖规则。在当前模块上用以下计划评估。若领取奖励要改背包逻辑，在 `relatedWorkItemPaths` 列出背包工作项。
+
+~~~json
+{
+  "reason": "依据现有战斗结果追踪任务，不改胜负规则",
+  "newModule": {"id": "quests", "objective": "独立追踪任务和领取奖励"},
+  "paths": ["src/quests.ts"],
+  "changes": [{
+    "id": "quest-tracking", "kind": "new-module", "object": "任务/领取",
+    "source": "本批任务需求", "before": "无任务系统", "after": "完成条件后可领取一次",
+    "verification": ["重进后仍显示领取状态", "重复提交不重复发放"]
+  }]
+}
+~~~
+
+每份计划只创建一个独立 `MODULE`，只填新增路径，允许同批附带 `shared-new`。新实体按[共享实体定义和引用](foundation-data.md)在新模块 V1 交付，真实验收后其他模块才可使用。新增显示对象仍通过 `init` 绑定宿主和生产批次，原模块已有文件、组、交互和入口单独评估。确实改变产品承诺时同时列出 `product`，控制器优先报告冲突。
+
+核对 `assess-change` 的 `new-module` 路由。填入 `assessment.basisSha256` 及实际显示和联动判断后执行 `revise-module`，从返回的 `metadata.workItemPath` 继续新模块 V1。原工作项即使已归档也保留原状。若仅复验某个消费者，填 `verify` 并说明其输出为何不变，在此停止追踪。填 `modify` 后若新增下游，重算并补齐判断。关联项仍在自身工作项中修改或复验，不自动签署。
+
+### 查看当前有效文档
+
+执行 `current-requirements --repo . --work-item <当前模块路径>` 只读获取[四份当前版文档](current-requirements.md)。交付时加 `--write`，按正文摘要保存同一版本，保留原始批准材料。阶段 4 普通业务文件更名或移除按[基础文件接管](foundation-evolution.md)事前声明。
 
 ## 日常任务与工程计划
 

@@ -56,6 +56,7 @@ test('V0 独立详情与概览按当前方案显示分数，不占用 V1 审阅�
   const ref = await bind(fixture, plan);
   const detail = read();
   assert.equal(detail.visualStage, 'V0');
+  assert.equal(detail.requirementExploration.module.state, 'inactive');
   assert.deepEqual(detail.reviews, []);
   assert.equal(detail.productionAnalysis.quality.score, 9);
   assert.equal(detail.productionAnalysis.quality.sourceVersion, ref.sha256);
@@ -63,6 +64,7 @@ test('V0 独立详情与概览按当前方案显示分数，不占用 V1 审阅�
   assert.deepEqual(detail.productionAnalysis.rows, plan.productionAnalysis);
   const summary = readAppWorkshopStage(repo, { ...args, moduleOverview: true }).moduleOverview.find(item => item.workItemPath === workPath);
   assert.equal(summary.productionAnalysis.quality.score, 9);
+  assert.equal(summary.canExploreRequirements, true);
   assert.equal(summary.productionAnalysis.rows, undefined);
   assert.equal(summary.quality, undefined);
   assert.equal(readAppWorkshopStage(repo, { ...args, visualStage: 'V1' }).productionAnalysis, undefined);

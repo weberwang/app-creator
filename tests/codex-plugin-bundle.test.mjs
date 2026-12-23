@@ -341,6 +341,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.ok(methods.includes('read_workshop_chat'));
   assert.ok(visible.some(({ name }) => name === 'request_workshop_chat_review'));
   assert.deepEqual(tools.find(({ name }) => name === 'set_workshop_review_editing')._meta.ui.visibility, ['app']);
+  assert.deepEqual(tools.find(({ name }) => name === 'restart_workshop_service')._meta.ui.visibility, ['app']);
   assert.ok(methods.includes('read_stage4_style_review'));
   assert.ok(methods.every((name) => tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint));
   assert.deepEqual(visible.filter(({ name }) => name.startsWith('show_')).map(({ name }) => name), ['show_app_workshop']);
@@ -390,6 +391,9 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     assert.equal((view.text.match(/window\.workshopReviewVisual = /gu) || []).length, 1, view.uri);
     assert.equal(view.text.includes('window.workshopReviewShell = '), view.uri.endsWith('/project-workshop.html'), view.uri);
     assert.equal(view.text.includes('restart-workshop.mjs'), view.uri.endsWith('/project-workshop.html'), view.uri);
+    // 实体文件复用了隐藏的总览模板，只有项目工坊应挂载可发出重启请求的监听器。
+    assert.equal(view.text.includes("restartButton.addEventListener('click', restartService)"), view.uri.endsWith('/project-workshop.html'), view.uri);
+    if (view.uri.endsWith('/project-workshop.html')) assert.match(view.text, /id="workshop-restart"/u);
     assert.doesNotMatch(view.text, /<script\b[^>]*\bsrc\s*=/iu, view.uri);
     assert.doesNotMatch(view.text, /open_workshop_editor|open_workshop_pending_review|http:\/\/127\.0\.0\.1/, view.uri);
   }
