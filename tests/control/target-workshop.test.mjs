@@ -349,7 +349,7 @@ test('工坊按状态派发控件，主稿与差异稿分别核对，未独立�
   assert.equal(card.items.length, 2);
   assert.equal(delivered.masterRef.sha256, master.imageRef.sha256);
   const stateControls = [{ stateId: 'loading', controls: [{ id: 'more', visibleText: ['提交中'], accessibleName: '提交中，请稍候' }] }];
-  assert.ok((await run('master', { ...master, stateControls })).reviewManifestRef);
+  await assert.rejects(run('master', { ...master, stateControls }), /loading.*差异设计稿/);
 });
 
 test('V2.1 主稿与差异稿整批等待人工确认，重连可打开，换稿和重签简报使旧决定及令牌失效', async t => {
@@ -612,6 +612,8 @@ async function prepareButtons(t, withVariant) {
   const layout = buttonLayout();
   if (!withVariant) {
     for (const component of layout.components) delete component.referenceStateId;
+    await assert.rejects(run('layout', layout), /icon.*不可见.*差异设计稿/);
+    return fixture;
   } else {
     // 差异稿中没有绑定按钮规格的独立文字也要核对。
     const draft = structuredClone(layout);
@@ -624,16 +626,10 @@ async function prepareButtons(t, withVariant) {
   return { ...fixture, master, tasksRef, tasks };
 }
 
-test('只有锁定主稿时仍派发解锁图标，提示不能照搬当前可见的锁', async t => {
-  const { call, master, tasks } = await prepareButtons(t, false);
+test('只有锁定主稿时不得派发解锁图标或数量，须先补差异稿', async t => {
+  const { call } = await prepareButtons(t, false);
   const { imageGeneration } = await call('read_workshop_images');
-  const icon = tasks.find(task => task.componentId === 'icon');
-  const job = imageGeneration.targets.find(item => item.label === icon.name);
-  const request = await call('request_workshop_image', { revision: imageGeneration.revision, targetId: job.id });
-  const { target, promptInstructions } = await call('read_workshop_image_request', { requestId: request.requestId });
-  assert.deepEqual(target.region.imageRef, master.masterRef);
-  assert.deepEqual(target.stateIds, ['loading']);
-  assert.match(promptInstructions, /参考状态中不可见.*不得复制/);
+  assert.deepEqual(imageGeneration.targets, []);
 });
 
 test('按状态共用底板并切换前景，无独立用途的固定组合只派发一张整图', { timeout: 180000 }, async t => {

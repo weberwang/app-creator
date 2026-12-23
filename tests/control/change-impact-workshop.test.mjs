@@ -57,7 +57,7 @@ async function revisionFixture(t, type = 'PAGE') {
       { groupIds: ['help'], action: 'verify', reason: '浮层锚点独立' },
     ] : [],
     relatedWorkItems: visual ? [{ workItemPath: 'private/related.json', action: 'verify', reason: '复用按钮' }] : [],
-    ...(visual ? { display: { adjust: ['layout', 'size'], verify: ['position', 'input', 'adaptation'],
+    ...(visual ? { display: { adjust: ['layout', 'size'], verify: ['position', 'input', 'adaptation', 'appearance'],
       reason: '字号放大至 1.5 倍，需要重排' } } : { noDisplayReason: '仅更新缓存策略，接口和页面内容不变' }),
   };
   const impact = { reason: visual ? '扩大导航按钮' : '减少重复查询', scope: visual ? 'production' : 'implementation',

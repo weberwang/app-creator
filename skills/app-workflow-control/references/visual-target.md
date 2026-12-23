@@ -1,6 +1,6 @@
 # 阶段 5 正式二维视觉生产
 
-动笔前先按[内容生产与差异审阅](content-production.md)区分界面母稿、独有对象与配置。界面未变且符合复用条件时沿用已验收母稿，新增对象只出对象图并集中审阅。纯数据变化不另出图。下文的母稿要求适用于确需制作或修改界面的情况。
+动笔前先按[内容生产与差异审阅](content-production.md)区分界面母稿、独有对象与配置。**任何新增或修改的显示物体，都必须先出覆盖本次变化的设计稿。** 一处文案、按钮换色、状态切换、模板内换件、原生控件和临时原型都适用。先在原稿上改或制作新稿，主稿未展示的变化补局部差异稿或关键帧，合并送审。用户确认后再拆解、制作资源、搭建和实现。没有显示变化的纯数据或逻辑调整不另出图。
 
 V1 确认功能、玩法、操作和显示需求。V2、V3 使用[持续模式](../../app-creator-workflow/references/workflow.md#stage5-persistent)，V2.1 先提交一套推荐方案，由用户一次确认主稿和全部必要差异图。确认后自动完成 V2.2 至 V3。V4 由用户集中查看设计与实际体验，决定是否修改或验收。
 
@@ -24,10 +24,10 @@ flowchart LR
 | --- | --- |
 | 首次游戏主场景、局内界面、大厅、独立弹窗、独立页面 | `new`，对应 `scope` 为 `scene`、`in-game`、`lobby`、`popup`、`page` |
 | 整体布局或画风变化 | `new`，用 `layout` 或 `style`。全局方向变了先更新阶段 4 |
-| 局部组件、单个按钮、角色动画、沿用模板 | 用 `local`、`button`、`animation`、`template`。能够证明同一主稿有效时用 `reuse`，否则用 `new` |
+| 局部组件、单个按钮、角色动画、沿用模板 | 用 `local`、`button`、`animation`、`template`。新增或修改一律用 `new`。仅原样沿用且无显示变化才用 `reuse` |
 | 仅改实现 | 在 [V4 修改评估](change-impact.md)后返回 V3，保留 V2 冻结资料 |
 | 纯逻辑、无显示服务、纯数据扩关 | 不增加制图步骤。通过已确认的 V1 和实际组类型核对。纯数据扩关继续绑定已验收的首关模板和全部前置场景 |
-| 三维世界 | 走[三维场景合同](world3d-scenes.md)，按空间风险验证灰模、镜头和正式场景。独立的屏幕 UI、HUD 走本页 |
+| 三维世界 | 走[三维场景合同](world3d-scenes.md)，先确认覆盖本轮范围的机位设计稿，再制作。灰模只用于验证空间。独立的屏幕 UI、HUD 走本页 |
 | 独立设计提案 | 仍按提案交付，不能作为正式工程的验收 |
 
 正式二维模块不得用 `noAssetsReason`、全原生控件、单纯改名或 `exempt` 免除视觉目标。无显示模块及三维世界若登记 `visualTarget.mode="exempt"`，同时填写非空 `reason` 和指向本轮 V1 方案的 `basisRef`。关卡按[首关规则](version-visual-gate.md#v2-state-variants)推进。先交付一个首关和创建机制，首关所有场景终审归档后才能扩关。纯数据扩关由控制器在交接时根据已验收的场景依赖自动写入 `mode: "reuse"`、`scope: "template"` 以及 `templates: [{sceneId,sourceBatchId,sourceGroupsRef,masterRef,layoutRef}]`。每个宿主只登记一次。旧档没有主稿时保留原场景依赖，不补写虚假来源。
@@ -73,9 +73,9 @@ flowchart LR
 
 交稿记录包含 `kind: "visual-master"`、`briefRef`、简报中的 `requestId`、`workItemId`、`objectId`、`method`、`stateId` 和实际 `imageRef`。生图附实际 `prompt`。直接 Figma 设计使用 `figma-direct` 和实际节点来源 `figmaDesignRef`，无需填写提示词。使用工坊工具时，简报编号对应 `designRequestId`，回填请求编号单独使用。独立视觉差异才加 `variants: [{stateId,difference,imageRef}]`，互斥状态不拼入同一张主稿。单图上限 16 MiB。首次登记的新稿和新素材必须在各自简报和制作任务签发之后产出。冻结后按摘要核对，检出时间不影响复验。
 
-简报有 `controlSpecs` 时，按[控件交稿示例](monetization-placements.md)分别核对主稿和差异状态。生图仅绘制当态 `presentation`，逐稿保留 `generationInputs`、`prompt` 和按清单位置顺序独立记录的成稿全部文字 `observedVisibleText`（含额外文字，无字传 `[]`），多字、缺字或错字须修复后再送审，直接设计用 `figmaDesignRef` 回读实际可见节点，未单独出图的差异在 `stateControls` 说明。V2.2 拆解的文字组件按状态绑定同一控件。倍率、权益类型或读屏不符时修正原项再送审。
+简报有 `controlSpecs` 时，按[控件交稿示例](monetization-placements.md)分别核对主稿和差异状态。生图仅绘制当态 `presentation`，逐稿保留 `generationInputs`、`prompt` 和按清单位置顺序独立记录的成稿全部文字 `observedVisibleText`（含额外文字，无字传 `[]`），多字、缺字或错字须修复后再送审，直接设计用 `figmaDesignRef` 回读实际可见节点，仅与已有画面显示完全相同的状态可在 `stateControls` 说明。V2.2 拆解的文字组件按状态绑定同一控件。倍率、权益类型或读屏不符时修正原项再送审。
 
-复用模式填写 `reason`，局部返工从已评估的上一轮生产组取原稿。工作项之间复用同一对象时传 `sourceWorkItem` 路径，须为同一宿主、全局方向、视口和代表状态的已验收来源。既有有效组件、约束和资产可继续使用。没有可靠原稿时回到 `new`。
+复用模式填写 `reason`。仅当要素、状态、构图、约束、组件、布局和显示资源均未改变时，才可从已评估的上一轮生产组取原稿。工作项之间复用同一对象时传 `sourceWorkItem` 路径，须为同一宿主、全局方向、视口和代表状态的已验收来源。既有有效组件、约束和资产可继续使用。没有可靠原稿时回到 `new`。
 
 ### V2.1 设计稿人工确认
 
@@ -95,11 +95,11 @@ flowchart LR
 
 `parts.json` 由 `components` 与同序的 `decisions` 两个数组组成。先[判断拆图粒度](#asset-layering)，再按[布局推理和字段示例](../../app-ui-layout/references/target-layout.md)填写。根据语义确定父级、参照和双轴停靠，再求锚点、偏移及四边距离。禁止按最近边缘猜测意图。布局树、数据容器、输入热区和实际关卡共享同一坐标体系。
 
-- 每个组件有 `id`、`name`、`groupId`、`elementIds`、`stateIds`、`role` 和目标视口左上原点的整数 `bounds`。仅主稿可只提供原图像素 `referenceBounds`，此时控制器按冻结映射换算并逐边取整。全屏背景和蒙版显式填写完整视口框。覆盖 V1 全部 element。已确认的 V1 没有 element 时用现有 function 标识。共用组件只列一次，按状态表达差异。
+- 每个组件有 `id`、`name`、`groupId`、`elementIds`、`stateIds`、`role` 和目标视口左上原点的整数 `bounds`。仅主稿可只提供原图像素 `referenceBounds`，此时控制器按冻结映射换算并逐边取整。全屏背景和蒙版显式填写完整视口框。覆盖 V1 全部 element。已确认的 V1 没有 element 时用现有 function 标识。共用组件只列一次。主稿上不可见的对象必须先有差异设计稿，用对应的 `referenceStateId` 指向可见状态。例如只有锁定态设计稿时不能直接制作解锁后的道具图标。
 - 弹窗蒙版组件标记 `dialogBackdrop: "modal"` 或 `"non-modal"`，按[弹窗蒙版校验](../../app-ui-layout/references/target-layout.md#弹窗蒙版校验)以完整视口为根。模态弹窗各显示状态都要覆盖。
 - `solid` 和 `asset` 的 `artTarget` 对应显示组中的唯一美术目标。`text` 写 `text: {value,fontFamily,fontSize,color,align}`，`container` 记录层级和约束，数据容器的 `sizePolicy` 用 `dynamic`，其 `dynamic.source` 对应组内 `dynamic.dataSource`。
 - `asset` 另写 `production: {method,width,height,transparent,material,lighting,state}`。`method` 选 `direct-image-generation`、`svg-to-png`、`artist-export`、`animation-frame` 或 `reuse`，遵守项目冻结路线。工坊只向直接生图项派发生成请求。默认由目标 `bounds` 反推原图像素区域，向外取整且排除视口留白。使用不同参考区域时填 `referenceBounds`，使用局部差异稿时用 `referenceStateId` 和对应图片内的区域。控制器把这些字段与完整主稿、全局美术规范写入 `tasksRef`。
-- 复用模式只填变化的组件或决策，保留原标识。需要移除的组件用 `removeIds`。没有变化可省略 `--spec`。会重新检查全部受影响的后代、参照、层序、相交区域及不同状态。控制器自动将跨组父子、定位参照和声明的重叠关系纳入布局关联。若实际调整超出已评估的布局、位置、尺寸或适配范围，重新执行 `assess-change` 后再生产。
+- 原样复用时 `master`、`layout` 和 `assets` 均省略 `--spec`，`assets` 仍须传 `--groups`。禁止通过复用增删、替换或移动组件。新稿提交完整拆解，超出原评估范围先重新执行 `assess-change`。
 
 <a id="asset-layering"></a>
 
@@ -233,7 +233,7 @@ V3 在各消费组与状态的 `observations[].nineSlices` 逐组件提交实测
 
 先填[生产分组底稿](../templates/production-groups.json)，按[美术来源](version-visual-gate.md#module-art)交实际导入报告。底稿不填 `visualTarget`。UI、HUD、世界内容与供数分开，记录依赖和状态。按 `tasksRef.tasks` 并行派发美术任务。每个任务携带同一主稿、局部区域、全局规范、尺寸、透明背景要求、材质、光照和状态，禁止只凭文字重新设计。角色和动画沿用同一角色基线。
 
-对已登记分层依据的对象，按 `tasksRef.tasks[].layering` 的 `mode` 交付。`whole` 保留完整固定外观，`layer` 只制作该任务的 `artTarget`，不得混入同控件其他层或运行时文字。即使参考区域相同也要分清归属。若当前层不在参考状态中显示，只沿用主稿的风格和位置，按该层适用状态的设计依据制作。`ownerId` 指向原组件，`reuse` 和 `runtime` 说明该层的用途。是否沿用已有文件仍由 `production.method` 和原始证据决定。
+对已登记分层依据的对象，按 `tasksRef.tasks[].layering` 的 `mode` 交付。`whole` 保留完整固定外观，`layer` 只制作该任务的 `artTarget`，不得混入同控件其他层或运行时文字。即使参考区域相同也要分清归属。若当前层在主稿中不可见，先提交展示该层的差异稿并确认，用 `referenceStateId` 绑定对应状态后再派发。`ownerId` 指向原组件，`reuse` 和 `runtime` 说明该层的用途。是否沿用已有文件仍由 `production.method` 和原始证据决定。
 
 `assets.json` 用 `{assets:[{componentId,assetRef,recordRef,transparent}]}`。没有独立素材时交空数组。帧区、九宫格、网格和铺设策略见[素材组合](../../app-ui-layout/references/target-preview.md)。每个 `recordRef` 引用独立 JSON，包含 `workItemId`、`componentId`、`tasksRef`、`assetRef`，另按来源补齐下表。
 
@@ -242,7 +242,7 @@ V3 在各消费组与状态的 `observations[].nineSlices` 逐组件提交实测
 | `kind: "asset-production"` | 按任务原样带入 `masterRef` 和 `region`，填写 `prompt` 和与拆解一致的 `method`。实际方式可为 `direct-image-generation`、`svg-to-png`、`artist-export`、`animation-frame`。后三者还需 `sourceRef` 指向正式美术源，禁止用程序绘制复杂美术 |
 | `kind: "asset-reuse"` | 填写 `reason` 和 `sourceRef`，原始导入报告需有 `workItemId`、`stack`、`groupIds`、本栈正式导入 `category` 和含该摘要的 `outputs`，有 `status` 或 `verdict` 时须为 `PASS`。也可指向原 V2.3 素材清单，复核 `tasksRef`、`groupsRef` 及对应的原始记录、消费组和资产摘要 |
 
-复用原稿时，任务区域、约束、状态和素材均未变化的组件由控制器自动生成复用记录。只提交新增或变化的行，全部沿用时省略 `--spec`。程序只绘制纯色基础填充，可做布局、文字排版、裁切、进度控制、关卡装配及已有资源的动画或 Shader 形变。纹理、边框、图标、立体按钮、角色与插画必须使用正式资源。
+复用原稿时，任务区域、约束、状态和素材均未变化的组件由控制器自动生成复用记录。复用时不接收额外素材行。程序只绘制纯色基础填充，可做布局、文字排版、裁切、进度控制、关卡装配及已有资源的动画或 Shader 形变。纹理、边框、图标、立体按钮、角色与插画必须使用正式资源。
 
 ### V2.4 与 V2.5
 
@@ -263,7 +263,7 @@ V4 [审阅卡](stage5-review-cards.md#用户决定与现有门禁)提供主稿�
 | 用户指出的偏差 | 先评估，再处理 |
 | --- | --- |
 | 设计目标、整体风格或整体布局 | 回到对应基线或 V2.1，重做受影响的设计 |
-| 布局、素材、状态差异或切片 | 生产修订回 V2，复用主稿，从 V2.2 或 V2.3 修复，重新组合冻结 |
+| 布局、素材、状态差异或切片 | 生产修订回 V2.1，先出覆盖变化的设计稿并确认，再拆解、制作和冻结 |
 | 工程坐标、适配或实际消费 | 仅工程实现变化回 V3，保留有效 V2，更新运行证据 |
 
 修改前按[修改影响](change-impact.md)核对父级、邻组、定位参照、热区、字体、适配和复用方。回到 V4 后只确认新版本。

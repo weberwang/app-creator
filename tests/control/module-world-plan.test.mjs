@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { createWorld3DFixture } from './world3d-fixture.mjs';
 import { finishWorldFoundation } from './module-world-fixture.mjs';
 import { withModuleRules } from './module-rules-fixture.mjs';
-import { prepareWorld3DStage, prepareWorld3DValidation, runWorld3DEngineering } from './world3d-completed-fixture.mjs';
+import { attachWorldModuleDesign, prepareWorld3DStage, prepareWorld3DValidation, runWorld3DEngineering } from './world3d-completed-fixture.mjs';
 
 test('原生三维场景逐阶段拦截环境缺项，V4 只收本轮截图，评分与审阅决定分离', async t => {
   const context = await prepareWorld3DStage(t, 'V3');
@@ -115,7 +115,9 @@ test('低风险三维模块沿用全局方向与 V1 空间方案，V2 无需灰�
   assert.equal(work.evidenceRef, null);
   assert.equal(work.implementationPackageRef, null);
 
-  // 无需灰模和逐张审图，但不能漏掉 V1 确定的关卡装配关系。
+  // 即便已提供世界机位稿，仍须交接 V1 确定的关卡装配关系。
+  attachWorldModuleDesign(f, work);
+  await putJson(repo, workPath, work);
   await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V3' }), /装配/);
   f.write('src/game/level.ts', '关卡入口');
   f.write('assets/walkway.glb', '测试关卡资源');
@@ -146,6 +148,10 @@ test('三维原生场景沿用 V1 空间规格，分组实施到 V4 无需额外
   work.visual.domainEvidenceRef = original;
   await putJson(repo, workPath, work);
 
+  // 原生场景只复用 V1 空间依据，提交生产分组不能绕过世界稿。
+  await assert.rejects(prepareImplementation(repo, workPath), /模块设计稿清单|世界机位设计稿/);
+  attachWorldModuleDesign(fixture, work);
+  await putJson(repo, workPath, work);
   const handoff = await prepareImplementation(repo, workPath);
   assert.equal(handoff.visual.stage, 'V3');
   assert.deepEqual(handoff.visual.domainEvidenceRef, original);

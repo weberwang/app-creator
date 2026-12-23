@@ -9,7 +9,7 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 
 ## 状态和边界
 
-阶段 5 先做[V0 需求拓展](references/requirement-exploration.md)。[评估影响](references/change-impact.md)后模块内增改留本阶段，[复用原确认](references/review-reuse.md)。显示层查布局、尺寸、位置、输入与适配。清理或疑似重复时[先建议，用户逐项确认](references/stage5-review-cards.md)。
+阶段 5 先做[V0 需求拓展](references/requirement-exploration.md)。[评估影响](references/change-impact.md)后模块内增改留本阶段，[复用原确认](references/review-reuse.md)。增改显示物体先出设计稿，确认后制作。清理或疑似重复时[先建议，用户逐项确认](references/stage5-review-cards.md)。
 
 阶段 5 V1–V3 用持续模式。V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 人工对照定稿。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
 

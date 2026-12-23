@@ -7,11 +7,11 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 ## 定位技能与项目
 
-本文件上两级为技能根，替换示例的 `.agents/skills/`。在项目内执行并保存证据，按需传 `--repo` 或 `--project-root`。
+技能根在上两级，替换示例 `.agents/skills/`。在项目内执行并保存证据，按需传 `--repo` 或 `--project-root`。
 
 ## 进入任务
 
-查[技术判定索引](references/decision-index.md)，复用工作项和有效决定。修改前[评估联动](references/change-impact.md)。批量内容按[差异审阅](../app-workflow-control/references/content-production.md)。
+查[技术判定索引](references/decision-index.md)，沿用有效决定。[评估联动](references/change-impact.md)后，增改显示物体先出设计稿。批量按[差异审阅](../app-workflow-control/references/content-production.md)。
 
 1. 核对项目约束、已有状态、可复用进程和[技术栈证据](references/task-routing.md#stack-evidence)。按实际入口、依赖或编辑器识别技术栈。多栈按模块和接口拆分，按文件或编辑器保持单写者。
 2. 按[任务编排](references/workflow.md#按任务选择编排)分流。查询、无显示影响的文案、注释与独立模型直接处理。单模块非视觉修复用 `light`。新增功能、规则、视觉或跨模块变更用 `standard`，按[七阶段](references/workflow.md#七阶段)续作。模块内增改留在阶段 5。

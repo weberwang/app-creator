@@ -37,8 +37,8 @@ test('三栈项目模板先验证功能并声明完整 V1–V4', async () => {
     const tdd = templates.CORE_TEMPLATES['TDD.md'];
     const assets = templates.OPTIONAL_TEMPLATES.assets['asset-license-register.md'];
     // 世界场景按空间风险选用灰模，不给纯界面增加空间确认要求。
-    assert.match(design, /3D 世界默认直接制作正式场景，按空间风险选用灰模，2D／UI 原型按需；空间和界面要求在 V1 一并确认/);
-    assert.match(tdd, /低风险直接制作正式场景，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行/);
+    assert.match(design, /3D 世界先确认机位稿再制作正式场景，按空间风险选用灰模，2D／UI 原型按需；空间和界面要求在 V1 一并确认/);
+    assert.match(tdd, /低风险免灰模，确认机位稿后制作正式场景，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行/);
     assert.match(tdd, /空间、UI 与 HUD 分组复用/);
     assert.doesNotMatch(design, /UI 原型按需）→ 本批整体空间人工确认/);
     assert.doesNotMatch(tdd, /不得注册正式入口或实现正式场景功能/);

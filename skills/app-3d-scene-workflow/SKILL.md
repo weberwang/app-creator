@@ -21,7 +21,7 @@ description: "指导 3D 场景布局、灰模验证、建模与材质、引擎�
 
 在空间规格 `environment` 冻结[灯光、阴影与天空目标](../app-workflow-control/references/environment-rendering.md#v1)及主目标画质档位的帧预算。
 
-默认直接推进正式场景。按[空间风险分流](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)在空间规格记录风险与依据。低风险直接交接正式布局，中风险用局部灰模或验证关键组件，高风险搭建或复用分区或完整灰模并在引擎运行。灰模并入当前工作项，保留有效结构、接口和逻辑，不另设送审步骤。
+按[空间风险分流](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)在空间规格记录风险与依据。低风险直接交接布局方案，中风险用局部灰模或验证关键组件，高风险搭建或复用分区或完整灰模并在引擎运行。灰模只验证空间风险，不能代替 V2 设计稿。保留有效结构、接口和逻辑，不另设送审步骤。
 
 核对项目路径，复用编辑器并保护未保存编辑。只对待验证部分补齐人物尺度参照、碰撞和目标相机，用世界包围盒量关键净距。验证移动、镜头或碰撞时用真实输入走通受影响路径并检查阻挡与恢复。静态胶囊只能证明比例。交接空间规格与实际验证结果，沿用单次审查和人工空间确认。
 
@@ -31,7 +31,7 @@ description: "指导 3D 场景布局、灰模验证、建模与材质、引擎�
 
 ## V2 设计与生产
 
-沿用 V1 方案和全局风格设计空间、机位、路线、状态和可辨识目标。按需提供机位预览，HUD 和模型独立分组。
+三维显示物体增改先出[世界机位设计稿](../app-workflow-control/references/world3d-scenes.md#world-camera-designs)，覆盖本轮范围，V2 确认后再制作。低风险和原生构件也适用。HUD 独立分组，不能代替世界稿。
 
 将[六项环境方案与降级策略](../app-workflow-control/references/environment-rendering.md#v2)写入生产分组文件的 `environmentPlan`。模型专用合同用 `LAYOUT` 模型规格。
 

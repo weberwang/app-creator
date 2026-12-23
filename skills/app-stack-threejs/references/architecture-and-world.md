@@ -14,7 +14,7 @@
 
 ## 世界空间 vs HUD
 
-按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，3D 世界默认直接制作正式场景，V1 由 AI 评估空间风险。低风险直接推进，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行。需要灰模时在正式 Scene 复用有效模型或基础几何，接入实际 Camera、角色尺度和必要通行／交互。UI／HUD 原型按风险选择。按[可辨识的功能原型](../../app-creator-workflow/references/readable-functional-prototype.md)表达对象用途、状态与操作反馈，复用现有世界交互和路由接口，调试信息按需显示。临时对象与模拟数据只证明实际验证范围。整体空间与方向人工确认后交接模型规格，按 V2 计划试接。
+按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，3D 世界先确认机位稿再制作正式场景，V1 由 AI 评估空间风险。低风险直接推进，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行。需要灰模时在正式 Scene 复用有效模型或基础几何，接入实际 Camera、角色尺度和必要通行／交互。UI／HUD 原型按风险选择。按[可辨识的功能原型](../../app-creator-workflow/references/readable-functional-prototype.md)表达对象用途、状态与操作反馈，复用现有世界交互和路由接口，调试信息按需显示。临时对象与模拟数据只证明实际验证范围。整体空间与方向人工确认后交接模型规格，按 V2 计划试接。
 
 按[世界树与 HUD 显示结构](../../threejs-game-ui-layout/references/display-object-layering.md#世界树与-hud-显示结构)分别交付 Object3D 世界树和实际 HUD/DOM 树，说明挂载、组合、输入及资源释放责任，不能以代码目录或单一场景图代替全部显示结构。
 

@@ -4,7 +4,7 @@
 
 按[统一加载与过渡显示](../../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)分析项目等待路径，阶段 4 全局视觉确定后分别出稿，确认后实现。应用级加载服务复用项目场景与资源加载入口，场景内阻塞加载、异步弹窗与前台远程请求共用等待层，场景或页面跳转优先使用独立全屏加载进度页。广告在后台静默准备，不显示等待层、进度或按钮加载态。明确两类视图跨场景的归属、Prefab 实例销毁和资源依赖释放，分别验证资源加载完成与场景运行就绪。
 
-按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，3D 世界默认直接制作正式场景，V1 由 AI 评估空间风险。低风险直接推进，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行。2D 使用平面布局、正式工程与功能用例，不制作灰模；HUD、菜单及 App 沿用界面流程。需要灰模时按[可辨识的功能原型](../../app-creator-workflow/references/readable-functional-prototype.md)用 Creator 节点和可复用 Prefab 表达对象、状态与反馈，沿用实际场景输入与功能接口。模拟数据只证明实际覆盖范围。
+按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，3D 世界先确认机位稿再制作正式场景，V1 由 AI 评估空间风险。低风险直接推进，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行。2D 使用平面布局、正式工程与功能用例，不制作灰模；HUD、菜单及 App 沿用界面流程。需要灰模时按[可辨识的功能原型](../../app-creator-workflow/references/readable-functional-prototype.md)用 Creator 节点和可复用 Prefab 表达对象、状态与反馈，沿用实际场景输入与功能接口。模拟数据只证明实际覆盖范围。
 
 代码结构之外，正式 Scene/Prefab 还须按[显示结构与层级](../../cocos-game-ui-layout/references/display-object-layering.md#scene-与-prefab-显示结构)组织世界、Canvas、页面/HUD、导航和瞬态层的实际挂载、输入及生命周期；在已有技术设计与 V2 材料中落实，不另建结构审批链。
 

@@ -121,7 +121,7 @@
 }
 ~~~
 
-发送前按[制图检查](../../app-asset-workflow/references/style-and-production.md#icon-copy-check)运行 `generation-prompt.mjs --task`，先排除问题。交稿时 `visual-master` 和有独立图片的 `variants[]` 各自保留本状态的 `generationInputs`、实际 `prompt` 和成稿文字读数 `observedVisibleText`，本例正确读数为 `["100","x2"]`。没有单独出图的状态用 `stateControls: [{stateId, controls}]` 明确差异。每项控件含 `id`、实际 `visibleText`、完整 `accessibleName` 和适用的 `placementId`、`benefitType`、`iconMeaning`。有控件的模块若另出纯画面状态稿，该稿的 `controlSpecs` 和两份文字清单均传 `[]`。复用时逐项比较仍适用的状态和控件，旧倍率不能沿用。V2.2 拆解时 `elementIds` 指向原控件，各状态的 `text.value` 按清单顺序对应实际标签。
+发送前按[制图检查](../../app-asset-workflow/references/style-and-production.md#icon-copy-check)运行 `generation-prompt.mjs --task`，先排除问题。交稿时 `visual-master` 和有独立图片的 `variants[]` 各自保留本状态的 `generationInputs`、实际 `prompt` 和成稿文字读数 `observedVisibleText`，本例正确读数为 `["100","x2"]`。可见控件、图标、文字或反馈有变化时先出差异设计稿。仅与已出图状态显示完全一致时用 `stateControls: [{stateId, controls}]` 明确差异。每项控件含 `id`、实际 `visibleText`、完整 `accessibleName` 和适用的 `placementId`、`benefitType`、`iconMeaning`。有控件的模块若另出纯画面状态稿，该稿的 `controlSpecs` 和两份文字清单均传 `[]`。复用时逐项比较仍适用的状态和控件，旧倍率不能沿用。V2.2 拆解时 `elementIds` 指向原控件，各状态的 `text.value` 按清单顺序对应实际标签。
 
 ### 直接设计
 

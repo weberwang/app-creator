@@ -174,7 +174,7 @@
 | G04 | 准备 V2 输入 | 保留 | 可沿用功能约束，不能照搬原型画面。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g04) |
 | G05 | 核对 V2 覆盖 | 保留 | 对照 V1 的要素、步骤、状态及转换登记生产组和实际来源。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g05) |
 | G06 | 二维场景包含多个目标 | 保留 | 逐目标核对身份、范围和摘要，避免一项替代全部。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g06) |
-| G07 | 判断是否需要出稿 | 修正 | V2 按组复用现有组件和布局，复杂构图或外观需要设计时只补局部或代表稿。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g07) |
+| G07 | 判断是否需要出稿 | 修正 | 新增或修改显示物体先出设计稿，主稿未覆盖的变化补差异图。只有显示完全不变时才沿用原确认。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g07) |
 | G08 | V2 图片拆解后进入布局 | 补充 | 还原外部图片时将实际图稿绑定到对应组件组，按同一来源核对结构、相对布局和适配。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g08) |
 | G09 | 拆解后无保留元素 | 保留 | 空拆解需理由，布局范围同步为空。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g09) |
 | G10 | 同一工作项有多张正式稿 | 补充 | 多张稿件中的共用结构只提取一次，每个组记录实例、布局差异与实际消费者。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g10) |
@@ -197,7 +197,7 @@
 
 | 编号 | 触发条件 | 结论 | 审查结论与适用边界 | 规则与依据 |
 | --- | --- | --- | --- | --- |
-| H01 | 申请三维世界路线 | 保留 | 先检查 SCENE 和适用游戏栈，按空间风险选择灰模或关键组件验证。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h01) |
+| H01 | 申请三维世界路线 | 保留 | 先检查 SCENE 和适用游戏栈，按空间风险选择灰模或关键组件验证。V2 先确认机位稿，再制作正式场景。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h01) |
 | H02 | 三维世界包含 HUD | 保留 | HUD 与纯世界证据分开，保留同一工作项的追踪关系。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h02) |
 | H03 | 确定三维资产单位 | 保留 | 多视图描述同一资产，资产身份由制作与消费单位决定。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h03) · [场景检查](../skills/app-workflow-control/scripts/runtime/world3d-contract.mjs) |
 | H04 | 确定模型来源 | 保留 | 资产来源决定生产路线，授权范围单独判断。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h04) |

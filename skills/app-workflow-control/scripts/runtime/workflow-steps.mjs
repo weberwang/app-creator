@@ -33,12 +33,12 @@ export function recoveryInstruction(work) {
   const assessment = missing.length ? '先用 reassess --spec 补交 ' + missing.join('、') + ' 的复核结论，再' : '';
   const note = record.returnState === 'RELEASING' ? '先核实平台是否已执行原动作及原回执，不得重复发布。' : '';
   // 返工只能走原恢复点，影响评估并入同一条指令，避免状态页把它显示为另一条恢复路径。
-  const impact = returning ? '修改前先评估影响范围，核对同步修改与仅复验的部分。涉及显示时检查宿主、布局、尺寸、位置、输入和适配。'
+  const impact = returning ? '修改前先评估影响范围，核对同步修改与仅复验的部分。涉及显示时检查宿主、布局、尺寸、位置、输入、适配和外观。新增或修改显示物体须先出设计稿并确认。'
     + moduleFontInstruction(work) : '';
   return note + impact + assessment + '解决' + (returning ? '返工' : '阻断') + '原因后提供 --return-resolution 并恢复 ' + record.returnState;
 }
 
-/** 方案和定稿由用户决定，设计与实现之间不产生待审卡。 */
+/** 显示变更在生产前确认设计，原样沿用的对象不重复送审。 */
 export function visualHandoff(work) {
   const stage = work.visual?.stage ?? work.moduleStage;
   if (!stage) return;
@@ -52,7 +52,9 @@ export function visualHandoff(work) {
     ? '确认设计提案后执行 transition --to COMPLETE，交付 V2 提案。'
     : needsVisualTarget(work)
       ? 'V2.1 完整效果图及必要差异稿须整批人工确认，确认后依次完成 V2.2 拆解与布局推理、V2.3 独立素材、V2.4 组合预览、V2.5 冻结，仅用冻结分组执行 visual-stage --to V3。'
-      : '自主完成组件分组、布局与资源接入后执行 visual-stage --to V3 --groups <生产分组路径>。';
+      : work.visual?.designRoute === 'world-3d'
+        ? '先提交覆盖本轮范围的三维机位设计稿 worldViews，用户确认后制作并用 visual-stage --to V3 --groups <生产分组路径> 交接。'
+        : '无显示变化时完成组件分组后执行 visual-stage --to V3 --groups <生产分组路径>。新增或修改显示物体须先在所属显示工作项出设计稿。';
 }
 
 /** 工程实施只在 V3 进入，V4 复用同一轮机器证据，不得直接越过最终审阅。 */

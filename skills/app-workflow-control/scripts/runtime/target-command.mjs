@@ -99,8 +99,9 @@ async function collectAssets(repo, work, plan, context, spec, groups, directory)
   linkLayoutPeers(data, context.layout);
   bindCompactGroups(data.groups, context.layout.compact);
   validateProductionData(repo, work, plan, data, { producing: true });
-  checkComponentCoverage(data, context.layout);
+  // 先识别借旧稿修改显示组的情况，避免错误提示引导用户绕过出稿去补素材。
   checkLayoutChange(repo, work, context.brief, data, context.layout);
+  checkComponentCoverage(data, context.layout);
   const { tasksRef } = context.steps.layout.result;
   const resolved = await resolveTargetAssets(repo, work, directory, context.brief, context.layout, tasksRef, data, spec);
   return saveTargetAssets(repo, work, directory, data, context.layout, tasksRef, resolved, context.brief.stateId);

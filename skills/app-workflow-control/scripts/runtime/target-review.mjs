@@ -37,7 +37,7 @@ function designManifest(work, workItemPath, brief, briefRef, design) {
     items: reviewItems(brief, design) };
 }
 
-/** 已验收局部复用沿用原卡；新制主稿由控制器直接生成唯一可送审的整批清单。 */
+/** 原样复用沿用原卡；新制主稿由控制器直接生成唯一可送审的整批清单。 */
 export async function prepareTargetReview(repo, work, brief, briefRef, design, directory) {
   if (brief.mode === 'reuse') {
     const source = readTargetJson(repo, brief.sourceGroupsRef, '已确认原稿生产组').visualTarget;
@@ -88,7 +88,7 @@ export function assertTargetCard(repo, work, ref, manifest) {
   requireEqual(manifest, designManifest(work, getWorkSource(work) ?? manifest.workItemPath, brief, briefRef, design), 'V2.1 当前整批设计稿');
 }
 
-/** 局部修改允许省去不再适用的差异态，不能添图、换图、改标注或套用别的宿主的决定。 */
+/** 原样复用核对整批依据，不能添图、换图、改标注或套用别的宿主的决定。 */
 function reusedBinding(repo, work, brief, design, manifest) {
   const source = readTargetJson(repo, brief.sourceGroupsRef, '原稿生产组').visualTarget;
   requireEqual(design.sourceGroupsRef, brief.sourceGroupsRef, '复用原稿来源');

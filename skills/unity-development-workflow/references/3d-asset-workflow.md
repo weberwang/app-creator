@@ -4,7 +4,7 @@
 
 模型来源和制作路线按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定。生产级模型符合目标风格、轮廓、使用距离、拓扑与性能预算，并不要求所有资产都采用高模或写实风格。新制网格交用户确认具体版本，再按[贴图路线](../../app-3d-texturing/SKILL.md#贴图制作路线)确定工具。Meshy 生成的游戏低模先由 Blender 整理拓扑并展开 UV，确认后可本地制作 PBR 或使用 Meshy 重贴图。三个适用输出分别通过[工坊卡片](../../app-workflow-control/references/stage5-review-cards.md#meshy-production-reviews)审阅，确认当前版后再进入下一步。[生产级 PBR 贴图流程](../../unity-game-3d-texturing/references/pbr-texture-workflow.md)和[模型与贴图共同交接](../../unity-game-3d-texturing/references/model-texture-handoff.md)规定本地映射、通道和导出。采用 Meshy 重贴图时按[外部贴图交接](../../app-3d-texturing/references/meshy-pbr.md)处理。建模拥有几何、UV、法线、槽位结构与模型导出；本地贴图使用版本化派生 `.blend` 完成材质节点、映射、烘焙、通道打包和贴图导出，不得暗改网格、UV 或槽位。Unity 插件负责导入器、Material/Renderer、资源级 Prefab 和运行验证。
 
-1. **V1 空间与需求**：规划完整模块空间、规则、状态、进度及验收，按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)评估空间风险。默认直接制作正式场景，按风险选用灰模或关键组件验证。记录角色尺度、镜头、碰撞及空间确认。
+1. **V1 空间与需求**：规划完整模块空间、规则、状态、进度及验收，按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)评估空间风险。先确认机位稿再制作正式场景，按风险选用灰模或关键组件验证。记录角色尺度、镜头、碰撞及空间确认。
 2. **V2 视觉目标**：基于第 4 阶段确认的全局方向与 V1 方案生成并确认本模块全部适用状态和进度的视觉设计，明确模型目标外观及必要参考。
 3. **V2 生产边界**：按确认的三维空间与交互接口确定模型单元及来源，按需参考空间视图，冻结几何、贴图、材质、Rig、蒙皮、动画和 VFX 的责任划分、资源 ID、目标节点、许可、源文件和验证矩阵。贴图按所选路线执行，绑定和动画沿各自 Blender MCP 合同；其他工序如 VFX 按自身路线处理，不默认调用外部绑定/动画供应商。外部上传、付费或 DCC 任意代码执行沿用既有授权。
 4. **V2 模型与分批生产**：本批整体空间与正式方向确认、模型规格交接后，低风险批次正常制作与导入，高风险批次先验证首件或复用有效证据，再分批扩展；正式宿主接入在本栈 V3 执行。模型角色按所选来源交接生产几何、拓扑、法线、UV、LOD 和碰撞代理，以及高低模、Cage、法线/三角化等适用烘焙输入；选择 Blender 时使用 Blender MCP 制作。先交用户确认实际网格版本，确认后贴图角色按[贴图路线](../../app-3d-texturing/SKILL.md#贴图制作路线)制作，记录各 LOD 用图策略。Unity 负责纹理/模型导入器、Material/Renderer 绑定和资源级 Prefab。候选分别经 F2 独立领域审查和 F3 Unity 导入验证后组成资源级 Prefab。

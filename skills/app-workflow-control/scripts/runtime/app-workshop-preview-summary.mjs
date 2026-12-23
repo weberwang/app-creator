@@ -89,7 +89,7 @@ export function workshopUIPlan(repo, work) {
 }
 
 /** 显示层检查项用同一组名称，方便对照生产方案和复验卡。 */
-const DISPLAY_LABELS = { layout: '布局', size: '尺寸', position: '位置', input: '命中区域', adaptation: '适配' };
+const DISPLAY_LABELS = { layout: '布局', size: '尺寸', position: '位置', input: '命中区域', adaptation: '适配', appearance: '可见内容与外观' };
 
 /** 同一段文字既在详情以纯文本展示，又要进入复验卡的 Markdown。隐藏文件信息，阻止嵌入链接。 */
 function impactText(value, limit = 80) {

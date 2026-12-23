@@ -135,6 +135,7 @@ test('V4 已有组的布局调整只退 V2，修复只退 V3，未改的批准�
     assert.deepEqual(after.modulePlanDecisionRef, before.modulePlanDecisionRef);
     assert.deepEqual(after.moduleChanges[0].archiveRef, after.moduleRevision.archiveRef);
     if (phase === 'V3') assert.deepEqual(after.productionGroupsRef, before.productionGroupsRef);
+    else await assert.rejects(targetBrief({ repo, workItem }, { mode: 'reuse', scope: 'button', reason: '仅改外观' }), /mode=new/);
   }
 });
 
@@ -156,10 +157,24 @@ test('V4 新功能合并一次只退本模块 V1，新增生产组只退 V2，�
     if (kind === 'groups') {
       const binding = { repo, workItem };
       await transitionWork({ ...binding, to: 'REVIEW', args: { 'return-resolution': '仅增补逻辑分组，原显示依据有效' } });
+      await assert.rejects(targetBrief(binding, { mode: 'reuse', scope: 'local', reason: '保留原显示目标', composition: '新增可见的任务按钮' }), /mode=new/);
       await targetBrief(binding, { mode: 'reuse', scope: 'local', reason: '保留原显示目标' });
       const master = await targetStep(binding, 'master');
       const previous = await readWork(repo, before.productionGroupsRef.path);
-      assert.deepEqual(master.reviewManifestRef, previous.visualTarget.reviewManifestRef);
+      const { visualTarget, ...groups } = previous;
+      assert.deepEqual(master.reviewManifestRef, visualTarget.reviewManifestRef);
+      // 确认原样复用可交接到实施，但在最后一步换掉纯色填充也须重新出稿。
+      await targetStep(binding, 'layout');
+      const altered = structuredClone(groups);
+      altered.groups[0].art[0].color = '#123456';
+      const path = await putJson(repo, 'retained.json', altered);
+      await assert.rejects(targetStep(binding, 'assets', undefined, path), /mode=new/);
+      await putJson(repo, path, groups);
+      await targetStep(binding, 'assets', undefined, path);
+      await targetStep(binding, 'preview');
+      const frozen = await targetStep(binding, 'freeze');
+      await advanceVisual({ ...binding, to: 'V3', groups: frozen.productionGroupsRef.path });
+      assert.equal(current().visual.stage, 'V3');
     }
   }
 });

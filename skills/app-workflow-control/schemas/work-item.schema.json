@@ -464,10 +464,10 @@
     "impactIds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
     "displayChecks": {
       "type": "array", "uniqueItems": true,
-      "items": {"enum": ["layout", "size", "position", "input", "adaptation"]}
+      "items": {"enum": ["layout", "size", "position", "input", "adaptation", "appearance"]}
     },
     "displayImpact": {
-      "description": "布局、尺寸、位置、输入和适配逐项判定为同步调整或保持并复验。",
+      "description": "布局、尺寸、位置、输入、适配和可见内容与外观逐项判定为同步调整或保持并复验。",
       "type": "object", "additionalProperties": false, "required": ["adjust", "verify", "reason"],
       "properties": {
         "adjust": {"$ref": "#/$defs/displayChecks"},
@@ -479,7 +479,8 @@
         {"oneOf": [{"properties": {"adjust": {"contains": {"const": "size"}}}}, {"properties": {"verify": {"contains": {"const": "size"}}}}]},
         {"oneOf": [{"properties": {"adjust": {"contains": {"const": "position"}}}}, {"properties": {"verify": {"contains": {"const": "position"}}}}]},
         {"oneOf": [{"properties": {"adjust": {"contains": {"const": "input"}}}}, {"properties": {"verify": {"contains": {"const": "input"}}}}]},
-        {"oneOf": [{"properties": {"adjust": {"contains": {"const": "adaptation"}}}}, {"properties": {"verify": {"contains": {"const": "adaptation"}}}}]}
+        {"oneOf": [{"properties": {"adjust": {"contains": {"const": "adaptation"}}}}, {"properties": {"verify": {"contains": {"const": "adaptation"}}}}]},
+        {"oneOf": [{"properties": {"adjust": {"contains": {"const": "appearance"}}}}, {"properties": {"verify": {"contains": {"const": "appearance"}}}}]}
       ]
     },
     "changeAssessment": {

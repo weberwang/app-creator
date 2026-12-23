@@ -5,6 +5,8 @@ description: 规划、生成、拆解、修订和导入游戏与应用视觉素�
 
 # 有设计约束的素材生产
 
+增改显示物体先出设计稿。
+
 按[公共执行协议](../app-creator-workflow/references/professional-execution.md)执行。查[文案](../app-domain-toolkit/references/ui-copy-principles.md)与[字体](references/font-production.md)，Unity、Cocos、Roblox 遵循[编辑器优先](../app-domain-toolkit/references/editor-display-authoring.md)。
 
 查[生产前提](references/task-details.md#方向与生产前提)与[生图规范](references/image-generation.md)。游戏阶段 4 查[全局美术](references/game-art-direction.md#stage-4-art-flow)。UI 单图、预览、改稿先按[美术与控件规则](references/style-and-production.md#icon-copy-check)校验再委派。`technical_artist` 见[岗位](references/roles/technical_artist.md)与[交接](references/game-technical-art.md)。
@@ -22,7 +24,7 @@ description: 规划、生成、拆解、修订和导入游戏与应用视觉素�
 
 ## 代表性接入与分批协作
 
-本节用于实际运行时对象的 V2 按需接入验证。3D 世界在 V2 模型替换规格交接后，低风险正常导入，高风险先验证首件或复用有效证据；V1 默认直接制作正式场景，按空间风险选用灰模。游戏图片路线及 UI 在 V2 按组提取结构与布局。非游戏 App 以已选 Figma 稿和必要交接为依据，已清楚表达的信息不重复画图和批准。V1 临时样本不冒充正式资产或视觉确认；仅制作设计提案、宣传图或尚无运行工程的独立素材任务不强制建立应用骨架。
+本节用于实际运行时对象的 V2 按需接入验证。3D 世界在 V2 模型替换规格交接后，低风险正常导入，高风险先验证首件或复用有效证据；V1 按风险选灰模，V2 先确认机位稿。游戏图片路线及 UI 在 V2 按组提取结构与布局。非游戏 App 以已选 Figma 稿和必要交接为依据，已清楚表达的信息不重复画图和批准。V1 临时样本不冒充正式资产或视觉确认；仅制作设计提案、宣传图或尚无运行工程的独立素材任务不强制建立应用骨架。
 
 1. **选适用验证范围**：图片和 UI 按原流程在已有素材／布局规格中选择最可能暴露问题的组件或区域，例如复杂列表项、弹窗或 HUD。3D 世界高风险批次选择首件组合并覆盖本批模型身份，以目标引擎验证接入风险后再扩展；低风险批次正常导入。优先覆盖新的拉伸／切片、文字、交互状态或加载方式，不要求逐素材、逐状态制作样本。复用现有组件与导入方案时核对消费者、尺寸、状态、平台和加载条件，仍有效的事实及验证直接引用；变化部分才补验，旧结果不能冒充当前运行通过。
 2. **约定消费接口**：明确真实组件／节点、资源角色及身份、目标尺寸与缩放／切片规则、文字与原生控件责任、必要状态和加载／释放责任；预算沿用已确认约束，不自行设阈值。代码侧负责布局、交互、数据与生命周期，美术侧按规格交付资产；沿用现有任务包、布局与素材清单，不建立第二份接口账本。

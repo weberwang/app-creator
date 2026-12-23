@@ -2,19 +2,19 @@
 
 阶段 5 使用四个阶段。V1 按 [F 功能与依赖](../../app-creator-workflow/references/decision-f.md)确认方案，V2 按 [G 视觉与制作](../../app-creator-workflow/references/decision-g.md)交付设计稿，用户确认后自主生产，V3 自主实现与验证，V4 按实际体验修改并由用户定稿。
 
-所有正式 `PAGE`、`SCENE`、`DISPLAY_LAYER` 都执行此合同。局部工作可复用有效基线和设计文件。绑定[生产总范围](../schemas/production-scope.schema.json)时，用 `versionVisual.workItemPaths` 登记第 7 阶段必须纳入的正式来源。各模块按自身批次推进。
+所有正式 `PAGE`、`SCENE`、`DISPLAY_LAYER` 都执行此合同。新增或修改显示物体须先出设计稿并确认，局部工作可沿用未变部分。绑定[生产总范围](../schemas/production-scope.schema.json)时，用 `versionVisual.workItemPaths` 登记第 7 阶段必须纳入的正式来源。各模块按自身批次推进。
 
 ## 视觉路由与初始化
 
 游戏场景、App 页面和独立显示层各自建立 Work Item。第 4 阶段冻结全局方向，第 5 阶段按 V1–V4 完成对象闭环。多个 `PAGE` 按[多页面推进顺序](../../app-domain-toolkit/references/incremental-production.md#多页面推进顺序)选代表页、复用共享部分并按依赖独立推进。实施包批次门禁约束包内单元。
 
-游戏世界 `SCENE` 默认 `world-2d`，纯界面用 `--design-route game-ui`。独立的 `--mount-layer hud` 自动使用 `game-ui`，不重复装配关卡。三维空间按[无图场景路线](world3d-scenes.md)用 `--design-route world-3d`，只适用于五游戏栈 SCENE。V1 保留空间、玩法、进度与风险要求，常驻 HUD 和场景分组，世界模型不建界面节点。按需关联[样本依赖](implementation-execution.md#sample-dependencies)。
+游戏世界 `SCENE` 默认 `world-2d`，纯界面用 `--design-route game-ui`。独立的 `--mount-layer hud` 自动使用 `game-ui`，不重复装配关卡。三维空间按[三维机位设计路线](world3d-scenes.md)用 `--design-route world-3d`，只适用于五游戏栈 SCENE。V1 保留空间、玩法、进度与风险要求，常驻 HUD 和场景分组，世界模型不建界面节点。按需关联[样本依赖](implementation-execution.md#sample-dependencies)。
 
 `init` 创建 Work Item，并在首次适用的视觉初始化固定项目图片路线。设计稿默认使用预检通过的 Codex，预检失败时在初始化选择 `--design-image-method host-tool` 或 `prompt-handoff`。正式 2D 静态单图默认 `--formal-image-method per-asset`，在 V2 按素材选型，统一选用 SVG 或直接生图时分别使用 `svg-to-png` 或 `direct-image-generation`。后续工作项通过 `imageRoutesRef` 继承，使用 `status` 查看冻结值。详见[图片路线初始化](../../app-asset-workflow/references/image-generation.md)。正式 PAGE／SCENE／DISPLAY_LAYER 绑定已确认的第 4 阶段全局视觉基线和 V1 模块方案；无视觉生产的局部工程任务使用非视觉工作项。
 
 Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用的原生结构，有 Figma 来源时按实际节点及结构交接。正式实现以独立效果图或正式节点导出图建立完整视觉依据，外部写入须明确授权。
 
-无图 3D 世界使用 `init --design-route world-3d --type SCENE`，不支持仅设计提案冒充运行，也不自动迁移已有图片工作项。完整字段见[场景 Schema](../schemas/world3d-scene.schema.json)，阶段资料由现有记录维护，不由 `run` 生成批准。
+3D 世界须先确认覆盖本轮范围的机位设计稿。使用 `init --design-route world-3d --type SCENE`，不支持仅设计提案冒充运行，也不自动迁移已有图片工作项。完整字段见[场景 Schema](../schemas/world3d-scene.schema.json)，阶段资料由现有记录维护，不由 `run` 生成批准。
 
 ## 第 4 阶段冻结全局视觉
 
@@ -100,7 +100,7 @@ V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/ref
 
 `rules.combinations` 登记流程中机制组合的适用触发及裁决，每条记录 `id`、`functionIds`、`trigger`、`resolution` 以及指向该流程内 V1 条目的 `verification: {kind,id}`。逐对核对同一流程的机制是否能同时生效，以及结果、互斥、相互独立或优先级。若流程含三个及以上机制，`simultaneousGroups` 列出会共同触发的机制 ID 组，每组引用覆盖整体裁决的组合规则；已确认无此类组合时用空数组。单机制流程的组合清单可为空。正常、异常、暂停恢复、数据归属和玩家感知按实际需求归入流程、规则与可验证预期。
 
-对照本轮玩法、内容、配置和产品资料补齐上述内容，按[模块核心定稿](../../app-creator-workflow/references/workflow.md#module-core-decisions)在冻结前完成适用体验审查及关键假设验证。`rules.openQuestions` 记录仍影响制作、实现或验收的核心取舍，按既有 grilling 或单项变更流程向用户追问。将答复写回方案，关闭未决核心问题后记录 F0、F1 并进入 V2。3D 世界默认直接制作正式场景，按[空间风险](world3d-scenes.md#spatial-risk)选择关键组件验证或局部、分区、完整灰模。2D 使用正式工程、平面布局与功能用例。控制器检查引用、覆盖和结构，规则含义及产品来源由执行者结合项目事实核对。
+对照本轮玩法、内容、配置和产品资料补齐上述内容，按[模块核心定稿](../../app-creator-workflow/references/workflow.md#module-core-decisions)在冻结前完成适用体验审查及关键假设验证。`rules.openQuestions` 记录仍影响制作、实现或验收的核心取舍，按既有 grilling 或单项变更流程向用户追问。将答复写回方案，关闭未决核心问题后记录 F0、F1 并进入 V2。3D 世界先确认机位稿再制作正式场景，按[空间风险](world3d-scenes.md#spatial-risk)选择关键组件验证或局部、分区、完整灰模。2D 使用正式工程、平面布局与功能用例。控制器检查引用、覆盖和结构，规则含义及产品来源由执行者结合项目事实核对。
 
 ## V2 设计与生产
 
@@ -146,7 +146,7 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 }
 ~~~
 
-`solid` 只接受 `#RRGGBB` 或 `#RRGGBBAA`。有素材时不得用 `noAssetsReason` 绕过导入。V3 在现有 `module-runtime` 的 `observations[].art` 按相同格式登记从消费者实际回读的目标、色值或资源引用，绑定运行输出。正式二维逐状态核对拆解组件的来源，不能借用其他状态的消费记录。无可见美术的状态可省略此字段。变更素材先评估引用方、布局、尺寸、位置、适配和输入区域。V4 由用户查看实际画面并确认风格和表现，机器检查只核对记录与证据，不据此判断画面通过。
+`solid` 只接受 `#RRGGBB` 或 `#RRGGBBAA`。有素材时不得用 `noAssetsReason` 绕过导入。V3 在现有 `module-runtime` 的 `observations[].art` 按相同格式登记从消费者实际回读的目标、色值或资源引用，绑定运行输出。正式二维逐状态核对拆解组件的来源，不能借用其他状态的消费记录。无可见美术的状态可省略此字段。变更可见素材先评估引用方、外观、布局、尺寸、位置、适配和输入区域，出设计稿并确认后再制作。V4 由用户查看实际画面并确认风格和表现，机器检查只核对记录与证据，不据此判断画面通过。
 
 <a id="game-feedback"></a>
 

@@ -8,6 +8,7 @@ import { requireOneOf, requireText } from './validation.mjs';
 import { buildTargetLayout, validateTargetLayout } from './target-layout.mjs';
 import { assertControlComponents } from './control-design.mjs';
 import { bindCompactGroups } from './compact-controls.mjs';
+import { checkReusedLayout } from './target-reuse.mjs';
 import { readTargetJson, requireEqual, saveTargetJson, targetPng } from './target-records.mjs';
 
 /** 明确新制方式，复用已有资产另走原始记录校验，不向生图工具派发任务。 */
@@ -40,6 +41,10 @@ function sourceBounds(bounds, mapping) {
 /** 用完整主稿或差异图的区域提供视觉依据，区域采用对应原图的像素坐标。 */
 function componentRegion(repo, brief, design, component) {
   const stateId = component.referenceStateId ?? brief.stateId;
+  // 互斥前景不能共用截图中的同一块位置。纯布局容器没有独立的可见外观。
+  if (component.role !== 'container' && !component.stateIds.includes(stateId)) {
+    throw new WorkflowError(component.id + ' 在参考状态中不可见，须回 V2.1 补齐差异设计稿并用 referenceStateId 引用对应状态');
+  }
   let imageRef = design.masterRef;
   let { width, height } = design.designMapping.sourceSize;
   if (stateId !== brief.stateId) {
@@ -126,6 +131,7 @@ export async function decomposeTarget(repo, work, plan, brief, design, spec, dir
     ? spec.components.map(item => resolveComponentBounds(item, brief, design.designMapping)) : spec.components;
   const { viewport, safeArea } = brief;
   const { nodes, layers } = buildTargetLayout({ stack: work.stack, layerType: work.visual.layerType, viewport, safeArea, components, decisions });
+  if (brief.mode === 'reuse') checkReusedLayout(repo, brief, { components, decisions, nodes });
   const { tasks, sources } = buildTasks(repo, plan, brief, design, components, layers);
   const decompositionRef = await saveTargetJson(repo, directory + '/decomposition/components.json', {
     masterRef: design.masterRef, designMapping: design.designMapping, components, sources,
@@ -147,6 +153,7 @@ export function loadTargetLayout(repo, work, plan, brief, design, refs) {
   const { components } = decomposition;
   const { nodes, decisions } = layout;
   const { viewport, safeArea } = brief;
+  if (brief.mode === 'reuse') checkReusedLayout(repo, brief, { components, decisions, nodes });
   requireEqual(decomposition.masterRef, design.masterRef, '拆解主稿');
   requireEqual(decomposition.designMapping, design.designMapping, '拆解主稿坐标映射');
   requireEqual(layout.decompositionRef, refs.decompositionRef, '布局组件表');
@@ -201,37 +208,30 @@ function checkAssessedGeometry(revision, before, after) {
   }
 }
 
-/** 复用原稿时禁止把整体重新布局伪装成一次局部换件，未授权的联动修改必须回到影响评估。 */
+/** 原稿审批只覆盖原样显示。已出新稿的局部返修仍须符合原先评估的组和几何范围。 */
 export function checkLayoutChange(repo, work, brief, data, layout) {
-  if (!work.moduleRevision && brief.mode !== 'reuse') return;
-  const previousRef = work.moduleRevision?.previousGroupsRef ?? brief.sourceGroupsRef;
-  const previous = readTargetJson(repo, previousRef, '修改前分组');
+  if (brief.mode === 'reuse') return checkReusedLayout(repo, brief, layout, data);
+  if (!work.moduleRevision) return;
+  const previous = readTargetJson(repo, work.moduleRevision.previousGroupsRef, '修改前分组');
   const old = previous.visualTarget;
   if (!old) throw new WorkflowError('原始生产缺少视觉依据，请先迁回 V2 制作新稿');
-  if (brief.mode === 'reuse' && previous.gameStyle !== data.gameStyle) throw new WorkflowError('全局美术风格变化须重新生成主稿');
   const { components } = readTargetJson(repo, old.decompositionRef, '原始组件表');
   const { nodes } = readTargetJson(repo, old.layoutRef, '原始布局');
-  const editable = work.moduleRevision && revisionEditIds(work.moduleRevision);
-  const changed = new Set();
+  const editable = revisionEditIds(work.moduleRevision);
   const remaining = new Map(layout.components.map((item, i) => [item.id, { item, node: layout.nodes[i] }]));
   for (const [i, item] of components.entries()) {
     const current = remaining.get(item.id);
     remaining.delete(item.id);
     if (current && isDeepStrictEqual(current.item, item) && isDeepStrictEqual(current.node, nodes[i])) continue;
-    if (editable && (!editable.has(item.groupId) || (current && !editable.has(current.item.groupId)))) {
+    if (!editable.has(item.groupId) || (current && !editable.has(current.item.groupId))) {
       throw new WorkflowError('组件布局或尺寸超出已评估的修改组 ' + item.groupId + '，请重新 assess-change');
     }
     checkAssessedGeometry(work.moduleRevision, nodes[i], current?.node);
-    if (!current || !isDeepStrictEqual(nodes[i], current.node)) changed.add(item.id);
   }
-  if (editable && [...remaining.values()].some(({ item }) => !editable.has(item.groupId))) {
+  if ([...remaining.values()].some(({ item }) => !editable.has(item.groupId))) {
     throw new WorkflowError('新增组件须位于允许修改的显示组');
   }
   if (remaining.size) checkAssessedGeometry(work.moduleRevision, null, remaining.values().next().value.node);
-  if (brief.mode === 'reuse' && (changed.size === components.length
-      || (brief.scope === 'template' && (changed.size || remaining.size)))) {
-    throw new WorkflowError('整体布局已变化，不能声明复用原稿');
-  }
 }
 
 /** 正式分组逐一覆盖组件、状态及素材。即使某个变体不在代表帧，也不能漏登记。 */

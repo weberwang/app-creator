@@ -7,6 +7,7 @@ import { checkComponentCoverage, checkLayoutChange, loadTargetLayout } from './t
 import { checkDesign, loadDesignBrief } from './target-design.mjs';
 import { levelTemplateTarget } from './target-templates.mjs';
 import { readTargetReview, requireDesignApproval } from './target-review.mjs';
+import { checkReusedAssets } from './target-reuse.mjs';
 import { acceptedWithoutTarget, needsVisualTarget, readTargetJson, readTargetSteps, requireEqual, targetPng } from './target-records.mjs';
 
 /** 按生产顺序加载已签发步骤。只回读上游，便于从损坏的步骤起重做而不牵连正常文件。 */
@@ -30,8 +31,10 @@ export function targetContext(repo, work, plan, steps, options = {}) {
   const manifest = readTargetJson(repo, manifestRef, 'V2.3 素材清单');
   requireEqual(manifest.groupsRef, groupsRef, '素材分组来源');
   requireEqual(manifest.tasksRef, steps.layout.result.tasksRef, '素材任务来源');
+  // 原稿确认范围在 V3、V4 仍然有效，此时工作项上的修订记录可能已经换成新一轮实施任务。
+  if (brief.mode === 'reuse') checkReusedAssets(repo, brief, layout, data, manifest.assets);
+  else if (work.visual.stage === 'V2') checkLayoutChange(repo, work, brief, data, layout);
   checkComponentCoverage(data, layout);
-  if (work.visual.stage === 'V2') checkLayoutChange(repo, work, brief, data, layout);
   checkTargetAssets(repo, work, data, layout, manifest.tasksRef, manifest.assets, options);
   context.data = data;
   context.assets = manifest.assets;

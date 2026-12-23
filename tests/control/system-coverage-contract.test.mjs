@@ -59,7 +59,7 @@ test('游戏和非游戏合同各自覆盖适用领域并符合独立 Schema', (
 /** 用同一个显示层变更检查调整范围和复验边界，避免空理由或漏项造成假通过。 */
 function displayImpact() {
   return {
-    adjust: ['layout', 'size', 'position'], verify: ['input', 'adaptation'],
+    adjust: ['layout', 'size', 'position', 'appearance'], verify: ['input', 'adaptation'],
     reason: '新增计数行需加高容器并下移操作区，原热区和安全区规则在窄屏复验',
   };
 }
@@ -96,7 +96,7 @@ test('影响范围必填，直接修改只允许引用本批实施模块，联�
   assert.throws(() => validateSystemCoverage(repo, work, pack), /cache 缺少本批验证/);
 });
 
-test('视觉工作和视觉单元强制显示判断，五项互斥且完整，纯非视觉需说明依据', (t) => {
+test('视觉工作和视觉单元强制显示判断，六项互斥且完整，纯非视觉需说明依据', (t) => {
   const { repo, work, pack } = fixture(t);
   const coverage = pack.systemCoverage;
   const { impact } = coverage;
@@ -120,13 +120,38 @@ test('视觉工作和视觉单元强制显示判断，五项互斥且完整，�
   assert.equal(validateShape(coverage), true, JSON.stringify(validateShape.errors));
   assert.doesNotThrow(() => validateSystemCoverage(repo, work, pack));
   for (const invalid of [
-    { verify: ['input'] }, { verify: ['input', 'adaptation', 'size'] }, { verify: ['input', 'input'] },
+    { verify: ['input'] }, { verify: ['input', 'adaptation', 'size'] }, { adjust: ['layout', 'size', 'position'] }, { verify: ['input', 'input'] },
     { verify: ['input', 'unknown'] }, { reason: ' ' }, { note: '忽略' },
   ]) {
     impact.display = { ...displayImpact(), ...invalid };
     assert.equal(validateShape(coverage), false);
     assert.throws(() => validateSystemCoverage(repo, work, pack), /display/);
   }
+});
+
+test('实施计划发现新显示目标时，轻量任务、非显示模块、工程返修和原样复用均不能直接开工', t => {
+  const { repo, work, pack, write, designRef } = fixture(t);
+  const { impact } = pack.systemCoverage;
+  delete impact.noDisplayReason;
+  impact.display = displayImpact();
+  /** 这里隔离计划门，正式决定的签署与摘要由生产链集成测试核验。 */
+  const validate = () => validateSystemCoverage(repo, work, pack);
+  work.workflowMode = 'light';
+  assert.throws(validate, /设计稿.*light/);
+  work.workflowMode = 'standard';
+  work.moduleStage = 'V3';
+  assert.throws(validate, /关联负责显示/);
+  delete work.moduleStage;
+  work.visual = { stage: 'V3' };
+  work.productionGroupsRef = write('reuse.json', JSON.stringify({ visualTarget: { mode: 'reuse', designDecisionRef: designRef } }));
+  assert.throws(validate, /不得沿用旧稿/);
+  work.productionGroupsRef = write('new.json', JSON.stringify({ visualTarget: { mode: 'new', designDecisionRef: designRef } }));
+  work.transitionHistory = [{ to: 'RETURN' }];
+  assert.throws(validate, /设计稿/);
+  work.transitionHistory.push({ to: 'PROPOSAL/V3' });
+  assert.doesNotThrow(validate);
+  work.moduleRevision = { scope: 'implementation' };
+  assert.throws(validate, /设计稿/);
 });
 
 test('V4 只继承显示判断，计划仍须声明直接范围，独立实施包必须带齐且不能覆盖冻结判断', (t) => {

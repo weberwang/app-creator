@@ -176,10 +176,10 @@
 | G04 | 判 | [准备 V2 输入](../skills/app-creator-workflow/references/decision-g.md#decision-g04) | 从已确认的 V1 行为独立形成文字方案及视觉设计。阶段 4 全局稿仅作美术参考，不能作为正式候选、编辑底稿或模块确认依据。 | 发现影响业务规则或数据实体的遗漏时回 V1。 |
 | G05 | 验 | [核对 V2 覆盖](../skills/app-creator-workflow/references/decision-g.md#decision-g05) | 对照 V1 的要素、步骤、状态及转换登记生产组和实际来源。 | 多状态核对 groups 和 states 的使用关系，同一组只维护一份结构。 |
 | G06 | 验 | [二维场景包含多个目标](../skills/app-creator-workflow/references/decision-g.md#decision-g06) | 逐个登记唯一 targetId 和 candidateId，并关联场景、状态、视口、范围及目标图的实际摘要。 | 覆盖清单须确认全部目标，单个目标的证据不能代替其余目标。 |
-| G07 | 审 | [判断是否需要出稿](../skills/app-creator-workflow/references/decision-g.md#decision-g07) | V2 正式二维首制、独立页面或弹窗、整体布局和画风调整须先做完整主稿。局部调整复用有效原稿，只补必要差异。新稿和未经确认的旧稿在 V2.1 整卡送审。 | 用户一次确认主稿与必要差异稿后再拆解。原样复用已确认稿免重审。所有状态均有生产组及真实来源。 |
+| G07 | 审 | [判断是否需要出稿](../skills/app-creator-workflow/references/decision-g.md#decision-g07) | V2 正式二维首制、独立页面或弹窗、整体布局和画风调整须先做完整主稿。新增或修改任何显示物体都要先出设计稿。局部修改可在原稿上改，只为未覆盖的变化补差异图。新稿和未经确认的旧稿在 V2.1 整卡送审。 | 用户一次确认主稿与必要差异稿后再拆解。原样复用已确认稿免重审。所有状态均有生产组及真实来源。 |
 | G08 | 验 | [V2 图片拆解后进入布局](../skills/app-creator-workflow/references/decision-g.md#decision-g08) | 正式二维从已确认的完整主稿推理父级、定位参照、停靠、尺寸和适配。可复用 Figma 节点及其约束，导出同一完整视觉目标，公共结构只拆一次。 | 已选 Figma 节点充分表达结构时沿用其合同，避免重复要求图片拆解。 |
 | G09 | 验 | [拆解后无保留元素](../skills/app-creator-workflow/references/decision-g.md#decision-g09) | 仅可选的辅助拆解记录允许用空 elements 和 noElementsReason 解释无保留项。正式二维主稿必须覆盖 V1 可见对象，组件和布局节点不能为空。 | 空清单必须有实际记录和理由，缺记录不能等同于空清单。 |
-| G10 | 验 | [同一工作项有多张正式稿](../skills/app-creator-workflow/references/decision-g.md#decision-g10) | 多张稿件中的共用结构只提取一次，每个组记录实例、布局差异与实际消费者。 | 纯三维世界的无图空间和模型沿其专用合同，不能强加图片拆解。 |
+| G10 | 验 | [同一工作项有多张正式稿](../skills/app-creator-workflow/references/decision-g.md#decision-g10) | 多张稿件中的共用结构只提取一次，每个组记录实例、布局差异与实际消费者。 | 三维世界先确认机位稿，空间和模型沿专用合同交付，不做二维拆图。 |
 | G11 | 判 | [决定静态图制作方式](../skills/app-creator-workflow/references/decision-g.md#decision-g11) | 先查能满足当前用途的正式资源，需要新制时遵从已确认的统一路线或逐素材选择 SVG 转 PNG、直接生图。 | 按素材用途核对透明度、尺寸、像素边界和目标中的实际加载。 |
 | G12 | 判 | [图中含交互或动态内容](../skills/app-creator-workflow/references/decision-g.md#decision-g12) | 将可操作区域做成独立控件，把可变内容交给模板、配置或真实业务数据及运行挂点。 | 动态文字、按钮状态和可变实例不能烘进不可更新的背景。 |
 | G13 | 验 | [Flutter、Expo、ESP32 采用九宫格](../skills/app-creator-workflow/references/decision-g.md#decision-g13) | 核对源图宽高不大于最小显示框与各实际显示框，固定角边及合成倍率为 1，中心尺寸为正。 | V3 按实际消费者采样，样本分别覆盖最小宽度和最小高度。 |
@@ -199,7 +199,7 @@
 
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
-| H01 | 验 | [申请三维世界路线](../skills/app-creator-workflow/references/decision-h.md#decision-h01) | 确认工作项是五个游戏技术栈中的世界 SCENE，再登记 world-3d 路线和本批空间范围。V1 确认空间方案，默认直接制作正式场景，按空间风险选用灰模或关键组件验证。 | 页面、瞬态显示层和普通游戏界面沿各自路线，不以三维路线跳过门禁。 |
+| H01 | 验 | [申请三维世界路线](../skills/app-creator-workflow/references/decision-h.md#decision-h01) | 确认工作项是五个游戏技术栈中的世界 SCENE，再登记 world-3d 路线和本批空间范围。V1 确认空间方案，按空间风险选用灰模或关键组件验证。V2 先确认机位稿再制作正式场景。 | 页面、瞬态显示层和普通游戏界面沿各自路线，不以三维路线跳过门禁。 |
 | H02 | 判 | [三维世界包含 HUD](../skills/app-creator-workflow/references/decision-h.md#decision-h02) | 在同一场景工作项分别登记世界空间和 HUD 的范围、来源与目标，V2 确认各自适用的状态和视口。 | 纯世界无需补造二维目标，世界与 HUD 的最终组合须在 V3 验证。 |
 | H03 | 判 | [确定三维资产单位](../skills/app-creator-workflow/references/decision-h.md#decision-h03) | 按能够独立制作、复用和装配的对象或组团确定稳定 assetId，记录单位、尺寸、轴向、原点、连接与消费接口。 | 同一资产的正视、侧视等参考视图共用一个资产身份，部件编号另作拆解标识。 |
 | H04 | 审 | [确定模型来源](../skills/app-creator-workflow/references/decision-h.md#decision-h04) | 对每个资产核对实际来源，选择已有资产、目标栈原生构件、Meshy 新制或 Blender 直接建模，并记录适用范围和决定依据。 | 新制路线须有用户真实选择，路线选择不自动授权付费、上传或其他外部操作。 |

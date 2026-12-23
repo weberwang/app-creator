@@ -7,6 +7,7 @@ import { bindEvidence, bindImplementation, putJson, putUnityDependencyFixture, r
 import { attachWorld3DPhase, attachWorld3DPreflight, createWorld3DFixture } from './world3d-fixture.mjs';
 import { finishWorldFoundation } from './module-world-fixture.mjs';
 import { moduleDesignItems, withModuleRules } from './module-rules-fixture.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 /** 用两个不同玩家机位和独立文件构造合成设计稿，HUD 沿用同一状态与视口目标。 */
 export function worldViewFixture(fixture, scopeIds, hud, suffix = '') {
@@ -19,7 +20,7 @@ export function worldViewFixture(fixture, scopeIds, hud, suffix = '') {
     camera: { position: [index * 4, 2, 6], target: [0, 1, 0] },
     stateId,
     viewport,
-    designRef: fixture.write(`spec/world-view-${index + 1}${suffix}.txt`, `合成场景机位 ${index + 1} 的设计稿`),
+    designRef: fixture.write(`spec/world-view-${index + 1}${suffix}.png`, syntheticDesignPng(`机位-${index}${suffix}`, 64, 36)),
     ...(target && { hudTargetId: target.targetId }),
   }));
   return { worldViews, ...(target && { hudSourceRef: target.referenceTarget }) };
@@ -73,8 +74,9 @@ export async function prepareWorldModule(fixture, work, additionalBaselines = []
 /** 让 V2 的状态与步骤覆盖每个实际确认的世界或 HUD 稿件。 */
 export function attachWorldModuleDesign(fixture, work, { suffix = '' } = {}) {
   const contract = fixture.read(work.visual.domainEvidenceRef);
-  const targets = [contract.directionRef, contract.spatialSpecRef];
-  if (work.visual.hud?.targets?.length) targets.push(work.visual.hud.targets[0].referenceTarget);
+  // 复用 V1 的原生场景只提供空间规格，仍需独立机位稿和完整条目。
+  const worldTargets = [contract.directionRef, contract.spatialSpecRef].filter(Boolean);
+  const targets = [...worldTargets, ...(work.visual.hud?.targets ?? []).map((target) => target.referenceTarget)];
   const plan = fixture.read(work.visual.modulePlanRef);
   const stateId = plan.entries.find(({ kind }) => kind === 'state').id;
   // 二维稿和 HUD 复用同一份合成显示清单，纯空间场景也允许携带该确认。
@@ -96,7 +98,7 @@ export function attachWorldModuleDesign(fixture, work, { suffix = '' } = {}) {
   const designEntries = plan.entries.filter((entry) => ['state', 'step', 'transition', 'progress'].includes(entry.kind));
   const entries = targets.map((targetRef, index) => ({
     kind: designEntries[index].kind, id: designEntries[index].id, targetRef,
-    ...(index < 2 ? { designRef: fixture.write(`spec/module-${designEntries[index].kind}${suffix}.md`, `合成 ${designEntries[index].kind} 设计\n`) } : {}),
+    ...(index < worldTargets.length ? { designRef: fixture.write(`spec/module-${designEntries[index].kind}${suffix}.md`, `合成 ${designEntries[index].kind} 设计\n`) } : {}),
   }));
   // 沿用状态、步骤和 HUD 的既有目标，为其余机制及流程补齐同一场景设计依据。
   const represented = new Set(entries.map(({ kind, id }) => JSON.stringify([kind, id])));

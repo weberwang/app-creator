@@ -168,13 +168,13 @@ for (const stack of ['unity', 'cocos', 'roblox']) {
 }
 
 for (const stack of STACKS) {
-  test(stack + ' 采用同一修改评估入口，显示模块核对五项，服务端独立判断消费方', t => {
+  test(stack + ' 采用同一修改评估入口，显示模块核对六项，服务端独立判断消费方', t => {
     const { repo, work } = fixture(t, stack);
     const manual = readFileSync(join('skills', 'app-stack-' + stack, 'references/native-contracts.md'), 'utf8');
     assert.match(manual, /app-workflow-control\/references\/change-impact\.md/);
     const result = buildChangeScope(repo, 'work.json', work, { paths: ['component'], reason: '核实当前组件的改动影响' });
     assert.equal(result.displayRequired, stack !== 'nodejs');
-    assert.deepEqual(result.displayChecks, stack === 'nodejs' ? undefined : ['layout', 'size', 'position', 'input', 'adaptation']);
+    assert.deepEqual(result.displayChecks, stack === 'nodejs' ? undefined : ['layout', 'size', 'position', 'input', 'adaptation', 'appearance']);
     assert.equal(result.files[0].path, 'component');
   });
 

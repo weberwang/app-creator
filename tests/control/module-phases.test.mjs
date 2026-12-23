@@ -86,7 +86,7 @@ for (const type of ['PAGE', 'MODULE']) {
     await assert.rejects(reviseModule({ ...binding, spec }), /assess-change/);
     const { basisSha256 } = assessChange({ ...binding, spec }).metadata.impact;
     change.assessment = { basisSha256, ...(type === 'PAGE' ? {
-      display: { adjust: [], verify: ['layout', 'size', 'position', 'input', 'adaptation'], reason: '修正已有交互，保留原布局约束' },
+      display: { adjust: [], verify: ['layout', 'size', 'position', 'input', 'adaptation', 'appearance'], reason: '修正已有交互，保留原布局约束' },
     } : { noDisplayReason: '内部逻辑调整，保持业务输出不变' }) };
     await putJson(repo, spec, change);
     assertPersistentStep(await reviseModule({ ...binding, spec }), 'V3');

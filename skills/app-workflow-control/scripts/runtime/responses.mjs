@@ -208,7 +208,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const phase = visual?.stage ?? work?.moduleStage;
   const analysis = status === 'PASS' && !pendingBatch && !pendingDesign && productionAnalysis(repo, work, phase);
   if (work && ['PROPOSAL', 'REVIEW', 'IMPLEMENTING', 'VALIDATING'].includes(work.globalState)) {
-    composition.push('修改前按 skills/app-workflow-control/references/change-impact.md 先查影响范围，区分直接修改、同步修改和仅复验。显示变化检查宿主、布局、尺寸、位置、输入和适配。');
+    composition.push('修改前按 skills/app-workflow-control/references/change-impact.md 先查影响范围，区分直接修改、同步修改和仅复验。显示变化检查宿主、布局、尺寸、位置、输入、适配和外观。新增或修改任何显示物体都须先出设计稿并确认，再制作和实现。');
   }
   if (work?.stageId === 'scene-production' && !['COMPLETE', 'BLOCKED', 'RETURN'].includes(work.globalState)) {
     // 独立于二维出图路线，直接原生实现和局部返修同样需要保存可编辑结构。
@@ -223,14 +223,14 @@ export function response({ status, work = null, changed = false, blocking = [], 
     // 原生与外部建模场景共用环境要求，待审设计稿期间不提前推进生产。
     if (visual?.designRoute === 'world-3d' && !pendingDesign) {
       const environment = {
-        V2: '在生产分组顶层填写 environmentPlan，确定灯光、阴影、天空、反射、氛围、后处理及降级策略。',
+        V2: '先出覆盖本轮物体与空间范围的 worldViews 机位设计稿，用户确认后在生产分组顶层填写 environmentPlan，确定灯光、阴影、天空、反射、氛围、后处理及降级策略。',
         V3: '用 module-runtime.environmentRef 绑定实际配置和帧时间，登记代表机位截图供人工验收。',
         V4: '附本轮代表机位截图。启用评分时用 world3dEnvironment，前六项留给用户，末项按实际性能证据评分。',
       }[phase];
       if (environment) composition.push('按 skills/app-workflow-control/references/world3d-scenes.md#environment-rendering 核对三维环境。' + environment);
     }
     const prompt = {
-      V2: (target ? '新设计稿和必要差异图由用户整批确认，局部修改复用仍有效的确认稿。确认后推理父级、双轴停靠与适配，再' : '')
+      V2: (target ? '新设计稿和必要差异图由用户整批确认，仅显示内容完全不变时可原样复用确认稿。确认后推理父级、双轴停靠与适配，再' : '')
         + '按组整理 UI、HUD、游戏内容和业务能力，按依赖复用结构、局部变体及素材，无需逐组确认。',
       V3: '从正式入口逐态验证 V1 的操作、转换与恢复，记录各组的运行证据，修复后复验。',
       V4: '停止自主推进，向用户提供实际体验入口、覆盖清单和未验证项。修改意见合并到 changes，先 assess-change。局部修改用 revise-module 按组返修，其他变更按评估结果处理。最终显示与体验由用户确认。',
@@ -299,7 +299,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(content?.instruction ? [content.instruction] : []),
       ...(levelTask ? [levelTask.instruction] : []),
       ...(task ? [`由 ${sceneOwner(work)} 在 V1 完成本批正式场景／关卡设计。核实可复用部分，明确目标、路线、挑战节奏、胜负条件、场景衔接、生成规则和验收。`] : []),
-      ...(task?.designRoute === 'world-3d' ? ['默认直接制作正式场景。在空间规格填写 spatialRisk，低风险直接推进，中风险验证关键组件或搭建局部灰模，高风险运行分区或完整灰模。按 skills/app-workflow-control/references/world3d-scenes.md#environment-rendering 用 environment 冻结光照、阴影、天空目标和画质档位帧预算。沿用空间确认和 V4 正式验收。'] : []),
+      ...(task?.designRoute === 'world-3d' ? ['先确认机位稿再制作正式场景。在空间规格填写 spatialRisk，低风险直接推进，中风险验证关键组件或搭建局部灰模，高风险运行分区或完整灰模。按 skills/app-workflow-control/references/world3d-scenes.md#environment-rendering 用 environment 冻结光照、阴影、天空目标和画质档位帧预算。沿用空间确认和 V4 正式验收。'] : []),
         ...composition, ...(!pendingDesign && target?.decision !== 'REJECTED' ? next : []),
     ],
     metadata: {

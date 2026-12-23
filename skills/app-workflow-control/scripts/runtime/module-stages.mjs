@@ -21,6 +21,11 @@ export async function archiveModuleVisual(repo, work, to, fileDigest) {
   const path = work.evidenceRoot + '/archive-' + stage + '-' + (work.revision + 1) + '.json';
   const archive = { visualStage: stage, workItemId: work.workItemId, revision: work.revision,
     modulePlanDecisionRef: work.modulePlanDecisionRef, productionGroupsRef: work.productionGroupsRef };
+  // 三维设计走独立清单，需和生产分组一起冻结，防止进入实施后换成另一套有效决定。
+  if (to === 'V3' && work.visual?.designRoute === 'world-3d') {
+    archive.moduleDesignRef = work.visual.moduleDesignRef;
+    archive.moduleDesignReviewRef = work.visual.moduleDesignReviewRef;
+  }
   if (to === 'V3' && work.visual?.levelAssemblyRequired) {
     Object.assign(archive, { levelAssemblyRef: work.visual.levelAssemblyRef,
       levelAssemblyWorkItemId: work.workItemId, levelAssemblyObjectId: work.visual.objectId });
@@ -160,5 +165,9 @@ export function assertModuleStage(repo, work, {
   const archive = readJson(repo, productionIdentity(repo, work.visual.versionDesignSnapshotRef, 'V2 生产快照'), 'V2 生产快照');
   if (archive.workItemId !== work.workItemId || archive.visualStage !== 'V2'
     || !samePlanRef(repo, archive.productionGroupsRef, work.productionGroupsRef)) throw new WorkflowError('生产组已换版，请从 V2 重新冻结');
+  if (work.visual.designRoute === 'world-3d' && (!samePlanRef(repo, archive.moduleDesignRef, work.visual.moduleDesignRef)
+    || !samePlanRef(repo, archive.moduleDesignReviewRef, work.visual.moduleDesignReviewRef))) {
+    throw new WorkflowError('三维设计稿或对应确认已变化，须返回 V2 重新确认');
+  }
   if (work.visual.levelAssemblyRequired) assertLevelAssemblyHandoff(repo, work, plan, { historical, verifyOutputs: work.globalState === 'VALIDATING' || work.visual.stage === 'V4' });
 }

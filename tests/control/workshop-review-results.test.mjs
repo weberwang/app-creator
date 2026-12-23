@@ -253,12 +253,12 @@ test('V4 修改意见不能定稿，换版后仅接受当前运行批次的实�
   const binding = { repo, workItem: workPath, spec };
   const { basisSha256 } = assessChange(binding).metadata.impact;
   change.assessment = { basisSha256, display: {
-    adjust: ['position'], verify: ['layout', 'size', 'input', 'adaptation'], reason: '修改顶部目标位置',
+    adjust: ['position'], verify: ['layout', 'size', 'input', 'adaptation', 'appearance'], reason: '修改顶部目标位置',
   } };
   await putJson(repo, spec, change);
   await assert.rejects(reviseModule(binding), /production 返回 V2/);
   // 已确认的布局目标保持原值，仅修正工程还原并复验各项，不在 V3 改写生产目标。
-  change.assessment.display = { adjust: [], verify: ['layout', 'size', 'position', 'input', 'adaptation'],
+  change.assessment.display = { adjust: [], verify: ['layout', 'size', 'position', 'input', 'adaptation', 'appearance'],
     reason: '按原稿修正运行位置，复验周围区域' };
   await putJson(repo, spec, change);
   await reviseModule(binding);

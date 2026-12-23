@@ -698,7 +698,7 @@ export function assessChange({ repo, workItem, spec }) {
   const plan = readJson(repo, spec, '修改计划');
   const impact = buildChangeScope(repo, workItem, work, plan, changeGroups(repo, work));
   const next = ['核对关联组、使用方和未登记依赖，区分同步修改与保持复验，写清判断依据。'];
-  if (impact.displayRequired) next.push('核对宿主和同级控件，逐项判断布局、尺寸、位置、输入和适配是否需要调整。');
+  if (impact.displayRequired) next.push('核对宿主和同级控件，逐项判断布局、尺寸、位置、输入、适配和可见内容与外观。新增或修改显示物体，先在所属模块 V2 出设计稿并确认。');
   if (impact.route) return response({ repo, work, status: 'PASS', metadata: { impact }, next: [...next, changeInstruction(impact.route)] });
   const phase = currentModuleStage(work);
   if (work.stageId === 'scene-production' && phase && workflowMode(work) === 'standard' && !isDesignProposal(work)) {

@@ -1,66 +1,107 @@
 import { isDeepStrictEqual } from 'node:util';
+import { DISPLAY_KINDS } from './change-groups.mjs';
 import { WorkflowError } from './io.mjs';
 import { readTargetJson, requireEqual, saveTargetJson } from './target-records.mjs';
 
-/** 保留原本的父子顺序，按稳定标识替换整条决策或组件。增量输入不能用重复标识覆盖前一条。 */
-function overlayRows(previous, patch, removed, label) {
-  if (!Array.isArray(patch)) throw new WorkflowError(label + ' 增量必须为数组');
-  const rows = new Map(previous.filter(row => !removed.has(row.id)).map(row => [row.id, row]));
-  const seen = new Set();
-  for (const row of patch) {
-    if (!row?.id || seen.has(row.id) || removed.has(row.id)) throw new WorkflowError(label + ' 增量存在重复或已移除标识');
-    seen.add(row.id);
-    rows.set(row.id, row);
-  }
-  return [...rows.values()];
+/** 复用继承的是原稿的人工决定，只能覆盖当时确认的实际显示内容。 */
+function requireNewDesign(reason) {
+  throw new WorkflowError(reason + '，请回到 V2.1 使用 mode=new 先出设计稿并经用户确认');
 }
 
-/** 沿用已签发的同一母稿时，只提交局部差异。组合后仍须完整复算所有受影响的参照和尺寸。 */
+/** 同时读取人工决策和冻结的派生节点，不能只按几何相同判断组件未变。 */
+function originalLayout(repo, origin) {
+  const { components } = readTargetJson(repo, origin.decompositionRef, '原组件表');
+  const { decisions, nodes } = readTargetJson(repo, origin.layoutRef, '原布局推理');
+  return { components, decisions, nodes };
+}
+
+/** 复用时由控制器原样取回整份拆解，禁止通过局部覆盖增删显示物体。 */
 export function resolveTargetLayout(repo, brief, spec) {
   if (brief.mode === 'new') {
     if (spec.removeIds !== undefined) throw new WorkflowError('新稿须给出完整拆解');
     return spec;
   }
+  if (spec !== undefined) requireNewDesign('复用时禁止通过 --spec 增删或修改组件和布局');
   const origin = readTargetJson(repo, brief.sourceGroupsRef, '复用分组').visualTarget;
-  const { components } = readTargetJson(repo, origin.decompositionRef, '原组件表');
-  const { decisions } = readTargetJson(repo, origin.layoutRef, '原布局推理');
-  const ids = spec?.removeIds ?? [];
-  if (!Array.isArray(ids) || ids.length !== new Set(ids).size || ids.some(id => !components.some(item => item.id === id))) {
-    throw new WorkflowError('只可移除原组件表中的唯一标识');
-  }
-  const removed = new Set(ids);
-  return {
-    components: overlayRows(components, spec?.components ?? [], removed, '组件'),
-    decisions: overlayRows(decisions, spec?.decisions ?? [], removed, '布局决策'),
-  };
+  const { components, decisions } = originalLayout(repo, origin);
+  return { components, decisions };
 }
 
-/** 仅沿用未变化的区域、制作约束和目标源。控制器自动生成本轮复用依据，用户无需逐组重做。 */
-export async function resolveTargetAssets(repo, work, directory, brief, layout, tasksRef, data, spec) {
-  if (brief.mode !== 'reuse') return spec;
-  const assets = spec?.assets ?? [];
-  if (!Array.isArray(assets)) throw new WorkflowError('assets 必须为数组');
-  const origin = readTargetJson(repo, brief.sourceGroupsRef, '复用分组').visualTarget;
+/** 即使重写了整条步骤收据，V2.2 的完整拆解与顺序也须和原稿一致。 */
+export function checkReusedLayout(repo, brief, { components, decisions, nodes }, data) {
+  const previous = readTargetJson(repo, brief.sourceGroupsRef, '复用分组');
+  if (!isDeepStrictEqual({ components, decisions, nodes }, originalLayout(repo, previous.visualTarget))) {
+    requireNewDesign('复用稿的组件、布局决策或节点已变化');
+  }
+  if (data) checkReusedGroups(previous, data);
+}
+
+/** 正式分组含冻结引用，底稿不含。仅投影显示契约，允许原路径实施摘要、数据样本和逻辑依赖更新。 */
+function visibleProduction(data) {
+  if (!Array.isArray(data.states) || data.states.some(row => !Array.isArray(row?.groupIds))) {
+    throw new WorkflowError('缺少有效的生产状态或组清单');
+  }
+  const groups = data.groups.filter(group => DISPLAY_KINDS.has(group.kind)).map(group => {
+    const { id, kind, stateIds, art, variants, compactControls, targetIds, assembly, dynamic, sourceRef } = group;
+    const { samples, ...template } = dynamic ?? {};
+    return { id, kind, stateIds, art, variants, compactControls, targetIds, assembly, template, source: sourceRef?.path };
+  });
+  const visible = new Set(groups.map(group => group.id));
+  // 按状态保留可见组的相对次序，添加逻辑组或纯逻辑状态不影响原有显示组合。
+  const states = data.states.map(({ stateId, groupIds }) => ({
+    stateId, groupIds: groupIds.filter(id => visible.has(id)),
+  })).filter(state => state.groupIds.length);
+  // 游戏反馈可由逻辑组承载。只追踪实际显示的通道，纯音频或振动变更可沿用原稿。
+  const feedback = [];
+  for (const group of data.groups) {
+    if (group.feedbackEvents === undefined) continue;
+    if (!Array.isArray(group.feedbackEvents)) throw new WorkflowError('feedbackEvents 须为游戏反馈事件清单');
+    for (const event of group.feedbackEvents) {
+      if (!Array.isArray(event?.channels)) throw new WorkflowError('缺少游戏反馈通道 channels');
+      const channels = event.channels.filter(channel => !['audio', 'haptic'].includes(channel));
+      if (channels.length) feedback.push({ ...event, channels, groupId: group.id });
+    }
+  }
+  return { groups, states, feedback, gameStyle: data.gameStyle, overlay: data.overlay };
+}
+
+/** 纯色填充、状态变体和动态模板不一定有独立素材任务，须直接核对分组。 */
+function checkReusedGroups(previous, data) {
+  if (!isDeepStrictEqual(visibleProduction(previous), visibleProduction(data))) {
+    requireNewDesign('复用稿的显示组、可见状态、样式或素材已变化');
+  }
+}
+
+/** 原清单保留每个组件的选帧、九宫格和背景装配参数，仅允许重新签发本轮记录。 */
+export function checkReusedAssets(repo, brief, layout, data, assets) {
+  const previous = readTargetJson(repo, brief.sourceGroupsRef, '复用分组');
+  checkReusedGroups(previous, data);
+  const origin = previous.visualTarget;
   const manifest = readTargetJson(repo, origin.manifestRef, '原始素材清单');
   requireEqual(manifest.tasksRef, origin.tasksRef, '旧清单的制作任务');
-  const previous = readTargetJson(repo, origin.tasksRef, '原始制作任务');
-  const tasks = new Map(previous.tasks.map(task => [task.componentId, task]));
-  const prior = new Map(manifest.assets.map(row => [row.componentId, row]));
-  const supplied = new Set(assets.map(row => row?.componentId));
-  const merged = [...assets];
-  for (const [index, task] of layout.tasks.entries()) {
-    const { componentId, groupId, artTarget } = task;
-    if (supplied.has(componentId)) continue;
-    const old = prior.get(componentId);
-    const current = data.groups.find(group => group.id === groupId)?.art?.find(row => row.target === artTarget);
-    if (!old || !isDeepStrictEqual(tasks.get(componentId), task) || !isDeepStrictEqual(current?.assetRef, old.assetRef)) {
-      throw new WorkflowError(componentId + ' 的区域、制作约束或资源已变化，必须补交本轮生产或复用记录');
+  const { tasks } = readTargetJson(repo, origin.tasksRef, '原始制作任务');
+  if (!isDeepStrictEqual(tasks, layout.tasks)) requireNewDesign('复用稿的素材区域或制作约束已变化');
+  if (assets !== undefined) {
+    if (!Array.isArray(assets) || assets.length !== manifest.assets.length
+        || assets.some((row, i) => !isDeepStrictEqual(row, { ...manifest.assets[i], recordRef: row?.recordRef }))) {
+      requireNewDesign('复用稿的素材或装配参数已变化');
     }
-    const recordRef = await saveTargetJson(repo, directory + '/assets/references/reuse-' + index + '.json', {
-      kind: 'asset-reuse', workItemId: work.workItemId, componentId, assetRef: old.assetRef, tasksRef,
-      sourceRef: origin.manifestRef, reason: '母稿、参考区域、适用状态、尺寸和正式素材身份未变',
-    });
-    merged.push({ ...old, recordRef });
   }
-  return { assets: merged };
+  return { rows: manifest.assets, sourceRef: origin.manifestRef };
+}
+
+/** 自动生成本轮复用依据，不接受手填新资产或局部替换。 */
+export async function resolveTargetAssets(repo, work, directory, brief, layout, tasksRef, data, spec) {
+  if (brief.mode !== 'reuse') return spec;
+  if (spec !== undefined) requireNewDesign('复用时禁止通过 --spec 替换素材');
+  const { rows, sourceRef } = checkReusedAssets(repo, brief, layout, data);
+  const assets = [];
+  for (const [index, old] of rows.entries()) {
+    const recordRef = await saveTargetJson(repo, directory + '/assets/references/reuse-' + index + '.json', {
+      kind: 'asset-reuse', workItemId: work.workItemId, componentId: old.componentId, assetRef: old.assetRef, tasksRef,
+      sourceRef, reason: '母稿、参考区域、适用状态、尺寸和正式素材身份未变',
+    });
+    assets.push({ ...old, recordRef });
+  }
+  return { assets };
 }

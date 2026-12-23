@@ -110,7 +110,7 @@ test('多场景数据、玩法、HUD 与共用事件按实际关系联动，保�
   assert.deepEqual(impact.groups.slice(1).map(row => row.relations[0]), ['same-scene', 'consumer', 'same-state', 'same-function', 'same-target']);
 });
 
-test('显示五项须逐项判断，禁止只写一句无影响或漏掉尺寸和命中', () => {
+test('显示六项须逐项判断，禁止只写一句无影响或漏掉尺寸和命中', () => {
   assert.doesNotThrow(() => assertDisplayAssessment({ display: display('size', 'position') }, true));
   assert.doesNotThrow(() => assertDisplayAssessment({ noDisplayReason: '内部计数，调用协议不变' }, false));
   for (const value of [undefined, {}, { noDisplayReason: '无' }, { display: { ...display(), verify: ['layout'] } },
@@ -331,8 +331,12 @@ test('V4 修改意见先评估再落盘，按原 V1 返修、复验和确认，�
   const early = await putJson(repo, 'implementation-change.json', wrongStage);
   wrongStage.assessment = { basisSha256: assessChange({ ...binding, spec: early }).metadata.impact.basisSha256,
     display: display('position'), decisions: [{ groupIds: ['dialog', 'header'], action: 'verify', reason: '保留宿主' }] };
-  await putJson(repo, early, wrongStage);
-  await assert.rejects(reviseModule({ ...binding, spec: early }), /production/);
+  // 即使几何不变，单独换色、换字或更改适配目标也要先更新设计稿。
+  for (const key of ['position', 'appearance', 'adaptation']) {
+    wrongStage.assessment.display = display(key);
+    await putJson(repo, early, wrongStage);
+    await assert.rejects(reviseModule({ ...binding, spec: early }), /production 返回 V2.*设计稿/);
+  }
   const proposal = assessChange({ ...binding, spec });
   assert.match(proposal.next.join(' '), /revise-module/);
   assert.deepEqual(proposal.metadata.impact.groupIds, ['dialog', 'button', 'header']);

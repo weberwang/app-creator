@@ -18,6 +18,7 @@ import { requireOneOf, requireText, validateWork } from './validation.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { assertNativeModule } from '../../../app-domain-toolkit/scripts/visual/module-contract.mjs';
 import { assertVisualTarget } from './target-gate.mjs';
+import { assertModuleVisualDesign } from './module-visual-design.mjs';
 import { assertEnvironmentPlan } from './world3d-environment.mjs';
 
 /** 视觉对象和正式业务模块共享阶段，但不为服务端虚构显示对象。 */
@@ -170,7 +171,11 @@ export function validateProductionData(repo, work, plan, data, { producing = fal
   }
   const batches = checkGroupCoverage(plan, data);
   assertGroupDomains(work, data);
-  if (work.visual?.designRoute === 'world-3d') assertEnvironmentPlan(data.environmentPlan);
+  if (work.visual?.designRoute === 'world-3d') {
+    // 三维仅免于二维拆图。正式分组交接和实施回读都要核对机位稿及对应的用户确认。
+    assertModuleVisualDesign(repo, work, plan);
+    assertEnvironmentPlan(data.environmentPlan);
+  }
   validateScopedGroups(repo, work, data);
   assertGameFeedback(work, plan, data, { repo, historical });
   assertUIProduction(repo, plan, data, { producing });
@@ -218,6 +223,9 @@ export async function reviseModuleLocked(repo, workItem, work, spec, confirmed) 
       }
       delete work.visual.versionDesignSnapshotRef;
       delete work.visual.levelAssemblySnapshotRef;
+      // 生产返修不能把上轮三维设计与签署原封不动地带入新轮次。
+      delete work.visual.moduleDesignRef;
+      delete work.visual.moduleDesignReviewRef;
     }
   } else work.moduleStage = stage;
   // 新一轮不能把旧包识别成待恢复的中断写入，也不能再次采用历史运行结论。

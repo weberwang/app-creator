@@ -1,6 +1,7 @@
 import { statSync } from 'node:fs';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
+import { targetPng } from './target-records.mjs';
 import { moduleDesignTargets } from './module-design-targets.mjs';
 import { assertIndependentModuleDrafts } from './visual-baseline-identity.mjs';
 import { isFigmaApp } from './figma-app-contract.mjs';
@@ -104,27 +105,30 @@ function assertIndependentWorldDesign(repo, ref, label, reservedFiles) {
   reservedFiles.add(file);
 }
 
-/** 二维内容可独立出稿；世界上下文预览按需登记并核对适用的共享 HUD。 */
-function assertWorldSupplementalDesigns(repo, work, contract, design) {
-  const { worldViews = [], scene2dDesignRefs = [], hudSourceRef } = design;
-  if (!Array.isArray(worldViews)) throw new WorkflowError('三维 V2 上下文预览 worldViews 必须为数组');
+/** 世界机位稿须覆盖本轮场景范围，独立的 HUD 和二维稿仅补充各自的显示内容。 */
+function assertWorldDesigns(repo, work, contract, design) {
+  const { worldViews, scene2dDesignRefs = [], hudSourceRef } = design;
+  if (!Array.isArray(worldViews) || !worldViews.length) throw new WorkflowError('三维 V2 必须先提供世界机位设计稿 worldViews');
+  if (!Array.isArray(contract?.scopeIds) || !contract.scopeIds.length) throw new WorkflowError('三维场景合同缺少当前范围 scopeIds');
   if (!Array.isArray(scene2dDesignRefs)) throw new WorkflowError('三维场景二维内容设计稿 scene2dDesignRefs 必须为数组');
-  if (!worldViews.length && !scene2dDesignRefs.length && hudSourceRef === undefined) return;
   const hud = work.visual.hud;
   const hudTargets = hud?.targets ?? [];
   const controlRefs = [...worldControlRefs(work, contract), contract.blockoutRef, hud?.globalVisualBaselineRef, hud?.coverageRef,
     ...hudTargets.flatMap((target) => [target.domainEvidenceRef, ...Object.values(target.reviews ?? {})])];
   const reservedFiles = new Set(controlRefs.filter(Boolean).map((ref) => world3DFileIdentity(repo, ref.path)).filter(Boolean));
-  const needsHudSource = hud && (worldViews.length > 0 || hudSourceRef !== undefined);
-  const hudSource = needsHudSource ? world3DFileIdentity(repo, productionIdentity(repo, hudSourceRef, '三维共用 HUD 源')) : undefined;
+  const hudSource = hud ? world3DFileIdentity(repo, productionIdentity(repo, hudSourceRef, '三维共用 HUD 源')) : undefined;
   if (hudSource && reservedFiles.has(hudSource)) throw new WorkflowError('三维共用 HUD 必须引用独立界面源');
   if (!hud && hudSourceRef !== undefined) throw new WorkflowError('没有常驻 HUD 的三维场景不能登记 HUD 源');
-  // 同一张二维设计可以覆盖 HUD 与游戏元素；机位预览仍须引用自己的世界层文件。
+  // 同一张二维设计可以覆盖 HUD 与游戏元素，机位稿仍须引用自己的世界层文件。
   for (const ref of scene2dDesignRefs) assertIndependentWorldDesign(repo, ref, '三维场景二维内容设计稿', reservedFiles);
   if (hudSource) reservedFiles.add(hudSource);
   const viewIds = new Set();
   for (const target of hudTargets) reservedFiles.add(world3DFileIdentity(repo, target.referenceTarget.path));
   const hudByState = new Map();
+  const pendingScopes = new Set(contract.scopeIds);
+  // 同一 HUD 或方向稿另存为新文件仍然不能代替世界稿。
+  const reservedHashes = new Set([...controlRefs, ...scene2dDesignRefs, hudSourceRef,
+    ...hudTargets.map((target) => target.referenceTarget)].map((ref) => ref?.sha256).filter(Boolean));
   for (const view of worldViews) {
     const { viewId, camera, scopeIds, stateId, viewport, designRef, hudTargetId } = view ?? {};
     if (typeof viewId !== 'string' || !viewId.trim() || viewIds.has(viewId)) throw new WorkflowError('三维机位 viewId 必须非空且唯一');
@@ -132,14 +136,20 @@ function assertWorldSupplementalDesigns(repo, work, contract, design) {
     if (!cameraPoint(camera?.position) || !cameraPoint(camera?.target) || camera.position.every((coordinate, index) => coordinate === camera.target[index])) {
       throw new WorkflowError(`三维机位 ${viewId} 需要有效的相机位置和目标`);
     }
-    if (!Array.isArray(scopeIds) || !scopeIds.length || new Set(scopeIds).size !== scopeIds.length || scopeIds.some((id) => !contract.scopeIds?.includes(id))) {
+    if (!Array.isArray(scopeIds) || !scopeIds.length || new Set(scopeIds).size !== scopeIds.length || scopeIds.some((id) => !contract.scopeIds.includes(id))) {
       throw new WorkflowError(`三维机位 ${viewId} 必须绑定当前场景范围`);
     }
     const { width, height } = viewport ?? {};
     if (typeof stateId !== 'string' || !stateId.trim() || ![width, height].every((value) => Number.isInteger(value) && value > 0)) {
       throw new WorkflowError(`三维机位 ${viewId} 缺少实际状态或视口`);
     }
-    assertIndependentWorldDesign(repo, designRef, `三维机位 ${viewId} 设计稿`, reservedFiles);
+    const label = `三维机位 ${viewId} 设计稿`;
+    assertIndependentWorldDesign(repo, designRef, label, reservedFiles);
+    if (reservedHashes.has(designRef.sha256)) throw new WorkflowError(`${label}须绑定独立设计稿，不能使用其他稿件的副本`);
+    targetPng(repo, designRef, label);
+    reservedHashes.add(designRef.sha256);
+    // 一个可达视角可以同时表达多个对象，多个机位也可以覆盖同一个范围。
+    for (const id of scopeIds) pendingScopes.delete(id);
     if (!hud) {
       if (hudTargetId !== undefined) throw new WorkflowError('没有常驻 HUD 的三维机位不能登记 HUD 目标');
       continue;
@@ -153,6 +163,7 @@ function assertWorldSupplementalDesigns(repo, work, contract, design) {
     if (hudByState.has(state) && hudByState.get(state) !== hudTargetId) throw new WorkflowError('同状态同视口的三维机位必须共用同一 HUD 目标');
     hudByState.set(state, hudTargetId);
   }
+  if (pendingScopes.size) throw new WorkflowError(`三维机位设计稿遗漏场景范围：${[...pendingScopes].join('、')}`);
 }
 
 /** 同组状态必须共同指向一份实际稿件。允许附加独立视图，不能只靠各自不同的目标满足覆盖。 */
@@ -190,7 +201,7 @@ export function assertModuleVisualDesign(repo, work, plan) {
   const plannedItems = [...plan.entries, ...plan.rules.flows.map(({ id }) => ({ kind: 'flow', id }))];
   const pending = new Map(plannedItems.map(({ kind, id }) => [JSON.stringify([kind, id]), `${kind}:${id}`]));
   const worldContract = visual.designRoute === 'world-3d' ? frozenJson(repo, visual.domainEvidenceRef, '三维场景合同') : null;
-  if (worldContract) assertWorldSupplementalDesigns(repo, work, worldContract, design);
+  if (visual.designRoute === 'world-3d') assertWorldDesigns(repo, work, worldContract, design);
   const designs = approvedDesigns(repo, work, worldContract, design);
   if (!designs.length) throw new WorkflowError('V2 尚无已确认的设计目标');
   const usedDesigns = new Set();
@@ -232,7 +243,7 @@ export function assertModuleVisualDesign(repo, work, plan) {
   // 独立核对实际确认的全部目标，防止绕过工坊直接登记清单，或只替换主稿。
   assertIndependentModuleDrafts(repo, work, [
     ...designs.flatMap(({ targetRef, designRef }) => [targetRef, designRef]),
-    ...(worldContract ? (design.worldViews ?? []).map((view) => view.designRef) : []),
+    ...(worldContract ? design.worldViews.map((view) => view.designRef) : []),
   ]);
   return design;
 }

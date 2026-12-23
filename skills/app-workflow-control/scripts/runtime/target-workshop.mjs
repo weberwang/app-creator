@@ -34,14 +34,12 @@ export function frameFocus(stack, plan, stateId) {
 }
 
 /** 主稿可能只呈现某个互斥状态。按任务限定允许绘制的内容，防止把主稿上的前景带入共用底板。 */
-function layerPrompt({ layering, stateIds, region }) {
+function layerPrompt(layering) {
   if (!layering) return '';
   if (layering.mode === 'whole') {
     return '按 layering.reason 将始终一起使用的固定外观制作成一张整图，保留各部分的相对位置，不拆出装饰或带入周边背景。';
   }
-  const hidden = !stateIds.includes(region.stateId);
-  return '仅制作当前 artTarget 指定的层，排除同控件的其他层和运行时文字、数量。补全本层被遮挡的区域，保留需要的透明边缘。'
-    + (hidden ? '当前层在参考状态中不可见，只参考主稿的风格和位置，核对适用状态的设计依据，不得复制当前可见的互斥图案。' : '');
+  return '仅制作当前 artTarget 指定的层，排除同控件的其他层和运行时文字、数量。补全本层被遮挡的区域，保留需要的透明边缘。';
 }
 
 /** 主稿请求只覆盖代表态，与附带的差异和草图数量无关。素材制作时必须读回原始区域与布局合同。 */
@@ -64,16 +62,16 @@ export function visualWorkshopTargets(repo, work, policy) {
       basis: [briefRef, brief.modulePlanRef, levelRef].filter(Boolean), styleBaselineRef: brief.globalVisualBaselineRef,
       promptFocus: 'V2.1 依据简报、V1 模块方案、关卡配置和阶段 4 美术规范制作一张完整高保真效果图。'
         + '只绘制代表状态下全部可见内容，遵守视口、安全区、空间比例和关卡实际布局。全局稿只用于提取美术方向，不沿用构图。'
-        + '其他状态只按必要差异补图，禁止用功能流程图、运行截图或占位草图替代主稿。交稿后整批送审，用户确认前不得拆解。'
+        + '本轮新增或修改的每个显示物体都须在设计稿中可见，主稿未覆盖的状态和对象先补差异图，禁止用功能流程图、运行截图或占位草图替代主稿。交稿后整批送审，用户确认前不得拆解。'
         + (brief.sizePolicy === 'exact' ? '输出 PNG 必须与目标视口像素完全一致。'
           : '输出完整 PNG，目标视口用于构图。允许同方向等比缩放，比例偏差不超过 2%，禁止拉伸或裁切。')
         + 'visual-master 交稿记录的 requestId 用 designRequestId，回填工坊候选用外层 requestId。'
-        + (brief.controlSpecs?.length ? '按简报逐状态将 stateId 和当态 controlSpecs 原样带入 generationInputs。仅按 presentation 绘图，逐项绑定可见文字下标，读屏名只作核对。交稿保留实际提示词、输入与成稿文字读数 observedVisibleText，未出图状态用 stateControls。' : '')
+        + (brief.controlSpecs?.length ? '按简报逐状态将 stateId 和当态 controlSpecs 原样带入 generationInputs。仅按 presentation 绘图，逐项绑定可见文字下标，读屏名只作核对。交稿保留实际提示词、输入与成稿文字读数 observedVisibleText，仅显示完全相同的状态可用 stateControls 补充说明，控件变化必须先出差异设计稿。' : '')
         + (GAME_STACKS.includes(work.stack) ? '有装饰底图时按基准画幅构图，预留可自然延展的边缘，保持玩法可读，出血辅助线不入画。考虑前后景遮挡、独立停靠和移动后露出的环境，完整画面不拼入分层示意。' : '')
         + UI_LAYOUT_RULE + frameFocus(work.stack, plan, stateId),
     }];
   }
-  if (policy.formalImageMethod === 'svg-to-png') return [];
+  if (brief.mode === 'reuse' || policy.formalImageMethod === 'svg-to-png') return [];
   const { tasksRef } = steps.layout.result;
   // 局部返修不再向仅复验的组派图，它们继续沿用原生产或复用记录。
   const editable = work.moduleRevision && revisionEditIds(work.moduleRevision);
@@ -87,10 +85,8 @@ export function visualWorkshopTargets(repo, work, policy) {
     basis: [tasksRef, masterRef, ...(masterRef.sha256 === region.imageRef.sha256 ? [] : [region.imageRef])],
     styleBaselineRef: globalVisualBaselineRef,
     promptFocus: 'V2.3 共同使用完整效果图和当前组件的参考区域，读取全局美术规范，严格遵守目标尺寸、透明要求、材质、光照和状态。'
-      + layerPrompt({ layering, stateIds, region }) + backgroundPrompt(production)
+      + layerPrompt(layering) + backgroundPrompt(production)
       + decompositionPrompt(production, componentId, layout.tasks)
-      + ((production.background || production.backgroundLayer) && !stateIds.includes(region.stateId)
-        ? '本层在当前参考状态中不可见，仅沿用风格和位置，按该层适用状态制作，不复制互斥图案。' : '')
       + '禁止仅凭文字重新设计组件。工坊回填后，仍须记录与 tasksRef 及当前组件绑定的独立生产或复用依据。',
   }));
 }

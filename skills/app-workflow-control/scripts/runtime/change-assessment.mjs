@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { assertDisplayAssessment } from './change-display.mjs';
+import { assertDisplayAssessment, changesDisplay } from './change-display.mjs';
 import { buildChangeScope, checkImpactFields, impactList } from './change-scope.mjs';
 import { fileIdentityKey, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
@@ -55,16 +55,16 @@ function checkAssessment(repo, work, revision, preview) {
   checkGroupDecisions(groupIds, assessment, Boolean(preview.route && !preview.directGroupIds.length));
   checkRelatedWork(repo, assessment.relatedWorkItems, preview.relatedWorkItems);
   assertDisplayAssessment(assessment, Boolean(work.visual || preview.displayRequired));
-  if (!assessment.display?.adjust.some(id => ['layout', 'size', 'position'].includes(id))) return;
+  if (!changesDisplay(assessment)) return;
   const visible = ['PAGE', 'DISPLAY_LAYER', 'SCENE'];
   if (work.visual || visible.includes(work.workItemType)) {
-    if (scope === 'implementation') throw new WorkflowError('布局、尺寸或位置目标需要调整，须以 production 返回 V2 同步生产');
+    if (scope === 'implementation') throw new WorkflowError('新增或修改显示物体须以 production 返回 V2，先出设计稿并确认。使用 changes 时登记 design');
     return;
   }
   // 后台服务只改变数据时，实际布局由受影响的客户端负责，不能把后台工作项退回去制作 UI。
   const clients = new Set(preview.relatedWorkItems.filter(row => visible.includes(row.workItemType))
     .map(row => fileIdentityKey(repo, row.workItemPath)));
-  if (clients.size && !assessment.relatedWorkItems.some(row => row.action === 'modify' && clients.has(fileIdentityKey(repo, row.workItemPath)))) {
+  if (!assessment.relatedWorkItems.some(row => row.action === 'modify' && clients.has(fileIdentityKey(repo, row.workItemPath)))) {
     throw new WorkflowError('显示目标需要调整，须将负责调整的关联显示工作项列为同步修改');
   }
 }

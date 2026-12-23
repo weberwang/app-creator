@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
-import { assertDisplayAssessment } from './change-display.mjs';
+import { assertDisplayAssessment, changesDisplay } from './change-display.mjs';
 import { workCategory } from './constants.mjs';
-import { repoPath, requireFile, WorkflowError } from './io.mjs';
+import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 
 /** 游戏和应用都必须从真实使用流程及生命周期反向检查覆盖。 */
 const COMMON_AREAS = Object.freeze(['flow', 'state-data', 'failure-recovery', 'persistence', 'platform']);
@@ -156,8 +156,31 @@ export function resolvedSystemCoverage(work, coverage) {
   return { ...coverage, impact: { ...impact, [key]: assessment[key] } };
 }
 
+/** 计划阶段才发现显示变化时不能借轻量任务、原样复用或单纯工程返修直接开工。 */
+function checkDisplayPlan(repo, work, impact) {
+  if (!changesDisplay(impact)) return;
+  const message = '新增或修改显示物体须先在所属显示工作项的 V2 出设计稿并确认';
+  if (work.workflowMode === 'light') throw new WorkflowError(message + '，不能使用 light');
+  // 纯业务模块只登记客户端联动，不能在本模块中承担显示制作。
+  if (work.moduleStage && !work.visual && !work.moduleRevision?.assessment?.relatedWorkItems?.some(row => row.action === 'modify')) {
+    throw new WorkflowError(message + '，无显示模块须先关联负责显示的工作项');
+  }
+  if (!['V3', 'V4'].includes(work.visual?.stage)) return;
+  if (work.moduleRevision?.scope === 'implementation') throw new WorkflowError(message);
+  // 直接 RETURN 到 V3 沿用旧设计，只有重新经过 V2 交接才能改变显示目标。
+  const last = work.transitionHistory?.findLast(row => row.to === 'RETURN' || row.to?.endsWith('/V3'));
+  if (last?.to === 'RETURN') throw new WorkflowError(message);
+  if (work.visual.designRoute === 'world-3d') {
+    if (!work.visual.moduleDesignRef || !work.visual.moduleDesignReviewRef) throw new WorkflowError(message);
+    return;
+  }
+  frozenRef(repo, work.productionGroupsRef, 'V2 生产分组');
+  const { visualTarget } = readJson(repo, work.productionGroupsRef.path, 'V2 生产分组');
+  if (visualTarget?.mode !== 'new' || !visualTarget.designDecisionRef) throw new WorkflowError(message + '，不得沿用旧稿审批');
+}
+
 /** 用已验证的模块状态区分直接修改、同步实施与保留复验，避免新增第二套任务和验收映射。 */
-function validateImpact(work, pack, modules, impact) {
+function validateImpact(repo, work, pack, modules, impact) {
   const label = 'systemCoverage.impact';
   const optional = ['display', 'noDisplayReason'].filter((key) => Object.hasOwn(impact ?? {}, key));
   fields(impact, ['directModuleIds', ...optional], label);
@@ -170,6 +193,7 @@ function validateImpact(work, pack, modules, impact) {
   const types = [work.workItemType, pack.workItemType, ...pack.executionUnits.map((unit) => unit.type)];
   const required = Boolean(work.visual || pack.visualStage) || types.some((type) => workCategory(type) !== 'project');
   assertDisplayAssessment(impact, required);
+  checkDisplayPlan(repo, work, impact);
   const frozen = work.moduleRevision?.assessment;
   if (!frozen) return;
   assertDisplayAssessment(frozen, required);
@@ -236,7 +260,7 @@ export function validateSystemCoverage(repo, work, pack) {
   }
   validateModuleDependencies(modules);
   assertReuseEvidenceSeparation(repo, coverage);
-  validateImpact(work, pack, modules, coverage.impact);
+  validateImpact(repo, work, pack, modules, coverage.impact);
   for (const unitId of units.keys()) if (!mappedUnits.has(unitId)) throw new WorkflowError(`实施单元缺少系统模块关联：${unitId}`);
   return coverage;
 }

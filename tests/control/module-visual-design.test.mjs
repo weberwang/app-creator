@@ -8,6 +8,7 @@ import { collectWorkReferencePaths } from '../../skills/app-workflow-control/scr
 import { assertModuleDraftUnchanged, assertModuleVisualDesign } from '../../skills/app-workflow-control/scripts/runtime/module-visual-design.mjs';
 import { checkGroupCoverage, revisionImpact } from '../../skills/app-workflow-control/scripts/runtime/module-production.mjs';
 import { worldViewFixture } from './world3d-completed-fixture.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 /** 使用实际文件和摘要构建可重复的模块设计检查数据。 */
 function fixture(t) {
@@ -17,7 +18,7 @@ function fixture(t) {
   function write(path, value) {
     const target = join(repo, path);
     mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, typeof value === 'string' ? value : JSON.stringify(value));
+    writeFileSync(target, Buffer.isBuffer(value) || typeof value === 'string' ? value : JSON.stringify(value));
     return { path, sha256: createHash('sha256').update(readFileSync(target)).digest('hex') };
   }
   const plan = { rules: { flows: [{ id: 'save-flow' }] }, entries: [
@@ -289,7 +290,7 @@ function worldFixture(t, withHud = false) {
   delete f.work.visual.targets;
   for (const entry of f.design.entries) entry.designRef = stateDesign;
   if (withHud) {
-    const referenceTarget = f.write('hud-target.txt', '合成 HUD 来源');
+    const referenceTarget = f.write('hud-target.png', syntheticDesignPng('合成 HUD 来源', 64, 36));
     const target = { targetId: 'hud-main', stateId: 'ready', viewport: { width: 1280, height: 720 },
       referenceTarget, reviews: { V2: f.write('hud-review.json', { decision: 'APPROVED' }) } };
     f.work.visual.hud = { scopeIds: ['hud-scope'], targets: [target] };
@@ -333,10 +334,8 @@ test('无图三维方向允许复用，常驻 HUD 仍不得照搬全局图片基
   assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /阶段 4 全局稿/);
 });
 
-test('三维场景的非 HUD 二维内容可独立出稿，无需机位预览', (t) => {
+test('三维场景的非 HUD 二维内容可独立出稿，世界稿仍单独覆盖场景', (t) => {
   const f = worldFixture(t, true);
-  delete f.design.worldViews;
-  delete f.design.hudSourceRef;
   f.design.scene2dDesignRefs = [f.work.visual.hud.targets[0].referenceTarget];
   f.confirm();
   assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
@@ -378,17 +377,41 @@ test('三维场景的非 HUD 二维内容可独立出稿，无需机位预览', 
   assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /二维内容设计稿.*变化/);
 });
 
-test('三维上下文预览按需提供，引用后核验身份、范围、独立文件与摘要', (t) => {
+test('纯三维场景必须提供完整机位图片，方向、空间和状态文字不能代替', (t) => {
+  const f = worldFixture(t);
+  const view = f.design.worldViews[0];
+  for (const invalid of [undefined, [], {}]) {
+    f.design.worldViews = invalid;
+    f.confirm();
+    assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /世界机位设计稿 worldViews/);
+  }
+  f.design.worldViews = [view];
+  for (const bytes of ['设计说明', syntheticDesignPng('截断图片', 64, 36).subarray(0, 48)]) {
+    view.designRef = f.write('invalid.png', bytes);
+    f.confirm();
+    assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /PNG/);
+  }
+});
+
+test('世界机位稿可单图或多图覆盖全部范围，遗漏当前范围时拦截', (t) => {
+  const f = worldFixture(t);
+  f.work.visual.domainEvidenceRef = f.write('world-domain.json', {
+    directionRef: f.main, spatialSpecRef: f.extra, scopeIds: ['one', 'two'],
+  });
+  assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /遗漏场景范围：two/);
+  f.design.worldViews[1].scopeIds = ['two'];
+  f.confirm();
+  assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
+  f.design.worldViews.pop();
+  f.design.worldViews[0].scopeIds.push('two');
+  f.confirm();
+  assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
+});
+
+test('三维机位稿核验身份、范围、独立文件与摘要', (t) => {
   const f = worldFixture(t);
   assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
   const views = structuredClone(f.design.worldViews);
-  delete f.design.worldViews;
-  f.confirm();
-  assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
-  f.design.worldViews = structuredClone(views);
-  f.design.worldViews.pop();
-  f.confirm();
-  assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
   f.design.worldViews = structuredClone(views);
   f.design.worldViews[1].camera.position = views[0].camera.position;
   f.design.worldViews[1].stateId = 'other-state';
@@ -438,15 +461,20 @@ test('同状态同视口的三维机位引用同一个 HUD 目标和来源', (t)
   assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /同状态同视口.*共用同一 HUD/);
 });
 
-test('HUD 有正式目标时可不提供三维上下文预览及共同界面源', (t) => {
+test('已确认的 HUD、二维内容稿及其副本均不能替代世界稿', (t) => {
   const f = worldFixture(t, true);
+  const target = f.work.visual.hud.targets[0].referenceTarget;
+  f.design.scene2dDesignRefs = [target];
+  f.design.worldViews[0].designRef = f.write('hud-copy.png', readFileSync(join(f.repo, target.path)));
+  f.confirm();
+  assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /独立设计稿/);
   delete f.design.worldViews;
   delete f.design.hudSourceRef;
   f.confirm();
-  assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
+  assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /世界机位设计稿 worldViews/);
 });
 
-test('已有模型生产归档时 HUD V2 返修可调整上下文预览', (t) => {
+test('已有模型生产归档时 HUD V2 返修可调整或沿用世界机位稿，不能删稿', (t) => {
   const f = worldFixture(t, true);
   const previousDesign = f.write('original-world-design.json', structuredClone(f.design));
   f.work.visual.modelProductionBasisRef = f.write('model-production-basis.json', {
@@ -460,7 +488,7 @@ test('已有模型生产归档时 HUD V2 返修可调整上下文预览', (t) =>
   f.confirm();
   assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
   f.design.worldViews = structuredClone(worldViews);
-  f.design.worldViews[0].designRef = f.write('replacement-world-view.txt', '重新生成的合成机位稿');
+  f.design.worldViews[0].designRef = f.write('replacement-world-view.png', syntheticDesignPng('返修机位稿', 64, 36));
   f.confirm();
   assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
   f.design.worldViews = worldViews;
@@ -470,7 +498,7 @@ test('已有模型生产归档时 HUD V2 返修可调整上下文预览', (t) =>
   delete f.design.worldViews;
   delete f.design.hudSourceRef;
   f.confirm();
-  assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
+  assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /世界机位设计稿 worldViews/);
   f.design.worldViews = structuredClone(worldViews);
   f.design.hudSourceRef = f.work.visual.hud.targets[0].referenceTarget;
   f.confirm();

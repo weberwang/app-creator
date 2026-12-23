@@ -28,7 +28,7 @@ export function createSystemCoverage(repo, work, executionUnits) {
   }
   const areas = [...commonAreas, ...(gameStacks.has(work.stack) ? gameAreas : appAreas)]
     .map((areaId) => ({ areaId, reason: '测试已检查该领域与当前合成需求的关系', moduleIds: areaId === 'flow' ? modules.map((module) => module.moduleId) : [] }));
-  // 来源包可能只有栈和 ID，缺少类型时按完整五项构造显示样本，修订则沿用已确定的判断。
+  // 来源包可能只有栈和 ID，缺少类型时按完整六项构造显示样本，修订则沿用已确定的判断。
   const assessment = work.moduleRevision?.assessment;
   const impact = { directModuleIds: modules.map((module) => module.moduleId) };
   const visual = !work.workItemType || work.visual || [work.workItemType, ...executionUnits.map((unit) => unit.type)]
@@ -36,7 +36,7 @@ export function createSystemCoverage(repo, work, executionUnits) {
   if (assessment?.noDisplayReason || (!assessment && !visual)) {
     impact.noDisplayReason = assessment?.noDisplayReason ?? '仅验证合成模块的数据处理，不改变宿主、显示或交互接口';
   } else impact.display = structuredClone(assessment?.display ?? {
-    adjust: [], verify: ['layout', 'size', 'position', 'input', 'adaptation'],
+    adjust: [], verify: ['layout', 'size', 'position', 'input', 'adaptation', 'appearance'],
     reason: '合成测试沿用原容器和交互范围，复验各状态的布局、命中区域和窄屏表现',
   });
   return { requirementsRef: ref, requirements, modules, areas, impact };

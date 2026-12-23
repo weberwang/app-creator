@@ -9,7 +9,7 @@ Unity、Cocos、Roblox 新增显示元素遵循[编辑器优先](../app-domain-t
 
 V1 先推导[界面与 HUD 的信息承载](../app-domain-toolkit/references/module-design/common/ui-hud.md)。尺寸、方向、系统缩放及内容变化时，保持层级清楚、操作可达、文字可读和状态可见。
 
-执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)，遵守原生适配顺序、格式及授权边界。任何修改前先按[显示层影响评估](../app-creator-workflow/references/change-impact.md#display)判断布局、尺寸、位置、输入及适配是否需要同步调整。
+执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)，遵守原生适配顺序、格式及授权边界。修改前做[显示层影响评估](../app-creator-workflow/references/change-impact.md#display)。增改显示物体先出设计稿，确认后制作。
 
 数据生成的 UI 或 HUD 条目共用[数据容器与模板](../app-workflow-control/references/ui-data-input.md)。交互按[平台首选操作、命中与输入职责](../app-domain-toolkit/references/ui-interaction.md)设计，移动端优先用触摸和手势。具体 API 使用当前栈的原生章节。
 

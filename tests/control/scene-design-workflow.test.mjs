@@ -96,7 +96,7 @@ test('世界场景初始化后立即交接 V1 设计任务，纯界面和 App �
       assert.equal(output.next.some((step) => step.includes('#game-app-first-module')), type === 'SCENE');
       if (expected) assert.match(output.next.join(' '), /正式场景／关卡设计.*胜负条件.*场景衔接.*生成规则/);
       // 三维空间风险只在世界路线分流，二维、纯界面和非游戏路线不增加灰模前置。
-      for (const hint of ['默认直接制作正式场景', '灰模', 'spatialRisk']) {
+      for (const hint of ['先确认机位稿再制作正式场景', '灰模', 'spatialRisk']) {
         assert.equal(output.next.some((step) => step.includes(hint)), expected === 'world-3d', hint);
       }
       assert.equal(output.next.filter((step) => step.includes('#module-composition')).length, 1);

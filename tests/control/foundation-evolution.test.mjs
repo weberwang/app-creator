@@ -140,7 +140,7 @@ test('V4 局部返修清空当前实施包后仍可追踪已通过的更名，�
   const spec = await putJson(repo, 'change.json', change);
   const { impact } = assessChange({ repo, workItem, spec }).metadata;
   change.assessment = { basisSha256: impact.basisSha256, display: {
-    adjust: [], verify: ['layout', 'size', 'position', 'input', 'adaptation'], reason: '复验现有布局和交互',
+    adjust: [], verify: ['layout', 'size', 'position', 'input', 'adaptation', 'appearance'], reason: '复验现有布局和交互',
   } };
   await putJson(repo, spec, change);
   await reviseModule({ repo, workItem, spec });

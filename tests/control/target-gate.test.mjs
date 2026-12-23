@@ -257,7 +257,7 @@ test('没有人工确认记录的在制主稿迁移后先补审原图，不让�
   assert.equal(inspect(binding).metadata.visualTarget.next, 'layout');
 });
 
-test('V4 返修原样复用沿用有效确认，重画则续接本工作项的新 V2.1 卡', async t => {
+test('V4 显示返修拒绝沿用旧确认，重画后续接本工作项的新 V2.1 卡', async t => {
   const { repo, binding } = await fixture(t);
   const workItemPath = binding.workItem;
   for (const key of ['STAGE5_REVIEW_TOKENS_DIR', 'WORKSHOP_CONTINUATION_STATE_DIR']) {
@@ -285,24 +285,19 @@ test('V4 返修原样复用沿用有效确认，重画则续接本工作项的�
   const spec = await putJson(repo, 'revision.json', change);
   const { basisSha256 } = assessChange({ ...binding, spec }).metadata.impact;
   change.assessment = { basisSha256, decisions: [], display: {
-    adjust: ['layout', 'size', 'position'], verify: ['input', 'adaptation'], reason: '复核适配、热区与布局',
+    adjust: ['layout', 'size', 'position'], verify: ['input', 'adaptation', 'appearance'], reason: '复核适配、热区与布局',
   } };
   await putJson(repo, spec, change);
   await reviseModule({ ...binding, spec });
-  // 只核对沿用原稿的审批范围，不实际冻结与计划不符的布局。
-  await targetBrief(binding, { mode: 'reuse', scope: 'local', reason: '先核对原稿适用范围' });
-  const reuseGuide = inspect(binding).next.join(' ');
-  assert.match(reuseGuide, /原样复用已确认稿.*不重新设计/);
-  assert.doesNotMatch(reuseGuide, /同屏信息.*实际提示词|避免层层套卡/);
-  const reuse = await targetStep(binding, 'master');
-  assert.equal(reuse.nextStep, 'layout');
-  assert.equal(reuse.visualTarget.inherited, true);
-  assert.deepEqual(reuse.visualTarget.designDecisionRef, target.designDecisionRef);
-  const bytes = await readFile(join(repo, target.designDecisionRef.path));
-  await putJson(repo, target.designDecisionRef.path, { decision: 'APPROVED' });
-  await assert.rejects(targetStep(binding, 'layout'), /用户决定/);
-  await put(repo, target.designDecisionRef.path, bytes);
-  const master = await targetStep(binding, 'master', await targetBrief(binding, { scope: 'layout' }));
+  // 旧批准只能证明原版，局部范围或跨工作项来源都不能覆盖本次布局变化。
+  for (const scope of ['local', 'button', 'animation', 'template']) {
+    await assert.rejects(targetBrief(binding, { mode: 'reuse', scope, reason: '原稿有效' }), /mode=new/);
+  }
+  await assert.rejects(targetBrief(binding, { mode: 'reuse', scope: 'local', reason: '另外找旧稿', sourceWorkItem: workItemPath }), /mode=new/);
+  const fresh = await targetBrief(binding, { scope: 'layout' });
+  const copy = await put(repo, 'copy.png', await readFile(join(repo, target.masterRef.path)));
+  await assert.rejects(targetStep(binding, 'master', { ...fresh, imageRef: { ...target.masterRef, path: copy } }), /不能全部使用旧图/);
+  const master = await targetStep(binding, 'master', fresh);
   assert.equal(master.nextStep, 'review');
   const { reviewId, reviewVersion } = callStage5ReviewTool(repo, 'read_stage5_review', {
     workItemPath, manifestPath: master.reviewManifestRef.path,
