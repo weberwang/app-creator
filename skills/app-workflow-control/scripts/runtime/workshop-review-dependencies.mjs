@@ -45,11 +45,20 @@ export function nodeRefs(row) {
   return refs.map((ref) => row.userMessageRef ? { ...ref, userMessageRef: row.userMessageRef } : ref);
 }
 
-/** 仅在目标可识别时缩小范围。未标目标的整体验收仍依赖本模块全部输入。 */
-function sameTarget(left, right) {
+/** 目标、资产和生产批次是不同维度，任一已知范围不相交就不能凭流程关系推导消费。 */
+function overlappingScope(left, right) {
+  if (left.productionBatchId && right.productionBatchId && left.productionBatchId !== right.productionBatchId) return false;
+  const leftAsset = asset(left);
+  const rightAsset = asset(right);
+  if (leftAsset && rightAsset && leftAsset !== rightAsset) return false;
   const a = targets(left);
   const b = targets(right);
   return !a.length || !b.length || a.some((id) => b.includes(id));
+}
+
+/** 模型拆分合同将审阅号固定为资产编号，其他卡的审阅号只是本卡身份。 */
+function asset(row) {
+  return row.assetId ?? (row.kind === 'model-breakdown' ? row.reviewId : undefined);
 }
 
 /** 多目标确认可共用一张卡，范围取全部已核验的目标。 */
@@ -71,22 +80,40 @@ export function follows(upstream, row, manifest) {
   if (row.phaseId === STAGES[3]) {
     if (row.kind === 'global-style-sketches') return kind === 'global-style' && !manifest?.styleDecisionRef;
     if (row.kind === 'global-character-design') return kind === 'global-style-sketches' && !manifest?.sketchDecisionRef;
-    if (row.kind === 'global-visual-baseline') return ['global-style', 'global-style-sketches', 'global-character-design'].includes(kind);
+    if (row.kind === 'global-visual-baseline') return !manifest?.artDecisionRef
+      && ['global-style', 'global-style-sketches', 'global-character-design'].includes(kind);
     return row.kind === 'foundation-review' && kind !== 'foundation-review';
   }
-  if (!row.visualStage || !sameTarget(upstream, row)) return false;
+  if (!row.visualStage || !upstream.visualStage) return false;
+  // V4 整卡绑定本轮执行证据和生产分组。回退原生产输入后，不能用旧的整体验收放行。
+  if (row.kind === 'runtime-acceptance' && upstream.visualStage !== 'V4') return true;
+  if (!overlappingScope(upstream, row)) return false;
   if (hudOnly(upstream) && ['native-handoff', 'model-breakdown'].includes(row.kind)) return false;
-  if (row.visualStage !== upstream.visualStage) return VISUAL_STAGES.indexOf(row.visualStage) > VISUAL_STAGES.indexOf(upstream.visualStage);
+  if (row.visualStage !== upstream.visualStage) {
+    // 草图与控制器交稿链都冻结 V1 方案。其余跨阶段材料只沿上面核实的决定引用传播。
+    return kind === 'module-plan' && row.visualStage === 'V2'
+      && (row.kind === 'display-plan' || (row.kind === 'formal-design' && row.reviewId === 'visual-target'));
+  }
   // 同一工作项的方案消费批次选择，事后收尾消费原 V4 验收，反向重置不能撤回上游。
   if (kind === 'content-plan') return row.kind === 'module-plan';
   if (kind === 'runtime-acceptance') return row.kind === 'version-scope';
   if (kind === 'entity-review') return row.kind === 'module-plan';
   if (kind === 'display-plan') return row.kind === 'formal-design';
-  if (kind === 'decomposition') return row.kind === 'layout' && upstream.reviewId === row.reviewId;
+  if (kind === 'decomposition') return row.kind === 'layout' && !row.decompositionDecisionRef && upstream.reviewId === row.reviewId;
   if (row.visualStage !== 'V2') return false;
-  // 同阶段按资产区分；跨资产组合只有显式引用或未限定范围的整体验收会被联动。
-  if (upstream.assetId && row.assetId && upstream.assetId !== row.assetId) return false;
-  if (row.kind === 'integration-review') return kind !== 'integration-review' && !upstream.frozen;
+  // 内容图集须先核实母稿。拆解卡的指定底图可以证明使用了原稿，普通共享附件不能。
+  if (kind === 'formal-design') {
+    if (row.kind === 'formal-design') return upstream.reviewId === 'visual-target' && row.reviewId === 'content-design';
+    if (row.kind === 'decomposition') {
+      const source = manifest?.items?.find(item => item.id === 'approved-v2-source')?.image;
+      return Boolean(source?.sha256 && upstream.items?.some(item => item.image?.path === source.path && item.image.sha256 === source.sha256));
+    }
+  }
+  if (row.kind === 'integration-review') {
+    // 未限定范围的接入验收覆盖全部生产结果；指定资产或目标时，必须能定位到对应的生产输入。
+    if ((asset(row) && !asset(upstream)) || (targets(row).length && !targets(upstream).length && !asset(row))) return false;
+    return kind !== 'integration-review' && !upstream.frozen;
+  }
   return kind === 'model-breakdown' && row.kind === 'asset-review' && upstream.reviewId === (row.assetId ?? row.reviewId);
 }
 
@@ -96,8 +123,13 @@ export function affectedNodes(repo, rows, selected) {
     .map((row) => [row.id, readJson(repo, row.manifestRef.path, '当前审阅清单')]));
   const affected = new Set([selected]);
   for (const parent of affected) {
+    const batch = manifests.get(parent.id)?.productionBatchId;
+    const source = batch ? { ...parent, productionBatchId: batch } : parent;
     for (const row of rows) {
-      if (!affected.has(row) && follows(parent, row, manifests.get(row.id))) affected.add(row);
+      if (affected.has(row)) continue;
+      const manifest = manifests.get(row.id);
+      const target = manifest?.productionBatchId ? { ...row, productionBatchId: manifest.productionBatchId } : row;
+      if (follows(source, target, manifest)) affected.add(row);
     }
   }
   return [...affected];

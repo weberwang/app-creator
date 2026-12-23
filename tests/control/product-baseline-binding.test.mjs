@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { initializeWork, inspect, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
@@ -8,6 +8,7 @@ import { reassessWork } from '../../skills/app-workflow-control/scripts/runtime/
 import { rebindUpstream } from '../../skills/app-workflow-control/scripts/runtime/upstream-rebinding.mjs';
 import { assertProductProjectReady, assertProjectReady, bindProductProject } from '../../skills/app-workflow-control/scripts/runtime/product-stage-gates.mjs';
 import { advanceProjectReviewStage } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
+import { applyWorkshopReviewReset, previewWorkshopReviewReset, listWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { projectBindingHash } from '../../skills/app-workflow-control/scripts/runtime/project-baseline-reuse.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
@@ -21,7 +22,7 @@ import { syntheticDesignPng } from './visual-image-fixture.mjs';
 test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工作项失效', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'PROJECT' });
   t.after(() => rm(repo, { recursive: true, force: true }));
-  for (const name of ['STAGE1_CONCEPT_REVIEW_TOKENS_DIR', 'STAGE2_REVIEW_TOKENS_DIR', 'STAGE3_REVIEW_TOKENS_DIR']) {
+  for (const name of ['WORKSHOP_RESET_PREVIEWS_DIR', 'STAGE1_CONCEPT_REVIEW_TOKENS_DIR', 'STAGE2_REVIEW_TOKENS_DIR', 'STAGE3_REVIEW_TOKENS_DIR']) {
     const prior = process.env[name];
     process.env[name] = join(repo, name);
     t.after(() => { if (prior === undefined) delete process.env[name]; else process.env[name] = prior; });
@@ -76,7 +77,17 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   const input = { repo, workItem, reason: '按新技术方案重验模块' };
   const original = loadWork(repo, workItem);
   // 技术稿原文未变时仍尊重用户发起的重审；新确认完成后不向已绑定模块传播轮次变化。
-  await commitWorkshopReset(repo, workPath, planWorkshopReset(repo, workPath, loadWork(repo, workPath), 'global-baseline', '重新核对技术方案'));
+  const before = await readFile(join(repo, workItem));
+  const [card] = listWorkshopReviewResults(repo, workPath, loadWork(repo, workPath), 'global-baseline');
+  const preview = await previewWorkshopReviewReset(repo, { ...scope, reviewId: card.id, reason: '重新核对技术方案' });
+  assert.deepEqual(preview.affectedStages.map(row => row.workItemPath), [workPath]);
+  assert.match(preview.warnings.join(' '), /保留.*original.*绑定/);
+  await applyWorkshopReviewReset(repo, preview.token);
+  assert.deepEqual(await readFile(join(repo, workItem)), before);
+  const waiting = inspectWork(repo, loadWork(repo, workItem));
+  assert.equal(waiting.status, 'BLOCKED');
+  assert.match(waiting.next.join(' '), /先完成项目审阅/);
+  assert.doesNotMatch(waiting.next.join(' '), /重置|rebind-upstream/);
   assert.throws(() => assertProductProjectReady(repo, original), /尚未完成/);
   const repeated = await approve(3, callStage3ReviewTool, { architecturePath });
   assert.notEqual(repeated.userMessageRef, technical.userMessageRef);

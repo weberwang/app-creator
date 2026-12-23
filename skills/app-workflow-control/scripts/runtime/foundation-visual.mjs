@@ -2,7 +2,7 @@ import { fileIdentityKey, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { getWorkSource } from './work-source.mjs';
 import { isFigmaApp } from './figma-app-contract.mjs';
-import { assertSameGameProject } from './game-project.mjs';
+import { sameFoundationProject } from './project-baseline-reuse.mjs';
 import { assertProductProjectReady } from './product-stage-gates.mjs';
 import { projectWorkItems } from './project-presence.mjs';
 import { isStandardFoundation } from './foundation-handoff.mjs';
@@ -14,7 +14,7 @@ export function requiresFoundationVisual(repo, work) {
   if (!work.productProjectRef) return false;
   if (['flutter', 'expo', 'taro'].includes(work.stack)) return true;
   return projectWorkItems(repo, work, ['PAGE', 'DISPLAY_LAYER']).some(({ work: item }) =>
-    item.visual?.designIntent !== 'proposal' && item.productProjectRef?.sha256 === work.productProjectRef.sha256);
+    item.visual?.designIntent !== 'proposal' && sameFoundationProject(repo, work, item));
 }
 
 /** 比较冻结来源的项目内文件身份和内容摘要。 */
@@ -64,15 +64,13 @@ export function assertFoundationVisual(repo, work, { loadWork, validateGlobalBas
   const foundation = isFoundation ? work : loadWork(repo, manifest.foundationWorkItemPath);
   const foundationPath = isFoundation ? sourcePath : getWorkSource(foundation);
   if (!foundation || !foundationPath || fileIdentityKey(repo, foundationPath) !== fileIdentityKey(repo, manifest.foundationWorkItemPath)
-    || foundation.workItemType !== 'FOUNDATION' || foundation.stageId !== 'foundation-engineering'
-    || foundation.projectId !== work.projectId || foundation.stack !== work.stack
+    || foundation.stageId !== 'foundation-engineering' || !sameFoundationProject(repo, foundation, work)
     || !sameRef(repo, foundation.foundationVisualRef, work.foundationVisualRef)) {
     throw new WorkflowError('基础视觉来源与当前项目的基础工程冻结清单不一致');
   }
   if (!isFoundation && foundation.globalState !== 'COMPLETE') {
     throw new WorkflowError('基础视觉来源尚未完成基础工程');
   }
-  assertSameGameProject(repo, work, foundation, '基础视觉来源');
   // 基础工程的执行记录不能替代其所依赖的产品方案版本。
   assertProductProjectReady(repo, foundation);
 

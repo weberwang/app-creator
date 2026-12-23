@@ -173,8 +173,8 @@ test('完成后只改盈利说明，模式和语言不变时自动沿用 PRD、�
   assert.match(renewed.reviewText, /免费更新/);
   await assert.rejects(reopen(stale), WorkflowError);
   assert.equal((await review(2, 'monetization')).decision, 'PENDING');
-  assert.equal(readAppWorkshop(repo, { workItemPath }).stages[2].status, 'stale');
-  assert.equal((await review(3, 'technical-plan')).recheck.upstreamStageId, stages[1]);
+  assert.equal(readAppWorkshop(repo, { workItemPath }).stages[2].status, 'pending');
+  assert.equal((await review(3, 'technical-plan')).decision, 'APPROVED');
   assert.equal((await review(2, groups[0])).recheck.upstreamReviewId, stale.id);
   const choice = await approve(2, renewed, 'paid-download');
   const { record } = await readWorkshopHistory({ ...scope, recordId: stale.historyId });

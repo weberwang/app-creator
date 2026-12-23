@@ -878,7 +878,7 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
     { id: 8, method: 'tools/call', params: show(second.repo, '../outside.json') },
     { id: 9, method: 'tools/call', params: show(join(second.repo, 'missing')) },
     { id: 10, method: 'tools/call', params: show('relative-project') },
-    { id: 11, method: 'resources/read', params: { uri: 'ui://app-workshop/v4/project-workshop.html' } },
+    { id: 11, method: 'resources/read', params: { uri: 'ui://app-workshop/v5/project-workshop.html' } },
     { id: 12, method: 'tools/call', params: { name: 'read_app_workshop_stage', arguments: { stageId: 'scene-production' } } },
   ];
   // 服务进程启动目录属于第一个项目，入口显式传入第二个项目以检查项目隔离。
@@ -915,8 +915,8 @@ test('聊天工坊入口绑定指定项目，刷新和阶段预览保持同一�
   assert.ok(!tools.some(({ name }) => ['open_workshop_editor', 'read_workshop_editor_handoff'].includes(name)));
   assert.equal(entry.title, '应用创作工坊');
   assert.ok(entry.inputSchema.properties.review.enum.includes('stage5_review'));
-  assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/v4/project-workshop.html');
-  assert.equal(replies.get(3)._meta.ui.resourceUri, 'ui://app-workshop/v4/project-workshop.html');
+  assert.equal(entry._meta.ui.resourceUri, 'ui://app-workshop/v5/project-workshop.html');
+  assert.equal(replies.get(3)._meta.ui.resourceUri, 'ui://app-workshop/v5/project-workshop.html');
   assert.deepEqual(replies.get(3).structuredContent.workItems.map(({ id }) => id), ['second-project']);
   assert.match(replies.get(3).structuredContent.editorSession, /^[a-f0-9]{64}$/);
   assert.deepEqual(replies.get(4).structuredContent.workItems.map(({ id }) => id), ['second-project']);

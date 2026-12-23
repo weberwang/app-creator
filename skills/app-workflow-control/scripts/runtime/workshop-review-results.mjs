@@ -166,7 +166,7 @@ export async function previewWorkshopReviewReset(projectPath, { workItemPath, re
   const input = { workItemPath: repoPath(repo, workItemPath, '工作项路径').relative, reviewId,
     reason: typeof reason === 'string' ? reason.trim() : '', resetAt: new Date().toISOString() };
   if (!input.reason || input.reason.length > 1000) throw new WorkflowError('请填写 1 至 1000 字的重置原因');
-  const { selected, items, hash, locks, affectedReviews, retainedReviews, warnings } = planReviewReset(repo, input);
+  const { selected, items, hash, locks, impactPlan, affectedReviews, retainedReviews, warnings } = planReviewReset(repo, input);
   const review = { ...displayReview(selected, input.workItemPath), resettable: true };
   delete review.resetReason;
   // 单卡重置仍可预览没有历史快照的旧决定，但不能把它当成开卡时选中的上一轮。
@@ -177,7 +177,7 @@ export async function previewWorkshopReviewReset(projectPath, { workItemPath, re
   const token = await saveResetPreview({ repo, input, hash, locks, mode: 'review' });
   const paths = new Set(items.flatMap((item) => item.affected.map((row) => displayReview(row, item.workItemPath).reviewPath)).filter(Boolean));
   return {
-    token, review, affectedStages: affectedStages(items), affectedReviews, retainedReviews,
+    token, review, impactPlan, affectedStages: affectedStages(items), affectedReviews, retainedReviews,
     files: [...paths].map((path) => ({ path, category: 'workflow', action: 'keep', reason: '本次保留。新稿确认后可清理无引用的旧决定文件，历史仍可回看。' })),
     warnings,
   };
@@ -207,10 +207,10 @@ export async function applyWorkshopReviewReset(projectPath, token, signal, reope
     const result = { reset: true, reviewId: id, ...(reopenOnly && { reopenOnly: true }), removed: [], warnings: plan.warnings,
       workItemPath: preview.input.workItemPath, reason: preview.input.reason,
       review: { title, stageId: phaseId, kind: kind ?? 'concept', ...(visualStage && { visualStage }), ...(reviewId && { batchId: reviewId }) },
-      affectedStages: affectedStages(plan.items), affectedReviews: plan.affectedReviews, retainedReviews: plan.retainedReviews };
+      impactPlan: plan.impactPlan, affectedStages: affectedStages(plan.items), affectedReviews: plan.affectedReviews, retainedReviews: plan.retainedReviews };
     for (const item of plan.items) {
       try {
-        await resetHistory(repo, item.workItemPath, { reviews: item.affected, reason: preview.input.reason });
+        await resetHistory(repo, item.workItemPath, { reviews: item.affected, impactPlan: plan.impactPlan, reason: preview.input.reason });
       } catch (error) {
         result.warnings.push('已重置，历史状态登记失败：' + error.message);
       }

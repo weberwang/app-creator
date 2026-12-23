@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { panel, open } from './project-review-view-harness.mjs';
 
-const uri = 'ui://app-workshop/v4/stage2-review.html';
+const uri = 'ui://app-workshop/v5/stage2-review.html';
 const decisionRef = { path: 'reviews/camera.json', sha256: 'd'.repeat(64) };
 
 /** 模拟同场景下两个参数键不同的视角，评分顺序特意与候选相反。 */
@@ -71,16 +71,19 @@ test('视角和实图独立展示，按候选身份关联评分，查看和收�
   assert.match(textOf(follow), /背后跟随.*推荐.*8\.3 分.*摇杆转向.*树木可能遮挡.*需处理遮挡/u);
   const risk = findAll(side, 'dd').find(node => node.textContent === literal);
   assert.equal(risk.innerHTML, undefined);
-  const dialog = findAll(root, 'dialog')[0];
-  dialog.showModal = () => { dialog.open = true; };
-  dialog.close = () => { dialog.open = false; dialog.dispatch('close'); };
+  const thumbnail = findAll(follow, 'button').find(button => button['aria-label'].includes('遮挡'));
+  const image = findAll(thumbnail, 'img')[0];
+  Object.assign(image, { naturalWidth: 800, naturalHeight: 600, complete: true });
+  thumbnail.dispatch('click');
+  const dialog = findAll(ui.getNode('body'), 'dialog')[0];
   const zoomed = findAll(dialog, 'img')[0];
-  findAll(follow, 'button').find(button => button['aria-label'].includes('遮挡')).dispatch('click');
+  assert.notEqual(zoomed, image);
   assert.equal(dialog.open, true);
   assert.equal(zoomed.src, state.camera.candidates[1].images[1].src);
-  findAll(dialog, 'button')[0].dispatch('click');
+  findAll(dialog, 'button').find(button => button.textContent === '关闭').dispatch('click');
   assert.equal(dialog.open, false);
-  assert.equal(zoomed.src, undefined);
+  assert.equal(dialog.removed, true);
+  assert.equal(image.src, state.camera.candidates[1].images[1].src);
   assert.ok(findAll(root, 'input').every(input => !input.checked));
   assert.equal(ui.getNode('approve').disabled, true);
   ui.getNode('approve').dispatch('click');

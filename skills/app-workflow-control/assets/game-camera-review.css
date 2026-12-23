@@ -48,8 +48,3 @@
 .camera-option summary { font-weight: 600; }
 .camera-option details label { margin-top: 8px; }
 .camera-option textarea { font-weight: 400; min-height: 0; margin-top: 4px; }
-.camera-zoom { padding: 0; border: 0; border-radius: 10px; max-width: 96vw; max-height: 94vh; }
-.camera-zoom::backdrop { background: rgb(0 0 0 / 66%); }
-.camera-zoom button { display: block; max-width: 96vw; max-height: 94vh; padding: 0; overflow: auto; cursor: zoom-out; border: 0; }
-.camera-zoom span { display: block; position: sticky; top: 0; left: 0; padding: 8px 16px; background: Canvas; }
-.camera-zoom img { display: block; min-width: 90vw; max-width: none; margin: auto; }

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { revisionEditIds } from './change-assessment.mjs';
-import { groupChangeScope, groupSourcePaths } from './change-groups.mjs';
+import { assertKeepGroup, groupChangeScope, groupSourcePaths } from './change-groups.mjs';
 import { changeFileIdentity } from './change-peers.mjs';
 import { fileIdentityKey, pathMatch, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
@@ -62,9 +62,16 @@ function unchangedGroup(repo, before, after, editableSources, retained) {
 }
 
 /** 新的同屏、父子、锚定及共用源关系也要事先评估，避免原有依赖图漏掉新增约束。 */
-function checkNewRelations(repo, data, editIds, assessed) {
-  const { groupIds } = groupChangeScope(repo, data, [...editIds]);
-  for (const id of groupIds) if (!assessed.has(id)) throw new WorkflowError('新增关联组尚未评估 ' + id);
+function checkNewRelations(repo, data, editIds, revision) {
+  const assessed = new Set(revision.groupIds);
+  const kept = new Set(revision.assessment.decisions.filter(row => row.action === 'keep').flatMap(row => row.groupIds));
+  // 只从可写组重查直接关系。已复验的消费者不再扩散，原先的旁支若变成实际依赖则须重评。
+  const stopped = new Set(revision.groupIds.filter(id => !editIds.has(id)));
+  const { groups } = groupChangeScope(repo, data, [...editIds], [], [], stopped);
+  for (const group of groups) {
+    if (!assessed.has(group.id)) throw new WorkflowError('新增关联组尚未评估 ' + group.id);
+    if (kept.has(group.id)) assertKeepGroup(group, group.id);
+  }
   const sources = new Set(data.groups.filter(group => editIds.has(group.id)).map(group => fileIdentityKey(repo, group.sourceRef.path)));
   return sources;
 }
@@ -80,7 +87,7 @@ export function assertRevisionGroups(repo, revision, data) {
   const original = new Set(previous.groups.map(group => group.id));
   for (const id of current.keys()) if (!original.has(id)) throw new WorkflowError('新增组超出局部返修范围 ' + id + '，请通过 RETURN 回到 V2');
   for (const id of original) if (!current.has(id)) throw new WorkflowError('局部返修须保留原组标识 ' + id);
-  const sources = checkNewRelations(repo, data, editable, new Set(revision.groupIds));
+  const sources = checkNewRelations(repo, data, editable, revision);
   const retained = new Map(frozenSources(repo, revision).map(file => [fileIdentityKey(repo, file.path), file.sha256]));
   for (const group of previous.groups) {
     if (!editable.has(group.id) && !unchangedGroup(repo, group, current.get(group.id), sources, retained)) {

@@ -63,7 +63,12 @@ async function fixture(t, stack = 'flutter', type = 'PROJECT') {
     assert.equal(new Set(plan.writes.map(({ path }) => path)).size, plan.writes.length);
     const preview = await previewWorkshopReviewReset(repo, { ...scope, reviewId: selected.id, reason: '调整方案' });
     assert.deepEqual(preview.affectedReviews.map(({ id }) => id), plan.affectedIds);
-    await applyWorkshopReviewReset(repo, preview.token);
+    assert.ok(preview.impactPlan.rows.some(row => row.action === 'review' && row.target.includes(selected.title)));
+    if (plan.nextWork !== work && plan.nextWork.transitionHistory?.at(-1)?.retainedReviewStages?.length) {
+      assert.ok(preview.impactPlan.rows.some(row => row.action === 'verify'));
+    }
+    const result = await applyWorkshopReviewReset(repo, preview.token);
+    assert.deepEqual(result.impactPlan, preview.impactPlan);
     for (const id of plan.affectedIds) assert.equal(rows().find((row) => row.id === id)?.decision, 'PENDING');
     return loadWork(repo, workPath);
   }
@@ -334,7 +339,7 @@ test('从产品审阅回到同一工作项已确认的立项，阶段入口和�
   });
 });
 
-test('项目完成后仅重置所选 PRD 分组、定稿和技术方案，保留独立分组和立项', async (t) => {
+test('项目完成后仅重置所选 PRD 分组及定稿，保留技术方案供复核', async (t) => {
   const { repo, workPath, rows, approve, reset, advance } = await fixture(t);
   const concept = await approve(1, { conceptText: '处理待办' });
   await advance(concept, await projectGrillingFixture(repo, workPath, concept));
@@ -350,7 +355,19 @@ test('项目完成后仅重置所选 PRD 分组、定稿和技术方案，保留
   await advance(oldFinal);
   const oldTechnical = await approve(3, technical);
   await advance(oldTechnical);
-  const work = await reset('prd-positioning', ['prd-positioning', 'prd-release-scope', 'technical-plan']);
+  // 单独重审立项时，后续卡没有消费该票。复核原稿后仍使用同一份产品与技术决定。
+  const baseline = await reset(undefined, [undefined]);
+  const prior = baseline.transitionHistory.at(-1).baselineBeforeReset;
+  await assert.rejects(advance(oldFinal), /当前轮次|阶段/);
+  const checked = await approve(1, { conceptText: '处理待办' });
+  await advance(checked, await projectGrillingFixture(repo, workPath, checked));
+  await advance(oldFinal);
+  await advance(oldTechnical);
+  const reuse = loadWork(repo, workPath).transitionHistory.at(-1).baselineReuse;
+  assert.equal(reuse.bindingHash, prior.bindingHash);
+  assert.notEqual(reuse.approvalHash, prior.approvalHash);
+  const work = await reset('prd-positioning', ['prd-positioning', 'prd-release-scope']);
+  assert.deepEqual(rows().find(row => row.kind === 'technical-plan').reviewRef, oldTechnical.decisionRef);
   assert.equal(work.stageId, 'requirements-scope');
   assert.deepEqual([1, 2, 3].map((stage) => inspectProductStage(repo, work, stage)), [true, false, false]);
   assert.deepEqual(rows().find(({ kind }) => kind === 'monetization').reviewRef, mode.decisionRef);
@@ -420,19 +437,26 @@ test('重置关键决定继续沿用立项构想，重新确认前不可复用�
   await advance(concept, grilling);
   const mode = { kind: 'monetization', briefText: '一次付费' };
   const originalMode = await approve(2, mode, { selectedId: 'paid-download', selectionDetails: chineseOnly });
-  await reset('critical-decisions', ['critical-decisions', 'monetization']);
+  await reset('critical-decisions', ['critical-decisions']);
+  const held = rows().find(row => row.kind === 'monetization');
+  assert.deepEqual(held.reviewRef, originalMode.decisionRef);
+  assert.equal(held.currentDecision, false);
+  assert.equal(held.sourceChanged, undefined);
   assert.deepEqual(rows()[0].reviewRef, concept.decisionRef);
   await assert.rejects(advance(concept, grilling), /关键决定/);
   const renewedCritical = await approve(1, critical);
   await advance(concept, grilling);
-  await approve(2, mode, {}, originalMode.approval);
-  await reset(undefined, [undefined, 'critical-decisions', 'monetization']);
+  const resumed = rows().find(row => row.kind === 'monetization');
+  assert.equal(resumed.currentDecision, true);
+  assert.deepEqual(resumed.reviewRef, originalMode.decisionRef);
+  await reset(undefined, [undefined, 'critical-decisions']);
   await assert.rejects(advance(concept, grilling), /当前轮次/);
   assert.equal(rows().find((row) => row.kind === 'critical-decisions').pendingSource, undefined);
   await assert.rejects(approve(1, critical), /先重新确认立项构想/);
   const replaced = await approve(1, { conceptText: '活动清单' });
   await approve(1, critical, {}, renewedCritical.approval);
   await advance(replaced, await projectGrillingFixture(repo, workPath, replaced));
+  assert.deepEqual(rows().find(row => row.kind === 'monetization').reviewRef, originalMode.decisionRef);
 });
 
 test('无界面服务重置盈利选择后仍无需确认显示语言', async (t) => {

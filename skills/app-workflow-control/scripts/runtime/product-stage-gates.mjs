@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { projectBindingHash } from './project-baseline-reuse.mjs';
+import { projectBindingHash, sameFoundationProject } from './project-baseline-reuse.mjs';
 import { lstatSync, readFileSync } from 'node:fs';
 import { projectWorkItems, registeredProjects } from './project-presence.mjs';
 import { bindMonetizationSource, bindWorkSource } from './work-source.mjs';
@@ -154,7 +154,7 @@ function assertCurrentProject(repo, project) {
   const cache = new Map();
   const { completedStageIds, staleStageIds, monetizationId } = inspectStages(repo, project, cache);
   if (project.stageId !== STAGES[2] || project.globalState !== 'COMPLETE') {
-    throw new WorkflowError('当前项目的产品与技术方案尚未完成或确认依据已变化');
+    throw new WorkflowError('当前项目的产品与技术方案尚未完成，请先完成项目审阅', 'UPSTREAM_PENDING');
   }
   if (staleStageIds.length) throw new WorkflowError(`当前项目阶段 ${STAGES.indexOf(staleStageIds[0]) + 1} 的确认依据已变化`);
   if (!completedStageIds.includes(STAGES[2])) throw new WorkflowError('当前项目缺少已经确认的技术方案');
@@ -193,13 +193,11 @@ export function assertProductProjectReady(repo, work) {
 export function assertProjectReady(repo, work, verifyFoundation) {
   if (GAME_STACKS.includes(work.stack)) return assertGameProjectReady(repo, work, verifyFoundation);
   assertProductProjectReady(repo, work);
-  // 立项后的正式模块须由同一版基础工程交接。独立增量、设计提案和本地轻量修复不增加生产依赖。
+  // 正式模块按当前基础工程绑定交接。独立增量、设计提案和本地轻量修复不增加生产依赖。
   if (!work.productProjectRef || work.stageId !== 'scene-production' || work.workflowMode === 'light'
     || work.visual?.designIntent === 'proposal') return;
   const candidates = projectWorkItems(repo, work, ['FOUNDATION']).filter(({ work: source }) =>
-    isStandardFoundation(source) && source.globalState === 'COMPLETE'
-    && source.productProjectRef?.sha256 === work.productProjectRef.sha256
-    && fileIdentityKey(repo, source.productProjectRef.path) === fileIdentityKey(repo, work.productProjectRef.path));
+    isStandardFoundation(source) && source.globalState === 'COMPLETE' && sameFoundationProject(repo, source, work));
   if (!candidates.length) throw new WorkflowError('先完成同一产品与技术方案的阶段 4 基础工程');
   if (typeof verifyFoundation !== 'function') throw new WorkflowError('阶段 4 缺少基础工程复验能力');
   let failure;

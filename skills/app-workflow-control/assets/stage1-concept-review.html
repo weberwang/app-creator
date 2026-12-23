@@ -48,6 +48,7 @@
     <article id="review" class="workshop-review-surface" hidden>
       <p id="review-path" class="review-path"></p>
       <h1 id="title">立项构想审阅</h1>
+      <div id="review-impact" class="workshop-module-changes" hidden></div>
       <!-- STAGE3_TECHNICAL_ROUTES -->
       <div id="plan-review-body">
       <nav id="section-navigation" aria-label="方案章节" hidden></nav>
@@ -335,6 +336,7 @@
       elements.connection.hidden = true;
       elements.review.hidden = false;
       elements.title.textContent = snapshot.title;
+      window.workshopReviewVisual?.impactPlan?.(document.getElementById('review-impact'), !complete && snapshot.impactPlan);
       const diagram = snapshot.reviewDiagram;
       elements.diagram.hidden = !diagram;
       elements.diagramError.hidden = !diagramFailed;

@@ -160,6 +160,47 @@ test('阶段 4 从单卡切到阶段重置，取消或原因空白不提交，�
   assert.equal(node('panel').hidden, true);
 });
 
+test('单卡和整阶段重置一次确认即可执行，变更影响取自成功回执并在切换目标时清空', async () => {
+  const visual = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-visual.js', import.meta.url), 'utf8');
+  const stageId = 'foundation-engineering';
+  const work = { projectId: 'p', path: 'foundation.json', title: '基础工程', stageId, resetTargets: [{ id: stageId, label: '阶段 4' }] };
+  const snapshot = { current: work, workItems: [work], stages: [{ id: stageId, number: 4, label: '基础工程' }] };
+  const review = { id: 'style', title: '画风', workItemPath: work.path, decision: 'APPROVED', resettable: true };
+  for (const stage of [true, false]) {
+    const { get, mount, wait } = await createProjectView({}, visual);
+    const calls = [];
+    const action = stage ? 'app_workshop_reset' : 'app_workshop_review_reset';
+    /** 预览和成功回执使用不同文案，排除误把预览当成最终影响的情况。 */
+    async function callTool(name) {
+      if (name === 'read_app_workshop_stage') return { stageId, reviews: [review] };
+      if (name === 'read_app_workshop') return snapshot;
+      calls.push(name);
+      if (name === 'preview_' + action) return { token: 'current', target: stageId, review, impactPlan: { summary: '预览', rows: [] } };
+      return { reset: true, targetStage: stageId, reviewId: review.id, impactPlan: { summary: '画风已重置。', rows: [], next: '等待新稿。' } };
+    }
+    mount({ callTool, projectPath: 'project', snapshot });
+    await wait();
+    const stageButton = get('workshop-stage-reset');
+    const impact = get('workshop-reset-impact');
+    (stage ? stageButton : resetAction(get('workshop-preview-content'))).listeners.get('click')();
+    assert.deepEqual(calls, []);
+    assert.equal(impact.hidden, true);
+    get('workshop-reset-reason').value = '调整画风';
+    get('workshop-reset-confirm').listeners.get('click')();
+    await wait();
+    assert.deepEqual(calls, ['preview_' + action, 'apply_' + action]);
+    assert.equal(impact.hidden, false);
+    const [details] = impact.children;
+    assert.equal(details.tag, 'details');
+    assert.ok(!details.open);
+    assert.equal(details.children[0].textContent, '变更影响');
+    assert.equal(details.children[1].children[0].textContent, '画风已重置。');
+    stageButton.listeners.get('click')();
+    assert.equal(impact.hidden, true);
+    assert.equal(impact.children.length, 0);
+  }
+});
+
 test('阶段重置核对失败不执行，不自动切换工作项或丢失已填原因', async () => {
   const { get, mount, wait } = await createProjectView({});
   const stageId = 'foundation-engineering';
@@ -497,7 +538,7 @@ test('阶段 4 展开历史时才请求已确认设计稿，分页不改变当�
 
 test('编辑器严格区分阶段和审阅的重置令牌', async () => {
   const projectPath = 'project';
-  const scope = workshopEditorScope('ui://app-workshop/v4/project-workshop.html', { project: { path: projectPath } });
+  const scope = workshopEditorScope('ui://app-workshop/v5/project-workshop.html', { project: { path: projectPath } });
   const session = { scope, revision: 0 };
   /** 用独立模拟令牌隔离浏览器会话层的授权逻辑。 */
   const dispatch = async (tool) => ({ structuredContent: tool.includes('preview') ? { token: tool } : { reset: true } });
@@ -515,7 +556,7 @@ test('编辑器严格区分阶段和审阅的重置令牌', async () => {
 test('本机工坊只能确认当前项目、当前会话预览的工作项删除', async () => {
   const projectPath = 'project', projectId = 'game', workItemPath = 'work.json';
   const snapshot = { project: { path: projectPath }, current: { projectId }, workItems: [{ projectId, path: workItemPath }] };
-  const session = { scope: workshopEditorScope('ui://app-workshop/v4/project-workshop.html', snapshot), snapshot, revision: 0 };
+  const session = { scope: workshopEditorScope('ui://app-workshop/v5/project-workshop.html', snapshot), snapshot, revision: 0 };
   const preview = 'preview_workshop_item_deletion', apply = 'apply_workshop_item_deletion';
   /** 模拟已通过后台校验的结果，单独核对会话对预览和确认的授权。 */
   const dispatch = async name => ({ structuredContent: name === preview ? { token: 'item' } : { deletedPath: workItemPath } });

@@ -128,42 +128,44 @@ function indexPeers(repo, work, catalog, keys, sources, explicit, route) {
 }
 
 /** 工作项可能相互引用，使用去重队列传播。仅候选确需修改时再检查其上游和同级显示对象。 */
-function expandPeers(self, catalog, consumers, changed, incremental) {
+function expandPeers(self, catalog, consumers, actions, incremental) {
   const pending = new Set([self]);
   /** 关联项成为实际同步目标时继续追查，不允许仅凭填写 modify 扩大修改授权。 */
   function link(key, kind) {
     const peer = catalog.get(key);
     if (!peer) return;
     peer.links.add(kind);
-    // 结构化增量在直接消费者处等待判断。仅复验的模块没有产生可继续传播的变化。
-    if (changed.has(key) || (!incremental && kind === 'consumer')) pending.add(key);
+    // 普通预览沿未判断的消费链保守追踪。结构化增量在直接消费者处等待逐项判断。
+    if (actions.get(key) === 'modify' || (!actions.has(key) && !incremental && kind === 'consumer')) pending.add(key);
   }
-  for (const [key, node] of catalog) if (node.links.size && changed.has(key)) pending.add(key);
+  for (const [key, node] of catalog) if (node.links.size && actions.get(key) === 'modify') pending.add(key);
   for (const parent of pending) {
     for (const key of consumers.get(parent) ?? []) link(key, 'consumer');
-    if (parent === self || !changed.has(parent)) continue;
+    if (parent === self || actions.get(parent) !== 'modify') continue;
     const node = catalog.get(parent);
     for (const source of node.inputs ?? []) link(source, 'dependency');
     if (node.work.visual) for (const [key, peer] of catalog) {
-      if (key !== parent && objectLinks(node.work.visual, peer.work.visual).length) link(key, 'linked-layer');
+      if (key === parent) continue;
+      // 同宿主的其他旁支仍可独立判断，不能把真实嵌套或同一对象降格成普通邻层。
+      for (const kind of objectLinks(node.work.visual, peer.work.visual)) link(key, kind === 'same-host' ? kind : 'linked-layer');
     }
   }
 }
 
 /** 搜索同项目工作项。预览只读依赖，其他工作项仍须各自登记与实施。 */
-export function relatedChanges(repo, workItem, work, keys, declared, modifying = [], route) {
+export function relatedChanges(repo, workItem, work, keys, declared, actions = new Map(), route) {
   const self = fileIdentityKey(repo, workItem);
   const inputs = dependencies(repo, work);
   const catalog = peerCatalog(repo, self, work, inputs, declared);
   /** 按文件身份去重以排除 Windows 大小写别名。 */
   const identities = paths => new Set(paths.map(path => fileIdentityKey(repo, path)));
   const sources = identities(inputs), explicit = identities(declared);
-  if (route) for (const [key, node] of catalog) {
+  if (route && route.action !== 'assess-only') for (const [key, node] of catalog) {
     // 显式依赖（含跨栈）仍须核对，旧版项目的同名对象不自动参与本轮。
     if (!sources.has(key) && !explicit.has(key) && !sameSharedBaseline(repo, work, node.work)) catalog.delete(key);
   }
   const consumers = indexPeers(repo, work, catalog, keys, sources, explicit, route);
-  expandPeers(self, catalog, consumers, identities(modifying), Boolean(route));
+  expandPeers(self, catalog, consumers, actions, Boolean(route && route.action !== 'assess-only'));
   const result = [];
   for (const { path, work: other, links, groupIds, inputError } of catalog.values()) {
     if (!links.size) continue;

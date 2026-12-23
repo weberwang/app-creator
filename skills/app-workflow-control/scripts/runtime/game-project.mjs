@@ -1,4 +1,4 @@
-import { captureProjectBaseline, projectBindingHash, reconcileProjectBaseline } from './project-baseline-reuse.mjs';
+import { captureProjectBaseline, projectBindingHash, reconcileProjectBaseline, sameFoundationProject } from './project-baseline-reuse.mjs';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { cameraSelection, readGameCamera } from './game-camera.mjs';
@@ -513,8 +513,8 @@ export function assertGameProjectBinding(repo, work) {
 export function assertGameProjectReady(repo, work, verifyFoundation) {
   assertGameProjectBinding(repo, work);
   if (!work.gameProjectRef || work.workItemType === 'FOUNDATION') return;
-  const foundations = findWork(repo, (item) => item.workItemType === 'FOUNDATION' && item.stack === work.stack && item.projectId === work.projectId &&
-    item.gameProjectRef?.path === work.gameProjectRef.path && item.gameProjectRef.sha256 === work.gameProjectRef.sha256 && item.globalState === 'COMPLETE');
+  // 产品内容更新后，仍须对当前技术方案对应的基础工程逐项复验证据。
+  const foundations = findWork(repo, (item) => item.globalState === 'COMPLETE' && sameFoundationProject(repo, item, work));
   if (!foundations.length) throw new WorkflowError('先完成同一技术方案的阶段 4 基础工程');
   for (const { work: foundation, path } of foundations) {
     try {
@@ -531,10 +531,12 @@ export function assertGameProjectReady(repo, work, verifyFoundation) {
 function currentGameProject(repo, work) {
   bindGameCameraSource(work, undefined);
   const project = readJson(repo, work.gameProjectRef.path, '游戏项目方案');
-  if (!matchesGameProject(work, project) ||
-      project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE' ||
-      projectBindingHash(project, work) !== work.gameProjectRef.sha256) {
-    throw new WorkflowError('当前工作项的阶段 3 方案尚未完成或阶段 1–3 基线已变更，请在重审完成后用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
+  // 重审期间暂缓生产，待项目重新完成后才能判断原绑定是否失效。
+  if (matchesGameProject(work, project) && (project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE')) {
+    throw new WorkflowError('当前工作项的阶段 3 方案尚未完成，请先完成项目审阅', 'UPSTREAM_PENDING');
+  }
+  if (!matchesGameProject(work, project) || projectBindingHash(project, work) !== work.gameProjectRef.sha256) {
+    throw new WorkflowError('当前工作项的阶段 1–3 基线已变更，请用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   }
   const { monetizationId, channels, languages, plan, camera } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
   bindMonetizationSource(work.gameProjectRef, monetizationId, channels, languages);

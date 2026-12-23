@@ -104,7 +104,8 @@ export function expansionTarget(repo, work, spec) {
 export function moduleChangeRoute(work, spec, directGroupIds, target) {
   if (spec.changes === undefined) return;
   const current = work.visual?.stage ?? work.moduleStage;
-  if (work.stageId !== 'scene-production' || !current || work.workflowMode === 'light' || work.visual?.designIntent === 'proposal') {
+  const readOnly = work.stageId !== 'scene-production';
+  if (readOnly ? target : !current || work.workflowMode === 'light' || work.visual?.designIntent === 'proposal') {
     throw new WorkflowError('模块增量只适用于阶段 5 的正式工作项');
   }
   if (!Array.isArray(spec.changes) || !spec.changes.length) throw new WorkflowError('changes 须列出本轮实际变化');
@@ -121,6 +122,8 @@ export function moduleChangeRoute(work, spec, directGroupIds, target) {
   const scope = phase === 'V3' ? 'implementation' : phase === 'V2' ? 'production' : undefined;
   if (spec.scope !== undefined && spec.scope !== scope) throw new WorkflowError('scope 与本轮最早受影响的模块阶段不一致');
   const level = rows.map(row => row.level).sort().at(-1);
+  // 非模块阶段只定位差异归属，禁止借助预览创建模块、改写审批或绕过发布门。
+  if (readOnly) return { action: 'assess-only', level, phase, upstream, rows };
   const contentOnly = rows.every(row => row.kind === 'content');
   // 同类内容沿用实际批次与首批验收门，不能以变更登记替代新增批次。
   let action = 'merge';
@@ -142,6 +145,7 @@ export function moduleChangeRoute(work, spec, directGroupIds, target) {
 /** 分流提示不产生人工决定，也不自动修改关联工作项。 */
 export function changeInstruction(route) {
   const { action, upstream, level, phase } = route;
+  if (action === 'assess-only') return '仅评估影响。' + (upstream.length ? '核对阶段 ' + upstream.join('、') + ' 的实际冲突。' : '在所属模块核对 ' + phase + ' 的实际变化。') + '保留无关决定，按原入口复验交付与授权。';
   if (action === 'review-upstream') return 'L3 仅复核阶段 ' + upstream.join('、') + ' 中冲突的决定和实际依赖。先拆出独立变化，勿重置其余阶段。';
   if (action === 'content-delta') return '按 content-delta 和实际生产批次交付同类内容，仍须核对前置验收。';
   if (action === 'new-module') return '核对 assessment 后用 revise-module 新建独立业务模块，从 V1 确认新方案，保留原模块进度及验收。';

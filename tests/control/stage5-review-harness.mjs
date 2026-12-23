@@ -61,7 +61,7 @@ export async function panel(viewerFactory, codexPreview = false, decodeImage) {
     .replace('<!-- STAGE4_ART_PROGRESS -->', progress)
     .replace('<!-- WORKSHOP_REVIEW_MARKDOWN -->', markdown);
   const options = codexPreview === 'inline' ? { sharedCardClient: true } : { codexPreview };
-  const page = codexPreview ? (await readAppWorkshopResource('ui://app-workshop/v4/stage5-review.html', options)).contents[0].text : html;
+  const page = codexPreview ? (await readAppWorkshopResource('ui://app-workshop/v5/stage5-review.html', options)).contents[0].text : html;
   for (const [, script] of page.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
 
   /** 等待消息回调和 Promise 结果完成。 */

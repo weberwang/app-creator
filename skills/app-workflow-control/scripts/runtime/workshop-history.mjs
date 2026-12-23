@@ -130,7 +130,7 @@ export async function recordWorkshopHistory(repo, input) {
 }
 
 /** 按实际重置对象标记旧轮次，其他批次或模块不受影响。 */
-export async function resetHistory(repo, workItemPath, { stages, row, reviews, reason }) {
+export async function resetHistory(repo, workItemPath, { stages, row, reviews, reason, impactPlan }) {
   const scope = historyScope(repo, workItemPath);
   if (!historyRows(scope).length) return;
   await changeHistory(scope, (rows) => {
@@ -143,7 +143,8 @@ export async function resetHistory(repo, workItemPath, { stages, row, reviews, r
         : !stages.includes(item.visualStage ?? item.stageId)) continue;
       item.current = false;
       // 重置是后续独立操作，来源只写入事件，不能覆盖原批准或退回的渠道。
-      append(item, 'RESET', new Date().toISOString(), { feedback: reason, decisionSource: currentReviewDecisionSource() });
+      append(item, 'RESET', new Date().toISOString(), { feedback: reason, decisionSource: currentReviewDecisionSource(),
+        ...(impactPlan && { impactSummary: impactPlan.summary }) });
       changed = true;
     }
     return changed;

@@ -1,3 +1,4 @@
+import { projectReviewImpact } from './impact-plan.mjs';
 import { inspectStageHistory } from './app-workshop-state.mjs';
 import { reconcileProjectBaseline } from './project-baseline-reuse.mjs';
 import { prepareRecheck } from './workshop-recheck.mjs';
@@ -178,7 +179,9 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
           || (positioning.cameraExemption ? slot.basis?.cameraDecisionRef
             : !camera || !sameRef(slot.basis?.cameraDecisionRef, camera.reviewRef))) sourceChanged = true;
       }
-      if (priorRound && !retainChoice) sourceChanged = true;
+      // 上游重审期间保留后续确认供回看。进入该阶段仍须核对当前轮次、材料和完整前置决定。
+      const held = STAGES.indexOf(work.stageId) < item.stage - 1 && decision === 'APPROVED';
+      if (priorRound && !retainChoice && !held) sourceChanged = true;
       if (active && Object.hasOwn(PRODUCT_REVIEW_TITLES, item.kind)) {
         // 盈利选择与章节一起冻结，不能把上一版章节带入新方案。
         const choice = results.find((row) => row.kind === 'monetization' && row.monetizationCurrent);
@@ -435,7 +438,7 @@ function loadTarget(config, root, workItemPath, args, restore = false, proposedW
   const revision = config.reviewRevision?.(work) ?? projectReviewRevision(work);
   return { root, workItemPath, stage: config.stage, title: work.objective, text: variant.reviewText ?? text, ref, prototypeRef: prototype?.ref, prototypeHtml: prototype?.html, variant, refField: config.refField,
     workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, revision, directory, reviewDiagram: diagram?.preview,
-    location, drawioHash: diagram?.drawioHash, previousRoot: work.returnRecord?.evidenceRoot };
+    location, impactWork: work, drawioHash: diagram?.drawioHash, previousRoot: work.returnRecord?.evidenceRoot };
 }
 
 /** 读取同一份文件以计算摘要和生成实际可玩的卡片内容。 */
@@ -528,6 +531,8 @@ function panelState(config, target, slot, token, record = storedProjectDecision(
     ...(overviewEntities?.length && { globalEntities: overviewEntities }),
     reviewBodyHtml: sections?.reviewBodyHtml ?? renderWorkshopMarkdown(reviewOverview),
     decision: 'PENDING', ...(token ? { token, reviewVersion: slot?.generation } : {}) };
+  const impact = projectReviewImpact(config.stage, slot, record, target.impactWork);
+  if (impact) value.impactPlan = impact;
   if (!record) return value;
   if (target.ref.inline) checkedInlineText(target.ref, record.inlineText);
   const details = readSelectionDetails(config, target.variant, record);
@@ -759,13 +764,21 @@ async function applyProjectInheritance(config, target, slot, args, previous, rec
   /** 写入前的活动槽和写入后的材料任一变化，都应要求重新核对。 */
   const changed = () => new WorkflowError('审阅依据已变化，请重新打开卡片');
   if (!isDeepStrictEqual(previous, readReviewSlot(root, location, tables))) throw changed();
-  const path = `${directory}/decision-${randomUUID()}.json`;
-  slot.decisionRef = { path, sha256: digest(JSON.stringify(record, null, 2) + '\n') };
-  delete slot.inlineText;
-  if (slot.routeDraft) slot.routeDraft.version = record.routeDraftVersion;
+  // 未被撤回的决定在全部引用均相同时只恢复活动轮次，保留签署身份，避免下游因换票而失效。
+  const keep = previous.decisionRef && previous.revision !== slot.revision && config.stage >= 2
+    && sameRef(previous.reviewRef, target.ref) && sameBasis(previous.basis, slot.basis);
+  const writes = [];
+  if (keep) slot = { ...previous, revision: slot.revision };
+  else {
+    const path = `${directory}/decision-${randomUUID()}.json`;
+    slot.decisionRef = { path, sha256: digest(JSON.stringify(record, null, 2) + '\n') };
+    delete slot.inlineText;
+    if (slot.routeDraft) slot.routeDraft.version = record.routeDraftVersion;
+    writes.push({ path, value: record });
+  }
   if (location.key) tables.get(location.path)[location.key] = slot;
   else tables.set(location.path, slot);
-  const writes = [{ path, value: record }, ...projectTableWrites(tables)];
+  writes.push(...projectTableWrites(tables));
   const panel = await commitReviewWrites(root, [{ writes }], () => {
     signal?.throwIfAborted();
     const current = loadTarget(config, root, workItemPath, args, true);
@@ -774,6 +787,7 @@ async function applyProjectInheritance(config, target, slot, args, previous, rec
       || !inheritedProjectDecision(config, current, saved, previous)) throw changed();
     return panelState(config, current, saved);
   });
+  if (keep) return panel;
   return archiveProjectPanel(config, target, slot, panel, true, previous.inheritanceCandidate?.generation ?? previous.generation);
 }
 

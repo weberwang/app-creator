@@ -18,7 +18,7 @@ const arena = new URL('../../skills/app-game-balance/examples/arena/', import.me
 const expedition = new URL('../../skills/app-game-balance/examples/expedition/', import.meta.url);
 const game = fileURLToPath(new URL('game.mjs', arena));
 const entry = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
-const uri = 'ui://app-workshop/v4/game-balance.html';
+const uri = 'ui://app-workshop/v5/game-balance.html';
 
 /** 读取可编辑的初版游戏数值模型。 */
 async function readModel(example = arena) {
@@ -132,7 +132,7 @@ test('实际 MCP 卡片可以调变量和单点、导出候选并由游戏读取
     assert.doesNotMatch(resource.text, /GAME_BALANCE_MODEL_EDITOR/);
     const openArgs = { projectPath: root, modelPath: 'balance.json' };
     const open = await call('show_game_balance', openArgs);
-    assert.equal(open._meta.ui.resourceUri, 'ui://app-workshop/v4/project-workshop.html');
+    assert.equal(open._meta.ui.resourceUri, 'ui://app-workshop/v5/project-workshop.html');
     const { token, model, exportRevision, baseline, gdd } = open.structuredContent;
     assert.equal(baseline.points.length, 12);
     assert.equal(gdd.section, model.gdd.section);

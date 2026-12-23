@@ -70,8 +70,10 @@ function reviewSummary(snapshot, kind) {
   // 收尾卡的首项说明由服务端按当前生产范围生成，单看自定义标题无法分辨已完成的批次。
   const body = display(kind === 'version-scope' ? items[0]?.description
     : snapshot.conceptText ?? snapshot.reviewText ?? snapshot.designSummary ?? snapshot.reason);
+  const impact = snapshot.impactPlan ?? snapshot.moduleChangeSummary?.impactPlan;
   return [
     ...changes,
+    impact && '变更影响 · ' + display(impact.summary) + '。' + display(impact.next),
     body && `材料节选「${body.slice(0, 360)}${body.length > 360 ? '…' : ''}」`,
     items.length && `本轮共 ${items.length} 项「${items.map(item => display(item.title)).join('、')}」`,
     '本表单只列摘要，请先核对工坊中的完整材料。',

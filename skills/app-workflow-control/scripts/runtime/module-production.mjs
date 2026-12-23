@@ -1,3 +1,4 @@
+import { changeImpactPlan } from './impact-plan.mjs';
 import { assertRetainedSources, assertRevisionGroups, retainedSources } from './change-boundary.mjs';
 import { confirmRevisionImpact } from './change-assessment.mjs';
 import { registerChanges } from './module-change-history.mjs';
@@ -205,6 +206,7 @@ export async function reviseModuleLocked(repo, workItem, work, spec, confirmed) 
   requireText(spec.reason, '修改意见');
   const data = confirmed?.data ?? readProduction(repo, work).data;
   const { impact, preview } = confirmed ?? confirmRevisionImpact(repo, workItem, work, spec, data);
+  preview.impactPlan ??= changeImpactPlan(repo, work, preview, spec);
   if (preview.route && preview.route.action !== 'revise') throw new WorkflowError('局部修订不能代替模块方案或上游决定');
   const stage = spec.scope === 'production' ? 'V2' : 'V3';
   const revision = work.revision + 1;
@@ -250,5 +252,5 @@ export async function reviseModuleLocked(repo, workItem, work, spec, confirmed) 
   if (preview.route) registerChanges(work, preview, work.moduleRevision.archiveRef);
   validateWork(work, { repo });
   await atomicWriteJson(repo, workItem, work);
-  return impact;
+  return { impact, impactPlan: preview.impactPlan };
 }

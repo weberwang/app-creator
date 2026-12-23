@@ -9,3 +9,12 @@ export function projectReviewRevision(work) {
     && Number.isSafeInteger(last.reviewRevision) && last.reviewRevision >= 0 && last.reviewRevision < revision
     ? last.reviewRevision : revision;
 }
+
+/** 保留已有确认的阶段仍需重新检查准入，但不把它们列入待用户重审的范围。 */
+export function retainedReviewStages(transition, rows) {
+  return transition.resetProductStages.filter(stage => {
+    if (stage === transition.recheckStage) return false;
+    const cards = rows.filter(row => row.phaseId === stage);
+    return cards.length && cards.every(row => row.decision === 'APPROVED' && !row.sourceChanged);
+  });
+}

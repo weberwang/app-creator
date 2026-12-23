@@ -32,7 +32,10 @@ async function createInlineView(rawRequest, onPrevious, onReviewed) {
       remove() { this.removed = true; },
       dispatch(name, event) { return handlers.get(name)?.(event); },
     };
-    if (tag === 'iframe') node.contentWindow = { postMessage(message) { messages.push(message); } };
+    if (tag === 'iframe') {
+      node.contentWindow = { postMessage(message) { messages.push(message); } };
+      node.classList = { toggle(name, value) { node.expanded = name === 'workshop-view-expanded' && value; } };
+    }
     elements.push(node);
     return node;
   }
@@ -214,6 +217,28 @@ test('同一审阅会话保留沙箱草稿，切换后拒绝旧消息并按刷�
   ui.view.leave();
   ui.view.prune([{ id: 'entry', decision: 'APPROVED' }]);
   assert.equal(ui.frame.removed, true);
+});
+
+test('仅当前已初始化的审阅窗口可以扩展，返回时恢复宿主且不写入草稿', async () => {
+  const ui = await createInlineView(() => assert.fail('看图不应调用业务工具'));
+  const modes = [];
+  ui.window.workshopViewer = { expandHost: open => modes.push(open) };
+  ui.view.open({ html: '<!doctype html>', snapshot: { editorSession: 'child' } });
+  const frame = ui.frame;
+  assert.equal(frame.allowFullscreen, true);
+  const expand = { method: 'ui/notifications/workshop-viewer', params: { open: true } };
+  await ui.send(expand);
+  await ui.send({ method: 'ui/notifications/initialized' });
+  await ui.send(expand, {});
+  await ui.send({ ...expand, params: { open: 'true' } });
+  assert.deepEqual(modes, []);
+  await ui.send(expand);
+  await ui.send(expand);
+  assert.equal(frame.expanded, true);
+  ui.back.dispatch('click');
+  assert.equal(frame.expanded, false);
+  assert.deepEqual(modes, [true, false]);
+  assert.deepEqual(ui.editingCalls, []);
 });
 
 test('内嵌卡片绑定快照并转发交互，返回后恢复总览', async () => {

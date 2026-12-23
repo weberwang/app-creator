@@ -9,8 +9,10 @@ import test from 'node:test';
 import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
 import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts/runtime/workshop-pending-review.mjs';
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
-import { assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectReady, freezeGameGrilling, gameArchitectureTemplate } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
-import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { listProjectWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
+import { applyWorkshopReviewReset, previewWorkshopReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
+import { bindGameArchitecture, readGameRequirements, assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectReady, freezeGameGrilling, gameArchitectureTemplate } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
+import { inspectWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { getWorkGameCamera } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
 import { commitWorkshopReset, planWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
 import { assertGameIntegrationCoverage } from '../../skills/app-workflow-control/scripts/runtime/integration-system-sources.mjs';
@@ -84,6 +86,8 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const previousStage2Tokens = process.env.STAGE2_REVIEW_TOKENS_DIR;
   const previousStage4Tokens = process.env.STAGE4_STYLE_REVIEW_TOKENS_DIR;
   const previousStage5Tokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  const previousResets = process.env.WORKSHOP_RESET_PREVIEWS_DIR;
+  process.env.WORKSHOP_RESET_PREVIEWS_DIR = join(repo, 'reset-tokens');
   const previousTabs = process.env.WORKSHOP_REVIEW_TABS_DIR;
   const reviewTabs = join(repo, 'review-tabs');
   process.env.STAGE3_REVIEW_TOKENS_DIR = join(repo, 'tokens');
@@ -93,6 +97,8 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'stage5-tokens');
   process.env.WORKSHOP_REVIEW_TABS_DIR = reviewTabs;
   t.after(() => {
+    if (previousResets === undefined) delete process.env.WORKSHOP_RESET_PREVIEWS_DIR;
+    else process.env.WORKSHOP_RESET_PREVIEWS_DIR = previousResets;
     if (previousTokens === undefined) delete process.env.STAGE3_REVIEW_TOKENS_DIR;
     else process.env.STAGE3_REVIEW_TOKENS_DIR = previousTokens;
     if (previousStage1 === undefined) delete process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
@@ -537,6 +543,11 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   // 同一份架构重新签署后，原基础工程和已送审的场景仍须能通过所有实际证据检查。
   passed(call('game-stage', ...shared, '--return-to', '3', '--reason', '复核原架构'));
   assert.throws(() => assertGameProjectReady(repo, foundation), /阶段 3/);
+  // 重审期间基础工程保持完成，等待项目确认后再判断能否继续使用。
+  const waiting = inspectWork(repo, loadWork(repo, foundationPath));
+  assert.equal(waiting.status, 'BLOCKED');
+  assert.match(waiting.next.join(' '), /先完成项目审阅/);
+  assert.doesNotMatch(waiting.next.join(' '), /重置|rebind-upstream/);
   const sameArchitecture = await confirmArchitecture();
   assert.notEqual(sameArchitecture.approval.userMessageRef, renewedDecision.approval.userMessageRef);
   passed(submit('same-architecture', { ...architecture, approval: sameArchitecture.approval }));
@@ -556,6 +567,33 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   passed(submit('same-camera-architecture', { ...architecture, approval: (await confirmArchitecture()).approval }));
   assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));
   assert.deepEqual(getWorkGameCamera(foundation).cameraDecisionRef, sameCamera.decisionRef);
+  // 经济规则只改已有奖励，原技术路线、全局实体和基础工程交付不变。用真实单卡重审走完阶段 2 到 4。
+  const priorFoundation = readFileSync(join(repo, foundationPath));
+  const decisions = listProjectWorkshopReviewResults(repo, projectPath, loadWork(repo, projectPath));
+  const reset = await previewWorkshopReviewReset(repo, { workItemPath: projectPath,
+    reviewId: decisions.find(row => row.kind === 'gdd-game-loop').id, reason: '调整矿石兑换比例' });
+  assert.ok(reset.affectedStages.every(entry => entry.id === 'requirements-scope'));
+  await applyWorkshopReviewReset(repo, reset.token);
+  definition.productRef = write(repo, definition.productRef.path, productWithDiagram.replace('核心规则与状态的具体方案。', '采矿每次结算 20 金币。'));
+  definition.gddReviews = await approveGdd(repo, projectPath, definition.productRef.path);
+  const playtest = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, {
+    workItemPath: projectPath, kind: 'core-loop', briefPath: loopBrief, prototypePath: prototypeRef.path,
+  });
+  assert.equal(playtest.decision, 'APPROVED');
+  passed(submit('economy', { ...definition, approval: playtest.approval }));
+  const preserved = await callStage3ReviewTool(repo, 'read_stage3_review', architectureTarget);
+  assert.equal(preserved.decision, 'APPROVED');
+  assert.deepEqual(preserved.inheritedFrom, decisions.find(row => row.kind === 'technical-plan').reviewRef);
+  passed(submit('economy-architecture', { ...architecture, approval: preserved.approval }));
+  assert.deepEqual(readFileSync(join(repo, foundationPath)), priorFoundation);
+  assert.throws(() => assertGameProjectReady(repo, scene, verifyFoundation), /基线已变更/);
+  const current = structuredClone(scene);
+  bindGameArchitecture(repo, current, { source: projectPath });
+  assert.match(readGameRequirements(repo, current), /20 金币/);
+  assert.doesNotThrow(() => assertGameProjectReady(repo, current, verifyFoundation));
+  write(repo, report.nativeSourceRef.path, '失效的宿主');
+  assert.throws(() => assertGameProjectReady(repo, current, verifyFoundation), /SHA-256/);
+  write(repo, report.nativeSourceRef.path, '正式宿主');
   const rolledBack = passed(call('game-stage', ...shared, '--return-to', '2', '--reason', '核心循环变更'));
   assert.equal(rolledBack.metadata.progress, '进度 2·返工中');
   assert.deepEqual(Object.keys(loadWork(repo, projectPath).gameStageRefs), ['1']);

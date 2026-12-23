@@ -1,5 +1,5 @@
-/** 宿主按 URI 缓存整页资源。更新共享图解与导航时同步换址，避免新快照配上旧页面。 */
-export const WORKSHOP_UI_ROOT = 'ui://app-workshop/v4/';
+/** 宿主按 URI 缓存整页资源。更新共享查看器等组件时同步换址，避免新快照配上旧页面。 */
+export const WORKSHOP_UI_ROOT = 'ui://app-workshop/v5/';
 
 /** 让工具描述、返回值与资源列表共同引用同一版界面。 */
 export function workshopResourceUri(view) {

@@ -1,50 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
 import { assertDisplayAssessment, changesDisplay } from './change-display.mjs';
-import { buildChangeScope, checkImpactFields, impactList } from './change-scope.mjs';
+import { buildChangeScope, checkActionScope, checkImpactFields, impactActions, impactList } from './change-scope.mjs';
 import { fileIdentityKey, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { changeInstruction } from './module-change-policy.mjs';
 
-/** 直接目标已经隐含修改动作，其他关联对象须说明是同步修改还是仅复验。 */
-function checkDecision(row, field, label) {
-  checkImpactFields(row, [field, 'action', 'reason'], label);
-  if (!['modify', 'verify'].includes(row.action) || typeof row.reason !== 'string' || !row.reason.trim()) {
-    throw new WorkflowError(label + ' 须选择 modify 或 verify 并说明原因');
-  }
-}
-
-/** 每个候选只能被判断一次；不把遗漏的消费者默认为保持不变。 */
-function checkGroupDecisions(groupIds, assessment, allowPaths = false) {
-  const remaining = new Set(impactList(groupIds, '影响组', !allowPaths));
-  for (const id of impactList(assessment.directGroupIds, '直接修改组', !allowPaths)) {
-    if (!remaining.delete(id)) throw new WorkflowError('直接修改组超出本轮范围 ' + id);
-  }
-  if (!Array.isArray(assessment.decisions)) throw new WorkflowError('须用 decisions 判断关联组是否同步修改');
-  for (const row of assessment.decisions) {
-    checkDecision(row, 'groupIds', '关联组判断');
-    for (const id of impactList(row.groupIds, '关联组判断', true)) {
-      if (!remaining.delete(id)) throw new WorkflowError('关联组重复、越界或已是直接修改组 ' + id);
-    }
-  }
-  if (remaining.size) throw new WorkflowError('尚未判断关联组是否同步修改 ' + [...remaining].join('、'));
-}
-
-/** 工作项可跨技术栈，逐一核对路径，不由当前模块自动重写其他工作项。 */
-function checkRelatedWork(repo, rows, candidates) {
-  if (!Array.isArray(rows)) throw new WorkflowError('relatedWorkItems 须列出关联工作项的判断');
-  const done = new Set();
-  const remaining = candidates && new Set(candidates.map(row => fileIdentityKey(repo, row.workItemPath)));
-  for (const row of rows) {
-    checkDecision(row, 'workItemPath', '关联工作项判断');
-    const key = fileIdentityKey(repo, row.workItemPath);
-    if (done.has(key) || (remaining && !remaining.delete(key))) throw new WorkflowError('关联工作项重复或越界 ' + row.workItemPath);
-    done.add(key);
-  }
-  if (remaining?.size) throw new WorkflowError('尚未判断关联工作项是否同步修改 ' + [...remaining].join('、'));
-}
-
 /** 适用于新结论和已冻结的归档。仅修复实现偏差时，原布局目标继续有效。 */
-function checkAssessment(repo, work, revision, preview) {
+function checkAssessment(repo, work, revision, preview, data) {
   const { assessment, scope, groupIds, stateIds, reason } = revision;
   if ((!['production', 'implementation'].includes(scope) && preview.route?.phase !== 'V1') || typeof reason !== 'string' || !reason.trim()) {
     throw new WorkflowError('修改计划须有 scope 和 reason');
@@ -52,8 +14,13 @@ function checkAssessment(repo, work, revision, preview) {
   checkImpactFields(assessment, ['basisSha256', 'directGroupIds', 'decisions', 'relatedWorkItems', 'display', 'noDisplayReason'], '影响评估');
   if (!/^[a-f0-9]{64}$/.test(assessment.basisSha256 ?? '')) throw new WorkflowError('影响评估缺少有效的 basisSha256');
   impactList(stateIds, '影响状态');
-  checkGroupDecisions(groupIds, assessment, Boolean(preview.route && !preview.directGroupIds.length));
-  checkRelatedWork(repo, assessment.relatedWorkItems, preview.relatedWorkItems);
+  const requireGroups = !preview.route || Boolean(preview.directGroupIds.length);
+  impactList(groupIds, '影响组', requireGroups);
+  impactList(assessment.directGroupIds, '直接修改组', requireGroups);
+  if (!Array.isArray(assessment.decisions) || !Array.isArray(assessment.relatedWorkItems)) {
+    throw new WorkflowError('须用 decisions 和 relatedWorkItems 列出关联判断');
+  }
+  checkActionScope(repo, preview, data, impactActions(repo, assessment), true);
   assertDisplayAssessment(assessment, Boolean(work.visual || preview.displayRequired));
   if (!changesDisplay(assessment)) return;
   const visible = ['PAGE', 'DISPLAY_LAYER', 'SCENE'];
@@ -84,11 +51,11 @@ export function confirmRevisionImpact(repo, workItem, work, spec, data) {
     previousGroupsRef: preview.route?.newModule ? undefined : work.productionGroupsRef,
     assessment: { decisions: [], relatedWorkItems: [], ...spec.assessment, directGroupIds: preview.directGroupIds },
   };
-  checkAssessment(repo, preview.route?.newModule ? { workItemType: 'MODULE' } : work, impact, preview);
+  checkAssessment(repo, preview.route?.newModule ? { workItemType: 'MODULE' } : work, impact, preview, data);
   return { impact, preview };
 }
 
-/** 复验组只允许读取。显示在影响清单中并不会自动取得修改权限。 */
+/** 复验和保留组只允许读取。显示在影响清单中并不会自动取得修改权限。 */
 export function revisionEditIds(revision) {
   return new Set([...revision.assessment.directGroupIds,
     ...revision.assessment.decisions.filter(row => row.action === 'modify').flatMap(row => row.groupIds)]);
@@ -134,7 +101,7 @@ export function readRevisionImpact(repo, work) {
   const original = readJson(repo, productionIdentity(repo, revision.previousGroupsRef, '原生产分组'), '原生产分组');
   const known = new Set(original?.groups?.map(group => group.id));
   const states = new Set(original?.states?.map(state => state.stateId));
-  checkAssessment(repo, work, revision, preview);
+  checkAssessment(repo, work, revision, preview, original);
   if (original.workItemId !== work.workItemId || revision.groupIds.some(id => !known.has(id))
     || revision.stateIds.some(id => !states.has(id))) throw new WorkflowError('修改影响归档超出原分组或状态范围');
   return revision;

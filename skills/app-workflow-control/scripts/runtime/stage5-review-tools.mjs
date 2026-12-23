@@ -341,7 +341,7 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
   const binding = bindingFor(root, workItemPath, work, content.ref, content.manifest);
   // 只在三个模块审阅节点汇总一次，拆解和素材等专项卡沿用其各自的正文。
   if (['module-plan', 'formal-design', 'runtime-acceptance'].includes(binding.kind)) {
-    content.moduleChangeSummary = workshopModuleChanges(work, binding.stage);
+    content.moduleChangeSummary = workshopModuleChanges(work, binding.stage, root);
   }
   if (binding.kind === 'module-plan' && verifyFiles) {
     // 只有确实展示过的实体才能随模块批准。令牌同时绑定原材料，防止草稿开卡后补绑实体。
@@ -458,7 +458,7 @@ async function show(repo, args, signal, kind, reopen = false) {
   const open = async (requestedPaths) => {
     signal?.throwIfAborted();
     const requested = loadCurrent(root, { ...args, projectPath: root }, kind);
-    const { content, work } = requested;
+    let { content, work } = requested;
     if (!reopen) assertSubmissionReady(root, work, content.manifest);
     if (!kind && EVIDENCE_KINDS.includes(requested.binding.kind)) throw new WorkflowError('工程证据须使用对应阶段的审阅入口');
     if (!kind && content.v3) throw new WorkflowError('V2 拆解和布局须通过各自的专用审阅卡片展示');
@@ -469,8 +469,7 @@ async function show(repo, args, signal, kind, reopen = false) {
     const animation = content.animation ? animationCardState(await loadV4Animation(root, content.animation)) : undefined;
     // 异步预览准备完成后再读取槽，避免重开过程中漏掉重置。保留已计算好图片尺寸的展示副本。
     const resolved = resolveManifest(requested, !reopen && !requestedPaths);
-    const { binding } = resolved;
-    let { slot } = resolved;
+    let { binding, slot } = resolved;
     // 定位与打开之间可能发生重置，不能换用同名的新一轮或已作废的上游材料。
     if (reopen && (!slot || (args.generation !== undefined && slot.generation !== args.generation)
       || consumesReview(content.manifest, slot.invalidInputs ?? []))) {
@@ -481,6 +480,11 @@ async function show(repo, args, signal, kind, reopen = false) {
     if (!reopen && !requestedPaths && canReuseManifest(binding) && (!slot || slot.inheritanceCandidate)) {
       inherited = await inheritManifest(requested, { load: loadCurrent, ready: assertSubmissionReady }, signal);
       if (inherited) slot = inherited.slot;
+      // 原清单已在锁内接续到本轮决定，令牌、预览及归档均使用重新验签后的版本。
+      if (inherited?.renewed) {
+        ({ binding, content } = inherited.renewed);
+        if (kind === 'asset-review') await setFormalImageDimensions(root, content);
+      }
     }
     if (!slot) slot = await registerReviewSlot(binding, content);
     const panel = panelState(binding, content, slot);

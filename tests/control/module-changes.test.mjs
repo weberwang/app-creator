@@ -8,7 +8,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { bindImplementation, createFixture, frozenReview, putJson, readWork, prepareFormalVisualFixture, runEngineeringStage } from './controller-fixture.mjs';
 import { moduleDecision, prepareImplementation, prepareRuntimeReview } from './module-phase-fixture.mjs';
 import { targetBrief, targetStep } from './target-fixture.mjs';
-import { advanceVisual, assessChange, loadWork, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { advanceVisual, assessChange, inspect, loadWork, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { DISPLAY_CHECKS } from '../../skills/app-workflow-control/scripts/runtime/change-display.mjs';
 import { planWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
@@ -53,6 +53,16 @@ function change(kind, id = kind, fields = {}) {
     verification: ['验证订单回读'], ...fields };
 }
 
+test('阶段 4 可以只读分析不同决定的实际归属，不能通过模块登记改动上游', async t => {
+  const { preview, current } = await setup(t, 'FOUNDATION');
+  const before = current();
+  const { impact, apply } = await preview([change('architecture'), change('global-data', 'records', { entityId: 'Record', consumers: ['订单模块'] })]);
+  assert.equal(impact.route.action, 'assess-only');
+  assert.deepEqual(impact.impactPlan.rows.filter(row => row.action === 'review').map(row => row.target.slice(0, 4)), ['阶段 3', '阶段 4']);
+  await assert.rejects(apply(), /仅评估影响/);
+  assert.deepEqual(current(), before);
+});
+
 test('L3 合并定位真正冲突的上游，不写项目、模块或审批，纯内容沿用独立批次', async t => {
   const { preview, current, repo, workItem } = await setup(t);
   await prepareImplementation(repo, workItem);
@@ -78,6 +88,11 @@ test('L1 私有字段和 L0 修复共用一批，未验收不生效，拒绝过�
   await assert.rejects(batch.apply(), /依据已变化/);
   await (await preview([change('private-data'), change('fix')])).apply();
   const pending = current();
+  const plan = inspect(binding).metadata.impactPlan;
+  assert.ok(plan.rows.some(row => row.action === 'keep' && row.target.includes('V1')));
+  assert.ok(plan.rows.some(row => row.aspect === 'acceptance' && row.action === 'verify'));
+  assert.ok(!plan.rows.some(row => row.action === 'review'));
+  assert.doesNotMatch(JSON.stringify(plan), /\.workflow-control|[a-f\d]{64}/u);
   assert.equal(pending.moduleStage, 'V3');
   assert.deepEqual(pending.modulePlanDecisionRef, before.modulePlanDecisionRef);
   assert.deepEqual(pending.productionGroupsRef, before.productionGroupsRef);
@@ -192,6 +207,7 @@ test('L2 旧方案票不能批准新差异，工坊集中展示，撤回与被�
   await assert.rejects(advanceVisual({ ...binding, to: 'V2', decision: old.path }), /确认|审阅/);
   const args = { workItemPath: workItem, manifestPath };
   const stale = await callStage5ReviewTool(repo, 'show_stage5_review', args);
+  assert.equal(stale.moduleChangeSummary.impactPlan.rows.filter(row => row.action === 'review').length, 1);
   assert.deepEqual(stale.moduleChangeSummary.groups.map(row => row.title), ['待确认', '自动同步']);
   await (await preview([{ ...first, id: 'second', before: first.after, after: '新决定' }])).apply();
   await assert.rejects(callStage5ReviewTool(repo, 'submit_stage5_review', { token: stale.token, decision: 'APPROVED' }));
@@ -210,6 +226,11 @@ test('共享实体增加可选字段追踪已登记消费者，改变实体语�
   const batch = await preview([change('shared-add', 'nickname', entity)]);
   assert.equal(batch.impact.route.level, 'L2');
   assert.deepEqual(batch.impact.relatedWorkItems.map(row => row.workItemPath), [peer]);
+  batch.plan.assessment.relatedWorkItems[0].action = 'keep';
+  await putJson(repo, batch.spec, batch.plan);
+  const before = current();
+  await assert.rejects(batch.apply(), /keep.*other/);
+  assert.deepEqual(current(), before);
   batch.plan.assessment.relatedWorkItems = [];
   await putJson(repo, batch.spec, batch.plan);
   await assert.rejects(batch.apply(), /尚未判断关联工作项/);

@@ -1,3 +1,4 @@
+import { stageResetImpact } from './impact-plan.mjs';
 import { resetHistory } from './workshop-history.mjs';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync } from 'node:fs';
@@ -49,17 +50,18 @@ async function readReset(repo, args) {
   const plan = await planWorkshopReset(repo, input.workItemPath, work, input.targetStage, input.reason);
   const { files, warnings } = await collectResetFiles(repo, { ...input, work, nextWork: plan.nextWork, affectedStages: plan.affectedStages });
   describeRetainedRecords(work, plan.nextWork, files);
-  const hash = fingerprint([work, plan, files, warnings]);
-  return { input, work, plan, files, warnings, hash };
+  const impactPlan = stageResetImpact(plan, files);
+  const hash = fingerprint([work, plan, files, warnings, impactPlan]);
+  return { input, work, plan, files, warnings, hash, impactPlan };
 }
 
 /** 预览只读项目文件，确认令牌暂存在插件数据目录。 */
 export async function previewWorkshopReset(projectPath, args) {
   const repo = realpathSync(projectPath);
-  const { input, work, plan, files, warnings, hash } = await readReset(repo, args);
+  const { input, work, plan, files, warnings, hash, impactPlan } = await readReset(repo, args);
   const token = await saveResetPreview({ repo, input, hash });
   return {
-    token, target: input.targetStage, workItemId: work.workItemId,
+    token, impactPlan, target: input.targetStage, workItemId: work.workItemId,
     affectedStages: plan.affectedStages.map((id) => ({
       id, label: VISUAL_STAGES.includes(id) ? `阶段 5 · ${id}` : STAGE_LABELS[id],
     })),
@@ -169,7 +171,7 @@ export async function applyWorkshopReset(projectPath, token, signal) {
     const moved = moveResetFiles(repo, recoveryPath, snapshot, entries);
     const warnings = [...snapshot.warnings, ...moved.skipped.map(({ path, reason }) => `${path}：${reason}`)];
     try {
-      await resetHistory(repo, preview.input.workItemPath, { stages: snapshot.plan.affectedStages, reason: preview.input.reason });
+      await resetHistory(repo, preview.input.workItemPath, { impactPlan: snapshot.impactPlan, stages: snapshot.plan.affectedStages, reason: preview.input.reason });
     } catch (error) {
       warnings.push('已回退阶段，历史状态登记失败：' + error.message);
     }
@@ -183,7 +185,7 @@ export async function applyWorkshopReset(projectPath, token, signal) {
     // 重置到当前阶段时名称不会变化，回执使用已写入的工作项版本，便于区分两次独立操作。
     // 交接按已落盘的实际阶段登记，重置 V4 时工作项可能已经退到 V3。
     const { nextWork } = snapshot.plan;
-    const result = { reset: true, targetStage: preview.input.targetStage, revision: nextWork.revision,
+    const result = { reset: true, impactPlan: snapshot.impactPlan, targetStage: preview.input.targetStage, revision: nextWork.revision,
       workItemPath: preview.input.workItemPath, reason: preview.input.reason, stageId: nextWork.stageId,
       ...(nextWork.visual?.stage || nextWork.moduleStage ? { visualStage: nextWork.visual?.stage ?? nextWork.moduleStage } : {}),
       ...(recoveryPath && { recoveryPath }), ...moved, warnings };

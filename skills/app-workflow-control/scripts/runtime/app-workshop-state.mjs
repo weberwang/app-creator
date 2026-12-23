@@ -71,8 +71,10 @@ function itemSnapshot(repo, path, { file, work }) {
   const basis = work.workItemType === 'PROJECT' ? projectReviewRevision(work) : work.evidenceRoot;
   const reviewRound = createHash('sha256').update(JSON.stringify([work.workItemId, basis])).digest('hex');
   // 回退后下游原决定仍待复核，直到重新进入对应阶段。它们不再是已完成的上游阻塞项。
-  const waiting = STAGES.slice(STAGES.indexOf(work.stageId) + 1, 3).filter((stage) =>
-    work.transitionHistory?.findLast((row) => row.resetProductStages?.includes(stage))?.recheckStage);
+  const waiting = STAGES.slice(STAGES.indexOf(work.stageId) + 1, 3).filter((stage) => {
+    const reset = work.transitionHistory?.findLast(row => row.resetProductStages?.includes(stage));
+    return reset?.recheckStage && !reset.retainedReviewStages?.includes(stage);
+  });
   const blockedReason = work.globalState === 'BLOCKED' ? work.blockedRecord?.reason : null;
   const designState = designReviewState(repo, work);
   const designLabel = { PENDING: '设计稿待确认', REJECTED: '设计稿待修改', INVALID: '设计稿依据待核对' }[designState];

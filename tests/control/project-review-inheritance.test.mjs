@@ -6,20 +6,22 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { advanceProjectReviewStage, listProjectWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
+import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { readWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
 import { listWorkshopCardReviews } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { assertProductProjectReady, bindProductProject } from '../../skills/app-workflow-control/scripts/runtime/product-stage-gates.mjs';
+import { advanceGameStage, assertGameProjectBinding, bindGameArchitecture } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
-import { put, putJson, readWork } from './controller-fixture.mjs';
-import { chineseOnly, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { projectGrillingFixture, put, putJson, readWork } from './controller-fixture.mjs';
+import { chineseOnly, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { routeFixture, routeGoal } from './stage3-route-fixture.mjs';
 
-/** 从真实已冻结的 PRD 退回指定卡片，所有令牌、记录和测试稿均由临时项目隔离。 */
-async function project(t) {
-  const fixture = await routeFixture(t);
+/** 从真实已冻结的产品方案退回指定卡片，所有令牌、记录和测试稿均由临时项目隔离。 */
+async function project(t, stack) {
+  const fixture = await routeFixture(t, stack);
   const { repo, workPath, scope } = fixture;
   /** 只按工作项当前投影选择卡片，防止误取归档决定。 */
   const rows = () => listProjectWorkshopReviewResults(repo, workPath, loadWork(repo, workPath));
@@ -134,11 +136,98 @@ test('盈利模式和语言不变时，两个分组、定稿和技术路线沿�
   assert.equal((await technical()).decision, 'PENDING');
 });
 
-test('仅语言变化也会阻止正文未变的产品分组继承', async t => {
-  const { reset, confirm, show } = await project(t);
+/** 先冻结正式技术方案并绑定基础工程，重审后用原绑定核验完整的生产门禁。 */
+async function boundProject(t, stack) {
+  const fixture = await project(t, stack);
+  const { repo, scope, advance } = fixture;
+  const architecturePath = await put(repo, 'docs/architecture.md', stack === 'phaser' ? miningPlan : '离线处理待办。');
+  /** 重审时依据同一份真实技术方案回读确认结果。 */
+  const technical = () => callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
+  const { token } = await technical();
+  await advance(await callStage3ReviewTool(repo, 'submit_stage3_review', { token, decision: 'APPROVED' }));
+  const consumer = { workItemType: 'FOUNDATION', stack, projectId: loadWork(repo, scope.workItemPath).projectId };
+  if (stack === 'phaser') bindGameArchitecture(repo, consumer, {});
+  else bindProductProject(repo, consumer);
+  return { ...fixture, technical, consumer };
+}
+
+test('游戏立项原稿重新签署后沿用已复核的产品、技术与生产绑定', async t => {
+  const { repo, scope, workPath, reset, consumer } = await boundProject(t, 'phaser');
+  const refs = loadWork(repo, workPath).gameStageRefs;
+  const spec = await readWork(repo, refs[1].path);
+  await reset(undefined);
+  const card = await callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', { ...scope, conceptText: '采矿' });
+  const checked = await callStage1ConceptReviewTool(repo, 'submit_stage1_concept_review', { token: card.token, decision: 'APPROVED' });
+  assert.notEqual(checked.userMessageRef, spec.approval.userMessageRef);
+  await putJson(repo, refs[1].path, { ...spec, approval: checked.approval, ...await projectGrillingFixture(repo, workPath, checked) });
+  // 阶段 2、3 直接提交原有规格文件，原卡身份和签署引用必须仍然有效。
+  for (const stage of [1, 2, 3]) await advanceGameStage({ repo, workItem: workPath, specPath: refs[stage].path, loadWork });
+  assert.doesNotThrow(() => assertGameProjectBinding(repo, consumer));
+});
+
+test('产品规则先改稿再重审，只有基础工程可沿用原绑定，业务模块仍需核对新版', async t => {
+  const { repo, workPath, scope, show, advance, technical, consumer, reset, confirm } = await boundProject(t, 'flutter');
+  const path = 'docs/product.md';
+  await put(repo, path, (await readFile(join(repo, path), 'utf8')).replace('## 核心规则与状态\n具体设计', '## 核心规则与状态\n完成任务奖励 10 积分。'));
+  const stale = listWorkshopCardReviews(repo, workPath, loadWork(repo, workPath), 'requirements-scope', undefined, ['requirements-scope', 'global-baseline']);
+  const row = stale.find(entry => entry.kind === 'prd-user-journey');
+  const pending = await show('prd-user-journey', { recheck: { id: row.id, key: row.recheck.key } });
+  assert.equal(pending.decision, 'PENDING');
+  await callStage2ReviewTool(repo, 'submit_stage2_review', { token: pending.token, decision: 'APPROVED' });
+  await advanceProjectReviewStage(repo, { ...scope, decisionRef: (await show('prd-release-scope')).decisionRef });
+  const kept = await technical();
+  assert.equal(kept.decision, 'APPROVED');
+  await advance(kept);
+  assert.doesNotThrow(() => assertProductProjectReady(repo, consumer));
+  assert.throws(() => assertProductProjectReady(repo, { ...consumer, workItemType: 'MODULE' }), /重新绑定/);
+  // 同一个章节开始改变公共存档时，即使技术方案还是原稿，旧基础工程也不得继续放行。
+  await reset('prd-user-journey');
+  await put(repo, path, (await readFile(join(repo, path), 'utf8')).replace('完成任务奖励 10 积分。', '积分写入新增的共享存档字段。'));
+  await confirm('prd-user-journey');
+  await advanceProjectReviewStage(repo, { ...scope, decisionRef: (await show('prd-release-scope')).decisionRef });
+  await advance(await technical());
+  assert.throws(() => assertProductProjectReady(repo, consumer), /重新绑定/);
+});
+
+test('仅改写盈利说明时沿用生产绑定，发布和已授权动作仍需本轮批准', async t => {
+  const { repo, scope, reset, confirm, show, advance, technical, consumer } = await boundProject(t, 'flutter');
+  await reset('monetization');
+  await put(repo, 'docs/business.md', '本版所有功能均可免费使用。');
+  await confirm('monetization');
+  const { decisionRef } = await show('prd-release-scope');
+  await advanceProjectReviewStage(repo, { ...scope, decisionRef });
+  await advance(await technical());
+  assert.doesNotThrow(() => assertProductProjectReady(repo, consumer));
+  assert.throws(() => assertProductProjectReady(repo, { ...consumer, workItemType: 'RELEASE' }), /重新绑定/);
+  assert.throws(() => assertProductProjectReady(repo, { ...consumer, action: { approval: {} } }), /重新绑定/);
+  // 新稿经重审可沿用旧生产绑定，但确认后再改动文件仍会使上游失效。
+  await put(repo, 'docs/business.md', '又一次未确认的改写');
+  assert.throws(() => assertProductProjectReady(repo, consumer), /阶段 2/);
+});
+
+test('游戏盈利说明改写后重新提交实际规格，GDD、试玩和技术方案未变时保留原绑定', async t => {
+  const { repo, workPath, reset, confirm, show, advance, technical, consumer } = await boundProject(t, 'phaser');
+  const specPath = loadWork(repo, workPath).gameStageRefs[2].path;
+  const spec = await readWork(repo, specPath);
+  await reset('monetization');
+  await put(repo, 'docs/business.md', '本版可免费游玩全部矿区。');
+  spec.monetizationReview = (await confirm('monetization')).approval;
+  for (const kind of Object.keys(spec.gddReviews)) spec.gddReviews[kind] = (await show(kind)).approval;
+  spec.approval = (await show('core-loop', { briefPath: undefined, briefText: '试玩采矿', prototypePath: 'prototype.html' })).approval;
+  await putJson(repo, specPath, spec);
+  await advanceGameStage({ repo, workItem: workPath, specPath, loadWork });
+  await advance(await technical());
+  assert.doesNotThrow(() => assertGameProjectBinding(repo, consumer));
+});
+
+test('仅语言变化也会阻止正文未变的产品分组继承和原生产绑定沿用', async t => {
+  const { repo, scope, reset, confirm, show, advance, technical, consumer } = await boundProject(t, 'flutter');
   await reset('monetization');
   await confirm('monetization', { languages: ['en'], defaultLanguage: 'en', allowLanguageSwitch: false });
-  for (const kind of ['prd-positioning', 'prd-user-journey']) assert.equal((await show(kind)).decision, 'PENDING');
+  for (const kind of ['prd-positioning', 'prd-user-journey', 'prd-release-scope']) await confirm(kind);
+  await advanceProjectReviewStage(repo, { ...scope, decisionRef: (await show('prd-release-scope')).decisionRef });
+  await advance(await technical());
+  assert.throws(() => assertProductProjectReady(repo, consumer), /重新绑定/);
 });
 
 for (const change of ['正文变化', '新增原型', '原依据缺失', '原批准缺失', '显式重审']) {

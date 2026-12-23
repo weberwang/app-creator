@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
-import { findReviewConsumers } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-consumers.mjs';
+import { findReviewConsumers, workItemConsumers } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-consumers.mjs';
 import { callStage5ReviewTool, listGenericWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { initializeWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
@@ -162,13 +162,48 @@ test('仅在源工作项实际变更时追踪工作项身份，忽略旧版绑�
   assert.deepEqual(find([{ path: workPath }]), [['live', 'V1']]);
 });
 
-test('产品工作项使用决定组合摘要，不能用工作项文件的字节摘要误排除真实绑定', async (t) => {
+test('签发方路径不等于整项冻结，删除仍检查来源，已用实体与最终范围仍须重验', async t => {
+  const { repo, workPath, record, item, find } = await setup(t, 'MODULE');
+  const catalog = await record('catalog.json', { workItemPath: workPath, workItemId: 'source' });
+  const design = await item('design', 'PAGE', { visual: { moduleDesignRef: catalog } });
+  const modulePlanRef = await record('module.json', { dataLayer: { moduleData: [
+    { id: 'level', workItemPath: workPath, sha256: 'a'.repeat(64) },
+  ] } });
+  await item('consumer', 'PAGE', { visual: { modulePlanRef } });
+  const integrationScopeRef = await record('scope.json', { versionVisual: { workItemPaths: [workPath] } });
+  await item('final', 'INTEGRATION', { integrationScopeRef }, { 'integration-purpose': 'final' });
+  assert.deepEqual(find([{ path: workPath }]), [['consumer', 'V1'], ['final', 'global-integration-validation']]);
+  assert.deepEqual(find([catalog]), [['design', 'V2']]);
+  const files = new Map([workPath, design.path].map(path => [path, { work: loadWork(repo, path) }]));
+  assert.deepEqual([...workItemConsumers(repo, files).get(workPath)], [design.path]);
+});
+
+test('项目基线单独待核，直接引用决定、冻结文件和已授权操作仍然联动', async (t) => {
   const { repo, item } = await setup(t, 'MODULE');
   const page = await item('bound', 'PAGE', {}, { 'design-image-method': 'host-tool' });
   const project = await item('project', 'PROJECT', {});
   await putJson(repo, page.path, { ...loadWork(repo, page.path), productProjectRef: { path: project.path, sha256: 'a'.repeat(64) } });
-  const affected = findReviewConsumers(repo, project.path, loadWork(repo, project.path), [{ path: project.path }]);
-  assert.deepEqual(affected.map(({ work, targetStage }) => [work.workItemId, targetStage]), [['bound', 'V1']]);
+  const origin = loadWork(repo, project.path);
+  const source = { path: project.path };
+  const bound = loadWork(repo, page.path);
+  // 计划内的同一项目绑定也随工作项保留，不能因路径重复而误回退。
+  const retained = [];
+  /** 每次检查都从当前磁盘独立收集实际保留项。 */
+  const check = async (fields, refs = []) => {
+    await putJson(repo, page.path, { ...bound, ...fields });
+    retained.length = 0;
+    return findReviewConsumers(repo, project.path, origin, [source, ...refs], [], retained).map(({ work }) => work.workItemId);
+  };
+  const plan = await putJson(repo, 'module.json', { productProjectRef: bound.productProjectRef });
+  assert.deepEqual(await check({ visual: { ...bound.visual, modulePlanRef: await frozenReview(repo, plan) } }), []);
+  assert.equal(retained.length, 1);
+  assert.deepEqual(retained[0], { workItemId: 'bound', workItemPath: page.path, stage: 'V4', reason: retained[0].reason });
+  assert.match(retained[0].reason, /项目生产基线/);
+  const decision = await frozenReview(repo, await putJson(repo, 'choice.json', { decision: 'APPROVED' }));
+  assert.deepEqual(await check({ modulePlanDecisionRef: decision }, [decision]), ['bound']);
+  assert.deepEqual(retained, []);
+  assert.deepEqual(await check({ implementationPackageRef: project }), ['bound']);
+  assert.deepEqual(await check({ action: { actionId: 'sync', effects: ['external-write'], target: 'sandbox', approval: { userMessageRef: 'user:approved' } } }), ['bound']);
 });
 
 test('未冻结清单只重置实际使用决定的卡片，沿活动决定传递且不波及共享输入的兄弟', async (t) => {
@@ -194,7 +229,8 @@ test('未冻结清单只重置实际使用决定的卡片，沿活动决定传�
     return listGenericWorkshopReviewResults(repo, workItemPath, work, { dependenciesOnly: true }).find((row) => row.reviewId === reviewId);
   }
   const reviewed = await card(first.path, 'linked', [sourceDecision, shared], 'asset-review', true);
-  await card(first.path, 'sibling', [shared], 'asset-review', true);
+  const sibling = await card(first.path, 'sibling', [shared], 'asset-review', true);
+  await item('independent', 'PAGE', { visual: { moduleDesignReviewRef: sibling.decisionRef } });
   // 接入验收按流程消费正式资产，后续页面只绑定此验收决定，不直接引用原资产决定。
   const integration = await card(first.path, 'integration', [shared], 'integration-review', true);
   const pending = await card(next.path, 'pending', [integration.decisionRef], 'display-requirements');
@@ -204,4 +240,12 @@ test('未冻结清单只重置实际使用决定的卡片，沿活动决定传�
   const frozen = await record('frozen.json', { approved: reviewed.decisionRef });
   await putJson(repo, first.path, { ...loadWork(repo, first.path), planningRef: frozen });
   assert.deepEqual(inspect(), [['chapter', 'V2', undefined], ['next', 'V1', [pending.id]]]);
+  const [rewound] = findReviewConsumers(repo, workPath, loadWork(repo, workPath), [sourceDecision]);
+  assert.deepEqual(rewound.rewindReviewIds, [reviewed.id]);
+  // 冻结执行包直接引用源决定时，不能将该项的回退范围缩小为一张卡。
+  const implementationPackageRef = await record('package.json', { sourceDecision });
+  await putJson(repo, first.path, { ...loadWork(repo, first.path), implementationPackageRef });
+  const all = findReviewConsumers(repo, workPath, loadWork(repo, workPath), [sourceDecision]);
+  assert.equal(all[0].rewindReviewIds, undefined);
+  assert.ok(all.some(({ work }) => work.workItemId === 'independent'));
 });

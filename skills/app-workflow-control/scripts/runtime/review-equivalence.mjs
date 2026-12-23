@@ -4,16 +4,18 @@ import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
 import { checkedInlineText } from './project-review-storage.mjs';
 import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
 import { assertCameraRefs } from './game-camera.mjs';
-import { PRODUCT_REVIEW_TITLES, productFinalSections, productReviewSource } from './product-spec-review.mjs';
+import { assertProjectGrilling } from './project-grilling.mjs';
+import { checkedLanguageDecision } from './stage2-languages.mjs';
+import { foundationProductFacts, PRODUCT_REVIEW_TITLES, productFinalSections, productReviewSource } from './product-spec-review.mjs';
 import { lstatSync, readFileSync } from 'node:fs';
 import { repoPath, WorkflowError } from './io.mjs';
-import { VERSION } from './constants.mjs';
+import { STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
 
 /** 只解析项目审阅中已声明的决定引用。未知字段保留原值，不能凭名称猜测其含义。 */
 const dependencies = ['monetizationRef', 'prdDecisionRef', 'gddDecisionRef', 'initialDecisionRef', 'positioningRef', 'cameraDecisionRef'];
 
 /** 比较仅在一次操作中缓存已核验的文件，阶段切换后重新读取。 */
-export function reviewFacts(repo, productStageSha256) {
+export function reviewFacts(repo, productStageSha256, foundation = false) {
   const read = createReviewReader();
   const cache = new Map();
   /** 前置分组按该组实际章节签署，不能拿整个文档的字节摘要代替。 */
@@ -44,8 +46,12 @@ export function reviewFacts(repo, productStageSha256) {
     }
     return result;
   }
-  /** 仅忽略签署动作的身份。本轮游戏产品阶段记录已单独完整比较，技术稿对它的引用须先匹配。 */
+  /** 生产比较仅使用已核验的决定摘要，游戏阶段还要核对其重复保存的盈利说明引用。 */
   function decision(ref, depth = 0) {
+    return checkedDecision(ref, depth).fingerprint;
+  }
+  /** 新旧稿分别验签后才提取生产输入，原始决定和审计引用保持不变。 */
+  function checkedDecision(ref, depth) {
     if (depth > 8 || cache.size > 64) throw new WorkflowError('审阅依据超出可核对范围');
     const key = JSON.stringify([ref.path, ref.sha256]);
     if (cache.has(key)) return cache.get(key);
@@ -56,6 +62,14 @@ export function reviewFacts(repo, productStageSha256) {
     }
     checkTarget(record);
     const { generation, userMessageRef, decisionSource, inheritedFrom, ...facts } = record;
+    if (record.stage === 2 && record.kind === 'monetization') {
+      if (!STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === record.selectedId)) throw new WorkflowError('盈利模式选择无效');
+      checkedLanguageDecision(record);
+      // 说明文案可重写。保留来源、图件、实际选择及确认文本，渠道承诺另由产品定稿全文绑定。
+      const { sha256, ...source } = record.targetRef;
+      facts.targetRef = source;
+      if (record.targetRef.inline) delete facts.inlineText;
+    }
     if (record.basis) {
       facts.basis = basis(record.basis, depth);
       // 预选语言只用于填写表单，签署后的完整语言选择仍参与比较。
@@ -65,11 +79,35 @@ export function reviewFacts(repo, productStageSha256) {
       }
       if (!Object.keys(facts.basis).length) delete facts.basis;
     }
-    const fingerprint = digest(JSON.stringify(facts));
-    cache.set(key, fingerprint);
-    return fingerprint;
+    if (foundation && record.stage === 2 && Object.hasOwn(PRODUCT_REVIEW_TITLES, record.kind)) {
+      // 决定和图件仍按原件验签。分组的业务正文统一归入末组的基础工程输入，带原型时单独保留原型摘要。
+      const field = record.reviewRef ? 'reviewRef' : 'targetRef';
+      const { path } = record[field];
+      facts[field] = { path };
+      if (productFinalSections(record.kind)) {
+        facts.basis.sectionSha256 = digest(JSON.stringify(foundationProductFacts(record.kind, documentText(repo, path))));
+      }
+    }
+    const checked = { fingerprint: digest(JSON.stringify(facts)), record };
+    cache.set(key, checked);
+    return checked;
   }
-  return { basis, decision };
+  /** 游戏规格重复保存盈利说明。只有与已验签原件一致时才可从生产比较中去掉这份副本。 */
+  function checkMonetizationTarget(approval) {
+    const { record } = checkedDecision(approval.cardDecisionRef, 0);
+    if (record.stage !== 2 || record.kind !== 'monetization' || !isDeepStrictEqual(approval.targetRef, record.targetRef)) {
+      throw new WorkflowError('游戏阶段盈利说明与确认稿不一致');
+    }
+  }
+  /** 走查须绑定初次构想的真实确认。只在验完这条关系后，才能忽略重签产生的新消息编号。 */
+  function checkGrilling(work, ref, grillingRef, grillingAfterUserMessageRef) {
+    const { record } = checkedDecision(ref, 0);
+    const approval = record.kind === 'critical-decisions' ? checkedDecision(record.basis.initialDecisionRef, 1).record : record;
+    if (approval.stage !== 1 || approval.kind || approval.workItemId !== work.workItemId || approval.projectId !== work.projectId
+      || approval.stack !== work.stack) throw new WorkflowError('立项走查与原项目不一致');
+    assertProjectGrilling(repo, work, { approval, grillingRef, grillingAfterUserMessageRef });
+  }
+  return { basis, decision, checkMonetizationTarget, checkGrilling };
 }
 
 /** 读取分组文档时沿用工作区边界和大小约束，拒绝把空白或无效输入视作相同。 */

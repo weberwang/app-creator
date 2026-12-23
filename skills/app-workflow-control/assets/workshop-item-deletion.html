@@ -119,6 +119,11 @@
         progress.textContent = '仅将这条工作项记录移入归档，保留代码、素材与证据，不回退已确认阶段。';
         if (assessed && item.reason) body.append(makeElement('p', 'workshop-review-text',
           (item.recommendation === 'delete' ? '建议删除 · ' : '建议保留 · ') + item.reason));
+        if (plan.impactPlan && window.workshopReviewVisual?.impactPlan) {
+          const impact = makeElement('div', 'workshop-review-text', '');
+          window.workshopReviewVisual.impactPlan(impact, plan.impactPlan);
+          body.append(impact);
+        }
         for (const warning of plan.warnings) body.append(makeElement('p', 'workshop-notice', warning));
         /** 只提交此次预览的令牌。任何失败都需重新预览，防止重复执行旧确认。 */
         async function apply(button) {

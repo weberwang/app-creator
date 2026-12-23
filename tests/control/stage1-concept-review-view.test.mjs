@@ -13,7 +13,7 @@ const choiceGroups = [
 ];
 
 test('整稿选择题不预选，跨标签保留，按原序提交，校验回执后锁定回显', async () => {
-  const instance = await panel('ui://app-workshop/v4/stage2-review.html');
+  const instance = await panel('ui://app-workshop/v5/stage2-review.html');
   const review = sample({ reviewKind: 'requirements', reviewText: '题材与玩法', reviewRef: sample().conceptRef, choiceGroups,
     items: ['题材', '玩法'].map((title) => ({ title, id: title, description: title })) });
   await open(instance, review);
@@ -721,7 +721,7 @@ test('核心循环打开隔离的 HTML 原型并核对整卡提交的结果绑�
 });
 
 test('试玩 iframe 仅允许脚本且无原型时拒绝打开审阅', async () => {
-  const { contents: [{ text }] } = await readAppWorkshopResource('ui://app-workshop/v4/stage2-review.html');
+  const { contents: [{ text }] } = await readAppWorkshopResource('ui://app-workshop/v5/stage2-review.html');
   assert.match(text, /<iframe id="prototype-frame"[^>]*sandbox="allow-scripts"/u);
   assert.doesNotMatch(text, /sandbox="[^"]*(?:allow-same-origin|allow-popups|allow-forms)/u);
   const instance = await panel();

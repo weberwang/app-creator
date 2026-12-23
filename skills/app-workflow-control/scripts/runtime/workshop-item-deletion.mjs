@@ -1,3 +1,4 @@
+import { deletionImpact } from './impact-plan.mjs';
 import { lstatSync, mkdirSync, renameSync, rmdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { atomicWriteJson, readJson, repoPath, withInspectionPaths, WorkflowError } from './io.mjs';
@@ -188,7 +189,7 @@ async function applyDeletion(repo, token, signal, isEditing) {
       try { rmdirSync(dirname(target)); } catch { /* 非空目录保留待核对。 */ }
       throw error;
     }
-    const result = { deletedPath: workItemPath, archivePath, ...(nextWorkItemPath && { nextWorkItemPath }) };
+    const result = { impactPlan: deletionImpact(item), deletedPath: workItemPath, archivePath, ...(nextWorkItemPath && { nextWorkItemPath }) };
     try {
       await saveResetReceipt(token, preview, result);
       if (remaining) await atomicWriteJson(repo, reviewPath(projectId), remaining);
@@ -216,7 +217,7 @@ export async function callWorkshopDeletion(repo, name, args, signal, { isEditing
     const token = await saveResetPreview({ repo, mode: 'delete-item', input: args, hash: historyDigest(args), locks: [...files.keys()] });
     const warnings = ['删除后将从阶段 5 列表和进度统计中移除，原 ID 保留给存档，不能用于新工作项。'];
     if (item.revision || item.state !== 'INTAKE') warnings.push('该项已有进展，归档后将无法从当前列表继续审阅。');
-    return { token, workItemPath: item.workItemPath, title: item.title, warnings };
+    return { token, workItemPath: item.workItemPath, title: item.title, warnings, impactPlan: deletionImpact(item) };
   }
   if (mode === 'inspect' && !('basis' in args || 'recommendations' in args)) return review;
   if (mode !== 'recommend' || !review.items.length || args.basis !== review.basis) {

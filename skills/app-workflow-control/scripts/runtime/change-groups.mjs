@@ -33,7 +33,7 @@ function addToIndex(index, key, id) {
 }
 
 /** 只沿正式依赖向下游传播，局部变化不使共用骨架和其他步骤自动失效。 */
-export function revisionImpact(data, ids) {
+export function revisionImpact(data, ids, stopped = new Set()) {
   if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length) {
     throw new WorkflowError('修改范围必须是不含重复项的非空标识数组');
   }
@@ -43,14 +43,23 @@ export function revisionImpact(data, ids) {
   const affected = new Set(ids);
   for (const id of affected) {
     if (!known.has(id)) throw new WorkflowError('未知修改组 ' + id);
+    // 仍要复验这个消费者所在的状态，只有它的输出不再向下游传播。
+    if (stopped.has(id)) continue;
     for (const consumer of consumers.get(id) ?? []) affected.add(consumer);
   }
   const stateIds = data.states.filter(row => row.groupIds.some(id => affected.has(id))).map(row => row.stateId);
   return { groupIds: [...affected], stateIds };
 }
 
+/** 同屏或同场景仅表示相邻。任何额外依赖、共享源或锚定关系都至少需要复验。 */
+export function assertKeepGroup(group, id) {
+  if (!Array.isArray(group?.relations) || !group.relations.length || !group.relations.every(kind => ['same-state', 'same-scene'].includes(kind))) {
+    throw new WorkflowError('keep 仅适用于有依据的同屏或同场景旁支，请重新评估关联组 ' + id);
+  }
+}
+
 /** 只把真实受牵连的邻组纳入判断。复验共同父级时不应把其余所有步骤都排入返工。 */
-export function groupChangeScope(repo, data, ids, modify = [], declared = []) {
+export function groupChangeScope(repo, data, ids, modify = [], declared = [], stopped = new Set()) {
   const byId = new Map(data.groups.map(group => [group.id, group]));
   const memberships = new Map();
   const families = new Map();
@@ -77,6 +86,9 @@ export function groupChangeScope(repo, data, ids, modify = [], declared = []) {
   }
   const direct = new Set(ids);
   const modifying = new Set(modify);
+  for (const id of direct) {
+    if (stopped.has(id) || modifying.has(id)) throw new WorkflowError('关联组重复、越界或已是直接修改组 ' + id);
+  }
   const relations = new Map();
   const visited = new Set();
   const touchedStates = new Set();
@@ -88,13 +100,14 @@ export function groupChangeScope(repo, data, ids, modify = [], declared = []) {
   let seeds = ids;
   // 同步修改会改变原来的传播边界，向上游或相邻组扩展后，重新追踪它们的消费者。
   while (seeds.length) {
-    const impact = revisionImpact(data, seeds);
+    const impact = revisionImpact(data, seeds, stopped);
     for (const state of impact.stateIds) touchedStates.add(state);
     for (const id of impact.groupIds) {
       if (visited.has(id)) continue;
       visited.add(id);
       const group = byId.get(id);
       addToIndex(relations, id, direct.has(id) ? 'direct' : seeds.includes(id) ? 'synchronize' : 'consumer');
+      if (stopped.has(id)) continue;
       for (const dep of group.dependsOn) addToIndex(relations, dep, 'dependency');
       for (const peer of peers.get(id) ?? []) addToIndex(relations, peer, 'layout-peer');
       for (const key of memberships.get(id)) {

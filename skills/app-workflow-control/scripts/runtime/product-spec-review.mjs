@@ -74,6 +74,26 @@ function sectionTexts(kind, text, titles) {
   });
 }
 
+/** 基础工程只排除模块内部规则和成长细节。保留所有其他章节、范围、技术依赖和正式内容清单。 */
+export function foundationProductFacts(kind, text) {
+  const game = kind === GDD_FINAL_REVIEW;
+  const local = new Set(game ? ['核心规则与状态', '内容与进程', '持续游玩设计'] : ['核心规则与状态']);
+  const lines = text.split(/\r?\n/);
+  const headings = workshopMarkdownHeadingRanges(text, true);
+  // 只移除明确分组的正文。保留子标题及未分类章节，避免把公共能力清单误作局部参数。
+  for (let index = headings.length - 1; index >= 0; index--) {
+    const entry = headings[index];
+    if (entry.tag !== 'h2' || !local.has(entry.title)) continue;
+    const end = headings[index + 1]?.start ?? lines.length;
+    // 公共契约有时也写在玩法章节。显式提及接入、共享数据或工程契约时保留整段，连同后续字段表一起比较。
+    const body = lines.slice(entry.end, end).join('\n');
+    if (/支付|内购|广告接入|存档|共享数据|全局实体|全局数据|数据结构|数据库|公共接口|公共服务|基础工程|全局视觉|架构|\b(?:SDK|API|IAP|schema)\b/iu.test(body)) continue;
+    lines.splice(entry.end, end - entry.end);
+  }
+  const inventory = game ? [...productReviewSource(kind, text).inventory] : undefined;
+  return { document: lines.join('\n'), inventory };
+}
+
 /** 只有定位卡明确展示的固定平面说明可免除相机选择。只接纳正文首行，避免示例、引用和代码块意外豁免。 */
 export function gameCameraExemption(text) {
   const [section] = sectionTexts('gdd-positioning', text, ['体验表达']);

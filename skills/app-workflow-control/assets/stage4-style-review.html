@@ -53,6 +53,7 @@
     <article id="review" class="workshop-review-surface" hidden>
       <p class="review-path">项目 › 阶段 4 › 全局视觉</p>
       <h1 id="title">全局视觉风格审阅</h1>
+      <div id="review-impact" class="workshop-module-changes" hidden></div>
       <div id="stage4-art-progress" class="stage4-art-progress" hidden></div>
       <div id="style-plan" class="style-plan workshop-review-evidence">
         <section class="recommendation" aria-labelledby="recommendation-title">
@@ -319,6 +320,7 @@
       elements.connection.hidden = true;
       elements.review.hidden = false;
       elements.title.textContent = snapshot.title;
+      window.workshopReviewVisual?.impactPlan?.(document.getElementById('review-impact'), !complete && snapshot.impactPlan);
       renderStage4ArtProgress(document.getElementById('stage4-art-progress'), 'style', snapshot.decision, undefined, !isGame);
       elements.status.textContent = snapshot.decision === 'APPROVED' ? (isGame ? '画法已确认。' : '视觉方向已确认。接下来比较三张完整页面草图。')
         : snapshot.decision === 'REJECTED' ? '修改意见已提交，等待调整后重新审阅。'
@@ -520,6 +522,7 @@
 
     /** 和宿主建立连接后等待实际审阅内容。 */
     async function initialize() {
+      if (window.workshopViewer) elements.styleImage.after(window.workshopViewer.trigger(elements.styleImage));
       try {
         const host = await request('ui/initialize', {
           protocolVersion: '2026-01-26', appInfo: { name: 'App 制作工坊', version: '2.6.2' }, appCapabilities: {},

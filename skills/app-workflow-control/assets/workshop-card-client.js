@@ -120,7 +120,7 @@
     const target = event.target;
     if (event.type === 'click' || event.type === 'pointerdown') {
       if (!target?.closest?.('button, input, select, canvas, #preview, .workshop-card-attachment')
-        || target.closest('[role="tab"], input[type="text"], input:not([type])')) return;
+        || target.closest('[role="tab"], input[type="text"], input:not([type]), .workshop-view-trigger, .workshop-viewer, .camera-thumbnail')) return;
     }
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -616,6 +616,10 @@
     if (method !== 'ui/message') {
       let result;
       try {
+        // 只有装载了查看器的工坊页面才声明可切换宿主显示模式。
+        if (method === 'ui/initialize' && window.workshopViewer) {
+          params = { ...params, appCapabilities: { ...params.appCapabilities, availableDisplayModes: ['inline', 'fullscreen'] } };
+        }
         result = await rawRequest(method, params);
         if (result?.isError) checkTransport(result.content?.find((item) => item.type === 'text')?.text);
       } catch (error) {
@@ -625,6 +629,7 @@
       if (method === 'ui/initialize') {
         localHost = result?.hostInfo?.name === 'App 制作工坊';
         parentDelivery = result?.hostCapabilities?.workshopDelivery === true;
+        window.workshopViewer?.connect(rawRequest, result?.hostContext, parentDelivery);
       }
       const next = result?.structuredContent?.workshopContinuation
         || result?.structuredContent?.handoff?.workshopContinuation;

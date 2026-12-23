@@ -1,3 +1,4 @@
+import { reviewResetImpact } from './impact-plan.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -108,10 +109,12 @@ function rewindItem(repo, item, target, reason, selected) {
   if (work.visual) {
     const keepFrozen = new Set(rows.filter((row) => !affected.includes(row)).flatMap(nodeRefs).map((ref) => ref.path));
     preserveVisualInputs(work, next, affected, keepFrozen);
-    if (selected?.kind === 'formal-design' && selected.reviewId === 'visual-target' && next.visual.stage === 'V2') {
-      // 仅重置这张卡时保留送审原件和 V1，截断旧布局、素材和运行结论，重新批准后从 V2.2 接续。
+    const masterCard = rows.find(row => row.kind === 'formal-design' && row.reviewId === 'visual-target');
+    const unchanged = masterCard?.decision === 'APPROVED' && !masterCard.sourceChanged && !affected.includes(masterCard);
+    if (next.visual.stage === 'V2' && masterCard && (selected === masterCard || (unchanged && work.visual.targetProgressRef))) {
+      // 只恢复原母稿收据。独立批次的返修保留原批准，主动重置母稿仍须重新确认，后续布局和素材均须复核。
       const { master } = readTargetSteps(repo, work);
-      requireEqual(master?.result.reviewManifestRef, selected.manifestRef, '重审的 V2.1 设计稿');
+      requireEqual(master?.result.reviewManifestRef, masterCard.manifestRef, '重审的 V2.1 设计稿');
       preserve(next, next.visual, 'targetProgressRef', master.ref);
       readTargetSteps(repo, next);
     }
@@ -195,7 +198,11 @@ function collectReviewReset(repo, input) {
     origin.next = project.nextWork;
     origin.affected = rows.filter((row) => project.affectedIds.includes(row.id));
     origin.writes = project.writes;
-    if (work !== origin.next) origin.stages = origin.next.transitionHistory.at(-1).resetProductStages;
+    if (work !== origin.next) {
+      // 待自动复核的阶段保留原决定，重置预览只列出真正撤销的阶段。
+      const transition = origin.next.transitionHistory.at(-1);
+      origin.stages = transition.resetProductStages.filter(stage => !transition.retainedReviewStages.includes(stage));
+    }
   } else {
     origin.affected = affectedNodes(repo, rows, selected);
     if (needsRewind(repo, workItemPath, work, selected, origin.affected)) {
@@ -206,7 +213,8 @@ function collectReviewReset(repo, input) {
   const items = [origin];
   const warnings = [];
   const refs = invalidRefs(origin);
-  for (const consumer of findReviewConsumers(repo, workItemPath, work, refs)) {
+  const retained = [];
+  for (const consumer of findReviewConsumers(repo, workItemPath, work, refs, warnings, retained)) {
     const { work: dependent, workItemPath: path, targetStage } = consumer;
     if (releaseResetBlocked(dependent)) {
       if (dependent.globalState !== 'COMPLETE') throw new WorkflowError('下游正在发布，请待发布结束后重新预览。');
@@ -214,18 +222,18 @@ function collectReviewReset(repo, input) {
       continue;
     }
     const cards = reviewNodes(repo, path, dependent);
-    if (consumer.reviewIds?.length) {
-      const roots = cards.filter((row) => consumer.reviewIds.includes(row.id));
-      if (roots.length !== consumer.reviewIds.length) throw new WorkflowError('关联审阅已变化，请重新预览');
-      const affected = [...new Set(roots.flatMap((row) => affectedNodes(repo, cards, row)))];
-      const item = { ...consumer, next: dependent, rows: cards, affected, writes: [], locks: [path], stages: [] };
+    // 已执行的消费者仍需回退，但有明确消费凭据时仅撤销命中的卡片及其依赖。
+    const ids = consumer.rewindReviewIds ?? consumer.reviewIds;
+    const roots = cards.filter(row => ids?.includes(row.id));
+    if (ids?.length && roots.length !== ids.length) throw new WorkflowError('关联审阅已变化，请重新预览');
+    const affected = roots.length ? [...new Set(roots.flatMap(row => affectedNodes(repo, cards, row)))]
+      : cards.filter(row => !dependent.visual || VISUAL_STAGES.indexOf(row.visualStage) >= VISUAL_STAGES.indexOf(targetStage));
+    const item = { ...consumer, next: dependent, rows: cards, affected, writes: [], locks: [path], stages: [] };
+    if (consumer.reviewIds?.length && !consumer.rewindReviewIds?.length) {
       prepareWrites(repo, item, input);
       items.push(item);
       continue;
     }
-    const affected = cards.filter((row) => !dependent.visual
-      || VISUAL_STAGES.indexOf(row.visualStage) >= VISUAL_STAGES.indexOf(targetStage));
-    const item = { ...consumer, rows: cards, affected, writes: [], locks: [path] };
     rewindItem(repo, item, targetStage, reason);
     if (dependent.foundationVisualRef && refs.some((ref) => ref.path === dependent.foundationVisualRef.path)) {
       delete item.next.foundationVisualRef;
@@ -267,6 +275,7 @@ function collectReviewReset(repo, input) {
     }
   }
   const locks = [...new Set(items.flatMap((item) => item.locks))].sort();
-  const hash = createHash('sha256').update(JSON.stringify([input, items, warnings])).digest('hex');
-  return { items, selected, affectedReviews, retainedReviews, warnings, locks, hash };
+  const impactPlan = reviewResetImpact(items, selected, retained);
+  const hash = createHash('sha256').update(JSON.stringify([input, items, warnings, impactPlan])).digest('hex');
+  return { items, selected, impactPlan, affectedReviews, retainedReviews, warnings, locks, hash };
 }

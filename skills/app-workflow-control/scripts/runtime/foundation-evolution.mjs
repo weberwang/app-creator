@@ -4,7 +4,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { validateDeletedFiles } from './deletion-baseline.mjs';
 import { isStandardFoundation } from './foundation-handoff.mjs';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
+import { samePlanRef } from './module-plan.mjs';
 import { productionIdentity } from './production-scope.mjs';
+import { sameFoundationProject } from './project-baseline-reuse.mjs';
 import { projectWorkItems } from './project-presence.mjs';
 import { assertOwnedPath, loadProfile, pathMatch, requireText, validateWork } from './validation.mjs';
 import { bindWorkSource } from './work-source.mjs';
@@ -19,21 +21,15 @@ export function withFoundationSubmission(repo, workItem, target, run) {
   return submission.run({ repo, workItem: fileIdentityKey(repo, workItem), ...target }, run);
 }
 
-/** 同项目同栈已由工作项目录筛选；正式项目还须绑定完全相同的阶段 3 方案。 */
+/** 接管方必须绑定当前基础工程对应的项目方案和视觉来源。 */
 function sameArchitecture(repo, foundation, work) {
   if (!isStandardFoundation(foundation) || foundation.globalState !== 'COMPLETE'
     || work.stageId !== 'scene-production' || !moduleTypes.includes(work.workItemType)
-    || work.workflowMode === 'light' || work.visual?.designIntent === 'proposal') return false;
-  for (const field of ['gameProjectRef', 'productProjectRef', 'foundationVisualRef']) {
-    const left = foundation[field];
-    const right = work[field];
-    // 非视觉模块无需消费视觉清单；一旦指定来源则不能借另一份基础工程的交付。
-    if (field === 'foundationVisualRef' && !right && !work.visual) continue;
-    if (!left && !right) continue;
-    if (!left?.path || !right?.path || left.sha256 !== right.sha256
-      || fileIdentityKey(repo, left.path) !== fileIdentityKey(repo, right.path)) return false;
-  }
-  return true;
+    || work.workflowMode === 'light' || work.visual?.designIntent === 'proposal'
+    || !sameFoundationProject(repo, foundation, work)) return false;
+  // 非视觉模块无需消费视觉清单；一旦指定来源则不能借另一份基础工程的交付。
+  if (!work.foundationVisualRef) return !work.visual || !foundation.foundationVisualRef;
+  return samePlanRef(repo, foundation.foundationVisualRef, work.foundationVisualRef);
 }
 
 /** 仅取阶段 4 各单元实际登记的交付，目录声明不构成业务文件来源。 */

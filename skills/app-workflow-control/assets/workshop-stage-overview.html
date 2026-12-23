@@ -149,8 +149,8 @@
   #app-workshop .workshop-sketches { margin-top: 10px; }
   #app-workshop .workshop-sketches summary { cursor: pointer; font-weight: 650; }
   #app-workshop .workshop-sketch { margin-top: 12px; }
-  #app-workshop .workshop-sketch-canvas { position: relative; width: 100%; max-width: 100%; overflow: hidden; margin: 8px auto; background: var(--workshop-soft); border: 1px solid var(--workshop-line); }
-  #app-workshop .workshop-sketch-region { position: absolute; overflow: hidden; border: 1px solid var(--workshop-accent); background: var(--workshop-soft); color: inherit; font-size: .75rem; line-height: 1.2; padding: 2px; overflow-wrap: anywhere; }
+  .workshop-sketch-canvas { position: relative; width: 100%; max-width: 100%; overflow: hidden; margin: 8px auto; background: var(--workshop-soft, var(--review-soft)); border: 1px solid var(--workshop-line, var(--review-edge)); }
+  .workshop-sketch-region { position: absolute; overflow: hidden; border: 1px solid var(--workshop-accent, Highlight); background: var(--workshop-soft, var(--review-soft)); color: inherit; font-size: .75rem; line-height: 1.2; padding: 2px; overflow-wrap: anywhere; }
   #app-workshop .workshop-design-history { border-top: 1px solid var(--workshop-line); margin-top: 18px; padding-top: 12px; }
   #app-workshop .workshop-design-history summary { cursor: pointer; font-weight: 650; }
   #app-workshop .workshop-history-content { display: grid; gap: 8px; margin-top: 10px; }
@@ -215,7 +215,7 @@
       stageLabel: item.resetTargets.find(({ id }) => id === targetStage).label };
   }
 
-  /** 点击确认后才核对当前依赖。只消费绑定目标的令牌，不展示或依赖影响清单。 */
+  /** 点击确认后才核对当前依赖。此处只消费绑定目标的令牌，变更影响随成功回执展示。 */
   async function prepareWorkshopReset(callTool, projectPath, target, reason, elements) {
     const scope = target.targetStage ? {
       targetStage: target.targetStage, deleteWorkflowFiles: elements.resetWorkflowFiles.checked,

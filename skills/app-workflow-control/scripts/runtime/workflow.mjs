@@ -1,3 +1,5 @@
+import { currentImpactPlan } from './impact-recheck.mjs';
+import { changeImpactPlan } from './impact-plan.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { assertLevelRelease } from './level-production.mjs';
 import { buildChangeScope } from './change-scope.mjs';
@@ -216,6 +218,10 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
     }
   } catch (error) {
     blocking.push(error.message);
+    // 上游尚未确认时保留当前进度，避免在生产依据可比较前建议重置或重绑。
+    if (error.code === 'UPSTREAM_PENDING') {
+      return { status: 'BLOCKED', blocking, next: ['先完成项目审阅，再核对原生产依据。依据未变可从当前进度继续。'], activeBatch: null };
+    }
     if (error.code === 'UPSTREAM_CHANGED') {
       return { status: 'BLOCKED', blocking, next: [rebindInstruction(work)], activeBatch: null };
     }
@@ -697,7 +703,8 @@ export function assessChange({ repo, workItem, spec }) {
   const work = loadWork(repo, workItem);
   const plan = readJson(repo, spec, '修改计划');
   const impact = buildChangeScope(repo, workItem, work, plan, changeGroups(repo, work));
-  const next = ['核对关联组、使用方和未登记依赖，区分同步修改与保持复验，写清判断依据。'];
+  impact.impactPlan = changeImpactPlan(repo, work, impact, plan);
+  const next = ['核对关联组、使用方和未登记依赖，区分保留、复验与修改，写清判断依据。'];
   if (impact.displayRequired) next.push('核对宿主和同级控件，逐项判断布局、尺寸、位置、输入、适配和可见内容与外观。新增或修改显示物体，先在所属模块 V2 出设计稿并确认。');
   if (impact.route) return response({ repo, work, status: 'PASS', metadata: { impact }, next: [...next, changeInstruction(impact.route)] });
   const phase = currentModuleStage(work);
@@ -746,7 +753,7 @@ async function createExpansion(repo, workItem, source, preview, impact) {
     registerChanges(work, preview, fileDigest(repo, archive));
   }
   const result = await initializeWork({ repo, args, prepare });
-  Object.assign(result.metadata, { origin, route: preview.route, impact });
+  Object.assign(result.metadata, { origin, route: preview.route, impact, impactPlan: preview.impactPlan });
   return result;
 }
 
@@ -755,6 +762,7 @@ async function applyModuleChanges(repo, workItem, work, plan) {
   const data = changeGroups(repo, work);
   const confirmed = confirmRevisionImpact(repo, workItem, work, plan, data);
   const { preview, impact } = confirmed;
+  preview.impactPlan = changeImpactPlan(repo, work, preview, plan);
   const { action, phase, scope } = preview.route;
   const from = work.globalState;
   if (action === 'new-module') return createExpansion(repo, workItem, work, preview, impact);
@@ -762,7 +770,7 @@ async function applyModuleChanges(repo, workItem, work, plan) {
   checkSharedNames(repo, work, preview.route.rows);
   if (action === 'revise') {
     await reviseModuleLocked(repo, workItem, work, { ...plan, scope }, { ...confirmed, data });
-    return response({ repo, work, changed: true, status: 'PASS', metadata: { impact, route: preview.route } });
+    return response({ repo, work, changed: true, status: 'PASS', metadata: { impact, impactPlan: preview.impactPlan, route: preview.route } });
   }
   if (action === 'return' && !TRANSITIONS[from]?.includes('RETURN')) throw new WorkflowError('当前进度不能进入模块返工');
   const reset = action === 'return' && planReturn({ repo, workItem, work, from,
@@ -774,7 +782,7 @@ async function applyModuleChanges(repo, workItem, work, plan) {
   (next.transitionHistory ??= []).push({ from, to: next.globalState, revision: next.revision, reason: plan.reason });
   registerChanges(next, preview, fileDigest(repo, archive));
   await commitReturn(repo, workItem, reset || { nextWork: next });
-  return response({ repo, work: next, changed: true, status: 'PASS', metadata: { impact, route: preview.route,
+  return response({ repo, work: next, changed: true, status: 'PASS', metadata: { impact, impactPlan: preview.impactPlan, route: preview.route,
     ...(reset && { returnState: reset.returnState, invalidatedRefs: reset.invalidatedRefs }) } });
 }
 
@@ -786,8 +794,8 @@ export async function reviseModule({ repo, workItem, spec }) {
     const work = loadWork(repo, workItem);
     assertLevelRelease(repo, work);
     if (plan.changes !== undefined) return applyModuleChanges(repo, workItem, work, plan);
-    const impact = await reviseModuleLocked(repo, workItem, work, plan);
-    return response({ repo, work, changed: true, status: 'PASS', metadata: { impact } });
+    const metadata = await reviseModuleLocked(repo, workItem, work, plan);
+    return response({ repo, work, changed: true, status: 'PASS', metadata });
   });
   // 先锁项目内的登记入口，再锁来源和新目标。两个模块同时声明同一实体时只有首个可以登记。
   const registering = plan?.newModule !== undefined || (Array.isArray(plan?.changes) && plan.changes.some(row => row?.kind === 'shared-new'));
@@ -798,5 +806,6 @@ export function inspect({ repo, workItem, check = false }) {
   const work = loadWork(repo, workItem);
   const result = inspectWork(repo, work, { strict: check });
   const imageRoutes = readImageRoutePolicy(repo, work);
-  return response({ repo, ...result, work, metadata: { mode: check ? 'check' : 'status', ...(result.activeBatch ? { activeBatch: result.activeBatch } : {}), ...(imageRoutes ? { imageRoutes } : {}), ...inspectStatusRoutes(repo, work) } });
+  const impactPlan = currentImpactPlan(repo, work, currentModuleStage(work));
+  return response({ repo, ...result, work, metadata: { ...(impactPlan && { impactPlan }), mode: check ? 'check' : 'status', ...(result.activeBatch ? { activeBatch: result.activeBatch } : {}), ...(imageRoutes ? { imageRoutes } : {}), ...inspectStatusRoutes(repo, work) } });
 }

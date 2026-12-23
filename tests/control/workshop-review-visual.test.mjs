@@ -33,11 +33,27 @@ function element(tagName, text = '') {
 }
 
 /** 从实际资源创建隔离的卡片实例。 */
-function panel() {
-  const window = {};
+function panel(workshopViewer) {
+  const window = { workshopViewer };
   runInNewContext(source, { window, document: { createElement: element } });
   return { ...window.workshopReviewVisual, root: element('div') };
 }
+
+test('流程图与结构图的全屏入口始终绑定当前图，清空时随图移除', () => {
+  const { root, render } = panel({
+    /** 只记录查看对象，打开与退出由查看器用例验证。 */
+    trigger(figure) { return Object.assign(element('button'), { figure }); },
+  });
+  for (const content of [{ text: '开始 → 结束' }, { items: ['角色', '装备'] }]) {
+    render(root, { title: '冒险', ...content });
+    const figure = root.firstElementChild;
+    const controls = figure.firstElementChild.childNodes.filter(node => node.tagName === 'button');
+    assert.equal(controls.length, 1);
+    assert.equal(controls[0].figure, figure);
+  }
+  render(root, {});
+  assert.equal(root.childNodes.length, 0);
+});
 
 test('流程只按原始顺序连接，保留回环，切换到实体分组后不再出现流程箭头', () => {
   const { root, render } = panel();

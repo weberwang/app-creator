@@ -1,3 +1,4 @@
+import { retainedReviewStages } from './project-review-revision.mjs';
 import { createHash } from 'node:crypto';
 import { GAME_STACKS, STAGES, STAGE_LABELS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
@@ -106,7 +107,7 @@ export function prepareRecheck(root, path, work, { id, key }, list, show) {
   const { nextWork, affectedStages } = planWorkshopReset(root, path, work, row.phaseId, reason);
   // 重用回退的阶段失效规则，不执行重置的文件清理。游戏回退不自带历史条目。
   nextWork.transitionHistory ??= [];
-  if (nextWork.globalState === 'RETURN') {
+  if (nextWork.globalState === 'RETURN' && nextWork.transitionHistory.at(-1)?.revision !== nextWork.revision) {
     nextWork.transitionHistory.push({ from: work.globalState, to: 'RETURN', revision: nextWork.revision,
       resetProductStages: affectedStages, reason });
   }
@@ -115,5 +116,6 @@ export function prepareRecheck(root, path, work, { id, key }, list, show) {
   // 刚进入、尚未送审的下一阶段没有旧决定，不能把它标成「需重新确认」。
   transition.resetProductStages = affectedStages.filter((stage) =>
     stale.includes(stage) || rows.some((item) => item.phaseId === stage));
+  transition.retainedReviewStages = retainedReviewStages(transition, rows);
   return { args, nextWork, rows };
 }

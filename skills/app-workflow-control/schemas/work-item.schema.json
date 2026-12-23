@@ -495,7 +495,7 @@
             "type": "object", "additionalProperties": false, "required": ["groupIds", "action", "reason"],
             "properties": {
               "groupIds": {"$ref": "#/$defs/impactIds", "minItems": 1},
-              "action": {"enum": ["modify", "verify"]}, "reason": {"$ref": "#/$defs/text"}
+              "action": {"enum": ["modify", "verify", "keep"]}, "reason": {"$ref": "#/$defs/text"}
             }
           }
         },
@@ -504,7 +504,7 @@
             "type": "object", "additionalProperties": false, "required": ["workItemPath", "action", "reason"],
             "properties": {
               "workItemPath": {"$ref": "#/$defs/text"},
-              "action": {"enum": ["modify", "verify"]}, "reason": {"$ref": "#/$defs/text"}
+              "action": {"enum": ["modify", "verify", "keep"]}, "reason": {"$ref": "#/$defs/text"}
             }
           }
         },

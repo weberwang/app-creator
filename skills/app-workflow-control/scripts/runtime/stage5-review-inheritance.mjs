@@ -93,17 +93,22 @@ function renewedParent(repo, source, api) {
   return slot.decisionRef;
 }
 
-/** 只还原已验签的决定路径与摘要。附件角色、顺序、文本、原图及其他字段一律保留比较。 */
-function sameManifest(binding, candidate, replacements) {
-  if (binding.manifestRef.sha256 === candidate.manifestRef.sha256) return true;
-  const manifest = JSON.parse(readReferenced(binding.repo, binding.manifestRef, '联动审阅清单', 1024 * 1024).bytes);
+/** 仅允许替换明确的决定引用，不能把图件、源码或任意同名字段当成批准。 */
+function decisionFields(manifest) {
   const refs = [manifest.sketchDecisionRef, manifest.artDecisionRef, manifest.baselineDecisionRef];
   for (const item of manifest.items) {
     refs.push(...(item.artifacts ?? []));
     for (const child of item.children ?? []) refs.push(...(child.artifacts ?? []));
   }
+  return refs.filter(Boolean);
+}
+
+/** 只还原已验签的决定路径与摘要。附件角色、顺序、文本、原图及其他字段一律保留比较。 */
+function sameManifest(binding, candidate, replacements) {
+  if (binding.manifestRef.sha256 === candidate.manifestRef.sha256) return true;
+  const manifest = JSON.parse(readReferenced(binding.repo, binding.manifestRef, '联动审阅清单', 1024 * 1024).bytes);
   let changed = false;
-  for (const ref of refs) {
+  for (const ref of decisionFields(manifest)) {
     const pair = replacements.get(ref?.path);
     if (!pair || pair.current.sha256 !== ref.sha256) continue;
     Object.assign(ref, pair.previous);
@@ -112,14 +117,32 @@ function sameManifest(binding, candidate, replacements) {
   return changed && digest(JSON.stringify(manifest)) === candidate.manifestHash;
 }
 
+/** 只有仍是原件的下游清单才能自动接续。已人工换稿或存在未核实的引用时不写入。 */
+function renewInputs(binding, prior, replacements) {
+  const { path, sha256 } = binding.manifestRef;
+  if (!isDeepStrictEqual(binding.manifestRef, prior.manifestRef)) return;
+  const manifest = JSON.parse(readReferenced(binding.repo, binding.manifestRef, '待接续的审阅清单', 1024 * 1024).bytes);
+  if (digest(JSON.stringify(manifest)) !== prior.inheritanceCandidate.manifestHash) return;
+  const byPath = new Map([...replacements.values()].map(pair => [pair.previous.path, pair]));
+  let changed = false;
+  for (const ref of decisionFields(manifest)) {
+    const pair = byPath.get(ref.path);
+    if (!pair || ref.sha256 !== pair.previous.sha256) continue;
+    Object.assign(ref, pair.current);
+    changed = true;
+  }
+  if (!changed || consumesReview(manifest, prior.invalidInputs)) return;
+  const bytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n');
+  if (bytes.length <= 1024 * 1024) return { path, expectedSha256: sha256, bytes };
+}
+
 /** 所有前置都有效时才可沿用；读不到原证据时保留正常送审流程。 */
 function verifiedApproval(state, prior, api) {
   const { binding, content } = state;
   const candidate = prior.inheritanceCandidate;
   if (!Array.isArray(candidate?.parents) || !candidate.parents.length || prior.resetStage !== binding.stage || prior.decisionRef
     || prior.reviewKind !== binding.kind || prior.reviewId !== binding.reviewId || prior.reviewStage !== binding.stage
-    || !isDeepStrictEqual(prior.manifestRef, candidate.manifestRef) || prior.displayedImageHash !== binding.displayedImageHash
-    || consumesReview(content.manifest, prior.invalidInputs ?? [])) return;
+    || !isDeepStrictEqual(prior.manifestRef, candidate.manifestRef) || prior.displayedImageHash !== binding.displayedImageHash) return;
   const old = previousApproval(state, candidate);
   if (!old) return;
   const replacements = new Map();
@@ -133,7 +156,12 @@ function verifiedApproval(state, prior, api) {
   const pair = replacements.get(decomposition?.path);
   if (!isDeepStrictEqual(decomposition, old.decompositionDecisionRef)
     && (!pair || !isDeepStrictEqual(pair.current, decomposition) || !isDeepStrictEqual(pair.previous, old.decompositionDecisionRef))) return;
-  if (sameManifest(binding, candidate, replacements)) return old;
+  if (consumesReview(content.manifest, prior.invalidInputs ?? [])) {
+    const update = renewInputs(binding, prior, replacements);
+    if (update) return { old, update };
+    return;
+  }
+  if (sameManifest(binding, candidate, replacements)) return { old };
 }
 
 /** 只在普通送审的工作项锁内换代。写入后重验外部文件和跨工作项决定，变化时整批回滚。 */
@@ -141,26 +169,31 @@ export async function inheritManifest(state, api, signal) {
   const { binding, content } = state;
   const prior = registeredSlot(binding);
   if (!prior?.inheritanceCandidate) return;
-  let old;
-  try { old = verifiedApproval(state, prior, api); }
+  let verified;
+  try { verified = verifiedApproval(state, prior, api); }
   catch (error) {
     if (error instanceof WorkflowError) return;
     throw error;
   }
-  if (!old) return;
+  if (!verified) return;
   signal?.throwIfAborted();
-  const write = reviewSlotWrite(binding, content);
+  const { old, update } = verified;
+  // 清单、决定和活动槽同批提交，跨工作项的前置决定在提交后再次验签。
+  const manifestRef = update ? { path: update.path, sha256: digest(update.bytes) } : binding.manifestRef;
+  const write = reviewSlotWrite({ ...binding, manifestRef }, content);
   const slot = write.value;
-  const record = { ...old, generation: slot.generation, manifestRef: binding.manifestRef,
+  const record = { ...old, generation: slot.generation, manifestRef,
     inheritedFrom: prior.inheritanceCandidate.decisionRef, decompositionDecisionRef: binding.decompositionDecisionRef };
   const path = `${binding.evidenceRoot}/stage5-card-reviews/${slot.slotKey}-${randomUUID()}.json`;
   slot.decisionRef = { path, sha256: digest(JSON.stringify(record, null, 2) + '\n') };
-  return commitReviewWrites(binding.repo, [{ writes: [{ path, value: record }, write] }], () => {
+  const writes = [{ path, value: record }, write];
+  if (update) writes.unshift(update);
+  return commitReviewWrites(binding.repo, [{ writes }], () => {
     signal?.throwIfAborted();
     const next = api.load(binding.repo, { workItemPath: binding.workItemPath, manifestPath: binding.manifestRef.path });
     api.ready(binding.repo, next.work, next.content.manifest);
     if (currentDecision(next.binding, currentSlot(next.binding))?.generation !== slot.generation
-      || !verifiedApproval(next, prior, api)) throw new WorkflowError('联动审阅依据已变化，请重新送审');
-    return { slot, inheritedVersion: old.generation };
+      || consumesReview(next.content.manifest, prior.invalidInputs ?? []) || !verifiedApproval(next, prior, api)) throw new WorkflowError('联动审阅依据已变化，请重新送审');
+    return { slot, inheritedVersion: old.generation, renewed: update && next };
   });
 }

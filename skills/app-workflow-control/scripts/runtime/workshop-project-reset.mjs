@@ -1,3 +1,4 @@
+import { retainedReviewStages } from './project-review-revision.mjs';
 import { STAGES } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
 import { GDD_FINAL_REVIEW, productFinalSections } from './product-spec-review.mjs';
@@ -10,7 +11,11 @@ function dependsOnReview(row, selected) {
   if (row.id === selected.id) return true;
   const stage = STAGES.indexOf(row.phaseId);
   const target = STAGES.indexOf(selected.phaseId);
-  if (stage !== target) return stage > target && stage <= 2;
+  if (stage !== target) {
+    // 跨阶段先保留有效确认，进入对应阶段时核对正文、技术路线、全局实体和新的前置依据。待审令牌仍随旧轮次失效。
+    if (row.decision === 'APPROVED' && !row.sourceChanged) return false;
+    return stage > target && stage <= 2;
+  }
   if (stage === 0) return !selected.kind && row.kind === 'critical-decisions';
   if (stage !== 1) return false;
   if (selected.kind === 'monetization') return true;
@@ -45,6 +50,7 @@ export function planProjectReviewReset(repo, workItemPath, work, rows, selected,
     transition.recheckStage = current.phaseId;
     transition.resetProductStages = plan.affectedStages.filter((id) => currentProductReview(work, id)
       || work.gameStageRefs?.[STAGES.indexOf(id) + 1] || rows.some((row) => row.phaseId === id));
+    transition.retainedReviewStages = retainedReviewStages(transition, rows);
   }
   const writes = planProjectSlotWrites(repo, workItemPath, work, rows, new Set(affectedIds),
     nextWork === work ? undefined : nextWork, current);

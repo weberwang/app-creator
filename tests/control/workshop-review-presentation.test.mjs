@@ -16,8 +16,8 @@ test('每种资源均使用新缓存地址，旧版总览和卡片无法混用',
   assert.equal(new Set(appWorkshopResources.map(({ uri }) => uri)).size, appWorkshopResources.length);
   for (const { uri } of appWorkshopResources) {
     assert.equal(uri, workshopResourceUri(uri.split('/').at(-1)));
-    assert.ok(uri.startsWith('ui://app-workshop/v4/'));
-    await assert.rejects(readAppWorkshopResource(uri.replace('/v4/', '/v3/')), /未知/u);
+    assert.ok(uri.startsWith('ui://app-workshop/v5/'));
+    await assert.rejects(readAppWorkshopResource(uri.replace('/v5/', '/v4/')), /未知/u);
   }
 });
 
@@ -29,6 +29,8 @@ for (const [label, options] of hosts) {
       const { contents: [page] } = await readAppWorkshopResource(uri, options);
       assert.equal(page.uri, uri);
       const html = page.text;
+      assert.equal((html.match(/window\.workshopViewer = /gu) || []).length, 1, name);
+      assert.match(html, /dialog\.workshop-viewer/u, name);
       assert.equal((html.match(/window\.workshopReviewVisual = /gu) || []).length, 1, name);
       assert.equal((html.match(/window\.workshopReviewGuide = /gu) || []).length, 1, name);
       assert.equal(html.includes('window.workshopReviewShell = '), uri === PROJECT_WORKSHOP_UI.resourceUri, name);

@@ -13,7 +13,7 @@ import { buildChangeScope } from '../../skills/app-workflow-control/scripts/runt
 import { groupChangeScope } from '../../skills/app-workflow-control/scripts/runtime/change-groups.mjs';
 import { assertDisplayAssessment, DISPLAY_CHECKS } from '../../skills/app-workflow-control/scripts/runtime/change-display.mjs';
 import { assertRevisionGroups, assertRevisionOwnership } from '../../skills/app-workflow-control/scripts/runtime/change-boundary.mjs';
-import { confirmRevisionImpact, readRevisionImpact } from '../../skills/app-workflow-control/scripts/runtime/change-assessment.mjs';
+import { confirmRevisionImpact, readRevisionImpact, revisionEditIds } from '../../skills/app-workflow-control/scripts/runtime/change-assessment.mjs';
 import { checkGroupCoverage } from '../../skills/app-workflow-control/scripts/runtime/module-production.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { approvePlan, moduleDecision } from './module-phase-fixture.mjs';
@@ -108,6 +108,59 @@ test('多场景数据、玩法、HUD 与共用事件按实际关系联动，保�
   assert.deepEqual(impact.groupIds, ['level-a', 'spawn', 'world', 'hud', 'result', 'alternate']);
   assert.deepEqual(impact.stateIds, ['play']);
   assert.deepEqual(impact.groups.slice(1).map(row => row.relations[0]), ['same-scene', 'consumer', 'same-state', 'same-function', 'same-target']);
+});
+
+test('明确复验在消费者处停止，保留同场景旁支仍锁定来源，生产时重查新增依赖', async t => {
+  const { repo, workPath, work } = await fixture(t);
+  const data = { workItemId: work.workItemId, ...grouped([
+    group('source', ['start'], [], { sceneIds: ['home'] }), group('adapter', ['load'], ['source']),
+    group('leaf', ['done'], ['adapter']), group('side', ['help'], [], { sceneIds: ['home'] }),
+  ]) };
+  for (const row of data.groups) row.sourceRef = await frozenReview(repo, await put(repo, row.sourceRef.path));
+  work.productionGroupsRef = await frozenReview(repo, await putJson(repo, 'groups.json', data));
+  await putJson(repo, '.workflow-control/work-items/peer.json', {
+    workItemId: 'peer', workItemType: 'MODULE', projectId: work.projectId, stack: work.stack, allowedPaths: ['lib/side.dart'],
+  });
+  const spec = { scope: 'production', reason: '调整加载数据', groupIds: ['source'] };
+  /** 模拟锁内按当前文件和当前判断重新定位所有消费方。 */
+  const preview = () => buildChangeScope(repo, workPath, work, spec, data);
+  /** 仅确认影响范围，不写入任何工作项。 */
+  const confirm = () => confirmRevisionImpact(repo, workPath, work, spec, data);
+  const initial = preview();
+  assert.deepEqual(initial.groupIds, ['source', 'adapter', 'leaf', 'side']);
+  assert.deepEqual(initial.relatedWorkItems.map(peer => peer.workItemId), ['peer']);
+  const verify = { action: 'verify', groupIds: ['adapter'], reason: '复验转换结果，输出结构未变' };
+  const keep = { action: 'keep', groupIds: ['side'], reason: '只共用场景，帮助面板不读取加载结果' };
+  spec.assessment = { basisSha256: initial.basisSha256, decisions: [verify, keep], display: display() };
+  const limited = preview();
+  assert.deepEqual(limited.groupIds, ['source', 'adapter', 'side']);
+  assert.deepEqual(limited.stateIds, ['start', 'load']);
+  assert.deepEqual(limited.relatedWorkItems, []);
+  assert.throws(confirm, /重新执行 assess-change/);
+  spec.assessment.basisSha256 = limited.basisSha256;
+  const { impact } = confirm();
+  assert.deepEqual([...revisionEditIds(impact)], ['source']);
+  impact.archiveRef = await frozenReview(repo, await putJson(repo, 'archive.json', {
+    retainedSources: data.groups.slice(1).map(row => row.sourceRef),
+  }));
+  assert.doesNotThrow(() => assertRevisionGroups(repo, impact, data));
+  const next = structuredClone(data);
+  next.groups[0].layoutPeers = ['side'];
+  assert.throws(() => assertRevisionGroups(repo, impact, next), /keep.*side/);
+  next.groups[0] = { ...data.groups[0], sourceRef: data.groups[3].sourceRef };
+  assert.throws(() => assertRevisionGroups(repo, impact, next), /keep.*side/);
+  verify.action = 'modify';
+  assert.deepEqual(preview().groupIds, initial.groupIds);
+  verify.action = 'keep';
+  assert.throws(preview, /keep.*adapter/);
+  verify.action = 'verify';
+  keep.reason = ' ';
+  assert.throws(preview, /说明原因/);
+  keep.reason = '帮助页面仅共用场景';
+  await put(repo, 'lib/side.dart', '预览后变化');
+  assert.throws(confirm, /重新执行 assess-change/);
+  await rm(join(repo, 'lib/side.dart'));
+  assert.throws(preview, /keep.*生产源/);
 });
 
 test('显示六项须逐项判断，禁止只写一句无影响或漏掉尺寸和命中', () => {
@@ -251,6 +304,20 @@ test('实际消费关系持续向下游传播，只有选择同步才展开邻�
   const preview = () => buildChangeScope(repo, workPath, work, spec);
   const initial = preview();
   assert.deepEqual(initial.relatedWorkItems.map(row => row.workItemPath), [integration, layer, view]);
+  const decision = { workItemPath: view, action: 'verify', reason: '复验显示结果，集成接口不变' };
+  spec.assessment = { relatedWorkItems: [decision] };
+  assert.deepEqual(preview().relatedWorkItems.map(row => row.workItemPath), [layer, view]);
+  decision.action = 'keep';
+  assert.throws(preview, /keep.*view/);
+  decision.workItemPath = layer;
+  assert.throws(preview, /keep.*panel/);
+  // 复验截断的是单条路径，仍须覆盖经其他变化直接到达的集成使用方。
+  decision.action = 'verify';
+  decision.workItemPath = view;
+  const record = await readWork(repo, integration);
+  await putJson(repo, integration, { ...record, productionDependencies: [{ workItemRef: { path: workPath } }] });
+  assert.deepEqual(preview().relatedWorkItems.map(row => row.workItemPath), [integration, layer, view]);
+  await putJson(repo, integration, record);
   spec.assessment = { relatedWorkItems: [{ workItemPath: layer, action: 'modify', reason: '同步调整弹层位置' }] };
   const expanded = preview();
   assert.notEqual(expanded.basisSha256, initial.basisSha256);
@@ -258,6 +325,31 @@ test('实际消费关系持续向下游传播，只有选择同步才展开邻�
   const old = await readWork(repo, layer);
   await putJson(repo, layer, { ...old, productionDependencies: [{ workItemRef: { path: other } }] });
   assert.equal(preview().relatedWorkItems.length, 4);
+});
+
+test('同宿主独立旁支可保留，兼为实际消费者、共享源或缺失冻结依据时不得保留', async t => {
+  const { repo, work, workPath } = await fixture(t);
+  const project = { projectId: work.projectId, stack: work.stack, workItemType: 'DISPLAY_LAYER' };
+  const layer = { ...project, workItemId: 'dialog', visual: { objectId: 'dialog', hostId: work.visual.objectId } };
+  const path = await putJson(repo, '.workflow-control/work-items/dialog.json', layer);
+  const peer = { ...project, workItemId: 'tips', visual: { objectId: 'tips', hostId: work.visual.objectId } };
+  const tips = await putJson(repo, '.workflow-control/work-items/tips.json', peer);
+  const data = grouped([group('button')]);
+  const spec = { scope: 'implementation', reason: '纠正按钮命中区域', groupIds: ['button'] };
+  const preview = buildChangeScope(repo, path, layer, spec, data);
+  spec.assessment = { basisSha256: preview.basisSha256, display: display(), relatedWorkItems: [
+    { workItemPath: workPath, action: 'verify', reason: '复验宿主点击与键盘焦点' },
+    { workItemPath: tips, action: 'keep', reason: '独立提示与对话框互斥，未共享点击区域' },
+  ] };
+  /** 每次在相同计划下重查当前的工作项依赖。 */
+  const confirm = () => confirmRevisionImpact(repo, path, layer, spec, data);
+  assert.equal(confirm().impact.assessment.relatedWorkItems[1].action, 'keep');
+  await putJson(repo, tips, { ...peer, productionDependencies: [{ workItemRef: { path } }] });
+  assert.throws(confirm, /keep.*tips/);
+  await putJson(repo, tips, { ...peer, allowedPaths: ['lib/button.dart'] });
+  assert.throws(confirm, /keep.*tips/);
+  await putJson(repo, tips, { ...peer, productionGroupsRef: { path: 'missing.json', sha256: 'a'.repeat(64) } });
+  assert.throws(confirm, /关联生产分组/);
 });
 
 test('生产前出现新同屏约束要补评，不能仅通过调整状态表悄悄扩展到其他组', async t => {
@@ -346,7 +438,7 @@ test('V4 修改意见先评估再落盘，按原 V1 返修、复验和确认，�
   await assert.rejects(reviseModule({ ...binding, spec }), /尚未判断关联组/);
   assert.deepEqual(await readWork(repo, workPath), before);
   assert.equal(existsSync(join(repo, before.evidenceRoot, 'revision-' + (before.revision + 1) + '.json')), false);
-  change.assessment.decisions.push({ action: 'verify', groupIds: ['header'], reason: '标题锚定顶部，复验不遮挡' });
+  change.assessment.decisions.push({ action: 'keep', groupIds: ['header'], reason: '标题独立占位，与按钮和对话框没有锚定或重叠' });
   await putJson(repo, spec, change);
   await reviseModule({ ...binding, spec });
   const revised = loadWork(repo, workPath);
@@ -359,6 +451,9 @@ test('V4 修改意见先评估再落盘，按原 V1 返修、复验和确认，�
   const validate = new Ajv2020({ strict: false }).compile(schema);
   assert.ok(validate(revised), JSON.stringify(validate.errors));
   const bad = structuredClone(revised);
+  bad.moduleRevision.assessment.decisions[1].action = 'modify';
+  assert.throws(() => readRevisionImpact(repo, bad), /归档/);
+  bad.moduleRevision.assessment.decisions[1].action = 'keep';
   bad.moduleRevision.assessment.display.adjust = ['layout'];
   assert.equal(validate(bad), false);
   assert.throws(() => readRevisionImpact(repo, bad), /归档/);

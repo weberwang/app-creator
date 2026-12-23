@@ -118,7 +118,7 @@ function reviewInstruction(intent, snapshot) {
     return '核对 source 中的技术路线选择，按 routeSyncRequired 同步相关章节并刷新原卡，仅有新问题时再等待审阅。';
   }
   if (snapshot.selectionDetails?.technicalRoutes && intent === 'advance') return '沿用已确认的技术路线与最终方案摘要推进，不重复送审。';
-  const next = intent === 'revise' ? '按意见修订并重新送审受影响的同一节点。' : '完成控制器许可的实际工作，再打开下一张符合依赖的审阅卡。';
+  const next = intent === 'revise' ? '按意见修订并重新送审受影响的同一节点。核对实际依赖，保留无关任务的进度、确认和绑定。' : '完成控制器许可的实际工作，再打开下一张符合依赖的审阅卡。';
   return `核对 source 引用的真实决定。${next}`;
 }
 
@@ -210,7 +210,7 @@ function resetHandoff(name, args, value) {
     payload: { action: value.reopenOnly ? 'review-reopen' : 'review-reset', context },
     summary: [value.reopenOnly ? `已回退到上一步审阅「${title}」。` : `已重置审阅「${title}」。`, `重置原因「${reason}」`,
       `本次涉及 ${value.affectedReviews.length} 项审阅。` + (value.reopenOnly
-        ? '请等待用户在原卡修改并提交，不要自动返工、送审或推进。' : '请按原因修订并重新送审。')].join('\n') };
+        ? '请等待用户在原卡修改并提交，不要自动返工、送审或推进。' : '请按原因修订并重新送审本项。按实际依赖核对后续内容，未受影响的阶段和任务保持原进度、确认和绑定。')].join('\n') };
 }
 
 /** 落盘操作按确认令牌去重，本地草稿按一次确认的操作编号去重。 */
@@ -219,7 +219,7 @@ async function attachReset(name, args, output) {
   try {
     const handoff = resetHandoff(name, args, value);
     const workshopContinuation = await registerWorkshopContinuation(args.projectPath, {
-      workItemPath: value.workItemPath, ...handoff, instruction: handoff.intent === 'notice' ? '等待用户操作。' : '按重置原因修订并重新送审。',
+      workItemPath: value.workItemPath, ...handoff, instruction: handoff.intent === 'notice' ? '等待用户操作。' : '按重置原因修订并重新送审本项，仅在实际依赖改变时调整后续任务。',
     });
     return { ...output, structuredContent: { ...value, workshopContinuation } };
   } catch {

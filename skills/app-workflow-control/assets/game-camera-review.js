@@ -98,37 +98,15 @@ function createGameCameraReview({ onChange, regenerate }) {
     });
   }
 
-  /** 共用一张原图预览，原生对话框支持键盘退出并把焦点还给触发缩略图。 */
-  function createZoom() {
-    const dialog = element('dialog', 'camera-zoom');
-    const close = element('button');
-    close.type = 'button';
-    const image = element('img');
-    close.addEventListener('click', () => dialog.close());
-    dialog.addEventListener('close', () => image.removeAttribute('src'));
-    close.append(element('span', '', '收起原图'), image);
-    dialog.append(close);
-    return { dialog,
-      /** 用户主动打开后才加载原图，避免切换候选时重新解码所有图片。 */
-      show(src, label) {
-        image.alt = label;
-        image.src = src;
-        dialog.setAttribute('aria-label', label);
-        dialog.showModal();
-        close.scrollTop = close.scrollLeft = 0;
-      },
-    };
-  }
-
   /** 放大按钮与勾选控件相互独立，看图不会改变选择。 */
-  function thumbnail(item, { label, src }, zoom) {
+  function thumbnail(item, { label, src }) {
     const button = element('button', 'camera-thumbnail');
     const title = item.label + ' · ' + label;
     button.type = 'button';
-    button.setAttribute('aria-label', '放大查看' + title);
+    button.setAttribute('aria-label', '全屏查看' + title);
     const image = element('img');
     image.alt = title;
-    const caption = element('span', '', label + ' · 放大');
+    const caption = element('span', '', label + ' · 全屏查看');
     image.addEventListener('error', () => {
       image.hidden = true;
       button.disabled = true;
@@ -136,12 +114,12 @@ function createGameCameraReview({ onChange, regenerate }) {
     });
     image.src = src;
     button.append(image, caption);
-    button.addEventListener('click', () => zoom.show(src, title));
+    button.addEventListener('click', () => window.workshopViewer.open(image, button));
     return button;
   }
 
   /** 每项保留自己的输入框，比较不同视角时不丢失已编辑的参数。 */
-  function createRow(item, zoom) {
+  function createRow(item) {
     const card = element('article', 'camera-option');
     const label = element('label', 'camera-choice');
     const approved = current.selectedId === item.id ? current.selectionDetails
@@ -177,7 +155,7 @@ function createGameCameraReview({ onChange, regenerate }) {
     card.append(label, controls);
     if (item.view !== item.label) card.append(element('div', 'camera-view', item.view));
     const images = element('div', 'camera-images');
-    images.append(...item.images.map(image => thumbnail(item, image, zoom)));
+    images.append(...item.images.map(image => thumbnail(item, image)));
     card.append(images);
     const facts = element('dl');
     for (const [name, text] of [['优势', item.benefit], ['操作', item.controls], ['风险', item.risk], ['成本', item.cost]]) {
@@ -270,12 +248,11 @@ function createGameCameraReview({ onChange, regenerate }) {
       const grid = element('div', 'camera-grid');
       grid.setAttribute('role', 'group');
       grid.setAttribute('aria-label', '游戏视角候选（可多选）');
-      const zoom = createZoom();
       hint = element('p', 'camera-hint');
       hint.setAttribute('role', 'status');
-      rows = camera.candidates.map(item => createRow(item, zoom));
+      rows = camera.candidates.map(createRow);
       grid.append(...rows.map(row => row.card));
-      root.replaceChildren(intro, grid, hint, zoom.dialog);
+      root.replaceChildren(intro, grid, hint);
     }
     sync(disabled);
   }

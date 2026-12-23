@@ -22,6 +22,7 @@
     <div id="workshop-history"></div>
     <div class="workshop-reset">
       <p id="workshop-reset-status" class="workshop-notice" role="status" aria-live="polite" tabindex="-1"></p>
+      <div id="workshop-reset-impact" class="workshop-module-changes" hidden></div>
       <p id="workshop-draft-status" class="workshop-notice" role="status" aria-live="polite"></p>
       <section id="workshop-reset-panel" hidden aria-labelledby="workshop-reset-title">
         <h3 id="workshop-reset-title" tabindex="-1">重置</h3>
@@ -131,7 +132,7 @@
       resetPanel: resetField('panel'), resetTitle: resetField('title'), resetTarget: resetField('target'),
       resetReason: resetField('reason'), resetOptions: resetField('options'), resetStatus: resetField('status'),
       resetWorkflowFiles: resetField('workflow-files'), resetEngineeringFiles: resetField('engineering-files'),
-      resetConfirm: resetField('confirm'), resetCancel: resetField('cancel'),
+      resetConfirm: resetField('confirm'), resetCancel: resetField('cancel'), resetImpact: resetField('impact'),
     };
     const statusLabels = { current: '当前阶段', completed: '已完成', stale: '需重新确认', active: '进行中', blocked: '受阻', pending: '尚无记录' };
     const stageButtons = new Map();
@@ -174,11 +175,8 @@
       resetVersion += 1;
       resetToken = '';
       elements.resetStatus.classList.remove('is-complete', 'is-error');
-      if (!resetTarget) {
-        elements.resetStatus.textContent = '';
-        return;
-      }
-      if (resetTarget.previous) {
+      if (!resetTarget) elements.resetStatus.textContent = '';
+      else if (resetTarget.previous) {
         elements.resetConfirm.textContent = '确认回退并修改';
         elements.resetStatus.textContent = '将撤回原确认并通知 Codex 等待你修改。';
       } else if (resetTarget.targetStage) {
@@ -197,6 +195,7 @@
     function closeReset(nextTarget = null) {
       if (resetTarget?.previous) inlineReview.suspend(false);
       resetTarget = nextTarget;
+      window.workshopReviewVisual?.impactPlan?.(elements.resetImpact);
       elements.resetPanel.hidden = true;
       elements.resetTarget.textContent = '';
       updates?.settled();
@@ -269,6 +268,7 @@
           : target.previous ? '已撤回「' + target.title + '」的确认。' : '已重置当前审阅。';
         const files = moved ? `已将 ${moved} 个文件移入恢复目录。` : '未移出文件。';
         elements.resetStatus.textContent = [summary, files, ...(result.warnings || [])].join(' ');
+        window.workshopReviewVisual?.impactPlan?.(elements.resetImpact, result.impactPlan);
         elements.resetStatus.classList.add('is-complete');
         elements.resetStatus.focus?.();
         if (target.previous) {
@@ -460,9 +460,9 @@
         canvas.append(box);
       }
       card.append(canvas);
+      if (window.workshopViewer) card.append(window.workshopViewer.trigger(canvas, sketch.title || '布局草图'));
       return card;
     }
-
     /** 当前阶段的设计稿与其它输出分区，浏览历史使用单独读取入口。 */
     function renderOutputs(data) {
       const { designs, outputs, designGroup } = elements;

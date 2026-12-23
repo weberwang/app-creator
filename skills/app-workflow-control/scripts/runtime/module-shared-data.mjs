@@ -5,6 +5,7 @@ import { moduleReviewEntities } from './module-entity-review.mjs';
 import { assertFrozenModulePlan, assertModuleRuntime } from './module-stages.mjs';
 import { assertProductProjectReady } from './product-stage-gates.mjs';
 import { productionIdentity } from './production-scope.mjs';
+import { sameFoundationProject } from './project-baseline-reuse.mjs';
 import { projectWorkItems } from './project-presence.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { validateWork } from './validation.mjs';
@@ -15,6 +16,10 @@ const moduleTypes = ['MODULE', 'PAGE', 'DISPLAY_LAYER', 'SCENE'];
 
 /** 同一项目和栈内仍可能有不同的已批准方案，独立增量只能与同样未绑定基线的模块共享。 */
 export function sameSharedBaseline(repo, work, source) {
+  // 只有阶段 4 的实体允许按基础工程绑定复用，模块之间仍须逐项核对完整生产版本。
+  if (source?.workItemType === 'FOUNDATION' && moduleTypes.includes(work.workItemType)) {
+    return sameFoundationProject(repo, source, work);
+  }
   return work.projectId === source?.projectId && work.stack === source?.stack
     && ['gameProjectRef', 'productProjectRef'].every(key => {
       const left = work[key], right = source[key];

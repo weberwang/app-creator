@@ -66,6 +66,40 @@ test('立项卡由实际文稿画出流程，长文可展开且无额外提交',
   assert.match(get('plan-visual').textContent, /流程图.*揽件.*分拣.*送达/u);
   assert.equal(get('concept').firstElementChild.tagName, 'details');
   assert.equal(get('concept').firstElementChild.children[1].textContent, conceptText);
+  assert.equal(get('review-impact').hidden, true);
+  assert.ok(!messages.some((message) => message.method === 'tools/call'));
+});
+
+test('项目审阅按动作列出变更影响，默认折叠且切换章节保留展开状态', async () => {
+  const impactPlan = {
+    summary: '取货方式已调整。', next: '核对取货方式后继续。',
+    rows: [
+      { action: 'keep', target: '商品', label: '沿用', reason: '商品信息未变' },
+      { action: 'sync', target: '订单页', label: '同步', reason: '引用取货方式' },
+      { action: 'verify', target: '退货', label: '复验', reason: '复用订单状态' },
+      { action: 'modify', target: '收据', label: '修改', reason: '增加取货信息' },
+      { action: 'review', target: '取货 <img src=x onerror=alert(1)>', label: '确认', reason: '改为扫码' },
+      { action: 'pending', target: '配送', label: '核实', reason: '尚无结论', path: ref.path, id: ref.sha256 },
+    ],
+  };
+  const { get, messages } = await open('stage2-review.html', {
+    title: '功能设计', reviewKind: 'prd-user-journey', reviewText: '用户体验', reviewRef: ref, impactPlan,
+    items: [{ id: 'a', title: '到店', description: '扫码取货' }, { id: 'b', title: '退款', description: '退回原账户' }],
+  });
+  const root = get('review-impact');
+  const details = root.firstElementChild;
+  assert.equal(root.hidden, false);
+  assert.equal(details.tagName, 'details');
+  assert.equal(details.firstElementChild.textContent, '变更影响');
+  assert.ok(!details.open);
+  assert.match(details.textContent, /取货方式已调整。需要你确认取货 · 确认依据 · 改为扫码待核实配送/u);
+  assert.match(details.textContent, /自动处理订单页.*同步.*退货.*复验.*收据.*修改.*保留项商品.*沿用.*下一步 · 核对取货方式后继续/u);
+  assert.doesNotMatch(details.textContent, /onerror|plan\.md|bbbb|pending/u);
+  details.open = true;
+  get('section-navigation').children[0].children[1].dispatch('click');
+  assert.equal(root.firstElementChild, details);
+  assert.equal(details.open, true);
+  assert.equal(get('approve').disabled, false);
   assert.ok(!messages.some((message) => message.method === 'tools/call'));
 });
 
@@ -145,6 +179,8 @@ test('差异按纯文本在卡头展示一次，原方案可展开，附件、�
     after: '<img src=x onerror=alert(1)> & [重试](https://example.invalid)', reason: '减少中断',
     consumers: ['结算页'], verification: ['检查重复点击'] };
   const moduleChangeSummary = workshopModuleChanges({ moduleChanges: [change] }, 'V1');
+  moduleChangeSummary.impactPlan = { summary: '结算规则已调整。', next: '核对重试方式。',
+    rows: [{ action: 'review', target: '结算页', label: '重新确认', reason: '重试条件改变' }] };
   const { get, messages } = await open('stage5-review.html', {
     title: '结算方案', stage: 'V1', kind: 'module-plan', mode: 'all', moduleChangeSummary,
     items: [{ id: 'module-design-diagram', title: '方案图', description: '完整说明', hasImage: true,
@@ -154,6 +190,10 @@ test('差异按纯文本在卡头展示一次，原方案可展开，附件、�
   });
   const header = get('module-changes');
   assert.equal(header.hidden, false);
+  const details = header.firstElementChild.firstElementChild;
+  assert.equal(details.tagName, 'details');
+  assert.ok(!details.open);
+  assert.match(details.textContent, /变更影响.*结算规则已调整.*需要你确认.*结算页.*重试条件改变.*核对重试方式/u);
   assert.ok(header.textContent.includes(change.after));
   assert.match(header.textContent, /待确认.*剩余次数 < 3.*原决定.*仅提示.*本轮调整.*结算页.*复验范围.*检查重复点击/u);
   assert.equal(get('item-description').firstElementChild.tagName, 'details');

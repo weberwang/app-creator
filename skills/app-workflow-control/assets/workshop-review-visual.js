@@ -218,6 +218,7 @@
     caption.append(node('span', 'workshop-visual-type', category && category !== name ? category + ' · ' + type : type));
     // 卡片标题紧邻图解时只保留一次可见标题，图形的独立无障碍名称仍然完整。
     if (showTitle && name) caption.append(node('strong', 'workshop-visual-title', name));
+    if (window.workshopViewer) caption.append(window.workshopViewer.trigger(figure));
     figure.append(caption);
     const routes = paths.length > 1 ? paths.slice(0, 3).map((path) => path.map((value) => ({ title: value }))) : [entries];
     const limit = routes.length > 1 ? 4 : maxNodes;
@@ -282,12 +283,57 @@
     root.append(disclosure('查看全部事件与反馈', [list]));
   }
 
+  /** 同一快照切换章节、编辑意见时保留展开状态，换稿或提交后撤下旧说明。 */
+  const renderedPlans = new WeakMap();
+
+  /** 只按服务端已判定的动作分组，不读取证据、内部标识或改变审阅条件。 */
+  function impactPlan(root, plan) {
+    if (!root || (plan && renderedPlans.get(root) === plan)) return;
+    renderedPlans.delete(root);
+    root.replaceChildren();
+    root.hidden = true;
+    if (!Array.isArray(plan?.rows)) return;
+    const summary = plain(plan.summary);
+    const next = plain(plan.next);
+    const content = [];
+    if (summary) content.push(node('p', '', summary));
+    for (const [title, actions] of [
+      ['需要你确认', ['review']], ['待核实', ['pending']],
+      ['自动处理', ['sync', 'verify', 'modify']], ['保留项', ['keep']],
+    ]) {
+      const rows = [];
+      for (const row of plan.rows) {
+        if (!actions.includes(row?.action)) continue;
+        const target = plain(row.target);
+        const label = plain(row.label);
+        const reason = plain(row.reason);
+        if (!target || !label) continue;
+        const item = node('li', '');
+        item.append(node('strong', '', target + ' · ' + label));
+        if (reason) item.append(node('p', 'meta', '依据 · ' + reason));
+        rows.push(item);
+      }
+      if (!rows.length) continue;
+      const list = node('ul', 'workshop-summary-list');
+      list.append(...rows);
+      content.push(node('h3', '', title), list);
+    }
+    if (next) content.push(node('p', '', '下一步 · ' + next));
+    if (!content.length) return;
+    root.append(disclosure('变更影响', content));
+    root.hidden = false;
+    renderedPlans.set(root, plan);
+  }
+
   /** 每个工作项只在卡头展示一次。保留原决定中的比较符和特殊字符，不按 Markdown 或 HTML 解释。 */
   function moduleChanges(root, panel) {
     root.replaceChildren();
     const summary = panel.decision === 'PENDING' && panel.moduleChangeSummary;
-    root.hidden = !summary?.groups?.length;
-    if (root.hidden) return;
+    const impact = node('div', '');
+    impactPlan(impact, summary?.impactPlan);
+    root.hidden = !summary?.groups?.length && impact.hidden;
+    if (!impact.hidden) root.append(impact);
+    if (!summary?.groups?.length) return;
     root.append(node('h2', '', summary.title));
     for (const reason of summary.reasons) root.append(node('p', 'meta', '原因 · ' + reason));
     for (const group of summary.groups) {
@@ -309,5 +355,5 @@
     }
   }
 
-  window.workshopReviewVisual = { render, compact, sourceText, feedback, moduleChanges };
+  window.workshopReviewVisual = { render, compact, sourceText, feedback, impactPlan, moduleChanges };
 })();

@@ -348,6 +348,7 @@
     function mountFrame({ html, snapshot }, entryId, reopen, context) {
       const frame = document.createElement('iframe');
       frame.title = '工坊审阅卡';
+      frame.allowFullscreen = true;
       frame.setAttribute('sandbox', 'allow-scripts allow-downloads');
       active = { snapshot, initial: snapshot, frame, entryId, reopen, context };
       initialized = false;
@@ -449,6 +450,7 @@
         return false;
       }
       const origin = active.context?.origin;
+      if (active.viewing) setViewing(active, false);
       if (!retainDraft(active)) {
         void setEditing(active, false);
         active.frame.remove();
@@ -506,11 +508,23 @@
       return active === current && !current.submitted ? invoke() : result;
     }
 
+    /** 仅扩展当前沙箱的边界，原图、图解和草稿都不跨窗口传递。 */
+    function setViewing(current, viewing) {
+      if (Boolean(current.viewing) === viewing) return;
+      current.viewing = viewing;
+      current.frame.classList.toggle('workshop-view-expanded', viewing);
+      window.workshopViewer?.expandHost(viewing);
+    }
+
     /** 只转发当前子卡请求，业务调用绑定后台创建的审阅会话。 */
     window.addEventListener('message', async (event) => {
       const current = active;
       if (!current || event.source !== current.frame.contentWindow || event.data?.jsonrpc !== '2.0') return;
       const { id, method, params } = event.data;
+      if (method === 'ui/notifications/workshop-viewer' && initialized && typeof params?.open === 'boolean') {
+        if (!panel.inert || !params.open) setViewing(current, params.open);
+        return;
+      }
       if (current.stale || current.inspecting) {
         // 查看旧稿时即使子页仍显示提交按钮，也不能继续使用旧凭据或直接交接附件。
         if (id !== undefined && method) current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id,

@@ -1,0 +1,97 @@
+/* 兜底覆盖当前工坊视口，避免浏览器拒绝全屏后仍受子卡高度限制。 */
+.workshop-review-panel > iframe.workshop-view-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  width: 100%;
+  height: 100%;
+}
+html:has(.workshop-viewer[open], .workshop-view-expanded) { overflow: hidden; }
+.workshop-view-clickable { cursor: zoom-in; }
+.workshop-view-trigger, .workshop-view-bar button {
+  font: inherit;
+  line-height: 1.25;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 6px 11px;
+  border: 1px solid var(--review-edge);
+  border-radius: 8px;
+  background: Canvas;
+  color: CanvasText;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.workshop-view-trigger { margin-block: 6px; }
+.workshop-visual-caption .workshop-view-trigger { margin: 0 0 0 auto; }
+.workshop-view-trigger:hover, .workshop-view-bar button:hover { border-color: Highlight; }
+.workshop-view-bar button:disabled { opacity: .5; cursor: default; }
+.workshop-view-bar button:focus-visible, .workshop-view-viewport:focus-visible { outline: 2px solid Highlight; outline-offset: -3px; }
+/* 隐藏未就绪的图件。目标视口模式虽隐藏原始尺寸按钮，仍能全屏查看。 */
+:is(.image-frame, #layout-design-frame, #style-image, #preview)[hidden] + .workshop-view-trigger,
+#image-frame[hidden] ~ :is(.actions, #image-actions) .workshop-view-trigger,
+.comparison-window:has(img[hidden]) + .workshop-view-trigger,
+#preview:has(img:is([hidden], :not([src]), [src=""])) + .workshop-view-trigger,
+.workshop-view-trigger[hidden] { display: none !important; }
+
+dialog.workshop-viewer {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  color: CanvasText;
+  background: Canvas;
+  overflow: hidden;
+}
+.workshop-view-surface {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  background: Canvas;
+}
+.workshop-view-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--review-edge);
+}
+.workshop-view-bar strong {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.workshop-view-bar button:last-child { margin-left: auto; }
+.workshop-view-viewport {
+  container-type: size;
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--review-soft);
+}
+.workshop-view-viewport > .workshop-view-picture {
+  flex: none;
+  display: block;
+  margin: auto;
+  width: calc(min(100cqw, 100cqh * var(--view-ratio)) * var(--view-scale, 1));
+  height: auto;
+  max-height: none;
+  cursor: auto;
+}
+.workshop-view-viewport > .workshop-visual {
+  flex: none;
+  margin: auto;
+  box-sizing: border-box;
+  width: 100cqw;
+}
+@media (max-width: 420px) {
+  .workshop-view-bar strong { flex-basis: 100%; }
+}

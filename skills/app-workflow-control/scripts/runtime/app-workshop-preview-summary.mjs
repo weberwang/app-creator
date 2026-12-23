@@ -1,3 +1,4 @@
+import { currentImpactPlan } from './impact-recheck.mjs';
 import { fileIdentityKey } from './io.mjs';
 import { assertUIPlan, summarizeUIPlan } from './module-ui.mjs';
 import { getLevelPlan } from './level-production.mjs';
@@ -20,13 +21,13 @@ function brief(value, limit = MAX_TEXT) {
 }
 
 /** 从已校验的工作项投影本轮未结变更。登记后版本仍会推进，是否待处理由状态决定。 */
-export function workshopModuleChanges(work, stage) {
-  if (!Array.isArray(work.moduleChanges)) return;
+export function workshopModuleChanges(work, stage, repo) {
+  const impactPlan = repo && currentImpactPlan(repo, work, stage);
   const decisions = [];
   const sync = [];
   const reasons = new Set();
   const verification = new Set();
-  for (const row of work.moduleChanges) {
+  for (const row of work.moduleChanges ?? []) {
     if (row?.status !== 'pending' || !['L0', 'L1', 'L2'].includes(row.level)) continue;
     const { object, before, after, reason, consumers } = row;
     // 只传审阅所需的文字，不把来源路径、内部编号或版本记录带进卡片。
@@ -35,12 +36,12 @@ export function workshopModuleChanges(work, stage) {
     if (reason) reasons.add(reason);
     for (const check of row.verification) verification.add(check);
   }
-  if (!decisions.length && !sync.length) return;
+  if (!decisions.length && !sync.length && !impactPlan) return;
   const groups = [];
   // 方案只在 V1 决定一次，设计稿和最终验收保留上下文，不再发起方案确认。
   if (decisions.length) groups.push({ title: stage === 'V1' ? '待确认' : '方案变更', items: decisions });
   if (sync.length) groups.push({ title: '自动同步', items: sync });
-  return { title: '本轮差异', groups, reasons: [...reasons], verification: [...verification] };
+  return { title: '本轮差异', ...(impactPlan && { impactPlan }), groups, reasons: [...reasons], verification: [...verification] };
 }
 
 /** 概览和详情只投影当前批次的计划，不将计划数量归入运行证据或审阅结果。 */
@@ -132,6 +133,8 @@ export function workshopRevisionImpact(repo, work) {
       groupLine('同步修改', decisions.filter(row => row.action === 'modify')),
       groupLine('仅复验', decisions.filter(row => row.action === 'verify')),
     ];
+    const kept = decisions.filter(row => row.action === 'keep');
+    if (kept.length) items.push(groupLine('无需处理', kept));
     if (display) {
       /** 没有调整项或保留项时省略该分句，避免空清单被误解为遗漏评估。 */
       const checks = keys => keys.map(key => DISPLAY_LABELS[key]).join('、');
@@ -142,7 +145,8 @@ export function workshopRevisionImpact(repo, work) {
     }
     if (relatedWorkItems.length) {
       const modify = relatedWorkItems.filter(row => row.action === 'modify').length;
-      items.push('关联工作项 · 同步修改 ' + modify + ' 项，仅复验 ' + (relatedWorkItems.length - modify) + ' 项');
+      const keep = relatedWorkItems.filter(row => row.action === 'keep').length;
+      items.push('关联工作项 · 同步修改 ' + modify + ' 项，仅复验 ' + (relatedWorkItems.length - modify - keep) + ' 项' + (keep ? '，无需处理 ' + keep + ' 项' : ''));
     }
     return { title: '本轮修改影响', text, items };
   } catch {

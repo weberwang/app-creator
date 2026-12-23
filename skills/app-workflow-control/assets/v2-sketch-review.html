@@ -242,6 +242,7 @@
         canvas.append(box);
       }
       section.append(canvas);
+      if (window.workshopViewer) section.append(window.workshopViewer.trigger(canvas, sketch.name || '布局草图'));
       return section;
     }
 
