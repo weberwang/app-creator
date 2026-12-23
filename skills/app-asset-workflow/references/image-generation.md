@@ -6,7 +6,9 @@
 2. `image_generator` 调用工具前必须将实际发送的完整提示词从标准输入交给 `generation-prompt.mjs --check-stdin --task <同一任务 JSON>`，即便未改写也要复核。缺项或失败则退回主代理修正，禁止直接按需求描述出图。主代理直接调用宿主工具时同样复核。
 3. 交付前按[文件与文字核对步骤](style-and-production.md#icon-copy-check)绑定交付图的 `imageRef`，从该图独立读取实际文字，运行 `--check-result`，聊天预览同样执行。向用户提供成图与适用的人工检查项，自动分析截图须经用户明确授权。缺少证据时标明待核实，不宣称合格。
 
-适用于阶段 4 全局风格草图、角色设定、App 代表稿、V2 模块稿及这些图稿的修订。按[生成前约束](style-and-production.md#生成前约束)编写实际提示词。游戏按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)，有界面 App 按[代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)出三张草图并修订，确认代表稿后再生成适用的角色设定图。
+阶段 2 视角示意、阶段 4 探索稿和设定稿按构图选择画幅，不从参考图推断强制像素。V2.1 完整主稿沿用简报尺寸策略，例如 `generationInputs.output` 填 `{"sizePolicy":"design","width":1080,"height":1920,"aspectRatio":"9:16"}`。以上宽高表示目标视口。按[主稿与坐标映射](../../app-workflow-control/references/visual-target.md)检查原稿、提示偏差并整卡确认，禁止为匹配像素反复重生或拉伸图片。
+
+用户指定确切像素、像素画网格、设备固定屏幕、正式素材、图集帧和平台物料使用 `sizePolicy: "exact"` 和实际交付宽高。局部差异图单独定画幅，按其明确尺寸交付。游戏按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)，有界面 App 按[代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)出三张草图并修订，确认代表稿后再生成适用的角色设定图。
 
 阶段 2 的[游戏视角示意图](../../app-workflow-control/references/game-camera.md)也遵循下文的文案、委派与原图保存要求。对比时始终复用同一场景、任务和画面比例，按候选改变观察方式。把主图及必要的遮挡、缩放、切换对照图写入视角清单，随 `game-camera` 送审。此处无需阶段 4 的风格决定或出图请求。阶段 4 与 V2 出图时读取已确认视角，保持构图和交互尺度一致。
 

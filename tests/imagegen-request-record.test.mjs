@@ -35,7 +35,7 @@ function Invoke-ImagegenCodex {
   await mkdir(dirname(scriptPath), { recursive: true });
   const visual = join(root, 'app-domain-toolkit/scripts/visual');
   await mkdir(visual, { recursive: true });
-  for (const name of ['generation-prompt.mjs', 'control-copy.mjs', 'global-visual-consistency-contract.mjs']) {
+  for (const name of ['generation-prompt.mjs', 'design-size.mjs', 'control-copy.mjs', 'global-visual-consistency-contract.mjs']) {
     await writeFile(join(visual, name), await readFile(new URL('../skills/app-domain-toolkit/scripts/visual/' + name, import.meta.url)));
   }
   const prompt = '实际提交的提示词 '.repeat(100);

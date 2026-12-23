@@ -138,6 +138,22 @@
         }}
       }
     },
+    "designMapping": {
+      "description": "由主稿实际像素和目标视口推导的等比居中映射，随整卡决定冻结。",
+      "type": "object", "additionalProperties": false,
+      "required": ["viewport", "sourceSize", "aspectError", "status", "lowResolution", "fit", "scale", "offsetX", "offsetY"],
+      "properties": {
+        "viewport": {"$ref": "#/$defs/size", "maxProperties": 2},
+        "sourceSize": {"$ref": "#/$defs/size", "maxProperties": 2},
+        "aspectError": {"type": "number", "minimum": 0, "maximum": 0.02},
+        "status": {"enum": ["pass", "warn"]},
+        "lowResolution": {"type": "boolean"},
+        "fit": {"const": "contain"},
+        "scale": {"type": "number", "exclusiveMinimum": 0},
+        "offsetX": {"type": "number", "minimum": 0},
+        "offsetY": {"type": "number", "minimum": 0}
+      }
+    },
     "visualTarget": {
       "type": "object", "additionalProperties": false, "required": ["mode"],
       "properties": {
@@ -151,6 +167,7 @@
         "recordRef": {"$ref": "#/$defs/ref"},
         "sourceGroupsRef": {"$ref": "#/$defs/ref"},
         "masterRef": {"$ref": "#/$defs/ref"},
+        "designMapping": {"$ref": "#/$defs/designMapping"},
         "reviewManifestRef": {"$ref": "#/$defs/ref", "description": "V2.1 完整设计稿和必要差异图的整批审阅清单"},
         "designDecisionRef": {"$ref": "#/$defs/ref", "description": "V2.2 开始前取得的当前批次人工确认"},
         "variants": {"type": "array", "maxItems": 99, "items": {
@@ -184,7 +201,7 @@
       "if": {"properties": {"mode": {"const": "exempt"}}},
       "then": {"required": ["reason", "basisRef"], "maxProperties": 3},
       "else": {
-        "required": ["scope", "stateId", "viewport", "safeArea", "briefRef", "masterRef", "reviewManifestRef", "designDecisionRef", "variants", "decompositionRef", "layoutRef", "tasksRef", "manifestRef", "assembledPreviewRef", "annotationRef", "previewStepRef"],
+        "required": ["scope", "stateId", "viewport", "safeArea", "briefRef", "masterRef", "designMapping", "reviewManifestRef", "designDecisionRef", "variants", "decompositionRef", "layoutRef", "tasksRef", "manifestRef", "assembledPreviewRef", "annotationRef", "previewStepRef"],
         "properties": {"reason": false, "basisRef": false},
         "if": {"properties": {"mode": {"const": "new"}}},
         "then": {"required": ["recordRef"], "properties": {"sourceGroupsRef": false}},

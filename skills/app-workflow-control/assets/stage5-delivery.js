@@ -68,6 +68,13 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
       frame.classList.toggle('original', original);
       zoom.textContent = original ? '适应卡片' : '查看原始尺寸';
     });
+    // 同批附项有独立的主稿尺寸，不能沿用第一项的视口或预览选择。
+    const mapping = source === 'comparison' && item.id === 'master' ? row.peer.comparison.designMapping : item.designMapping;
+    const design = mapping && make('div');
+    if (design) {
+      root.append(design);
+      window.stage5DesignImage(design, mapping, make, frame, zoom);
+    }
     root.append(frame, status, retry, zoom);
 
     /** 等待与失败均保留在未就绪集合中，重试不重复计算图片数量。 */
@@ -75,6 +82,7 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
       if (disposed || retry.hidden) return;
       row.pending.add(image);
       retry.hidden = frame.hidden = zoom.hidden = true;
+      if (design) design.hidden = true;
       status.textContent = '正在读取图片…';
       imageQueue.queue.push(load);
     }
@@ -84,6 +92,7 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
       if (disposed) return;
       row.pending.add(image);
       frame.hidden = zoom.hidden = true;
+      if (design) design.hidden = true;
       status.textContent = '图片无法显示，请重试或填写该项修改意见。';
       retry.hidden = false;
       renderStatus();
@@ -99,7 +108,9 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
         if (disposed || !retry.hidden) return;
         row.pending.delete(image);
         status.textContent = '';
-        frame.hidden = zoom.hidden = false;
+        frame.hidden = false;
+        if (design) design.hidden = false;
+        zoom.hidden = frame.classList.contains('design-viewport');
       } catch { return fail(); }
       renderStatus();
     }

@@ -49,7 +49,8 @@ V2.2 在 V2.1 经用户整卡确认的完整效果图上执行[已有的相对�
 
 | 字段 | 约束 |
 | --- | --- |
-| `viewport`、`safeArea`、`bounds` | 视口为设计图正整数像素尺寸，安全区和组件均以视口左上为原点，向右和向下为正。两种矩形均使用整数像素，宽高均为正。默认在真实父级内，有意突出非根面板时按 `visualOverflow` 登记。 |
+| `viewport`、`safeArea`、`bounds` | 视口取简报的目标设计尺寸。安全区和组件均以视口左上为原点，向右和向下为正。两种矩形均使用整数像素，宽高均为正。默认在真实父级内，有意突出非根面板时按 `visualOverflow` 登记。 |
+| `referenceBounds` | 使用参考原图的像素坐标。若只给出主稿参考框，按已确认的 `designMapping` 等比居中映射，左右边界各自取整，上下边界同理。只给视口框时反算原稿区域，向外取整并排除留白。局部差异图须分别确定视口位置与局部参考区域。 |
 | `parentId`、`root` | 顶层写 `parentId: null`，默认以 `safe-area` 为根。铺满屏幕的场景可显式写 `root: "viewport"`。[游戏装饰底图](../../app-workflow-control/references/visual-target.md#background-adaptation)必须以完整视口为根，不可作为前景的父级或定位参照。子项写真实父级 ID，并沿用父级边界。 |
 | `referenceId`、`floatingKind` | 默认相对父级，可显式指向合法兄弟、祖先或稳定根。父级和参照需在所有使用状态中存在，联合依赖不得成环。浮层本体可标注 `popup`、`floating` 或 `toast`，内部参照不得逃出本体。 |
 | `axisAlignment` | 水平选 `left / center / right`，垂直选 `top / center / bottom`。自身和参照使用同一对齐点，资源原点及 Unity 的 pivot 单独按栈处理。 |

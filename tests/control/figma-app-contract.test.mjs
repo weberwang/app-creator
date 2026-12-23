@@ -9,6 +9,7 @@ import { initializeWork, advanceVisual, transitionWork, loadWork, inspectWork, c
 import { assertVisualReview, validateGlobalBaseline } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { attachFigmaAppFixture, figmaSnapshotFixture, writeFigmaFixture as write } from './figma-app-fixture.mjs';
 import { encodePngRgba } from '../../skills/app-asset-workflow/scripts/png-raster.mjs';
+import { assessDesignSize } from '../../skills/app-domain-toolkit/scripts/visual/design-size.mjs';
 import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
 import { attachFlutterDesignFixture } from './flutter-design-fixture.mjs';
 import { assertDesignControls } from '../../skills/app-workflow-control/scripts/runtime/control-design.mjs';
@@ -86,7 +87,11 @@ test('Figma 按控件实际子树核对文字、广告标识和读屏，不能�
   const task = { ...brief, ...identity, viewport: snapshot.viewport };
   const briefRef = write(f.repo, 'control-brief.json', task);
   const recordRef = write(f.repo, 'control-source.json', { kind: 'visual-master', ...identity, briefRef, imageRef, figmaDesignRef: snapshotRef(f, snapshot) });
-  assert.doesNotThrow(() => checkDesign(f.repo, f.work, task, briefRef, { masterRef: imageRef, variants: [], recordRef }));
+  // 直接采集的 Figma 稿无需生图输入，但交稿回读仍须核对已冻结的原尺寸映射。
+  const design = { masterRef: imageRef, variants: [], recordRef };
+  assert.throws(() => checkDesign(f.repo, f.work, task, briefRef, design), /完整效果图视口映射/);
+  const designMapping = assessDesignSize(snapshot.viewport, snapshot.viewport, { exact: true });
+  assert.doesNotThrow(() => checkDesign(f.repo, f.work, task, briefRef, { ...design, designMapping }));
   text.characters = 'x3';
   assert.throws(verify, /claim.*Figma.*实际.*x3.*期望.*x2/);
   text.characters = 'x2';

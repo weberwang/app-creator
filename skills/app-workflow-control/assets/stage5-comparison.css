@@ -5,13 +5,23 @@
 #comparison button, #comparison select { font: inherit; font-size: .9rem; min-height: 34px; }
 #comparison select { color: CanvasText; background: Canvas; min-width: 0; max-width: 100%; flex: 1 1 10rem; }
 #comparison select:focus-visible, .comparison-window:focus-visible { outline: 2px solid Highlight; }
-#comparison-modes button[aria-pressed="true"] { color: HighlightText; background: Highlight; border-color: Highlight; }
+#comparison-modes button[aria-pressed="true"], .design-modes button[aria-pressed="true"] { color: HighlightText; background: Highlight; border-color: Highlight; }
 #comparison-scale { font-size: .85rem; font-variant-numeric: tabular-nums; }
 #comparison-panes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 #comparison figure { margin: 0; min-width: 0; }
 #comparison figcaption { text-align: center; font-size: .85rem; padding: 4px 0; }
 .comparison-window { margin: auto; overflow: auto; overflow-anchor: none; scrollbar-width: thin; }
-.comparison-sheet { position: relative; background: color-mix(in srgb, CanvasText 6%, Canvas); }
+.comparison-sheet { position: relative; overflow: clip; background: color-mix(in srgb, CanvasText 6%, Canvas); }
 .comparison-sheet img { display: block; width: 100%; height: 100%; object-fit: contain; position: absolute; inset: 0; }
 .comparison-sheet span { position: absolute; outline: 2px solid Highlight; box-shadow: 0 0 0 3px Canvas; pointer-events: none; }
 #comparison-repairs { font-size: .9rem; }
+.design-modes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block: 8px; }
+.design-modes .meta { margin: 0; font-size: .85rem; }
+.design-warning { font-size: .9rem; border-inline-start: 3px solid #bb7a19; padding-inline-start: 8px; margin-block: 6px; }
+.design-viewport {
+  background: repeating-linear-gradient(135deg, Canvas 0 5px, color-mix(in srgb, CanvasText 16%, Canvas) 5px 10px);
+}
+.image-frame.design-viewport {
+  position: relative; width: 100%; margin-inline: auto; border: 0; outline: 1px solid GrayText;
+}
+.image-frame.design-viewport img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }

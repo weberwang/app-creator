@@ -70,6 +70,7 @@
       <div id="stage4-art-progress" class="stage4-art-progress" hidden></div>
       <section id="comparison" hidden aria-labelledby="comparison-title">
         <h2 id="comparison-title">画面对照</h2>
+        <div id="comparison-design" hidden></div>
         <div id="comparison-modes" role="group" aria-label="切换对照视图"></div>
         <div class="comparison-tools">
           <select id="comparison-component" aria-label="定位组件"><option value="">完整画面</option></select>
@@ -98,6 +99,7 @@
         <section id="item-feedback-plan" hidden></section>
         <div id="item-visual" class="workshop-review-evidence" hidden></div>
         <p id="image-status" class="meta" role="status"></p>
+        <div id="image-design" hidden></div>
         <div id="image-frame" class="image-frame" hidden><img id="image" alt=""></div>
         <p id="image-dimensions" class="meta" hidden></p>
         <div id="image-actions" class="image-actions" hidden>
@@ -183,6 +185,7 @@
     let attachmentText = '';
     let selectedItemId = null;
     let imageRequest = 0;
+    let imageZoomLabel;
     let modelRequest = 0;
     let modelViewer = null;
     let mediaRequest = 0;
@@ -499,7 +502,7 @@
       elements.imageRetry.hidden = true;
       elements.imageStatus.textContent = '';
       elements.imageDimensions.hidden = true;
-      elements.imageDimensions.textContent = '';
+      window.stage5DesignImage?.(document.getElementById('image-design'), item.designMapping, make, elements.imageFrame, elements.imageSize);
       elements.modelFrame.hidden = true;
       elements.modelActions.hidden = !item.hasModel;
       elements.modelRetry.hidden = true;
@@ -511,7 +514,7 @@
       elements.image.alt = item.title;
       elements.image.removeAttribute('src');
       elements.imageFrame.classList.toggle('original', false);
-      elements.imageSize.textContent = '查看原始尺寸';
+      elements.imageSize.textContent = imageZoomLabel = '查看原始尺寸';
       renderStatus();
     }
 
@@ -905,10 +908,7 @@
     elements.imageSize.addEventListener('click', () => {
       const original = !elements.imageFrame.classList.contains('original');
       elements.imageFrame.classList.toggle('original', original);
-      const item = snapshot?.items.find((entry) => entry.id === activeItemId);
-      const previewDiffers = item?.imageDimensions && (item.imageDimensions.width !== elements.image.naturalWidth
-        || item.imageDimensions.height !== elements.image.naturalHeight);
-      elements.imageSize.textContent = original ? '适应卡片' : previewDiffers ? '查看预览原始尺寸' : '查看原始尺寸';
+      elements.imageSize.textContent = original ? '适应卡片' : imageZoomLabel;
     });
     elements.imageRetry.addEventListener('click', () => {
       if (designReview) {
@@ -928,13 +928,13 @@
     elements.image.addEventListener('load', () => {
       if (!elements.image.naturalWidth || !elements.image.naturalHeight || elements.imageFrame.hidden) return;
       const item = snapshot?.items.find((entry) => entry.id === activeItemId);
-      const width = item?.imageDimensions?.width ?? elements.image.naturalWidth;
-      const height = item?.imageDimensions?.height ?? elements.image.naturalHeight;
+      const source = item?.designMapping?.sourceSize ?? item?.imageDimensions;
+      const width = source?.width ?? elements.image.naturalWidth, height = source?.height ?? elements.image.naturalHeight;
       const previewDiffers = width !== elements.image.naturalWidth || height !== elements.image.naturalHeight;
-      elements.imageDimensions.textContent = `尺寸 ${width} × ${height} px`
-        + (previewDiffers ? `，预览 ${elements.image.naturalWidth} × ${elements.image.naturalHeight} px` : '');
-      if (previewDiffers) elements.imageSize.textContent = '查看预览原始尺寸';
-      elements.imageDimensions.hidden = false;
+      elements.imageDimensions.textContent = [!item?.designMapping && `尺寸 ${width} × ${height} px`,
+        previewDiffers && `预览 ${elements.image.naturalWidth} × ${elements.image.naturalHeight} px`].filter(Boolean).join('，');
+      if (previewDiffers) elements.imageSize.textContent = imageZoomLabel = '查看预览原始尺寸';
+      elements.imageDimensions.hidden = !elements.imageDimensions.textContent;
     });
     elements.image.addEventListener('error', () => {
       const item = snapshot?.items.find((entry) => entry.id === activeItemId);

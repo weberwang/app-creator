@@ -285,6 +285,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
     return { id, title: item.title, ...(item.description !== undefined
       ? { description: item.description, descriptionHtml: reader ? undefined : renderWorkshopMarkdown(item.description) } : {}),
       hasImage: item.image !== undefined, ...(item.model !== undefined && { hasModel: true }),
+      ...(isTargetReview(manifest) && id === 'master' && { designMapping: item.designMapping }),
       ...(item.media !== undefined && { hasMedia: true }),
       ...(artifacts && { artifacts }), ...(children && { children }) };
   });

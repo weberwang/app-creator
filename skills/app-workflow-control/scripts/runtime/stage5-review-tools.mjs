@@ -38,7 +38,7 @@ import { GAME_STACKS } from './constants.mjs';
 import { assertUIPlan } from './module-ui.mjs';
 import { assertPlacementPeers, assertPlacementPlan } from './module-placements.mjs';
 import { productionIdentity, validateProductionScope } from './production-scope.mjs';
-import { readTargetComparison } from './target-comparison.mjs';
+import { comparisonPng, readTargetComparison } from './target-comparison.mjs';
 import { readTargetSteps, targetPng } from './target-records.mjs';
 import { targetContext } from './target-gate.mjs';
 import { assertFrozenModulePlan } from './module-stages.mjs';
@@ -249,9 +249,9 @@ function panelState(binding, content, slot, token) {
 }
 
 /** 对照图只向前端公开逻辑标识与布局，文件名、摘要和生产记录保留在服务端。 */
-function comparisonPanel({ stateId, viewport, views, components }) {
+function comparisonPanel({ stateId, viewport, designMapping, views, components }) {
   return {
-    stateId, viewport: { width: viewport.width, height: viewport.height },
+    stateId, designMapping, viewport: { width: viewport.width, height: viewport.height },
     views: views.map(({ id, label }) => ({ id, label })),
     components: components.map(({ id, name, bounds: { x, y, width, height }, groupId, role }) =>
       ({ id, name, bounds: { x, y, width, height }, groupId, role })),
@@ -881,7 +881,7 @@ function readImage(args) {
     const view = content.comparison?.views.find(({ id }) => id === args.itemId);
     if (!view) throw new WorkflowError('当前审阅项没有图片');
     // 与冻结生产时使用同一 PNG 尺寸和字节上限，防止可冻结的设计稿无法在卡片查看。
-    const bytes = targetPng(current.repo, view.image, view.label, content.comparison.viewport);
+    const bytes = comparisonPng(current.repo, content.comparison, view);
     return { mimeType: 'image/png', data: bytes.toString('base64') };
   } else if (args.source === 'approved-design') {
     image = design?.preview.itemId === args.itemId ? design.image : undefined;

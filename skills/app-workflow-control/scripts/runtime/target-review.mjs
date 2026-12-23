@@ -15,8 +15,9 @@ export function isContentDesign(value) {
 
 /** 主稿和必要的差异图共用一次决定，编号与业务状态名分离，避免相同名称遮盖条目。 */
 function reviewItems({ stateId, stateLabels, viewport }, design) {
-  const items = [{ id: 'master', title: '完整设计稿', stateId, image: design.masterRef,
-    description: (stateLabels?.[stateId] || stateId) + ' · ' + viewport.width + ' × ' + viewport.height }];
+  // 映射和原图在同一份审阅清单中冻结，批准后不允许悄悄变更留边或缩放方式。
+  const items = [{ id: 'master', title: '完整设计稿', stateId, image: design.masterRef, designMapping: design.designMapping,
+    description: (stateLabels?.[stateId] || stateId) + ' · 目标视口 ' + viewport.width + ' × ' + viewport.height }];
   for (const [index, variant] of design.variants.entries()) {
     items.push({ id: 'variant-' + (index + 1), title: '差异 ' + (index + 1) + ' · ' + (stateLabels?.[variant.stateId] || variant.stateId),
       stateId: variant.stateId, description: variant.difference, image: variant.imageRef });
@@ -101,6 +102,7 @@ function reusedBinding(repo, work, brief, design, manifest) {
     const original = originals.get(item.stateId);
     if (item.id === 'master' && original?.id !== 'master') throw new WorkflowError('代表状态与已确认原稿不符');
     requireEqual(item.image, original?.image, '复用已确认设计稿');
+    if (item.id === 'master') requireEqual(item.designMapping, original.designMapping, '复用已确认视口映射');
     if (item.id !== 'master') requireEqual(item.description, original.description, '复用差异说明');
   }
   const binding = bindingFor(repo, manifest.workItemPath, manifest, design.reviewManifestRef, manifest);

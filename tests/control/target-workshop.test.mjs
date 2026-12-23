@@ -9,7 +9,7 @@ import { createReviewIndex, localPendingReview } from '../../skills/app-workflow
 import { callStage5ReviewTool, STAGE5_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { visualTarget } from '../../skills/app-workflow-control/scripts/runtime/target-command.mjs';
-import { assertVisualRestoration } from '../../skills/app-workflow-control/scripts/runtime/target-comparison.mjs';
+import { assertVisualRestoration, comparisonPng } from '../../skills/app-workflow-control/scripts/runtime/target-comparison.mjs';
 import { loadProfile } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
 import { advanceVisual, inspect, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork } from './controller-fixture.mjs';
@@ -49,12 +49,37 @@ async function workshopFixture(t, descriptions = {}, configurePlan, { type = 'PA
 }
 
 /** 合成数据是测试文件，仅检查图像类型、路径和摘要，不对内容作视觉判断。 */
-async function seedBrief(run, scope = 'page', stateId = 'ready') {
+async function seedBrief(run, scope = 'page', stateId = 'ready', sizePolicy) {
   const viewport = { width: 320, height: 480 };
   return run('brief', {
-    mode: 'new', scope, stateId, viewport, safeArea: { x: 0, y: 0, ...viewport },
+    mode: 'new', scope, stateId, sizePolicy, viewport, safeArea: { x: 0, y: 0, ...viewport },
     composition: '完整页面，状态变化只替换内容', constraints: '内容在安全区居中',
   });
+}
+
+/** 两种合成主稿都按高度缩小一半，略窄的主稿在视口两侧各留两个逻辑单位。 */
+function assertDesignMapping(mapping, width) {
+  assert.deepEqual(mapping.sourceSize, { width, height: 960 });
+  assert.deepEqual(mapping.viewport, { width: 320, height: 480 });
+  assert.equal(mapping.status, width === 640 ? 'pass' : 'warn');
+  assert.equal(mapping.scale, 0.5);
+  assert.equal(mapping.offsetX, width === 640 ? 0 : 2);
+  assert.equal(mapping.offsetY, 0);
+}
+
+/** 用项目内独立令牌打开真实审阅卡，核对主稿的映射随交稿结果原样传递。 */
+async function openMappedReview(t, repo, workPath, master) {
+  const previous = process.env.STAGE5_REVIEW_TOKENS_DIR;
+  process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'stage5-tokens');
+  t.after(() => {
+    if (previous === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
+    else process.env.STAGE5_REVIEW_TOKENS_DIR = previous;
+  });
+  const card = await callStage5ReviewTool(repo, 'show_stage5_review', {
+    workItemPath: workPath, manifestPath: master.reviewManifestRef.path,
+  });
+  assert.deepEqual(card.items.find(item => item.id === 'master').designMapping, master.designMapping);
+  return card;
 }
 
 /** 用同一份素材列表生成导入证据与显示组，跨状态共用的素材只登记一次。 */
@@ -79,9 +104,10 @@ test('游戏底图从制作简报、额外画幅预览一直绑定到 V3 各状�
   const { repo, workPath, work, call, run } = await workshopFixture(t, {}, undefined, { stack: 'cocos', type: 'SCENE' });
   const { briefRef } = await seedBrief(run, 'scene');
   const brief = await readWork(repo, briefRef.path);
-  const imageRef = await frozenReview(repo, await put(repo, 'art/master.png', syntheticDesignPng('full', 320, 480)));
+  const imageRef = await frozenReview(repo, await put(repo, 'art/master.png', syntheticDesignPng('full', 640, 960)));
   const master = await run('master', { kind: 'visual-master', briefRef, requestId: brief.requestId, method: brief.method,
     stateId: 'ready', objectId: work.visual.objectId, workItemId: work.workItemId, imageRef, prompt: '山谷场景' });
+  assertDesignMapping(master.designMapping, 640);
   await reviewTarget({ repo, workItem: workPath }, master);
   assert.match(inspect({ repo, workItem: workPath }).next.join(' '), /background-decomposition.*background-adaptation.*production\.backgroundLayer/);
   const stateIds = ['ready', 'loading'];
@@ -92,16 +118,20 @@ test('游戏底图从制作简报、额外画幅预览一直绑定到 V3 各状�
     } };
   const branch = { method: production.method, width: 16, height: 16, transparent: true, material: '纸雕', lighting: '柔光',
     state: '晴天', backgroundLayer: { baseId: 'forest', depth: 'near', triggers: ['anchor'], reason: '靠右下', fill: '补足叶片轮廓' } };
+  // 满屏背景显式覆盖视口，独立花枝仅标注双倍像素主稿中的右下角区域。
+  const referenceBounds = { x: 608, y: 928, width: 32, height: 32 };
   const layout = await run('layout', {
     components: [{ id: 'forest', name: '背景', groupId: 'main', role: 'asset', artTarget: '远山',
       elementIds: ['open'], bounds: { x: 0, y: 0, ...brief.viewport }, stateIds, production },
     { id: 'branch', name: '花枝', groupId: 'main', role: 'asset', artTarget: '右侧花枝',
-      elementIds: ['open'], bounds: { x: 304, y: 464, width: 16, height: 16 }, stateIds, production: branch }],
+      elementIds: ['open'], referenceBounds, stateIds, production: branch }],
     decisions: [{ id: 'forest', parentId: null, root: 'viewport', axisAlignment: { horizontal: 'center', vertical: 'center' },
       zOrder: 0, clipPolicy: 'none', sizePolicy: 'fit', responsiveRule: '保护远山' },
     { id: 'branch', parentId: null, root: 'viewport', axisAlignment: { horizontal: 'right', vertical: 'bottom' },
       overlaps: ['forest'], zOrder: 1, clipPolicy: 'none', sizePolicy: 'fixed', responsiveRule: '右下贴边' }],
   });
+  const { nodes } = await readWork(repo, layout.layoutRef.path);
+  assert.deepEqual(nodes.find(node => node.id === 'branch').bounds, { x: 304, y: 464, width: 16, height: 16 });
   const assets = [], art = [];
   for (const task of (await readWork(repo, layout.tasksRef.path)).tasks) {
     const { componentId, artTarget } = task;
@@ -109,6 +139,7 @@ test('游戏底图从制作简报、额外画幅预览一直绑定到 V3 各状�
     const targetId = imageGeneration.targets.find(row => row.label === task.name).id;
     const { requestId } = await call('request_workshop_image', { revision: imageGeneration.revision, targetId });
     const { target, promptInstructions } = await call('read_workshop_image_request', { requestId });
+    assert.deepEqual(target.region.bounds, componentId === 'forest' ? { x: 0, y: 0, width: 640, height: 960 } : referenceBounds);
     // 冻结后的背景层只还原参考区域，不能重新安排整屏焦点。
     assert.doesNotMatch(promptInstructions, /玩法焦点、关键轮廓|可变文字、独立运动/);
     if (componentId === 'forest') assert.match(promptInstructions, /40、40、60、60.*出血.*补齐枝叶后的山谷.*右侧花枝不得重复画入/);
@@ -143,6 +174,8 @@ test('游戏底图从制作简报、额外画幅预览一直绑定到 V3 各状�
   for (const { imageRef } of preview.backgroundLayerPreviews) assert.ok(stage.outputs.some(item => item.path === imageRef.path));
   const current = await readWork(repo, workPath);
   const plan = await readWork(repo, productionGroupsRef.path);
+  assert.deepEqual(plan.visualTarget.designMapping, master.designMapping);
+  assert.equal(plan.visualTarget.masterRef.sha256, imageRef.sha256);
   const items = [];
   const report = await fixtureRestoration(repo, current, plan.visualTarget, items);
   report.observations = stateIds.map(stateId => ({ groupId: 'main', stateId, art, backgrounds: [
@@ -152,7 +185,20 @@ test('游戏底图从制作简报、额外画幅预览一直绑定到 V3 各状�
       bounds: { x: -40, y: 0, width: 400, height: 600 } },
   ], backgroundLayers: [480, 600].map(height => ({ id: 'branch', baseId: 'forest', parentId: null, receivesInput: false,
     viewport: { width: 320, height }, zOrder: 1, bounds: { x: 304, y: height - 16, width: 16, height: 16 } })) }));
-  assertVisualRestoration(repo, current, plan, { items }, report);
+  const comparison = assertVisualRestoration(repo, current, plan, { items }, report);
+  assert.deepEqual(comparison.designMapping, master.designMapping);
+  // 只读合成 PNG 的文件头核对尺寸。原稿保留双倍像素，组合与运行证据严格使用逻辑视口。
+  assert.deepEqual(comparison.views.map(view => {
+    const bytes = comparisonPng(repo, comparison, view);
+    return [view.id, bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+  }), [['master', 640, 960], ['assembled', 320, 480], ['runtime', 320, 480]]);
+  const [original, ...outputs] = comparison.views;
+  const altered = { ...comparison, designMapping: { ...comparison.designMapping, offsetX: 1 } };
+  assert.throws(() => comparisonPng(repo, altered, original), /视口映射.*不一致/);
+  for (const output of outputs) {
+    assert.throws(() => comparisonPng(repo, comparison, { ...output, image: original.image }), /目标视口尺寸不一致/);
+    assert.throws(() => comparisonPng(repo, comparison, { ...original, image: output.image }), /视口映射.*不一致/);
+  }
   const last = report.observations[1].backgroundLayers.pop();
   assert.throws(() => assertVisualRestoration(repo, current, plan, { items }, report), /缺少独立背景层实测.*loading/);
   report.observations[1].backgroundLayers.push(last);
@@ -251,11 +297,12 @@ test('工坊按状态派发控件，主稿与差异稿分别核对，未独立�
   /** 交稿中的每个独立状态分别携带自己的真实提示词和清单。 */
   async function source(stateId, text, label, fields) {
     // 差异稿只画局部，不能用主稿视口替代它的实际画幅。
-    const output = stateId === 'ready' ? brief.viewport : { width: 160, height: 160 };
+    const output = stateId === 'ready' ? { ...brief.viewport, sizePolicy: 'design' } : { width: 160, height: 160 };
     const generationInputs = { stateId, artifact: { kind: '页面', purpose: '结算' }, mode: 'explore', output,
       controlSpecs: brief.controlSpecs.filter(spec => spec.stateId === stateId), requiredVisibleText: [label],
       sections: [{ id: 'more', origin: 'fact', text, ...fields, visibleTextIndexes: [0] }] };
-    const imageRef = await frozenReview(repo, await put(repo, 'art/' + request.requestId + '-' + stateId + '.png', syntheticDesignPng(stateId, output.width, output.height)));
+    const png = stateId === 'ready' ? syntheticDesignPng(stateId, 640, 960) : syntheticDesignPng(stateId, output.width, output.height);
+    const imageRef = await frozenReview(repo, await put(repo, 'art/' + request.requestId + '-' + stateId + '.png', png));
     return { imageRef, stateId, generationInputs, observedVisibleText: [label], prompt: prepareGenerationPrompt(generationInputs).prompt };
   }
   const master = { kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId, requestId,
@@ -281,12 +328,14 @@ test('工坊按状态派发控件，主稿与差异稿分别核对，未独立�
     const generationInputs = { ...row.generationInputs, output };
     return { ...row, generationInputs, prompt: prepareGenerationPrompt(generationInputs).prompt };
   }
-  const wrongSize = withOutput(master, { width: 640, height: 960 });
-  await assert.rejects(submitCandidate(wrongSize), /成稿实际尺寸 320×480，期望 640×960/);
+  const wrongSize = withOutput(master, { ...brief.viewport, sizePolicy: 'exact' });
+  await assert.rejects(submitCandidate(wrongSize), /成稿实际尺寸 640×960，期望 320×480/);
   await assert.rejects(submitCandidate(withOutput(master, { aspectRatio: '9:16' })), /不符合输出比例 9:16/);
   await submitCandidate(master);
-  await assert.rejects(run('master', { ...wrongSize, variants: [loading] }), /ready.*成稿实际尺寸 320×480，期望 640×960/);
-  await assert.rejects(run('master', { ...master, variants: [withOutput(loading, brief.viewport)] }), /loading.*成稿实际尺寸 160×160，期望 320×480/);
+  await assert.rejects(run('master', { ...wrongSize, variants: [loading] }), /ready.*成稿实际尺寸 640×960，期望 320×480/);
+  // 同为正方形也必须核对局部交付的实际像素，不能继承完整主稿的宽容策略。
+  const oversized = withOutput(loading, { width: 320, height: 320 });
+  await assert.rejects(run('master', { ...master, variants: [oversized] }), /loading.*成稿实际尺寸 160×160，期望 320×320/);
   await assert.rejects(run('master', master), /more.*loading.*stateControls/);
   const wrong = structuredClone(loading);
   wrong.generationInputs.requiredVisibleText = ['x2'];
@@ -295,15 +344,10 @@ test('工坊按状态派发控件，主稿与差异稿分别核对，未独立�
   await assert.rejects(run('master', { ...master, variants: [loading], prompt: master.prompt.replace('x2', 'x3') }), /提示词.*预期.*x2/);
   await assert.rejects(run('master', { ...master, variants: [loading], generationInputs: undefined }), /ready.*generationInputs.*more/);
   const delivered = await run('master', { ...master, variants: [loading] });
-  // 仅写测试项目中独立的令牌目录，避免测试触及真实的工坊审批记录。
-  const previous = process.env.STAGE5_REVIEW_TOKENS_DIR;
-  process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'stage5-tokens');
-  t.after(() => {
-    if (previous === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;
-    else process.env.STAGE5_REVIEW_TOKENS_DIR = previous;
-  });
-  const card = await callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath: workPath, manifestPath: delivered.reviewManifestRef.path });
+  assertDesignMapping(delivered.designMapping, 640);
+  const card = await openMappedReview(t, repo, workPath, delivered);
   assert.equal(card.items.length, 2);
+  assert.equal(delivered.masterRef.sha256, master.imageRef.sha256);
   const stateControls = [{ stateId: 'loading', controls: [{ id: 'more', visibleText: ['提交中'], accessibleName: '提交中，请稍候' }] }];
   assert.ok((await run('master', { ...master, stateControls })).reviewManifestRef);
 });
@@ -394,7 +438,28 @@ test('V2.1 主稿与差异稿整批等待人工确认，重连可打开，换稿
   await assert.rejects(callStage5ReviewTool(repo, 'show_stage5_review', { ...args, manifestPath: renewed.reviewManifestRef.path }), /本轮/);
 });
 
-test('工坊按唯一简报出稿，旧任务和错误尺寸拒绝回填，拆解后改为独立素材任务', { timeout: 180000 }, async t => {
+/** 严格简报在回填与直接交稿两条路径上都必须执行像素约束。 */
+test('工坊显式要求精确尺寸时，同画幅双倍像素主稿也不能回填或交稿', async t => {
+  const { repo, work, call, run } = await workshopFixture(t);
+  const { briefRef, requestId } = await seedBrief(run, 'page', 'ready', 'exact');
+  const brief = await readWork(repo, briefRef.path);
+  assert.equal(brief.sizePolicy, 'exact');
+  const { imageGeneration } = await call('read_workshop_images');
+  const request = await call('request_workshop_image', { revision: imageGeneration.revision, targetId: imageGeneration.targets[0].id });
+  const path = await put(repo, 'art/' + request.requestId + '.png', syntheticDesignPng('double', 640, 960));
+  const completion = { requestId: request.requestId, path, status: 'completed' };
+  await assert.rejects(call('record_workshop_image', completion), /视口尺寸|像素/);
+  const source = { kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId,
+    requestId, method: brief.method, stateId: brief.stateId, briefRef, prompt: '纸张背景，内容区居中' };
+  await assert.rejects(run('master', { ...source, imageRef: await frozenReview(repo, path) }), /视口尺寸|像素/);
+  // 使用原请求重试，排除因任务本身无效而误报拒收。
+  await put(repo, path, syntheticDesignPng('exact', 320, 480));
+  await call('record_workshop_image', completion);
+  assert.ok((await run('master', { ...source, imageRef: await frozenReview(repo, path) })).reviewManifestRef);
+});
+
+/** 回填和交稿独立拦截超差图，允许的轻微偏差须随原图完整传递到生产分组。 */
+test('工坊拒绝过期或画幅错误的主稿，轻微偏差保留原稿送审并冻结，独立素材按视口拆解', { timeout: 180000 }, async t => {
   const { repo, workPath, work, call, run } = await workshopFixture(t);
   assert.equal((await call('read_workshop_images')).imageGeneration.targets.length, 0);
   await seedBrief(run);
@@ -419,21 +484,30 @@ test('工坊按唯一简报出稿，旧任务和错误尺寸拒绝回填，拆�
   assert.equal(target.stateId, 'ready');
   assert.match(promptInstructions, /完整高保真效果图/);
   const imagePath = 'art/' + requestId + '.png';
-  await put(repo, imagePath, syntheticDesignPng('wrong', 64, 64));
   const completion = { requestId, path: imagePath, status: 'completed' };
-  await assert.rejects(call('record_workshop_image', completion), /视口尺寸/);
-  await put(repo, imagePath, syntheticDesignPng('master', 320, 480));
-  await call('record_workshop_image', completion);
-  const master = await run('master', {
+  const source = {
     kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId,
     requestId: target.designRequestId, method: target.method, stateId: target.stateId, briefRef: target.briefRef,
-    prompt: '纸张背景，内容区居中', imageRef: await frozenReview(repo, imagePath),
-  });
+    prompt: '纸张背景，内容区居中',
+  };
+  // 312×480 仍然是竖屏，比例偏差 2.5%；横屏反转另测，避免只校验方向。
+  for (const [width, height] of [[312, 480], [480, 320]]) {
+    await put(repo, imagePath, syntheticDesignPng('wrong', width, height));
+    await assert.rejects(call('record_workshop_image', completion), /视口尺寸|比例|方向/);
+    await assert.rejects(run('master', { ...source, imageRef: await frozenReview(repo, imagePath) }), /视口尺寸|比例|方向/);
+  }
+  await put(repo, imagePath, syntheticDesignPng('master', 632, 960));
+  const imageRef = await frozenReview(repo, imagePath);
+  await call('record_workshop_image', completion);
+  const master = await run('master', { ...source, imageRef });
+  assertDesignMapping(master.designMapping, 632);
+  assert.equal(master.masterRef.sha256, imageRef.sha256);
   const view = await call('read_app_workshop_stage');
   assert.equal(view.imageGeneration, undefined);
   assert.deepEqual(view.outputs.map(row => row.path), [master.masterRef.path]);
   await assert.rejects(run('layout', {}), /人工确认/);
-  await reviewTarget({ repo, workItem: workPath }, master);
+  const card = await openMappedReview(t, repo, workPath, master);
+  await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' });
   const bounds = { x: 32, y: 48, width: 256, height: 384 };
   const production = { method: 'direct-image-generation', width: 256, height: 384, transparent: false,
     material: '纸张', lighting: '左上光', state: '默认' };
@@ -444,10 +518,13 @@ test('工坊按唯一简报出稿，旧任务和错误尺寸拒绝回填，拆�
     decisions: [{ id: 'paper', parentId: null, axisAlignment: { horizontal: 'center', vertical: 'center' },
       zOrder: 0, clipPolicy: 'none', sizePolicy: 'fixed', responsiveRule: '安全区居中' }],
   });
+  const { nodes } = await readWork(repo, layout.layoutRef.path);
+  assert.deepEqual(nodes.find(node => node.id === 'paper').bounds, bounds);
   const asset = await request('assets');
   assert.deepEqual(asset.target.tasksRef, layout.tasksRef);
   assert.deepEqual(asset.target.masterRef, master.masterRef);
-  assert.deepEqual(asset.target.region.bounds, bounds);
+  // 反算原稿像素时须先减去视口内两单位的横向留白，再除以缩放系数。
+  assert.deepEqual(asset.target.region.bounds, { x: 60, y: 96, width: 512, height: 768 });
   assert.deepEqual(asset.target.production, production);
   assert.match(asset.promptInstructions, /禁止仅凭文字/);
   assert.doesNotMatch(asset.promptInstructions, /同屏信息|避免层层套卡|定位受阻步骤/);
@@ -469,6 +546,10 @@ test('工坊按唯一简报出稿，旧任务和错误尺寸拒绝回填，拆�
   await run('assets', { assets: [{ componentId: 'paper', assetRef, recordRef, transparent: false }] }, groups);
   const preview = await run('preview');
   const freeze = await run('freeze');
+  const { visualTarget: frozen } = await readWork(repo, freeze.productionGroupsRef.path);
+  assert.deepEqual(frozen.designMapping, master.designMapping);
+  assert.deepEqual(frozen.viewport, master.designMapping.viewport);
+  assert.equal((await frozenReview(repo, frozen.masterRef.path)).sha256, imageRef.sha256);
   const before = await call('read_app_workshop_stage');
   assert.equal(before.imageGeneration, undefined);
   const expected = [master.masterRef.path, preview.assembledPreviewRef.path, preview.annotationRef.path];

@@ -1,6 +1,7 @@
 import { getLevelPlan } from './level-production.mjs';
 import { WorkflowError } from './io.mjs';
-import { newStepDirectory, readTargetJson, requireEqual, saveTargetJson, targetPng } from './target-records.mjs';
+import { newStepDirectory, readTargetJson, requireEqual, saveTargetJson } from './target-records.mjs';
+import { verifiedMasterPng } from './target-design-size.mjs';
 
 /** 从既有首关验收门冻结的直接依赖取母稿。每个宿主取一次，不随关卡和数据条数增长。 */
 export function levelTemplateTarget(repo, work) {
@@ -20,8 +21,8 @@ export function levelTemplateTarget(repo, work) {
     const data = readTargetJson(repo, source.productionGroupsRef, '扩关原场景生产分组');
     // 旧版已验收场景只保留其真实依赖关系，绝不反向补造一张已通过的设计图。
     if (!data.visualTarget && !source.visual.targetProgressRef) continue;
-    const { masterRef, layoutRef, viewport } = data.visualTarget ?? {};
-    targetPng(repo, masterRef, '扩关复用主稿', viewport);
+    const { masterRef, layoutRef } = data.visualTarget ?? {};
+    verifiedMasterPng(repo, masterRef, '扩关复用主稿', data.visualTarget);
     readTargetJson(repo, layoutRef, '扩关复用布局');
     templates.push({ sceneId, sourceBatchId, sourceGroupsRef: source.productionGroupsRef, masterRef, layoutRef });
   }

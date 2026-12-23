@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { adAction, checkPromptControls, controlArrangements, hasDraftMarker, meaningful, repeatsIcon, rewardedAction, validCopyException } from './control-copy.mjs';
+import { assessDesignSize } from './design-size.mjs';
 
 /** 方向紧随所属控件，防止相邻按钮互换排法后仍被判断成提示词完整。 */
 function sectionInstruction(inputs, section) {
@@ -203,19 +204,51 @@ function parseRatio(value) {
   if (typeof value === 'string' && /^[1-9]\d*\s*:\s*[1-9]\d*$/.test(value)) return value.split(':').map(BigInt);
 }
 
-/** 精确比较声明和解码所得的像素，允许等价比例，不让四舍五入掩盖偏差。 */
-export function checkGenerationSize(inputs, { width, height }, issues) {
-  const output = inputs?.output;
-  if (!output) return;
-  const actual = '成稿实际尺寸 ' + width + '×' + height;
+/** 设计稿的宽高声明表示目标视口，不能要求生图工具按视口像素强制导出。 */
+const DESIGN_SIZE_RULE = '保持目标方向，原稿像素尺寸可不同，整图居中等比适配，禁止拉伸或裁切。宽高比相对偏差优先控制在 0.5% 以内，最多 2%。';
+
+/** 独立任务只有明确选择设计稿策略并给出完整视口，才能按宽高比容差验收。 */
+function checkSizePolicy(output, issues) {
+  if (output.sizePolicy !== undefined && !['design', 'exact'].includes(output.sizePolicy)) {
+    issues.push('output.sizePolicy 必须为 design 或 exact');
+  }
+  if (output.sizePolicy === 'design' && (output.width === undefined || output.height === undefined)) {
+    issues.push('output.sizePolicy 为 design 时须用 output.width 和 height 明确目标视口');
+  }
+}
+
+/** 独立任务精确核对成稿，完整设计稿按视口评估原图并单独核对目标声明。 */
+export function checkGenerationSize(inputs, actual, issues, { viewport, exact = false } = {}) {
+  const output = inputs?.output ?? {};
+  const initial = issues.length;
+  checkSizePolicy(output, issues);
+  if (issues.length !== initial) return;
+  const design = viewport !== undefined || output.sizePolicy === 'design';
+  const target = viewport === undefined ? output : viewport;
+  let mapping;
+  if (design) {
+    try {
+      mapping = assessDesignSize(target, actual, { exact: exact || output.sizePolicy === 'exact' });
+    } catch (error) {
+      issues.push(error.message);
+      return;
+    }
+  }
+  const { width, height } = design ? mapping.viewport : actual;
+  const label = '成稿实际尺寸 ' + actual.width + '×' + actual.height;
   if ((output.width !== undefined && width !== output.width) || (output.height !== undefined && height !== output.height)) {
-    issues.push(actual + '，期望 ' + (output.width ?? '不限') + '×' + (output.height ?? '不限'));
+    const declared = (output.width ?? '不限') + '×' + (output.height ?? '不限');
+    issues.push(design ? `输出尺寸 ${declared} 的声明与目标视口 ${width}×${height} 不一致` : label + '，期望 ' + declared);
   }
   const ratio = parseRatio(output.aspectRatio);
+  if (output.aspectRatio !== undefined && !ratio) issues.push('output.aspectRatio 必须是正数比例，例如 4:3');
   if (ratio) {
     const [w, h] = ratio;
-    if (BigInt(width) * h !== BigInt(height) * w) issues.push(actual + '，不符合输出比例 ' + output.aspectRatio);
+    if (BigInt(width) * h !== BigInt(height) * w) {
+      issues.push((design ? `目标视口 ${width}×${height}` : label) + '，不符合输出比例 ' + output.aspectRatio);
+    }
   }
+  if (issues.length === initial) return mapping;
 }
 
 /** 独立任务没有工坊视口兜底，不能让写在用途里的画幅仅作为自然语言建议。 */
@@ -272,8 +305,8 @@ async function checkResultImage(record, issues) {
   // 解码完整数据段，避免只查文件头而误放行损坏的图片。这里只读取尺寸，不分析像素内容。
   const { info: { width, height } } = await sharp(bytes, { limitInputPixels: 100_000_000, failOn: 'error' })
     .raw().toBuffer({ resolveWithObject: true });
-  checkGenerationSize(inputs, { width, height }, issues);
-  return { width, height };
+  const designMapping = checkGenerationSize(inputs, { width, height }, issues);
+  return { width, height, designMapping };
 }
 
 /** 仅检查明确的绘字指令，普通场景描述、位置说明与视觉语义留给人工审阅。 */
@@ -398,17 +431,24 @@ export function prepareGenerationPrompt(inputs) {
         else lines.push(output.transparentBackground ? '输出背景：透明' : '输出背景：不透明');
       }
       if (output.transparentBackground === true && /^(?:image\/)?jpe?g$/i.test(typeof output.format === 'string' ? output.format.trim() : '')) issues.push('JPEG 不支持透明背景');
+      checkSizePolicy(output, issues);
       for (const key of ['width', 'height']) if (output[key] !== undefined && (!Number.isSafeInteger(output[key]) || output[key] <= 0)) issues.push(`output.${key} 必须是安全范围内的正整数`);
-      if (Number.isSafeInteger(output.width) && output.width > 0) lines.push(`输出宽度：${output.width}`);
-      if (Number.isSafeInteger(output.height) && output.height > 0) lines.push(`输出高度：${output.height}`);
+      const hasWidth = Number.isSafeInteger(output.width) && output.width > 0;
+      const hasHeight = Number.isSafeInteger(output.height) && output.height > 0;
+      if (output.sizePolicy === 'design') {
+        if (hasWidth && hasHeight) lines.push(`目标视口：${output.width}×${output.height}。${DESIGN_SIZE_RULE}`);
+      } else {
+        if (hasWidth) lines.push(`输出宽度：${output.width}`);
+        if (hasHeight) lines.push(`输出高度：${output.height}`);
+      }
       if (output.aspectRatio !== undefined) {
         const ratio = parseRatio(output.aspectRatio);
         if (!ratio) issues.push('output.aspectRatio 必须是正数比例，例如 4:3');
         else {
-          lines.push(`输出比例：${output.aspectRatio.trim()}`);
+          lines.push((output.sizePolicy === 'design' ? '目标宽高比：' : '输出比例：') + output.aspectRatio.trim());
           // 同时指定尺寸和比例时，明确相反的输出要求不能交给生成工具猜测。
           const [ratioWidth, ratioHeight] = ratio;
-          if (Number.isSafeInteger(output.width) && output.width > 0 && Number.isSafeInteger(output.height) && output.height > 0 && BigInt(output.width) * ratioHeight !== BigInt(output.height) * ratioWidth) issues.push('output 尺寸与比例相互矛盾');
+          if (hasWidth && hasHeight && BigInt(output.width) * ratioHeight !== BigInt(output.height) * ratioWidth) issues.push('output 尺寸与比例相互矛盾');
         }
       }
     }
@@ -517,6 +557,9 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
         checkCopyInstructions(additions, [], extraIssues);
         checkBenefitInstructions(additions, [], extraIssues);
         if (extraIssues.length) issues.push('实际提示词出现未归属控件的绘字指令，请修正 sections，' + extraIssues.join('、'));
+      } else if (inputs.output?.sizePolicy === 'design') {
+        // 非交互主稿同样要检查发送时追加或改写的画幅，不能只验证准备阶段的声明。
+        checkAddedInstructions(inputs, actualPrompt, issues);
       }
     }
   }
@@ -542,6 +585,17 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
     if (!(output.transparentBackground ? transparent : opaque).test(actualPrompt)) issues.push(`实际发送提示词遗漏制作内容：${output.transparentBackground ? '透明背景' : '不透明背景'}`);
   }
   const { width, height } = output;
+  if (output.sizePolicy === 'design') {
+    // 视口声明本身必须准确，允许偏差的只有解码后的原稿，不能借用正文中碰巧相同的数字。
+    requireText(DESIGN_SIZE_RULE, '设计稿等比适配与偏差限制');
+    const targets = [...actualPrompt.matchAll(/目标视口\s*(?:为|是|[:：])?\s*(\d+)\s*[xX×]\s*(\d+)(?!\d|\.\d)/gu)];
+    if (!targets.length) issues.push(`实际发送提示词遗漏制作内容：目标视口 ${width}×${height}`);
+    for (const [, w, h] of targets) {
+      try { assessDesignSize(output, { width: Number(w), height: Number(h) }, { exact: true }); }
+      catch (error) { issues.push('实际发送提示词目标视口声明有误，' + error.message); }
+    }
+    return [...new Set(issues)];
+  }
   const hasWidth = Number.isSafeInteger(width) && width > 0;
   const hasHeight = Number.isSafeInteger(height) && height > 0;
   // 尺寸按宽×高配对，不能仅因两个数字均出现便放过宽高写反。
@@ -587,6 +641,8 @@ async function main(args) {
     const size = await checkResultImage(record, issues);
     if (issues.length) throw new Error(issues.join('；'));
     const manualReview = ['构图与主次', '色彩与材质', '文字可读性'];
+    if (size.designMapping?.status === 'warn') manualReview.push('宽高比相对偏差超过 0.5%，核对等比适配后的留边与布局');
+    if (size.designMapping?.lowResolution) manualReview.push('原稿放大超过 1.5 倍，核对细节与文字清晰度');
     if (needsLightingRule(record.generationInputs)) manualReview.push('常态高光、反射范围与触发反馈');
     process.stdout.write(JSON.stringify({ ...size, manualReview }) + '\n');
     return;

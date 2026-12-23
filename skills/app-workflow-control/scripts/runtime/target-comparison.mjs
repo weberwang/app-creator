@@ -1,5 +1,6 @@
 import { repoPath, WorkflowError } from './io.mjs';
 import { assertVisualTarget } from './target-gate.mjs';
+import { verifiedMasterPng } from './target-design-size.mjs';
 import { validateRuntimeLayout } from './target-layout.mjs';
 import { validateDialogObservations } from './dialog-backdrop.mjs';
 import { validateBackgroundObservations } from './target-background.mjs';
@@ -81,12 +82,18 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
     const { assets } = readTargetJson(repo, target.manifestRef, 'V2.3 九宫格素材清单');
     validateSliceObservations(components, assets, report.observations, restoration);
   }
-  return { stateId, viewport, views: [
+  return { stateId, viewport, designMapping: target.designMapping, views: [
     { id: 'master', label: '原始设计稿', image: target.masterRef },
     { id: 'assembled', label: '素材组合预览', image: target.assembledPreviewRef },
     { id: 'runtime', label: '实际运行画面', image: runtimeImageRef },
   ], components: components.filter(item => item.stateIds.includes(stateId))
     .map(({ id, name, bounds, groupId, role }) => ({ id, name, bounds, groupId, role })) };
+}
+
+/** 仅原稿使用审阅过的坐标映射，工程预览和实际运行证据仍须逐像素匹配。 */
+export function comparisonPng(repo, comparison, view) {
+  return view.id === 'master' ? verifiedMasterPng(repo, view.image, view.label, comparison)
+    : targetPng(repo, view.image, view.label, comparison.viewport);
 }
 
 /** 从控制器冻结的文件重建三视图。客户端只能选图和组件，不能传入任意路径。 */
@@ -108,7 +115,7 @@ export function readTargetComparison(repo, work) {
   requireEqual(report.productionGroupsRef, work.productionGroupsRef, 'V4 运行报告');
   const comparison = assertVisualRestoration(repo, work, plan, manifest, report);
   for (const view of comparison.views) {
-    targetPng(repo, view.image, view.label, comparison.viewport);
+    comparisonPng(repo, comparison, view);
     if (view.id === 'runtime') requireEqual(frozen.evidence.find(ref => ref.path === view.image.path), view.image, 'V4 运行画面');
   }
   return comparison;

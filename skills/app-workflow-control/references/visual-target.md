@@ -67,7 +67,11 @@ flowchart LR
 
 把示例摘要换成真实值。有关卡装配时，`levelId` 和 `levelRef` 必填，沿用已有装配时也要交实际配置。独立制作的场景可用代表关卡的空间规格或实际场景依据。未涉及关卡时省略这两项。阶段 4 的全局画稿只提供风格、配色和角色基线，禁止直接复制。V1 流程图、工程截图与布局草图均不能充当生产前效果图。
 
-按控制器签发的简报出一张完整高保真 PNG，尺寸与视口一致。交稿记录包含 `kind: "visual-master"`、`briefRef`、简报中的 `requestId`、`workItemId`、`objectId`、`method`、`stateId` 和实际 `imageRef`。生图附实际 `prompt`。直接 Figma 设计使用 `figma-direct` 和实际节点来源 `figmaDesignRef`，无需填写提示词。使用工坊工具时，简报编号对应 `designRequestId`，回填请求编号单独使用。独立视觉差异才加 `variants: [{stateId,difference,imageRef}]`，互斥状态不拼入同一张主稿。单图上限 16 MiB。首次登记的新稿和新素材必须在各自简报和制作任务签发之后产出。冻结后按摘要核对，检出时间不影响复验。
+按控制器签发的简报出一张完整高保真 PNG。`viewport` 与 `safeArea` 定义设计坐标，不随生图分辨率改变。简报 `sizePolicy` 默认为 `design`，生图任务的 `generationInputs.output` 写同一策略和目标视口宽高。用户指定交付像素、像素画网格等固定规格须在简报中选 `exact`，ESP32 与 Figma 直接设计自动严格匹配。
+
+主稿和视口须同方向。按原图宽高比相对目标比例的绝对偏差判断。至多 0.5% 正常送审，超过 0.5% 且不超过 2% 提醒核对边缘，超过 2% 只能作参考。等比放大超过 1.5 倍时提示人工检查清晰度。卡内切换原始稿与目标视口，只改变预览。视口采用等比居中完整显示，禁止拉伸或裁掉内容。一次整卡确认同时冻结原件和 `designMapping`（实际尺寸、视口、缩放和偏移等），不生成缩放副本，不另开确认。仅设备输出倍率或分辨率变化，设计坐标、构图与安全区不变时复用决定。实际构图或布局变化按影响范围处理。
+
+交稿记录包含 `kind: "visual-master"`、`briefRef`、简报中的 `requestId`、`workItemId`、`objectId`、`method`、`stateId` 和实际 `imageRef`。生图附实际 `prompt`。直接 Figma 设计使用 `figma-direct` 和实际节点来源 `figmaDesignRef`，无需填写提示词。使用工坊工具时，简报编号对应 `designRequestId`，回填请求编号单独使用。独立视觉差异才加 `variants: [{stateId,difference,imageRef}]`，互斥状态不拼入同一张主稿。单图上限 16 MiB。首次登记的新稿和新素材必须在各自简报和制作任务签发之后产出。冻结后按摘要核对，检出时间不影响复验。
 
 简报有 `controlSpecs` 时，按[控件交稿示例](monetization-placements.md)分别核对主稿和差异状态。生图仅绘制当态 `presentation`，逐稿保留 `generationInputs`、`prompt` 和按清单位置顺序独立记录的成稿全部文字 `observedVisibleText`（含额外文字，无字传 `[]`），多字、缺字或错字须修复后再送审，直接设计用 `figmaDesignRef` 回读实际可见节点，未单独出图的差异在 `stateControls` 说明。V2.2 拆解的文字组件按状态绑定同一控件。倍率、权益类型或读屏不符时修正原项再送审。
 
@@ -91,10 +95,10 @@ flowchart LR
 
 `parts.json` 由 `components` 与同序的 `decisions` 两个数组组成。先[判断拆图粒度](#asset-layering)，再按[布局推理和字段示例](../../app-ui-layout/references/target-layout.md)填写。根据语义确定父级、参照和双轴停靠，再求锚点、偏移及四边距离。禁止按最近边缘猜测意图。布局树、数据容器、输入热区和实际关卡共享同一坐标体系。
 
-- 每个组件有 `id`、`name`、`groupId`、`elementIds`、`stateIds`、`role` 和左上原点的整数 `bounds`。覆盖 V1 全部 element。已确认的 V1 没有 element 时用现有 function 标识。共用组件只列一次，按状态表达差异。
+- 每个组件有 `id`、`name`、`groupId`、`elementIds`、`stateIds`、`role` 和目标视口左上原点的整数 `bounds`。仅主稿可只提供原图像素 `referenceBounds`，此时控制器按冻结映射换算并逐边取整。全屏背景和蒙版显式填写完整视口框。覆盖 V1 全部 element。已确认的 V1 没有 element 时用现有 function 标识。共用组件只列一次，按状态表达差异。
 - 弹窗蒙版组件标记 `dialogBackdrop: "modal"` 或 `"non-modal"`，按[弹窗蒙版校验](../../app-ui-layout/references/target-layout.md#弹窗蒙版校验)以完整视口为根。模态弹窗各显示状态都要覆盖。
 - `solid` 和 `asset` 的 `artTarget` 对应显示组中的唯一美术目标。`text` 写 `text: {value,fontFamily,fontSize,color,align}`，`container` 记录层级和约束，数据容器的 `sizePolicy` 用 `dynamic`，其 `dynamic.source` 对应组内 `dynamic.dataSource`。
-- `asset` 另写 `production: {method,width,height,transparent,material,lighting,state}`。`method` 选 `direct-image-generation`、`svg-to-png`、`artist-export`、`animation-frame` 或 `reuse`，遵守项目冻结路线。工坊只向直接生图项派发生成请求。区域标注默认用主稿中该组件的 `bounds`。使用不同参考区域时填 `referenceBounds`，使用局部差异稿时用 `referenceStateId` 和对应图片内的区域。控制器把这些字段与完整主稿、全局美术规范写入 `tasksRef`。
+- `asset` 另写 `production: {method,width,height,transparent,material,lighting,state}`。`method` 选 `direct-image-generation`、`svg-to-png`、`artist-export`、`animation-frame` 或 `reuse`，遵守项目冻结路线。工坊只向直接生图项派发生成请求。默认由目标 `bounds` 反推原图像素区域，向外取整且排除视口留白。使用不同参考区域时填 `referenceBounds`，使用局部差异稿时用 `referenceStateId` 和对应图片内的区域。控制器把这些字段与完整主稿、全局美术规范写入 `tasksRef`。
 - 复用模式只填变化的组件或决策，保留原标识。需要移除的组件用 `removeIds`。没有变化可省略 `--spec`。会重新检查全部受影响的后代、参照、层序、相交区域及不同状态。控制器自动将跨组父子、定位参照和声明的重叠关系纳入布局关联。若实际调整超出已评估的布局、位置、尺寸或适配范围，重新执行 `assess-change` 后再生产。
 
 <a id="asset-layering"></a>

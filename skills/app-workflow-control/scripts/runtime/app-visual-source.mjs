@@ -52,7 +52,8 @@ export function readAppVisualSource(repo, ref, work, { file, validateBrief }, vi
     if (source.generationInputs != null) {
       const issues = validateGenerationPromptProjection(source.generationInputs, source.prompt);
       checkObservedText(source.generationInputs, source.observedVisibleText, issues);
-      checkGenerationSize(source.generationInputs, image, issues);
+      // 固定屏幕的像素要求不随生图任务的设计稿选项放宽。
+      checkGenerationSize(source.generationInputs, image, issues, { exact: work.stack === 'esp32' });
       if (issues.length) throw new WorkflowError(`App 生图输入与实际提示词或成稿不一致：${issues.join('；')}`);
     }
   } else if (typeof source.sourceMessageRef !== 'string' || !source.sourceMessageRef.trim()) throw new WorkflowError('用户提供的效果图缺少来源消息');

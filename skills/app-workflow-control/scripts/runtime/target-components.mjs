@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { mapDesignRect } from '../../../app-domain-toolkit/scripts/visual/design-size.mjs';
 import { hasDraftMarker } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
 import { DISPLAY_KINDS } from './change-groups.mjs';
 import { revisionEditIds } from './change-assessment.mjs';
@@ -12,11 +13,35 @@ import { readTargetJson, requireEqual, saveTargetJson, targetPng } from './targe
 /** 明确新制方式，复用已有资产另走原始记录校验，不向生图工具派发任务。 */
 export const ASSET_METHODS = Object.freeze(['direct-image-generation', 'svg-to-png', 'animation-frame', 'artist-export']);
 
+/** 仅主稿允许直接从原图标注生成布局。相邻框共享同一条取整边界，避免分别舍入宽高产生缝隙。 */
+function resolveComponentBounds(component, brief, mapping) {
+  if (component?.bounds !== undefined || !component?.referenceBounds
+      || (component.referenceStateId ?? brief.stateId) !== brief.stateId) return component;
+  let rect;
+  try { rect = mapDesignRect(mapping, component.referenceBounds); }
+  catch (error) { throw new WorkflowError(component.id + ' 设计稿参考区域无效：' + error.message); }
+  const x = Math.round(rect.x), y = Math.round(rect.y);
+  return { ...component, bounds: { x, y, width: Math.round(rect.x + rect.width) - x, height: Math.round(rect.y + rect.height) - y } };
+}
+
+/** 从视口反推原稿参考区。只截去预览留边，不把留边当成可提取的图像内容。 */
+function sourceBounds(bounds, mapping) {
+  const { sourceSize, offsetX, offsetY, scale, viewport } = mapping;
+  if (bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > viewport.width
+      || bounds.y + bounds.height > viewport.height) return;
+  // 向外取整保留边缘像素，先消除浮点反算引入的整数边界误差。
+  const x = Math.max(0, Math.floor((bounds.x - offsetX) / scale + 1e-8));
+  const y = Math.max(0, Math.floor((bounds.y - offsetY) / scale + 1e-8));
+  const right = Math.min(sourceSize.width, Math.ceil((bounds.x + bounds.width - offsetX) / scale - 1e-8));
+  const bottom = Math.min(sourceSize.height, Math.ceil((bounds.y + bounds.height - offsetY) / scale - 1e-8));
+  return { x, y, width: right - x, height: bottom - y };
+}
+
 /** 用完整主稿或差异图的区域提供视觉依据，区域采用对应原图的像素坐标。 */
 function componentRegion(repo, brief, design, component) {
   const stateId = component.referenceStateId ?? brief.stateId;
   let imageRef = design.masterRef;
-  let { width, height } = brief.viewport;
+  let { width, height } = design.designMapping.sourceSize;
   if (stateId !== brief.stateId) {
     const variant = design.variants.find(row => row.stateId === stateId);
     if (!variant || !component.stateIds.includes(stateId)) throw new WorkflowError(component.id + ' 引用了不存在或不适用的差异稿');
@@ -25,7 +50,8 @@ function componentRegion(repo, brief, design, component) {
     width = bytes.readUInt32BE(16);
     height = bytes.readUInt32BE(20);
   }
-  const bounds = component.referenceBounds ?? component.bounds;
+  const bounds = component.referenceBounds ?? (stateId === brief.stateId
+    ? sourceBounds(component.bounds, design.designMapping) : component.bounds);
   if (![bounds?.x, bounds?.y, bounds?.width, bounds?.height].every(Number.isSafeInteger)
       || bounds.x < 0 || bounds.y < 0 || bounds.width <= 0 || bounds.height <= 0
       || bounds.x + bounds.width > width || bounds.y + bounds.height > height) {
@@ -95,12 +121,14 @@ function buildTasks(repo, plan, brief, design, components, layers) {
 
 /** 冻结双向锚点等语义决定和程序复算值，生产者与运行端读取同一份布局。 */
 export async function decomposeTarget(repo, work, plan, brief, design, spec, directory) {
-  const { components, decisions } = spec;
+  const { decisions } = spec;
+  const components = Array.isArray(spec.components)
+    ? spec.components.map(item => resolveComponentBounds(item, brief, design.designMapping)) : spec.components;
   const { viewport, safeArea } = brief;
   const { nodes, layers } = buildTargetLayout({ stack: work.stack, layerType: work.visual.layerType, viewport, safeArea, components, decisions });
   const { tasks, sources } = buildTasks(repo, plan, brief, design, components, layers);
   const decompositionRef = await saveTargetJson(repo, directory + '/decomposition/components.json', {
-    masterRef: design.masterRef, components, sources,
+    masterRef: design.masterRef, designMapping: design.designMapping, components, sources,
   });
   const layoutRef = await saveTargetJson(repo, directory + '/decomposition/layout.json', {
     decompositionRef, viewport, safeArea, decisions, nodes,
@@ -120,6 +148,7 @@ export function loadTargetLayout(repo, work, plan, brief, design, refs) {
   const { nodes, decisions } = layout;
   const { viewport, safeArea } = brief;
   requireEqual(decomposition.masterRef, design.masterRef, '拆解主稿');
+  requireEqual(decomposition.designMapping, design.designMapping, '拆解主稿坐标映射');
   requireEqual(layout.decompositionRef, refs.decompositionRef, '布局组件表');
   requireEqual(layout.viewport, viewport, '布局视口');
   requireEqual(layout.safeArea, safeArea, '布局安全区');

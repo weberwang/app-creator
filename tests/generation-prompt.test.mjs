@@ -5,7 +5,8 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { visibleTextBlock, prepareGenerationPrompt, validateGenerationPromptProjection, needsAdCopyCheck } from '../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { checkGenerationSize, visibleTextBlock, prepareGenerationPrompt, validateGenerationPromptProjection, needsAdCopyCheck } from '../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { assessDesignSize, mapDesignRect } from '../skills/app-domain-toolkit/scripts/visual/design-size.mjs';
 import { GLOBAL_VISUAL_CONSISTENCY_PROMPT, validateGlobalVisualGenerationRecord } from '../skills/app-domain-toolkit/scripts/visual/global-visual-consistency-contract.mjs';
 import { readAppVisualSource } from '../skills/app-workflow-control/scripts/runtime/app-visual-source.mjs';
 import { syntheticDesignPng } from './control/visual-image-fixture.mjs';
@@ -628,6 +629,93 @@ test('CLI 只读准备任务并检查交稿文字', (t) => {
   assert.equal(readFileSync(path, 'utf8'), conflictTask);
 });
 
+/** 正负偏差使用同一个目标分母，阈值附近不能靠四舍五入放行。 */
+test('设计稿宽高比的双向边界、方向、精确像素及低清晰度各自判断', () => {
+  const viewport = { width: 1000, height: 1600 };
+  for (const sign of [-1, 1]) {
+    for (const [delta, status] of [[0, 'pass'], [5, 'pass'], [6, 'warn'], [20, 'warn']]) {
+      const result = assessDesignSize(viewport, { width: 1000 + sign * delta, height: 1600 });
+      assert.equal(result.status, status);
+      assert.equal(result.aspectError, delta / 1000);
+    }
+    assert.throws(() => assessDesignSize(viewport, { width: 1000 + sign * 21, height: 1600 }), /超过 2%/);
+  }
+  const large = { width: 5_000_000_000_000_000, height: 8_000_000_000_000_000 };
+  assert.equal(assessDesignSize(large, { ...large, width: 5_025_000_000_000_000 }).status, 'pass');
+  assert.throws(() => assessDesignSize(large, { ...large, width: 5_100_000_000_000_001 }), /超过 2%/);
+  assert.throws(() => assessDesignSize({ width: 999, height: 1000 }, { width: 1000, height: 999 }), /方向/);
+  assert.throws(() => assessDesignSize({ width: 999, height: 1000 }, { width: 1000, height: 1000 }), /方向/);
+  for (const width of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1000', NaN, Infinity]) {
+    assert.throws(() => assessDesignSize({ ...viewport, width }, viewport), /目标视口.*正整数/);
+    assert.throws(() => assessDesignSize(viewport, { ...viewport, width }), /原稿.*正整数/);
+  }
+  assert.equal(assessDesignSize(viewport, viewport, { exact: true }).scale, 1);
+  assert.throws(() => assessDesignSize(viewport, { width: 500, height: 800 }, { exact: true }), /逐像素/);
+  assert.equal(assessDesignSize({ width: 1500, height: 2400 }, viewport).lowResolution, false);
+  assert.equal(assessDesignSize({ width: 1501, height: 2401 }, viewport).lowResolution, true);
+});
+
+/** 原图边缘的矩形也要保留留边与小数位置，不能截断或拉伸。 */
+test('原稿矩形沿两轴等比映射到居中视口并校验原图边界', () => {
+  const viewport = { width: 500, height: 800 };
+  const sourceSize = { width: 990, height: 1600 };
+  const mapping = assessDesignSize(viewport, sourceSize);
+  assert.deepEqual(mapping, { viewport, sourceSize, aspectError: 0.01, status: 'warn', lowResolution: false,
+    fit: 'contain', scale: 0.5, offsetX: 2.5, offsetY: 0 });
+  const rect = { x: 979.5, y: 1540, width: 10.5, height: 60 };
+  assert.deepEqual(mapDesignRect(mapping, rect), { x: 492.25, y: 770, width: 5.25, height: 30 });
+  const wide = assessDesignSize({ width: 800, height: 500 }, { width: 1600, height: 990 });
+  assert.deepEqual(mapDesignRect(wide, { x: 0, y: 0, ...wide.sourceSize }), { x: 0, y: 2.5, width: 800, height: 495 });
+  for (const change of [{ x: -1 }, { y: NaN }, { width: 0 }, { height: -1 }, { width: 11 }, { height: 61 }]) {
+    assert.throws(() => mapDesignRect(mapping, { ...rect, ...change }), /原稿矩形/);
+  }
+  assert.throws(() => mapDesignRect({ ...mapping, scale: 1 }, rect), /映射/);
+});
+
+/** 提示词里的视口是目标声明，只有成稿文件可在等比容差范围内变化。 */
+test('设计稿提示词保留视口与等比边界，拒绝遗漏或矛盾的声明', () => {
+  const input = sample();
+  input.output = { sizePolicy: 'design', width: 900, height: 1600, aspectRatio: '9:16' };
+  const { prompt, issues } = prepareGenerationPrompt(input);
+  assert.deepEqual(issues, []);
+  assert.match(prompt, /目标视口：900×1600.*等比.*禁止拉伸或裁切.*0.5%.*2%/);
+  assert.doesNotMatch(prompt, /输出宽度|输出高度|输出比例/);
+  assert.deepEqual(validateGenerationPromptProjection(input, prompt), []);
+  assert.match(validateGenerationPromptProjection(input, prompt.replace('900×1600', '450×800')).join(), /目标视口/);
+  assert.match(validateGenerationPromptProjection(input, prompt.replace('禁止拉伸或裁切', '')).join(), /等比/);
+  assert.match(validateGenerationPromptProjection(input, prompt.replace('9:16', '3:4')).join(), /画幅/);
+  const still = { ...poster(), output: input.output };
+  assert.match(validateGenerationPromptProjection(still, prepareGenerationPrompt(still).prompt.replace('9:16', '3:4')).join(), /画幅/);
+  input.output.aspectRatio = '3:4';
+  assert.match(prepareGenerationPrompt(input).issues.join(), /相互矛盾/);
+  delete input.output.width;
+  assert.match(prepareGenerationPrompt(input).issues.join(), /目标视口/);
+  input.output.sizePolicy = 'fit';
+  assert.match(prepareGenerationPrompt(input).issues.join(), /sizePolicy/);
+});
+
+/** 工坊视口与独立任务使用同一校验入口，强制精确的角色不能被任务自行放宽。 */
+test('工坊视口约束声明，独立输出默认严格，精确策略优先于设计稿容差', () => {
+  const viewport = { width: 900, height: 1600 };
+  const actual = { width: 455, height: 800 };
+  const issues = [];
+  assert.equal(checkGenerationSize({}, actual, issues, { viewport }).status, 'warn');
+  assert.equal(checkGenerationSize({ output: { aspectRatio: '9:16' } }, actual, issues, { viewport }).status, 'warn');
+  assert.deepEqual(issues, []);
+  for (const [output, options, error] of [
+    [viewport, {}, /成稿实际尺寸 455×800，期望 900×1600/],
+    [{ width: 455, height: 800 }, { viewport }, /声明与目标视口/],
+    [{ aspectRatio: '91:160' }, { viewport }, /目标视口.*输出比例/],
+    [{ sizePolicy: 'exact' }, { viewport }, /逐像素/],
+    [{ ...viewport, sizePolicy: 'design' }, { viewport, exact: true }, /逐像素/],
+    [{ ...viewport, sizePolicy: 'design' }, { exact: true }, /逐像素/],
+  ]) {
+    const errors = [];
+    assert.equal(checkGenerationSize({ output }, actual, errors, options), undefined);
+    assert.match(errors.join(), error);
+  }
+});
+
 /** CLI 从真实文件读取像素数，不能用任务中自报的宽高或另一张图的摘要代替。 */
 test('独立单图交付核对文件身份、尺寸、等价比例和待人工检查项', (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'prompt-size-'));
@@ -653,6 +741,15 @@ test('独立单图交付核对文件身份、尺寸、等价比例和待人工�
   assert.match(check({ ...wrong, width: 18, height: 32 }).stderr, /1086×1448.*输出比例 9:16/);
   assert.match(check(good, { width: 9, height: 16 }).stderr, /18×32.*9×16/);
   assert.match(check(good, { height: 16 }).stderr, /18×32.*不限×16/);
+  const design = { sizePolicy: 'design', width: 900, height: 1600, aspectRatio: '9:16' };
+  const near = writeRef(repo, 'near.png', syntheticDesignPng('near', 91, 160));
+  const result = check({ ...near, width: 900, height: 1600 }, design);
+  assert.equal(result.status, 0, result.stderr);
+  const review = JSON.parse(result.stdout);
+  assert.deepEqual(review.designMapping, assessDesignSize(design, { width: 91, height: 160 }));
+  assert.match(review.manualReview.join(), /偏差.*清晰度/);
+  assert.match(check(wrong, design).stderr, /1086×1448.*超过 2%/);
+  assert.match(check(good, { ...design, sizePolicy: 'exact' }).stderr, /18×32.*900×1600/);
   assert.notEqual(check(writeRef(repo, 'bad.png', Buffer.from('broken'))).status, 0);
 });
 

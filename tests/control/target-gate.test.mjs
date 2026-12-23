@@ -162,7 +162,7 @@ test('V2 缺稿、无依据豁免、跳步、挪用功能图、摘要错误和�
   const schema = JSON.parse(await readFile(new URL('../../skills/app-workflow-control/schemas/production-groups.schema.json', import.meta.url)));
   const validate = new Ajv2020({ strict: false }).compile(schema);
   assert.ok(validate(official), JSON.stringify(validate.errors));
-  for (const field of ['designDecisionRef', 'reviewManifestRef']) {
+  for (const field of ['designDecisionRef', 'reviewManifestRef', 'designMapping']) {
     const missing = structuredClone(official);
     delete missing.visualTarget[field];
     assert.equal(validate(missing), false);

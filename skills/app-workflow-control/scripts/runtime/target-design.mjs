@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { checkGenerationSize } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { designMappingFromPng, verifiedMasterPng } from './target-design-size.mjs';
 import { readImageRoutePolicy } from './image-route-policy.mjs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { inspectGenerationFile } from './generation-files.mjs';
@@ -23,6 +24,7 @@ function checkBrief(repo, work, plan, brief, { historical = false } = {}) {
   productionIdentity(repo, work.globalVisualBaselineRef, 'V2.1 阶段 4 全局美术基线');
   requireOneOf(brief.mode, ['new', 'reuse'], '首次显示不能豁免，视觉目标 mode');
   requireOneOf(brief.scope, [...NEW_SCOPES, ...LOCAL_SCOPES], '视觉任务 scope');
+  if (brief.sizePolicy !== undefined) requireOneOf(brief.sizePolicy, ['design', 'exact'], '主稿尺寸策略 sizePolicy');
   requireText(brief.composition, '代表状态的全部可见内容 composition');
   requireText(brief.constraints, '空间比例、布局与适配约束 constraints');
   requireOneOf(brief.stateId, plan.entries.filter(row => row.kind === 'state').map(row => row.id), '代表状态 stateId');
@@ -82,7 +84,7 @@ function reuseSource(repo, work, spec) {
   if (!freeze || !previous.visualTarget?.masterRef) throw new WorkflowError('原稿缺少有效视觉目标，须重新制图');
   requireEqual(freeze.result.productionGroupsRef, before.productionGroupsRef, '母稿冻结来源');
   for (const name of ['stateId', 'viewport', 'safeArea']) requireEqual(spec[name], previous.visualTarget[name], '复用原稿 ' + name);
-  targetPng(repo, previous.visualTarget.masterRef, '复用的完整效果图', spec.viewport);
+  verifiedMasterPng(repo, previous.visualTarget.masterRef, '复用的完整效果图', { ...previous.visualTarget, sizePolicy: spec.sizePolicy });
   return before.productionGroupsRef;
 }
 
@@ -102,12 +104,14 @@ export async function issueDesignBrief(repo, work, plan, spec, directory) {
   const controlSpecs = plannedControls(plan);
   const policy = readImageRoutePolicy(repo, work);
   const method = work.visual.designSource?.kind === 'figma-direct' ? 'figma-direct' : policy?.designImageMethod ?? 'host-tool';
+  // 目标视口和安全区继续定义布局基准。硬件屏幕与直接设计的画布已确定，始终精确交付。
+  const sizePolicy = work.stack === 'esp32' || method === 'figma-direct' ? 'exact' : spec.sizePolicy ?? 'design';
   const brief = {
-    ...spec, kind: 'visual-brief', requestId: randomUUID(), method, formalImageMethod: policy?.formalImageMethod ?? 'per-asset',
+    ...spec, kind: 'visual-brief', requestId: randomUUID(), method, sizePolicy, formalImageMethod: policy?.formalImageMethod ?? 'per-asset',
     workItemId: work.workItemId, objectId: work.visual.objectId, modulePlanRef: work.visual.modulePlanRef,
     globalVisualBaselineRef: work.globalVisualBaselineRef, stateLabels: reviewStateLabels(plan),
     ...(controlSpecs.length && { controlSpecs }),
-    ...(spec.mode === 'reuse' && { sourceGroupsRef: reuseSource(repo, work, spec) }),
+    ...(spec.mode === 'reuse' && { sourceGroupsRef: reuseSource(repo, work, { ...spec, sizePolicy }) }),
   };
   if (brief.mode === 'reuse') checkReusedBrief(repo, brief);
   if (spec.levelRef) {
@@ -127,6 +131,7 @@ export function loadDesignBrief(repo, work, plan, step, options) {
     throw new WorkflowError('视觉目标简报与当前对象不匹配');
   }
   checkBrief(repo, work, plan, brief, { historical: options?.historical || work.visual.stage !== 'V2' });
+  if (work.stack === 'esp32' || brief.method === 'figma-direct') requireEqual(brief.sizePolicy, 'exact', '固定画布尺寸策略');
   requireEqual(brief.modulePlanRef, work.visual.modulePlanRef, '简报 V1 方案');
   requireEqual(brief.controlSpecs ?? [], plannedControls(plan), '简报 V1 控件 controlSpecs');
   if (brief.mode === 'reuse') checkReusedBrief(repo, brief);
@@ -174,18 +179,17 @@ function excludeNonDesign(repo, work, images) {
   }
 }
 
-/** 交稿和冻结回读共用已校验的 PNG 头。差异稿允许局部画幅，按本状态的生成任务独立核对。 */
-function checkDesignSize(brief, row, bytes) {
+/** 差异稿允许局部画幅，不能继承整屏视口的比例误差或覆盖已指定的交付尺寸。 */
+function checkVariantSize(brief, row, bytes) {
   if (brief.method === 'figma-direct' || !row?.generationInputs) return;
   const issues = [];
-  checkGenerationSize(row.generationInputs, { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }, issues);
+  checkGenerationSize(row.generationInputs, { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }, issues, { exact: true });
   if (issues.length) throw new WorkflowError('V2.1 状态 ' + row.stateId + ' ' + issues.join('；'));
 }
 
 /** 生产设计图须实际可解码。只验证格式、大小及图源，不自动判断视觉质量。 */
-async function checkSource(repo, brief, row, viewport) {
-  const bytes = targetPng(repo, row.imageRef, 'V2.1 完整效果图', viewport);
-  checkDesignSize(brief, row, bytes);
+async function checkSource(repo, row) {
+  const bytes = targetPng(repo, row.imageRef, 'V2.1 设计稿');
   const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
   try {
     await sharp(bytes, { limitInputPixels: 40_000_000, failOn: 'error' }).raw().toBuffer();
@@ -216,7 +220,7 @@ export async function acceptDesign(repo, work, plan, brief, briefRef, spec, dire
   if (brief.mode === 'reuse') {
     if (spec !== undefined) throw new WorkflowError('复用已有设计时禁止替换原稿');
     const original = readTargetJson(repo, brief.sourceGroupsRef, '原稿生产组').visualTarget;
-    return { masterRef: original.masterRef, variants: original.variants.filter(variant =>
+    return { masterRef: original.masterRef, designMapping: original.designMapping, variants: original.variants.filter(variant =>
       plan.entries.some(row => row.kind === 'state' && row.id === variant.stateId)), sourceGroupsRef: brief.sourceGroupsRef };
   }
   verifyRecord(repo, work, spec, brief, briefRef);
@@ -228,16 +232,19 @@ export async function acceptDesign(repo, work, plan, brief, briefRef, spec, dire
   excludeNonDesign(repo, work, images);
   for (const image of images) assertProducedAfter(repo, briefRef, image, '设计交稿');
   const variants = [];
-  const masterRef = await saveTargetPng(repo, directory + '/design/master.png', await checkSource(repo, brief, spec, brief.viewport));
+  const master = await checkSource(repo, spec);
+  const designMapping = designMappingFromPng(master, brief, spec.generationInputs, 'V2.1 状态 ' + spec.stateId);
+  const masterRef = await saveTargetPng(repo, directory + '/design/master.png', master);
   for (const variant of spec.variants ?? []) {
     if (!states.delete(variant.stateId)) throw new WorkflowError('差异稿须对应 V1 独立差异状态');
     requireText(variant.difference, '差异稿须标明局部变化');
-    const bytes = await checkSource(repo, brief, variant);
+    const bytes = await checkSource(repo, variant);
+    checkVariantSize(brief, variant, bytes);
     variants.push({ stateId: variant.stateId, difference: variant.difference,
       imageRef: await saveTargetPng(repo, directory + '/design/variants/' + variants.length + '.png', bytes) });
   }
   const recordRef = await saveTargetJson(repo, directory + '/design/source.json', spec);
-  return { masterRef, variants, recordRef };
+  return { masterRef, designMapping, variants, recordRef };
 }
 
 /** 冻结后读取控制器保存的原始字节，不依赖生图工具临时输出目录。 */
@@ -247,6 +254,7 @@ export function checkDesign(repo, work, brief, briefRef, design) {
     requireEqual(design.sourceGroupsRef, brief.sourceGroupsRef, '效果图复用依据');
     const prior = readTargetJson(repo, design.sourceGroupsRef, '原稿分组').visualTarget;
     requireEqual(design.masterRef, prior.masterRef, '原始效果图');
+    requireEqual(design.designMapping, prior.designMapping, '复用原稿映射');
     requireEqual(design.variants, prior.variants.filter(row => Object.hasOwn(brief.stateLabels, row.stateId)), '复用差异稿');
   } else {
     source = readTargetJson(repo, design.recordRef, 'V2.1 设计交稿记录');
@@ -256,8 +264,10 @@ export function checkDesign(repo, work, brief, briefRef, design) {
     const identity = item => [item.stateId, item.difference, item.imageRef.sha256];
     requireEqual(design.variants.map(identity), (source.variants ?? []).map(identity), '差异稿摘要与状态');
   }
-  checkDesignSize(brief, source, targetPng(repo, design.masterRef, '完整效果图', brief.viewport));
+  const bytes = targetPng(repo, design.masterRef, '完整效果图');
+  const mapping = designMappingFromPng(bytes, brief, source?.generationInputs, 'V2.1 主稿');
+  requireEqual(design.designMapping, mapping, '完整效果图视口映射');
   for (const [index, variant] of design.variants.entries()) {
-    checkDesignSize(brief, source?.variants[index], targetPng(repo, variant.imageRef, '状态差异稿'));
+    checkVariantSize(brief, source?.variants[index], targetPng(repo, variant.imageRef, '状态差异稿'));
   }
 }

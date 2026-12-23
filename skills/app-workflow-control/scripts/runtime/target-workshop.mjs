@@ -58,14 +58,16 @@ export function visualWorkshopTargets(repo, work, policy) {
     const controlSpecs = stateControlSpecs(brief, stateId);
     return [{
       id: 'visual:master:' + requestId, label: '完整效果图', productionStep: 'master',
-      method, stateId, viewport, safeArea, composition, constraints, ...(levelId && { levelId }),
+      method, stateId, viewport, sizePolicy: brief.sizePolicy, safeArea, composition, constraints, ...(levelId && { levelId }),
       ...(brief.controlSpecs?.length && { controlSpecs }),
       briefRef, designRequestId: requestId, workItemId: work.workItemId, objectId: work.visual.objectId,
       basis: [briefRef, brief.modulePlanRef, levelRef].filter(Boolean), styleBaselineRef: brief.globalVisualBaselineRef,
       promptFocus: 'V2.1 依据简报、V1 模块方案、关卡配置和阶段 4 美术规范制作一张完整高保真效果图。'
         + '只绘制代表状态下全部可见内容，遵守视口、安全区、空间比例和关卡实际布局。全局稿只用于提取美术方向，不沿用构图。'
         + '其他状态只按必要差异补图，禁止用功能流程图、运行截图或占位草图替代主稿。交稿后整批送审，用户确认前不得拆解。'
-        + '产出目标视口尺寸的 PNG。visual-master 交稿记录的 requestId 用 designRequestId，回填工坊候选用外层 requestId。'
+        + (brief.sizePolicy === 'exact' ? '输出 PNG 必须与目标视口像素完全一致。'
+          : '输出完整 PNG，目标视口用于构图。允许同方向等比缩放，比例偏差不超过 2%，禁止拉伸或裁切。')
+        + 'visual-master 交稿记录的 requestId 用 designRequestId，回填工坊候选用外层 requestId。'
         + (brief.controlSpecs?.length ? '按简报逐状态将 stateId 和当态 controlSpecs 原样带入 generationInputs。仅按 presentation 绘图，逐项绑定可见文字下标，读屏名只作核对。交稿保留实际提示词、输入与成稿文字读数 observedVisibleText，未出图状态用 stateControls。' : '')
         + (GAME_STACKS.includes(work.stack) ? '有装饰底图时按基准画幅构图，预留可自然延展的边缘，保持玩法可读，出血辅助线不入画。考虑前后景遮挡、独立停靠和移动后露出的环境，完整画面不拼入分层示意。' : '')
         + UI_LAYOUT_RULE + frameFocus(work.stack, plan, stateId),

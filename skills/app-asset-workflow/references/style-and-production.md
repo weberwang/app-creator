@@ -98,7 +98,7 @@ style recipe 至少约定：
 
 <a id="icon-copy-check"></a>
 
-游戏界面含独立预览和返修，先读[高光与材质及生图核对项](game-art-direction.md#game-ui-highlights)，逐项核对主体、构图、光线、风格和输出约束。将目标比例写入 `generationInputs.output.aspectRatio`，有固定像素要求时填写 `width`、`height`。单独指定比例时允许任何等比尺寸。未知尺寸不虚构，参考图比例、控件尺寸与屏幕目标分开记录。
+游戏界面含独立预览和返修，先读[高光与材质及生图核对项](game-art-direction.md#game-ui-highlights)，逐项核对主体、构图、光线、风格和输出约束。将目标比例写入 `generationInputs.output.aspectRatio`。完整设计稿选 `sizePolicy: "design"` 时填目标视口 `width`、`height`，允许同方向、比例偏差不超过 2% 的原稿。精确交付选 `exact`，宽高按实际像素核对。单独指定比例时允许任何等比尺寸。未知尺寸不虚构，参考图比例、控件尺寸与屏幕目标分开记录。
 
 探索和编辑交互控件时完整保留准备器的常态光照约束。常态主按钮可用局部亮边，显式要求明亮高光、整圈亮边或常驻外发光会被拦截。短时强光要写明触发动作与持续范围。原图中需保留的材质归入 `preserve`，排除项归入 `avoid`。工具只识别明确指令，主次、材质合理性和实际光效仍由用户检查。
 
