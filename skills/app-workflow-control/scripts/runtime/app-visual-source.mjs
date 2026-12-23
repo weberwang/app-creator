@@ -3,9 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
-import { checkObservedText, needsAdCopyCheck, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { checkGenerationSize, checkObservedText, needsUiTask, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 
-const decodedImages = new Set();
+/** 同一张原图可被不同任务引用，只缓存解码信息，每次都按当前任务核对尺寸。 */
+const decodedImages = new Map();
 let validateSource;
 
 /** 模板占位不能充当真实生成事实；未提供版本的明确记法可保留。 */
@@ -17,13 +18,14 @@ function actualText(value) {
 function inspectImage(repo, ref) {
   const path = repoPath(repo, ref.path).absolute;
   const key = `${path}:${ref.sha256}`;
-  if (decodedImages.has(key)) return;
+  if (decodedImages.has(key)) return decodedImages.get(key);
   const result = spawnSync(process.execPath, [fileURLToPath(new URL('./flutter-image-inspection.mjs', import.meta.url)), path], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
   if (result.status !== 0 || result.error) throw new WorkflowError(`App 视觉目标图片解码失败：${result.error?.message ?? result.stderr}`);
   let info;
   try { info = JSON.parse(result.stdout); } catch { throw new WorkflowError('App 视觉目标图片解码结果无效'); }
   if (!['png', 'jpeg', 'webp'].includes(info.format) || !Number.isFinite(info.width) || info.width <= 0 || !Number.isFinite(info.height) || info.height <= 0) throw new WorkflowError('App 视觉目标必须是可解码的 PNG、JPEG 或 WebP 图片');
-  decodedImages.add(key);
+  decodedImages.set(key, info);
+  return info;
 }
 
 /** 核验来源、完整生成输入与修订链；引用始终绑定真实文件及其摘要。 */
@@ -43,14 +45,15 @@ export function readAppVisualSource(repo, ref, work, { file, validateBrief }, vi
   file(repo, source.briefRef, 'App 设计任务书', work);
   validateBrief(repo, source.briefRef, work);
   file(repo, source.imageRef, 'App 视觉目标图片', work);
-  inspectImage(repo, source.imageRef);
+  const image = inspectImage(repo, source.imageRef);
   if (source.origin === 'generated') {
     for (const key of ['prompt', 'generator', 'generatorVersion']) if (!actualText(source[key])) throw new WorkflowError(`实际生成记录缺少 ${key}`);
-    if (source.generationInputs == null && needsAdCopyCheck(source.prompt)) throw new WorkflowError('广告图标与观看文案同时出现，须提供 generationInputs 核对文字归属');
+    if (source.generationInputs == null && needsUiTask(source.prompt)) throw new WorkflowError('界面稿须提供 generationInputs 核对文字归属');
     if (source.generationInputs != null) {
       const issues = validateGenerationPromptProjection(source.generationInputs, source.prompt);
       checkObservedText(source.generationInputs, source.observedVisibleText, issues);
-      if (issues.length) throw new WorkflowError(`App 生图输入与实际提示词不一致：${issues.join('；')}`);
+      checkGenerationSize(source.generationInputs, image, issues);
+      if (issues.length) throw new WorkflowError(`App 生图输入与实际提示词或成稿不一致：${issues.join('；')}`);
     }
   } else if (typeof source.sourceMessageRef !== 'string' || !source.sourceMessageRef.trim()) throw new WorkflowError('用户提供的效果图缺少来源消息');
   if (source.revisionOf) {

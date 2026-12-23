@@ -1,6 +1,10 @@
 # 生图执行与原图交付
 
-独立界面图、聊天预览、委派和局部返修均执行[界面控件出稿检查](style-and-production.md#icon-copy-check)。功能描述不能直接当成按钮原文。激励入口用专用广告图标配动作或收益，观看条件写入读屏名。先校验再传递实际提示词，交付前逐图核对真实文字。没有工坊审阅卡时也用 `--check-result` 检查预览记录。
+独立界面单图、聊天预览和局部改稿均先执行[界面控件出稿检查](style-and-production.md#icon-copy-check)。核对来源、视角、尺寸、状态、样本与授权。含控件时，`generationInputs` 必须有 `stateId`、非空 `controlSpecs`、逐控件的 `sections` 和 `requiredVisibleText`。功能描述不能直接当成按钮原文。激励入口用 `condition: "ad"` 和专用激励广告图标配动作或收益，观看条件写入读屏名。无控件的独立美术素材按原规格制作。
+
+1. 游戏界面先读[高光与材质及生图核对项](game-art-direction.md#game-ui-highlights)，区分主体受光、控件常态和短时反馈。将指定画幅和像素尺寸写入 `generationInputs.output`。主代理运行 `generation-prompt.mjs --task <任务 JSON>` 通过后才可委派。任务包附同一任务 JSON 路径、输出的完整提示词、原图和按顺序排列的参考附件，注明各图用途。纯文生图注明无参考图。
+2. `image_generator` 调用工具前必须将实际发送的完整提示词从标准输入交给 `generation-prompt.mjs --check-stdin --task <同一任务 JSON>`，即便未改写也要复核。缺项或失败则退回主代理修正，禁止直接按需求描述出图。主代理直接调用宿主工具时同样复核。
+3. 交付前按[文件与文字核对步骤](style-and-production.md#icon-copy-check)绑定交付图的 `imageRef`，从该图独立读取实际文字，运行 `--check-result`，聊天预览同样执行。向用户提供成图与适用的人工检查项，自动分析截图须经用户明确授权。缺少证据时标明待核实，不宣称合格。
 
 适用于阶段 4 全局风格草图、角色设定、App 代表稿、V2 模块稿及这些图稿的修订。按[生成前约束](style-and-production.md#生成前约束)编写实际提示词。游戏按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)，有界面 App 按[代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)出三张草图并修订，确认代表稿后再生成适用的角色设定图。
 
@@ -8,13 +12,13 @@
 
 ## 工坊卡片生成与回填
 
-把请求的 `promptInstructions` 落实到实际提示词。无论使用本机 Codex、宿主工具还是交付提示词，都先按[生图文案约束](style-and-production.md#生图文案约束)确定图形表达和必要文字。游戏、应用和设备界面稿必须准备 `generationInputs` 并运行校验，其他稿件按需使用。保留准备器输出的完整文案约束段。实际生图和编辑遵守宿主委派规则，要求委派时将已确认的风格、任务清单、原图及附件顺序一并交给 `image_generator`。
+把请求的 `promptInstructions` 落实到实际提示词。无论使用本机 Codex、宿主工具还是交付提示词，都先按[生图文案约束](style-and-production.md#生图文案约束)确定图形表达和必要文字。游戏、应用和设备界面稿必须准备 `generationInputs` 并运行校验，其他稿件按需使用。保留准备器输出的完整文案约束段。实际生图和编辑遵守宿主委派规则，任务包一并附上已确认的风格和任务清单。
 
 在工坊阶段预览的「生成图片」区，对已符合出稿门禁的游戏风格草图、App 代表稿、V2 状态效果稿或 V2 直接生图素材，点击对应条目生成。处理时先用 `read_workshop`（`query` 传 `read_workshop_image_request`，请求参数平铺）读取当前目标、制作路线、冻结依据及上一版路径。阶段 4 的游戏草图和 App 代表页先统一构思，再分别生成。无论先点哪张，都复用同一风格确认记录对应的 A、B、C 构思。单图只传该稿的画面描述，按各自目标保存和回填。返修时沿用所选图的编号和用户反馈，保留其他稿。V2 使用正式单图约定的参考图、区域、尺寸及实际生成记录。
 
 V2.1 按[视觉生产合同](../../app-workflow-control/references/visual-target.md)选取 V1 代表状态，从 `target.styleBaselineRef` 提取全局风格、配色与角色规范。使用实际关卡配置、空间比例、目标视口和安全区，呈现全部可见元素。全局场景图或代表页不得作为模块构图输入。已有草图可补充约束，不能代替完整高保真主稿。V2.2 从本轮已确认的完整稿推理布局。
 
-每轮把新图片保存到包含请求 ID 的文件，核对实际产物后用 `record_workshop_image` 回填。失败时登记真实原因。卡片自动更新，用户可在同一项重新生成，上一版在新图通过文件校验前继续可见。未绑定项目聊天的独立面板可以从卡片复制请求到项目聊天。
+每轮把新图片保存到包含请求 ID 的文件，核对实际产物后用 `record_workshop_image` 回填。若 `target.controlSpecs` 非空，在同一任务 JSON 登记原图 `imageRef.path`、`imageRef.sha256`、实际 `prompt` 和 `observedVisibleText`，用 `generationTaskPath` 传任务的项目相对路径。回填核对简报中的当态控件，不能替代正式交稿或人工验收。失败时登记真实原因。卡片自动更新，用户可在同一项重新生成，上一版在新图通过文件校验前继续可见。未绑定项目聊天的独立面板可以从卡片复制请求到项目聊天。
 
 第 4 阶段回填后按原有流程登记人工选择。正式二维模块在 V2.1 将主稿和必要差异稿放入同一张 `formal-design` 卡，暂停并等待用户确认。未确认过的旧稿须补审。收到反馈先评估影响，更新受影响的稿件后重新整卡送审。原样复用已确认稿免重审。确认后连续完成拆解、生产和 V3 实现验证，V4 由用户对照三图验收。正式导入、截图和帧序列沿用各自工作流。[阶段 8 发布图片](../../app-workflow-control/references/platform-release-review.md)在所选平台的材料项中发起和回填。
 

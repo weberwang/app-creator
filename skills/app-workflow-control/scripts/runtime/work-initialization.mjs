@@ -3,6 +3,7 @@ import { GAME_STACKS, GATES, STAGES, VERSION } from './constants.mjs';
 import { atomicWriteJson, repoPath, WorkflowError } from './io.mjs';
 import { loadProfile, requireOneOf, requireText, validateWork } from './validation.mjs';
 import { withWorkLock } from './work-lock.mjs';
+import { archivedWorkPath, assertActiveWorkPath } from './work-source.mjs';
 import { response } from './responses.mjs';
 import { bindProductionScope } from './production-scope.mjs';
 import { probeDesignCodex, withInitializedImageRoutes } from './image-route-policy.mjs';
@@ -66,11 +67,16 @@ async function initializeWorkLocked({ repo, args, workflowEntry, probeCodex, pre
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(id)) throw new WorkflowError('--id 只能包含字母、数字、点、下划线和短横线');
   const workPath = args['work-item'] ?? `.workflow-control/work-items/${id}.json`;
   const workTarget = repoPath(repo, workPath, 'Work Item 输出路径');
+  assertActiveWorkPath(workTarget.relative);
   // 项目发现与生产校验只能看到标准目录，禁止将项目登记在扫描范围之外。
   if (type === 'PROJECT' && workTarget.relative !== `.workflow-control/work-items/${id}.json`) {
     throw new WorkflowError('PROJECT 必须保存在默认工作项目录并以工作项 ID 命名');
   }
   if (existsSync(workTarget.absolute)) throw new WorkflowError(`拒绝覆盖现有 Work Item：${workPath}`, 'ALREADY_EXISTS');
+  // 默认的证据和审阅索引按 ID 组织。删除后复用 ID 会把被删除项的材料误作新项的依据。
+  if (existsSync(repoPath(repo, archivedWorkPath(id)).absolute)) {
+    throw new WorkflowError('此工作项 ID 已有删除存档，请换用新 ID 或恢复原记录', 'ALREADY_EXISTS');
+  }
   const visualType = ['SCENE', 'PAGE', 'DISPLAY_LAYER'].includes(type);
   // 独立 HUD 共享玩法场景的世界与关卡，不能因 SCENE 的默认值再次触发世界制作。
   const sceneRoute = args['design-route'] ?? (args['mount-layer'] === 'hud' ? 'game-ui' : 'world-2d');

@@ -20,6 +20,7 @@ import { readStage4StyleReviewView, STAGE4_APP_STYLE_REVIEW_UI, STAGE4_STYLE_REV
 import { V2_SKETCH_REVIEW_UI } from './v2-sketch-review-tools.mjs';
 import { STAGE5_REVIEW_UI, V3_REVIEW_UI, V4_ASSET_UI, V4_ANIMATION_UI } from './stage5-review-tools.mjs';
 import { applyWorkshopReset, previewWorkshopReset } from './workshop-reset.mjs';
+import { callWorkshopDeletion, workshopDeletionTools } from './workshop-item-deletion.mjs';
 import { STAGES, VISUAL_STAGES } from './constants.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset } from './workshop-review-results.mjs';
 import { callPlatformReleaseTool, platformReleaseTools } from './platform-release-tools.mjs';
@@ -49,6 +50,7 @@ const workItemPathInput = { type: 'string', description: '需要展示的项目�
 
 /** 项目工坊的首次打开、刷新和预览都接收明确的项目目录。 */
 export const appWorkshopTools = [
+  ...workshopDeletionTools,
   ...trackingTools, historyTool,
   {
     name: SHOW_APP_WORKSHOP,
@@ -366,13 +368,14 @@ async function readWorkshopView(uri) {
   }
   const projectView = uri === PROJECT_WORKSHOP_UI.resourceUri;
   if (!projectView && uri !== ENTITY_FILE_URI) throw new Error('未知的 App 制作工坊资源');
-  const [shell, dashboard, releaseStyle, releaseScript, imageScript, cardActions, stageOverview, exploration, progressActions] = await Promise.all([
+  const [shell, dashboard, releaseStyle, releaseScript, imageScript, cardActions, deletion, stageOverview, exploration, progressActions] = await Promise.all([
     readFile(new URL('../../assets/entity-review-panel.html', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/app-workshop.html', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/workshop-platform-release.css', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/workshop-platform-release.js', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/workshop-image-generation.js', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/workshop-card-actions.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../assets/workshop-item-deletion.html', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/workshop-stage-overview.html', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/workshop-requirement-exploration.html', import.meta.url), 'utf8'),
     readFile(new URL('../../assets/workshop-progress-actions.js', import.meta.url), 'utf8'),
@@ -386,7 +389,7 @@ async function readWorkshopView(uri) {
   const viewer = projectView && existsSync(bundle) ? (await readFile(bundle, 'utf8')).replace(/<\/script/gi, '<\\/script') : '';
   const overview = dashboard.replace('<!-- WORKSHOP_PLATFORM_RELEASE -->', () => `<style>${releaseStyle}\n${trackingStyle}\n${historyStyle}</style><script>${viewer}\n${historyScript}\n${trackingScript}\n${cardActions}\n${releaseScript}</script>`)
     .replace('<!-- WORKSHOP_IMAGE_GENERATION -->', () => `<script>${imageScript}</script>`)
-    .replace('<!-- WORKSHOP_STAGE_OVERVIEW -->', () => stageOverview + exploration + '<script>' + progressActions + '</script>');
+    .replace('<!-- WORKSHOP_STAGE_OVERVIEW -->', () => deletion + stageOverview + exploration + '<script>' + progressActions + '</script>');
   const text = shell.replace('<!-- APP_WORKSHOP_VIEW -->', () => overview)
     .replace('/* ENTITY_FILE_VIEW */ false', String(uri === ENTITY_FILE_URI))
     .replace('/* PROJECT_WORKSHOP_VIEW */ false', String(projectView));
@@ -427,12 +430,13 @@ function prepareDraftReset(root, { workItemPath, reviewId, action, operationId, 
 }
 
 /** 项目工具统一校验显式传入的目录，避免读取服务进程所在的其他项目。 */
-export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal) {
+export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal, options) {
   if (name === ENTITY_FILE_TOOL) return {};
   if (name !== OPEN_GAME_BALANCE && gameBalanceTools.some((tool) => tool.name === name)) {
     return callGameBalanceEdit(name, args, signal);
   }
   const root = workshopProject(projectPath);
+  if (workshopDeletionTools.some(tool => tool.name === name)) return callWorkshopDeletion(root, name, args, signal, options);
   if (name === historyTool.name) return readWorkshopHistory({ ...args, projectPath: root });
   if (trackingTools.some((tool) => tool.name === name)) return callTrackingTool(name, { ...args, projectPath: root });
   if (name === OPEN_GAME_BALANCE) return openGameBalance(root, args);

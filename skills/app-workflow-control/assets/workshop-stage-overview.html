@@ -901,7 +901,7 @@
   }
 
   /** 总览只消费当前节点的轻量结果，材料与交互由详情或原审阅卡按需打开。 */
-  function renderWorkshopModuleOverview({ container, items, stage, makeElement, repairDelivery, openDetails, openReview, openHistory, reviewStatus, selectStage }) {
+  function renderWorkshopModuleOverview({ container, items, stage, makeElement, repairDelivery, deletion, openDetails, openReview, openHistory, reviewStatus, selectStage }) {
     const states = { BLOCKED: '受阻', RETURN: '待返修', REVIEW: '审阅中', VALIDATING: '验证中',
       PASSED: '已通过', COMPLETE: '已完成' };
     const ordered = [...items].sort((left, right) => workshopModulePriority(left) - workshopModulePriority(right));
@@ -988,6 +988,7 @@
       }
       actions.append(makeWorkshopModuleAction(makeElement, '查看详情', `查看${item.title}详情`, () => openDetails(item)));
       if (!completed) card.append(actions);
+      deletion?.(item, actions, card);
       container.append(card);
     }
   }

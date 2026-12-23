@@ -1,4 +1,5 @@
 /** 生图输入的客观准备与覆盖校验；不调用工具、不登记发送或视觉验收。 */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
@@ -22,6 +23,41 @@ export const VISUAL_COPY_RULE = '同一信息只表达一次。优先用图形�
 
 /** 设计时先收紧内容与容器，已冻结的还原稿和独立部件不重新排版。 */
 export const UI_LAYOUT_RULE = '设计界面时，图标已表意就禁止另加同义标题、图注或操作说明。用可辨认的图形和必要数值表达条件，保留能区分操作、费用和后果的文字。必要数值紧邻图标，去掉空槽。按钮底板按图文组加适量内边距紧凑排布，面板随内容收拢。弹窗同组纵排按钮按最宽图文统一宽度，默认同宽同高、沿同一竖直中轴排列，图文整体居中，上下留足内距，组内净距约为按钮高度的四分之一。避免细长底板、文字贴边或遮挡主内容。遵守指定文案和布局。';
+
+/** 常态与事件分开描述，避免把短时反馈画进底板。局部编辑不得改变冻结区域。 */
+const UI_LIGHTING_RULE = '在本次可设计范围内，先用位置、留白、填充和轮廓突出主操作，次要入口降低反差。控件常态保持低反射，材质反光跟随光源，主操作可用局部亮边。避免装饰性白色亮斑、整圈亮边和常驻外发光。强光仅用于本帧明确触发的短时反馈，避开文字和图标。';
+
+/** 还原稿沿用已确认的材质；纯展示内容不引入额外的操作提示。 */
+function needsLightingRule(inputs) {
+  return inputs?.mode !== 'reproduce' && Array.isArray(inputs?.controlSpecs)
+    && inputs.controlSpecs.some(spec => spec && spec.interactive !== false);
+}
+
+/** 只查明确要求的强装饰光。按分句区分主体、控件和否定指令，避免误拦机甲反光或去高光的返修。 */
+function checkControlLighting(text, issues, id) {
+  if (!meaningful(text)) return;
+  const strong = /(?:明亮|强烈?|刺眼|耀眼|镜面|高亮|纯?白色?)的?(?:高光|亮斑|反光)|(?:整圈|环绕|一圈|全周)的?(?:白色?)?(?:发光描边|亮边|光边|高光)|(?:常驻|持续|永久|一直)的?(?:[金蓝黄红白青紫]色?)?(?:外发光|发光描边|辉光|扫光|闪烁)|(?:bright|strong) highlights?|persistent outer glow/giu;
+  for (const sentence of text.split(/[。！？；;\n]/u)) {
+    let onControl = Boolean(id);
+    for (const clause of sentence.split(/[，,]|但是?|同时要求/u)) {
+      if (buttonContext.test(clause) || /控件|操作区/u.test(clause)) onControl = true;
+      else if (/角色|装甲|机甲|武器|场景|背景|展台/u.test(clause)) onControl = false;
+      if (!onControl) continue;
+      for (const match of clause.matchAll(strong)) {
+        const before = clause.slice(0, match.index);
+        if (/(?:禁止|不要|不加|不得|不使用|不带|没有|避免|移除|去除|去掉|取消|无|禁用|关闭(?!按钮|入口|控件)|勿|不允许|no |without )(?:(?!改为|另加|换成).)*$/iu.test(before)) continue;
+        // 有材质、光源和局部范围依据的反射不等于装饰；整圈亮边和常驻光不适用此例外。
+        if (/高光|反光|亮斑/u.test(match[0]) && !/整圈|环绕|一圈|全周/u.test(match[0])
+          && /金属|玻璃|烤漆|釉面|光滑/u.test(clause) && /主光|光源|受光|入射光/u.test(clause)
+          && /局部|小块|小范围|倒角/u.test(clause)) continue;
+        // 短时反馈要同时说明触发动作和收尾，不能只写“奖励”就放行常驻发光。
+        if (/按下|点击|触发|到账|达成/u.test(clause) && /短暂|瞬间|短时|淡出|消退|毫秒/u.test(clause)
+          && !/常驻|持续|永久|一直/u.test(match[0])) continue;
+        issues.push((id ? '控件 ' + id : '提示词') + ' 含常态强光「' + match[0] + '」，请改用低反射填充、局部亮边，或写明触发动作与短时反馈');
+      }
+    }
+  }
+}
 
 /** 只识别明确的广告图形，普通播放键可能代表回放，不能据此省掉观看条件。 */
 function hasAdIcon(text) {
@@ -50,6 +86,40 @@ export function needsAdCopyCheck(prompt) {
   // 只剔除明确禁止绘制的短语；同一段后面的正向指令仍需检查。
   const visible = prompt.replace(/(?:不|不要|不得|禁止|避免|无需|别|勿|不再|不应|不允许)\s*(?:显示|绘制|写上|写|添加|另加|标注|加上?)\s*(?:文字|标签|文案)?[：:]?\s*(?:[「“『"‘']([^」”』"’'\n]+)[」”』"’']|(?:观看|看)(?:广告|视频))/gu, '');
   return hasAdIcon(visible) && (adAction(visible) || /[「“『"‘']\s*(?:广告|廣告|ads?)\s*[」”』"’']/iu.test(visible));
+}
+
+/** 直接调用、独立预览和交稿使用同一判定，拆出的背景、底板和图标不代表完整控件。 */
+export function needsUiTask(prompt) {
+  if (!meaningful(prompt)) return false;
+  // 单部件还原合同在中间插入全局风格段，还会逐项列出不得烘焙的相邻控件。
+  // 仅排除合同中的否定条目，保留实际资产段、状态段和任何追加操作。
+  const drawing = prompt.replace(/^不应烘焙进该资产的其他对象[：:].*$/gmu, '')
+    .replaceAll('无关 UI、数字、标签、水印或其他组件', '')
+    .replaceAll('sprite sheet，整屏 UI，设计展示板', '')
+    .replaceAll('UI形状与全局视觉锚点一致', '');
+  const text = positiveInstructions(drawing.normalize('NFKC').replace(/^避免:[^。;\n]*/gmu, ''))
+    .replace(/(?:不含|没有|不带|无|去掉|移除|不画)\s*(?:任何|全部|所有)?\s*(?:界面|按钮|控件|UI|HUD)/giu, '')
+    .replace(/(?:界面|页面|按钮|弹窗|面板|菜单|工具栏|\bUI\b|\bbutton\b)\s*的?(?:背景图?|底板|底图|图标|纹理|边框|贴图|icon\b|background\b)/giu, '');
+  // 单纯的面板也可能是无字背景部件，结合用途或其他控件判断。
+  return /界面|页面|弹窗|弹框|菜单|工具栏|(?:设置|操作|控制|结算|奖励|任务|背包)面板|按钮|按鈕|控件|操作区|奖励入口|激励入口|\b(?:UI|GUI|HUD|screen|page|dialog|modal|menu|buttons?|CTA|mockup)\b/iu.test(text)
+    || needsAdCopyCheck(drawing) || rewardedAction(text)
+    || (hasAdIcon(text) && /领取|复活|跳关|解锁|翻倍|换款|[x×+]\d/iu.test(text));
+}
+
+/** 既检查任务也检查实际发送稿，不能用通用产物名、缺失规格或空数组跳过控件核对。 */
+function checkUiTask(inputs, body, issues) {
+  if (Array.isArray(inputs.controlSpecs) && inputs.controlSpecs.length) {
+    // 绑定普通标题不能替代激励入口，发送时追加的图标也必须有对应的广告控件。
+    if (hasAdIcon(positiveInstructions(body)) && !inputs.controlSpecs.some(spec => spec?.condition === 'ad')) {
+      issues.push('出现激励广告图标，须在 controlSpecs 中绑定 condition 为 ad 的控件');
+    }
+    return;
+  }
+  const sections = Array.isArray(inputs.sections) ? inputs.sections : [];
+  const declared = sections.some(section => section?.iconMeaning !== undefined || section?.visibleTextIndexes !== undefined);
+  if (declared || /^(?:面板|panel)$/iu.test(inputs.artifact?.kind) || needsUiTask(body)) {
+    issues.push('界面稿须提供当前 stateId 和非空 controlSpecs，按控件绑定图标、可见文字和读屏名');
+  }
 }
 
 /** 按控件和出现位置绑定例外，不能凭一处用户指定放行整页相同文案。 */
@@ -126,6 +196,84 @@ export function checkObservedText(inputs, actual, issues) {
     issues.push('成稿 observedVisibleText 实际 ' + (JSON.stringify(actual) ?? '缺失')
       + '，期望 ' + JSON.stringify(expected) + '，请核实并修正多字、漏字或错字后再送审');
   }
+}
+
+/** 接受整数比例，交叉相乘时不引入浮点误差。 */
+function parseRatio(value) {
+  if (typeof value === 'string' && /^[1-9]\d*\s*:\s*[1-9]\d*$/.test(value)) return value.split(':').map(BigInt);
+}
+
+/** 精确比较声明和解码所得的像素，允许等价比例，不让四舍五入掩盖偏差。 */
+export function checkGenerationSize(inputs, { width, height }, issues) {
+  const output = inputs?.output;
+  if (!output) return;
+  const actual = '成稿实际尺寸 ' + width + '×' + height;
+  if ((output.width !== undefined && width !== output.width) || (output.height !== undefined && height !== output.height)) {
+    issues.push(actual + '，期望 ' + (output.width ?? '不限') + '×' + (output.height ?? '不限'));
+  }
+  const ratio = parseRatio(output.aspectRatio);
+  if (ratio) {
+    const [w, h] = ratio;
+    if (BigInt(width) * h !== BigInt(height) * w) issues.push(actual + '，不符合输出比例 ' + output.aspectRatio);
+  }
+}
+
+/** 独立任务没有工坊视口兜底，不能让写在用途里的画幅仅作为自然语言建议。 */
+function checkCanvasRatio(inputs, text, issues) {
+  if (!meaningful(text)) return;
+  const { aspectRatio, width, height } = inputs.output ?? {};
+  const declared = parseRatio(aspectRatio) ?? (Number.isSafeInteger(width) && Number.isSafeInteger(height) && [BigInt(width), BigInt(height)]);
+  for (const match of text.matchAll(/(?<!\d)([1-9]\d*)\s*[:：]\s*([1-9]\d*)(?![\d:：])/gu)) {
+    // 读屏时间、比分和参考图比例不代表交付画幅。
+    const before = text.slice(0, match.index);
+    const after = text.slice(match.index + match[0].length);
+    if (/(?:原图|参考图|从|原先|原有|原来的?)\s*(?:为|是|[：:])?\s*$/u.test(before)) continue;
+    if (!/(?:输出比例|宽高比|画幅|目标视口|竖屏|横屏|单张|输出|扩展成)\s*(?:为|是|[：:])?\s*$/u.test(before)
+      && !/^\s*(?:竖屏|横屏|竖版|横版|画幅|满版|视口|画面|构图)/u.test(after)) continue;
+    const [w, h] = [BigInt(match[1]), BigInt(match[2])];
+    if (!declared || w * declared[1] !== h * declared[0]) {
+      issues.push('画幅 ' + w + ':' + h + ' 须在 output.aspectRatio 或 output.width 和 height 中一致声明');
+    }
+  }
+}
+
+/** 仅剔除一份已登记的约束，不能用禁止项里的同名短语掩盖额外追加的正向指令。 */
+function checkAddedInstructions(inputs, extra, issues) {
+  const lighting = needsLightingRule(inputs);
+  if (lighting && !extra.includes(UI_LIGHTING_RULE)) issues.push('实际提示词遗漏控件常态高光与短时反馈约束');
+  let added = extra.replace(UI_LIGHTING_RULE, '');
+  for (const [label, list] of [['保持', inputs.preserve], ['避免', inputs.avoid], ['参考', inputs.references]]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const value = typeof item === 'string' ? item : item?.purpose;
+      if (!meaningful(value)) continue;
+      const text = value.trim();
+      const labeled = label + '：' + text;
+      added = added.replace(added.includes(labeled) ? labeled : text, '');
+    }
+  }
+  if (lighting) checkControlLighting(added, issues);
+  checkCanvasRatio(inputs, added, issues);
+}
+
+/** 从同一份文件字节校验身份与尺寸。仅在交稿时加载运行依赖，准备和委派预检无需解码器。 */
+async function checkResultImage(record, issues) {
+  const { imageRef, generationInputs: inputs } = record;
+  if (!meaningful(imageRef?.path) || typeof imageRef.sha256 !== 'string' || !/^[a-f0-9]{64}$/iu.test(imageRef.sha256)) {
+    issues.push('请用 imageRef.path 和 imageRef.sha256 绑定本次实际交付的图片');
+    return;
+  }
+  const bytes = readFileSync(resolve(imageRef.path));
+  if (createHash('sha256').update(bytes).digest('hex') !== imageRef.sha256.toLowerCase()) {
+    issues.push('成稿 imageRef.sha256 与实际图片不符，请重新核对交付文件和文字');
+    return;
+  }
+  const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
+  // 解码完整数据段，避免只查文件头而误放行损坏的图片。这里只读取尺寸，不分析像素内容。
+  const { info: { width, height } } = await sharp(bytes, { limitInputPixels: 100_000_000, failOn: 'error' })
+    .raw().toBuffer({ resolveWithObject: true });
+  checkGenerationSize(inputs, { width, height }, issues);
+  return { width, height };
 }
 
 /** 仅检查明确的绘字指令，普通场景描述、位置说明与视觉语义留给人工审阅。 */
@@ -254,19 +402,36 @@ export function prepareGenerationPrompt(inputs) {
       if (Number.isSafeInteger(output.width) && output.width > 0) lines.push(`输出宽度：${output.width}`);
       if (Number.isSafeInteger(output.height) && output.height > 0) lines.push(`输出高度：${output.height}`);
       if (output.aspectRatio !== undefined) {
-        if (!meaningful(output.aspectRatio) || !/^[1-9]\d*\s*:\s*[1-9]\d*$/.test(output.aspectRatio)) issues.push('output.aspectRatio 必须是正数比例，例如 4:3');
+        const ratio = parseRatio(output.aspectRatio);
+        if (!ratio) issues.push('output.aspectRatio 必须是正数比例，例如 4:3');
         else {
           lines.push(`输出比例：${output.aspectRatio.trim()}`);
           // 同时指定尺寸和比例时，明确相反的输出要求不能交给生成工具猜测。
-          const [ratioWidth, ratioHeight] = output.aspectRatio.split(':').map((part) => BigInt(part.trim()));
+          const [ratioWidth, ratioHeight] = ratio;
           if (Number.isSafeInteger(output.width) && output.width > 0 && Number.isSafeInteger(output.height) && output.height > 0 && BigInt(output.width) * ratioHeight !== BigInt(output.height) * ratioWidth) issues.push('output 尺寸与比例相互矛盾');
         }
       }
     }
   }
-  checkCopyInstructions(lines.join('\n'), requiredVisibleText, issues);
+  const body = lines.join('\n');
+  checkUiTask(inputs, body, issues);
+  checkCopyInstructions(body, requiredVisibleText, issues);
+  // 参考图、保持项和禁止项可描述旧画幅和待删除的光效，不能当作当前的绘制要求。
+  checkCanvasRatio(inputs, artifact?.kind, issues);
+  checkCanvasRatio(inputs, artifact?.purpose, issues);
+  for (const change of allowedChanges) checkCanvasRatio(inputs, change, issues);
+  for (const section of Array.isArray(inputs.sections) ? inputs.sections : []) checkCanvasRatio(inputs, section?.text, issues);
+  if (needsLightingRule(inputs)) {
+    checkControlLighting(artifact?.purpose, issues);
+    for (const change of allowedChanges) checkControlLighting(change, issues);
+    const actions = new Set(inputs.controlSpecs.filter(spec => spec?.interactive !== false).map(spec => spec?.id));
+    for (const section of Array.isArray(inputs.sections) ? inputs.sections : []) {
+      checkControlLighting(section?.text, issues, actions.has(section?.id) ? section?.id : undefined);
+    }
+    lines.push(UI_LIGHTING_RULE);
+  }
   // 只给明确的界面探索稿补充排版建议，避免独立图标或背景被画成带按钮的界面。
-  if (inputs.mode === 'explore' && /界面|页面|弹窗|菜单|工具栏|按钮|面板|\b(?:UI|HUD|screen|page|dialog|menu|button|panel)\b/iu.test(artifact?.kind)) {
+  if (inputs.mode === 'explore' && needsUiTask(artifact?.kind)) {
     lines.push(UI_LAYOUT_RULE);
     // 广告仅是操作条件的一种，普通界面不向制图工具暗示额外的广告入口。
     if (Array.isArray(inputs.controlSpecs) && inputs.controlSpecs.some(spec => spec?.condition === 'ad')) {
@@ -336,6 +501,7 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
     if (!normalized.endsWith(block)) reportChangedCopy(inputs, normalized, issues);
     else {
       actualPrompt = normalized.slice(0, -block.length);
+      checkUiTask(inputs, actualPrompt, issues);
       checkCopyInstructions(actualPrompt, inputs.requiredVisibleText, issues);
       // 实际发送时可能又加入了图标，按去掉文案清单的正文重查，避免检查规则本身被当作画面描述。
       if (hasAdIcon(actualPrompt)) checkIconCopy(inputs, issues, actualPrompt);
@@ -346,6 +512,7 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
           if (meaningful(section?.text)) extra = extra.replace(sectionInstruction(inputs, section), '');
         }
         const extraIssues = [];
+        checkAddedInstructions(inputs, extra, issues);
         const additions = positiveInstructions(extra);
         checkCopyInstructions(additions, [], extraIssues);
         checkBenefitInstructions(additions, [], extraIssues);
@@ -388,32 +555,26 @@ export function validateGenerationPromptProjection(inputs, actualPrompt) {
     if (!dimensions && !pattern.test(actualPrompt)) { issues.push(`实际发送提示词遗漏制作内容：${key} ${value}`); missingDimension = true; }
   }
   if (hasWidth && hasHeight && !missingDimension) dimensionsCovered = true;
-  if (meaningful(output.aspectRatio) && /^[1-9]\d*\s*:\s*[1-9]\d*$/.test(output.aspectRatio)) {
+  if (parseRatio(output.aspectRatio)) {
     const [w, h] = output.aspectRatio.split(':').map((part) => part.trim());
     if (!dimensionsCovered && !new RegExp(`(?<!\\d)${w}\\s*[:：]\\s*${h}(?!\\d)`).test(actualPrompt)) issues.push(`实际发送提示词遗漏制作内容：输出比例 ${w}:${h}`);
   }
   return [...new Set(issues)];
 }
 
-/** 生图前与独立预览交付前共用实际请求校验。只剥离工坊自带的全局一致性段。 */
-async function checkRequest(inputs, prompt) {
-  const { GLOBAL_VISUAL_CONSISTENCY_PROMPT: suffix } = await import('./global-visual-consistency-contract.mjs');
-  const body = typeof prompt === 'string' && prompt.trimEnd().endsWith(suffix) ? prompt.trimEnd().slice(0, -suffix.length) : prompt;
-  return validateGenerationPromptProjection(inputs, body);
-}
-
 /** 从既有任务或来源 JSON 准备文本；只向标准输出返回结果，不写入记录。 */
 async function main(args) {
+  const { generationBody } = await import('./global-visual-consistency-contract.mjs');
   // 直接生图入口在发起调用前核对实际文本，依据留在任务文件中，绝不附到画面提示词。
   if (args[0] === '--check-stdin') {
-    const prompt = readFileSync(0, 'utf8');
+    const prompt = generationBody(readFileSync(0, 'utf8'));
     if (args.length === 1) {
-      if (needsAdCopyCheck(prompt)) throw new Error('激励入口含观看文案，请用广告图标配动作或收益，或用 -GenerationTaskPath 提供含 generationInputs 的任务核对文字归属');
+      if (needsUiTask(prompt)) throw new Error('界面请求须用 -GenerationTaskPath 或 --task 提供含 generationInputs 和 controlSpecs 的任务。激励入口使用专用广告图标配动作或收益');
       return;
     }
     if (args.length !== 3 || args[1] !== '--task') throw new Error('用法：--check-stdin [--task <任务 JSON>]');
     const { generationInputs } = JSON.parse(readFileSync(resolve(args[2]), 'utf8'));
-    const issues = await checkRequest(generationInputs, prompt);
+    const issues = validateGenerationPromptProjection(generationInputs, prompt);
     if (issues.length) throw new Error(issues.join('；'));
     return;
   }
@@ -421,14 +582,22 @@ async function main(args) {
   const record = JSON.parse(readFileSync(resolve(args[1]), 'utf8'));
   // 聊天预览没有正式交稿控制器，也须独立核对实际读数，不能从期望清单自动回填。
   if (args[0] === '--check-result') {
-    const issues = await checkRequest(record.generationInputs, record.prompt);
+    const issues = validateGenerationPromptProjection(record.generationInputs, generationBody(record.prompt));
     checkObservedText(record.generationInputs, record.observedVisibleText, issues);
+    const size = await checkResultImage(record, issues);
     if (issues.length) throw new Error(issues.join('；'));
+    const manualReview = ['构图与主次', '色彩与材质', '文字可读性'];
+    if (needsLightingRule(record.generationInputs)) manualReview.push('常态高光、反射范围与触发反馈');
+    process.stdout.write(JSON.stringify({ ...size, manualReview }) + '\n');
     return;
   }
   const result = prepareGenerationPrompt(record.generationInputs);
+  // 失败时只交回诊断，避免委派方忽略退出码后继续转发未通过检查的提示词。
+  if (result.issues.length) {
+    result.prompt = '';
+    process.exitCode = 1;
+  }
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  if (result.issues.length) process.exitCode = 1;
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

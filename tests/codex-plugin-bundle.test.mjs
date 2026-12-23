@@ -414,7 +414,9 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.deepEqual(languageChoice.oneOf[0].properties, languageDefaults.properties);
   assert.ok(languageChoice.oneOf[1].properties.settings);
   assert.match(handshake.instructions, /show_app_workshop/);
+  assert.ok(tools.some(tool => tool.name === 'review_workshop_cleanup' && !tool._meta?.ui));
   for (const name of ['submit_v1_entity_panel', 'submit_production_sketch_review', 'submit_stage5_review', 'read_stage5_review_image',
+    'preview_workshop_item_deletion', 'apply_workshop_item_deletion',
     'read_stage5_review_model', 'read_production_animation_frame', 'export_production_animation_atlas', 'submit_stage2_review',
     'read_workshop_tracking', 'save_workshop_tracking']) {
     assert.deepEqual(tools.find((item) => item.name === name)._meta.ui.visibility, ['app']);

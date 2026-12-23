@@ -124,11 +124,36 @@ function indexConsumer(repo, node, workKeys, { keyFor, read }, register) {
       }
       if (typeof item !== 'object') continue;
       // 视觉复用已经逐项登记继承的批准，来源后续运行验收变化不影响继承的旧设计。
-      if (name === 'sourceWorkItemRef' && Array.isArray(value.inheritedReviews)) continue;
+      if (!node.deletion && name === 'sourceWorkItemRef' && Array.isArray(value.inheritedReviews)) continue;
       const next = (work.visual || work.moduleStage) && !row ? VISUAL_INPUTS.get(name) ?? stage : stage;
       pending.push({ value: item, stage: next, row });
     }
   }
+}
+
+/** 删除会使来源路径消失，已继承的稿件和挂载在宿主上的显示层也要核对。 */
+export function workItemConsumers(repo, files) {
+  const nodes = [...files].filter(([, entry]) => entry.work).map(([workItemPath, { work }]) => ({
+    workItemPath, work, key: fileIdentityKey(repo, workItemPath), deletion: true,
+  }));
+  const keys = new Map(nodes.map(node => [node.key, node.workItemPath]));
+  const consumers = new Map(nodes.map(node => [node.workItemPath, new Set()]));
+  const reader = referenceReader(repo);
+  for (const node of nodes) {
+    indexConsumer(repo, node, keys, reader, identity => {
+      if (!identity.startsWith('file:') && !identity.startsWith('data:')) return;
+      consumers.get(keys.get(identity.slice(5)))?.add(node.workItemPath);
+    });
+    const host = node.work.visual?.hostId;
+    if (!host) continue;
+    for (const source of nodes) {
+      if (source !== node && source.work.projectId === node.work.projectId && source.work.stack === node.work.stack
+        && (source.work.visual?.objectId === host || source.work.workItemId === host)) {
+        consumers.get(source.workItemPath).add(node.workItemPath);
+      }
+    }
+  }
+  return consumers;
 }
 
 /** 本项仅查当前冻结依据。跨项依赖由反向索引单独处理，历史引用不能迫使源工作项返工。 */

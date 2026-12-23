@@ -98,21 +98,42 @@ style recipe 至少约定：
 
 <a id="icon-copy-check"></a>
 
-所有界面先执行[最小充分信息与冗余检查](../../app-domain-toolkit/references/ui-copy-principles.md#minimum-information)。简报有 `controlSpecs` 时，按[控件交接示例](../../app-workflow-control/references/monetization-placements.md)带入当前状态的规格，逐个核对 `sections` 的点位、权益类型、可见文字归属、实际绘字指令和读屏名。已显示基数的双倍收益只给该按钮分配 `x2`。完整观看条件写在读屏名，画面保留广告标识。交稿时每个独立差异状态单独核对，不能借用另一处的正确标签。
+游戏界面含独立预览和返修，先读[高光与材质及生图核对项](game-art-direction.md#game-ui-highlights)，逐项核对主体、构图、光线、风格和输出约束。将目标比例写入 `generationInputs.output.aspectRatio`，有固定像素要求时填写 `width`、`height`。单独指定比例时允许任何等比尺寸。未知尺寸不虚构，参考图比例、控件尺寸与屏幕目标分开记录。
 
-**界面控件出稿检查。** 游戏、应用、设备界面稿必须使用上文的 `generationInputs`，其他稿件按需使用。发送前运行 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --task <任务 JSON>`，有问题先改清单和描述再出稿。用 `invoke-codex-imagegen.ps1` 发送此类稿件时传 `-GenerationTaskPath <同一任务 JSON>`。游戏与应用生成记录保留这份输入。原生界面直接核对正式组件的可见标签和读屏属性。
+探索和编辑交互控件时完整保留准备器的常态光照约束。常态主按钮可用局部亮边，显式要求明亮高光、整圈亮边或常驻外发光会被拦截。短时强光要写明触发动作与持续范围。原图中需保留的材质归入 `preserve`，排除项归入 `avoid`。工具只识别明确指令，主次、材质合理性和实际光效仍由用户检查。
 
-聊天预览、概念稿、独立单图和局部返修同样执行。没有正式简报时可用临时任务，按当前状态填写按钮的 `controlSpecs`。例如用户列举「重玩、看视频跳关、选关」是在说明功能。中间按钮用 `condition: "ad"`、专用激励广告图标和 `visibleText: ["跳关"]`，读屏名为「观看激励广告，跳过本关」。只有用户明确指定该处逐字原文或平台强制时才登记例外。不要把需求原句写入背景、参考说明、允许变化或委派指令。
+所有界面先执行[最小充分信息与冗余检查](../../app-domain-toolkit/references/ui-copy-principles.md#minimum-information)。独立单图、聊天预览、概念稿和局部改稿也适用。含控件的游戏、应用和设备界面稿必须在 `generationInputs` 中填写 `stateId`、非空 `controlSpecs`、`sections` 和 `requiredVisibleText`，无字时文字清单传 `[]`。按[控件交接示例](../../app-workflow-control/references/monetization-placements.md#生图)原样带入本状态的简报规格，无简报时按当前状态建临时任务。逐控件核对点位、权益类型、可见文字归属、绘字指令和读屏名。无控件的独立美术素材无需补控件规格。
 
-使用宿主工具或委派生图时，传递校验通过的完整提示词和有序参考图。若调整实际发送稿，先将原文通过标准输入交给同一脚本的 `--check-stdin --task <任务 JSON>` 复核。没有正式交稿控制器的预览，在同一任务记录实际 `prompt` 和从生成原图独立读取的 `observedVisibleText`，运行 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --check-result <任务 JSON>`。缺少读数、错字、多字、漏字或检查失败时先返修再交付。禁止用预期清单替代实际读数。此检查不代表人工视觉验收。
+**界面控件出稿检查。** 功能描述不能直接用作可见文字。例如「看视频得新车」说明领取条件。新车已展示时，按钮设 `condition: "ad"`，用专用激励广告图标紧邻 `presentation.visibleText` 中的 `["领取"]`，读屏名为「观看激励广告，领取新车」。不得把「看视频领取」写入绘字清单。跳关只显示图标和「跳关」，已显示基数的双倍收益只配 `x2`。仅用户明确指定该处逐字原文或平台强制时才登记例外。不要把需求原句写入背景、参考说明、允许变化或委派指令。
 
-每个控件（含纯文字与只读信息）单独占一条 `sections`。从 `presentation` 取图形、状态和允许的文字。用 `iconMeaning` 写图标含义（单图标用字符串，多图标按顺序用数组，无图标省略），用 `visibleTextIndexes` 指向该控件在 `requiredVisibleText` 中的全部文字下标，从 0 开始，纯图标传 `[]`。例如清单为 `["+20","x3","下一关"]` 时，奖励按钮一项写成
+1. 主代理运行 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --task <任务 JSON>`，校验通过后才可委派。向 `image_generator` 交接同一任务 JSON 路径、完整提示词和有序参考图。生成记录保留这份输入。
+2. `image_generator` 每次发送前将实际提示词全文通过标准输入交给同一脚本的 `--check-stdin --task <任务 JSON>` 复核。缺项或失败立即退回主代理修正，不调用生图工具。直接使用宿主工具也须复核。用 `invoke-codex-imagegen.ps1` 时传 `-GenerationTaskPath <同一任务 JSON>`。
+3. 从项目根运行 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --check-result <任务 JSON>`。逐图、逐状态在同一任务登记实际 `prompt`、交付文件的 `imageRef.path` 和 `imageRef.sha256`，以及从该图独立读取的 `observedVisibleText`。路径从当前工作目录解析，独立预览也可传绝对路径。保留生成原图，若另做尺寸归一化，核对最终交付文件。工具验证摘要、解码图片、逐项核对已声明的宽高、比例及文案。失败时先返修复验，禁止用预期清单代替实际读数。
+4. 按返回的实际宽高与 `manualReview` 交付，提示用户检查构图主次、色彩材质、文字可读性，以及常态装饰是否抢焦点、反馈是否符合当前状态。截图仅经用户明确授权才自动分析。文件与文字检查不代表人工视觉验收。原生界面直接核对正式组件的可见标签和读屏属性。
+
+每个控件（含纯文字与只读信息）单独占一条同名 `sections`。从 `presentation` 取图形、状态和允许的文字。用 `iconMeaning` 写图标含义（单图标用字符串，多图标按顺序用数组，无图标省略），用 `visibleTextIndexes` 指向该控件在 `requiredVisibleText` 中的全部文字下标，从 0 开始，纯图标传 `[]`。例如只有新车和领取按钮的独立预览可用以下任务。
 
 ```json
-{"id":"bonus","origin":"decision","text":"奖励按钮内激励广告图标紧邻倍率。","iconMeaning":"观看广告","visibleTextIndexes":[1]}
+{
+  "generationInputs": {
+    "artifact":{"kind":"奖励弹窗","purpose":"展示可领取的新车"},
+    "mode":"explore","stateId":"carReward","output":{"aspectRatio":"9:16"},
+    "controlSpecs":[{
+      "id":"claim","stateId":"carReward","condition":"ad",
+      "semantic":{"action":"claim","object":"car"},
+      "presentation":{"icons":["激励广告"],"visibleText":["领取"],"stateFeedback":"press"},
+      "accessibleName":"观看激励广告，领取新车"
+    }],
+    "sections":[{
+      "id":"claim","origin":"decision","text":"新车下方的按钮内，专用激励广告图标紧邻动作文字。",
+      "iconMeaning":"激励广告","visibleTextIndexes":[0],"accessibleName":"观看激励广告，领取新车"
+    }],
+    "requiredVisibleText":["领取"]
+  }
+}
 ```
 
-已绑定 V1 时，所有标题、正文、数字及标签都从对应控件的 `presentation.visibleText` 展开，按当态清单逐次绑定，禁止给未登记的正文或装饰另加文字。不同控件不能共用同一次出现。核对器识别同名复述和常见观看措辞，其他近义表达仍按控件逐项审查。按[图标旁的文字例外](../../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)保留的说明在该项 `iconCopyExceptions` 数组中逐条填写 `index`、准确原文 `text`、原因 `reason`（沿用公共例外类型）和具体依据 `basis`。辨认困难还要填已尝试的 `adjustment`。这些依据不进入画面提示词，随原审阅核实。
+所有标题、正文、数字及标签都从对应控件的 `presentation.visibleText` 展开，按当态清单逐次绑定，禁止给未登记的正文或装饰另加文字。不同控件不能共用同一次出现。核对器识别同名复述和常见观看措辞，其他近义表达仍按控件逐项审查。按[图标旁的文字例外](../../app-domain-toolkit/references/ui-copy-principles.md#icon-copy-exceptions)保留的说明在该项 `iconCopyExceptions` 数组中逐条填写 `index`、准确原文 `text`、原因 `reason`（沿用公共例外类型）和具体依据 `basis`。辨认困难还要填已尝试的 `adjustment`。这些依据不进入画面提示词，随原审阅核实。
 
 按[最少必要文字](../../app-domain-toolkit/references/ui-copy-principles.md#最少必要文字)确定当前画面所需的信息。每张效果图的提示词写明当前场景与可达的业务状态，逐项指定各控件在这一帧显示的图形、数值和文字。同一控件只呈现此时实际生效的状态特征，互斥的状态变体分开出图或在既有设计交接中说明。不同状态稿复用[同一控件的状态表达](../../app-domain-toolkit/references/ui-copy-principles.md#control-state-expression)中约定的布局和图形基准。
 

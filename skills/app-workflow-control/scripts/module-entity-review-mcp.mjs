@@ -6,6 +6,7 @@ import { markReviewPhase, withReviewSubmission } from './runtime/review-submissi
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import { repoPath } from './runtime/io.mjs';
 import { finishCancellation, receive, send } from './runtime/workshop-rpc.mjs';
 import {
   inspectEntityReview,
@@ -175,6 +176,11 @@ async function callInlineReview({ editorId, name, arguments: args }, signal) {
   }
   const session = workshopEditor.getSession(editorId);
   if (!session.scope.inlineReview) throw new Error('当前会话未绑定卡内审阅');
+  // 其他窗口归档后，旧卡不能沿用原令牌继续提交或发起续作。
+  if (session.workItemPath && session.workItemPath !== '@project'
+    && !existsSync(repoPath(session.projectPath, session.workItemPath).absolute)) {
+    throw new Error('工作项已移除，请返回工坊刷新。');
+  }
   if (name === 'read_project_review_submission' || name === 'read_stage5_submission') {
     return readInlineSubmission(session, name, args, signal);
   }
@@ -688,7 +694,9 @@ async function dispatchTool(name, args, signal) {
     return result(value);
   }
   if (appWorkshopTools.some((tool) => tool.name === name)) {
-    const raw = await callAppWorkshopTool(name, args, signal);
+    const raw = await callAppWorkshopTool(name, args, signal, {
+      isEditing: workshopEditor.hasEditing, notify: refreshRegistry.notify,
+    });
     const value = name === SHOW_APP_WORKSHOP || name === 'read_app_workshop' ? reviewIndex.decorate(raw) : raw;
     if (name === OPEN_GAME_BALANCE) return { ...result(value, value.title), _meta: { ui: GAME_BALANCE_UI } };
     if (name === SAVE_GAME_BALANCE_MODEL) return result(value, '已保存数值模型。');

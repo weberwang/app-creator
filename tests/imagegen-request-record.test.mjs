@@ -69,20 +69,26 @@ function sha256(bytes) {
 test('直接调用拒绝重复广告说明，修正清单后允许发送', { skip: process.platform !== 'win32' }, async () => {
   const fixture = await setup();
   try {
-    // 第二种表述没有“广告”一词，也必须在生成前拦截。
-    for (const prompt of ['广告图标旁显示「看广告」', '蓝色按钮配电影场记板图标和「看视频跳关」五个字']) {
+    // 只把文字缩短成动作仍不足以证明有正确的广告条件和读屏名。
+    for (const prompt of ['广告图标旁显示「看广告」', '蓝色按钮配电影场记板图标和「看视频跳关」五个字',
+      '制作一张看视频得新车的设计稿', '普通播放图标和「领取」按钮', '奖励弹窗配激励广告图标和「领取」']) {
       fixture.prompt = prompt;
       const rejected = run(fixture);
       assert.notEqual(rejected.status, 0);
       assert.match(rejected.stderr, /GenerationTaskPath/u);
       await assert.rejects(readFile(fixture.destination), { code: 'ENOENT' });
     }
-    const generationInputs = { artifact: { kind: '弹窗', purpose: '展示奖励' }, mode: 'explore',
-      sections: [{ id: 'bonus', origin: 'decision', text: '奖励按钮使用广告图标。', iconMeaning: '观看广告', visibleTextIndexes: [0] }],
-      requiredVisibleText: ['x3'] };
+    // 直接运行委派文档里的独立任务，防止示例与发送脚本的规格不一致。
+    const guide = await readFile(new URL('../skills/app-asset-workflow/references/style-and-production.md', import.meta.url), 'utf8');
+    const example = guide.split('id="icon-copy-check"')[1].split('```json')[1].split('```')[0];
+    const { generationInputs } = JSON.parse(example);
     fixture.task = join(fixture.root, '任务.json');
     await writeFile(fixture.task, JSON.stringify({ generationInputs }));
     fixture.prompt = prepareGenerationPrompt(generationInputs).prompt;
+    const changed = run({ ...fixture, prompt: fixture.prompt.replace('["领取"]', '["看视频领取"]') });
+    assert.notEqual(changed.status, 0);
+    assert.match(changed.stderr, /准确文字清单/);
+    await assert.rejects(readFile(fixture.destination), { code: 'ENOENT' });
     const accepted = run(fixture);
     assert.equal(accepted.status, 0, accepted.stderr);
   } finally { await rm(fixture.root, { recursive: true, force: true }); }

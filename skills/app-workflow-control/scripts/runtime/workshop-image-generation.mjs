@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { VISUAL_COPY_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { checkGenerationSize, VISUAL_COPY_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { lstatSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
@@ -8,6 +8,8 @@ import { readVisualAcceptanceFile } from './visual-acceptance-evidence.mjs';
 import { resolveWorkshopImageTargets, workshopImageSelection } from './workshop-image-targets.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { targetPng } from './target-records.mjs';
+import { checkGenerated } from './control-design.mjs';
+import { GAME_STACKS } from './constants.mjs';
 
 const STORAGE_LIMIT = 16 * 1024 * 1024;
 const PREVIEW_BUDGET = 2 * 1024 * 1024;
@@ -130,9 +132,15 @@ export function readWorkshopImageRequest(repo, args) {
   return { ...scope, requestId: request.id, target: recipe, previousPath: previous?.path ?? recipe.previous?.path,
     promptInstructions: promptFocus + VISUAL_COPY_RULE
       + '生成或返修前先读 skills/app-asset-workflow/references/style-and-production.md#生成前约束，按当前宿主的委派规则执行。'
+      + (GAME_STACKS.includes(work.stack) && !target.assetId
+        ? '游戏界面稿必须先读 skills/app-asset-workflow/references/game-art-direction.md#game-ui-highlights，交付时由用户在目标尺寸下审阅高光、材质和主次操作。' : '')
       + '发送前列明允许绘制的原文、数值、位置和次数。没有文案时明确要求画面无文字。'
       + '游戏、应用和设备界面稿必须提供 generationInputs。全部界面控件按 skills/app-asset-workflow/references/style-and-production.md#icon-copy-check 逐项绑定 visibleTextIndexes 和适用的 iconMeaning。'
-      + '先运行 generation-prompt.mjs --task 校验界面稿，通过后使用完整提示词。使用 invoke-codex-imagegen.ps1 时用 -GenerationTaskPath 传同一任务文件。'
+      + '将指定的输出比例和像素尺寸写入 generationInputs.output 的 aspectRatio、width 和 height。'
+      + '界面稿按当前 stateId 登记 controlSpecs。先运行 generation-prompt.mjs --task，通过后才可委派，交接任务路径、完整提示词和有序参考图。'
+      + '执行者发送前用 --check-stdin --task 复核实际提示词，失败退回。使用 invoke-codex-imagegen.ps1 时用 -GenerationTaskPath 传同一任务文件。'
+      + '出图后在任务中登记交付文件的 imageRef.path 和 imageRef.sha256，从项目根目录运行 --check-result <任务 JSON> 核对实际 prompt、独立读取的 observedVisibleText 和实际文件的像素尺寸与比例。'
+      + (target.controlSpecs?.length ? '回填时用 generationTaskPath 提交同一任务的项目相对路径。' : '')
       + '独立预览和委派返修同样检查。功能说明不能直接当成按钮原文。激励广告图标旁只写动作或收益，读屏名另记观看条件。'
       + '出图和送审前检查冗余、歧义及清单外文字，例外逐项附依据。' };
 }
@@ -190,6 +198,18 @@ export function recordWorkshopImage(repo, args, signal) {
       const output = await releaseImage(repo, path);
       if (isGlobalDraft?.([output])) throw new WorkflowError('阶段 4 代表稿仅作全局美术参考，请为当前模块独立制作 V2 设计稿');
       if (target.productionStep === 'master') targetPng(repo, output, '工坊完整效果图', target.viewport);
+      // 有冻结控件的主稿在候选回填时就核对本张原图，不能借用其他状态或上一张图的读数。
+      if (target.controlSpecs?.length) {
+        const task = readJson(repo, args.generationTaskPath, '界面候选 generationTaskPath');
+        if (task?.imageRef?.path !== path || task.imageRef.sha256 !== output.sha256) {
+          throw new WorkflowError('界面候选任务的 imageRef 须绑定本次图片路径和 SHA-256');
+        }
+        const issues = [];
+        checkGenerated({ ...task, stateId: target.stateId }, target.controlSpecs, issues, true);
+        // 主稿已通过 targetPng 的逐像素尺寸核对，可直接复用视口，避免再次读取文件。
+        checkGenerationSize(task.generationInputs, target.viewport, issues);
+        if (issues.length) throw new WorkflowError('界面候选 ' + issues.join('；'));
+      }
       saved.output = output;
     } else if (args.status !== 'failed' || !args.detail?.trim()) throw new WorkflowError('失败时须提供实际原因');
     request.status = args.status;

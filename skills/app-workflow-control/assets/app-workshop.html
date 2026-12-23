@@ -135,9 +135,8 @@
     };
     const statusLabels = { current: '当前阶段', completed: '已完成', stale: '需重新确认', active: '进行中', blocked: '受阻', pending: '尚无记录' };
     const stageButtons = new Map();
-    let currentData = null;
+    let currentData = null, currentModuleOverview = null;
     let selectedStageId = '', selectedModulePath = '', selectedVisualStage = '';
-    let currentModuleOverview = null;
     let fixedItem = snapshot.selection === 'selected' ? snapshot.current?.path : '';
     let requestVersion = 0, previewVersion = 0;
     let historyVersion = 0, historyPage = 0, historyTotal = 0;
@@ -679,7 +678,6 @@
       activeReviews = [];
       reviewResetButton = null;
     }
-
     /** 使用请求序号避免快速切换时旧响应覆盖新模块或阶段。 */
     async function selectStage(stageId, afterReset = false, reviewId, upstream, reviewed) {
       const stage = currentData?.stages?.find((item) => item.id === stageId);
@@ -772,7 +770,11 @@
             elements.previewContent.append(extra);
             renderReviews({ reviews: joinWorkshopReviews([], unbound) }, extra);
           }
-          renderWorkshopModuleOverview({ container: elements.previewContent, items, stage, makeElement, repairDelivery,
+          const deletion = data.deletionReview && renderWorkshopItemDeletion({ review: data.deletionReview, elements,
+            makeElement, projectPath, rawRequest, callTool, busy, setBusy: setResetBusy,
+            current: () => version === previewVersion && root.isConnected !== false && !inlineReview?.active && !updates?.blocked?.(),
+            reload: (path) => { fixedItem = path; return refresh(path, true); } });
+          renderWorkshopModuleOverview({ container: elements.previewContent, items, stage, makeElement, repairDelivery, deletion,
             openDetails: openModuleDetails, openReview: openPendingReview, openHistory: reviewHistory?.open, reviewStatus, selectStage });
           if (reviewed) elements.nextStep.textContent = workshopReviewHint(currentData, stage, reviewed, activeReviews, { items });
           return true;

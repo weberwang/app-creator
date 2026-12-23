@@ -23,6 +23,10 @@ const draftReset = 'prepare_workshop_draft_reset';
 const prepareRepair = 'prepare_workshop_repair';
 const stageResetPreview = 'preview_app_workshop_reset';
 const stageResetApply = 'apply_app_workshop_reset';
+/** 本机总览只接受本会话最后一次预览签发、且用途对应的令牌。 */
+const deletePreview = 'preview_workshop_item_deletion';
+const deleteApply = 'apply_workshop_item_deletion';
+const previewActions = new Map([[resetPreview, resetApply], [stageResetPreview, stageResetApply], [deletePreview, deleteApply]]);
 const reviewActions = {
   [ENTITY]: ['read_v1_entity_panel', 'submit_v1_entity_panel'],
   'stage1-concept-review.html': ['submit_stage1_concept_review'],
@@ -36,7 +40,10 @@ const reviewActions = {
   'v4-asset-review.html': ['submit_stage5_review', 'read_stage5_review_image', 'read_stage5_review_model', 'read_stage5_review_media'],
   'v4-frame-animation.html': ['submit_stage5_review', 'read_production_animation_frame', 'export_production_animation_atlas'],
 };
-const projectActions = ['read_workshop_history', 'read_workshop_tracking', 'save_workshop_tracking', 'read_app_workshop', 'read_app_workshop_stage', resetPreview, resetApply, stageResetPreview, stageResetApply, draftReset,
+/** 项目总览允许的确认动作仅从预览与确认的对应表生成。 */
+const confirmations = [...previewActions.values()];
+const projectActions = ['read_workshop_history', 'read_workshop_tracking', 'save_workshop_tracking', 'read_app_workshop', 'read_app_workshop_stage',
+  ...previewActions.keys(), ...confirmations, draftReset,
   prepareRepair, 'save_platform_release', 'request_platform_release_action', 'read_platform_materials_archive', 'read_workshop_images', 'request_workshop_image'];
 
 /** 聊天确认复用卡片自己的提交入口。实体审阅需要逐项核验，不能作为整卡决定提交。 */
@@ -104,10 +111,10 @@ export function workshopEditorScope(uri, snapshot, { allowReadOnly = false } = {
   return null;
 }
 
-/** 重置确认仅接受此会话预览的令牌，阶段重置和单卡重置的令牌不能混用。 */
+/** 阶段重置、单卡重置和删除工作项不能混用预览。 */
 function authorizeProject(scope, name, args) {
   if (!projectActions.includes(name) || args.projectPath !== scope.projectPath) return false;
-  return (name !== resetApply && name !== stageResetApply) || scope.resetTokens.get(args.token) === name;
+  return !confirmations.includes(name) || scope.resetTokens.get(args.token) === name;
 }
 
 /** 浏览器只可调用原卡需要的控制器方法，审阅令牌不能用于打开别的审阅。 */
@@ -149,6 +156,10 @@ export async function callScopedWorkshopEditor(dispatch, name, args, session) {
     throw new WorkflowError(name === prepareRepair ? '返修操作超出当前项目范围'
       : name === draftReset ? '草稿操作超出当前项目范围' : '审阅历史超出当前项目范围');
   }
+  if (name === deletePreview && (args.projectId !== session.snapshot?.current?.projectId
+    || !session.snapshot?.workItems?.some(item => item.path === args.workItemPath && item.projectId === args.projectId))) {
+    throw new WorkflowError('删除操作超出当前项目范围，请刷新后重试');
+  }
   const supported = scope.view === PROJECT ? authorizeProject(scope, name, args)
     : !scope.readOnly && args.token === scope.token && (reviewActions[scope.view].includes(name)
       || (scope.view !== ENTITY && name === 'save_workshop_review_tab'));
@@ -160,10 +171,10 @@ export async function callScopedWorkshopEditor(dispatch, name, args, session) {
     scope.continuations ??= new Map();
     scope.continuations.set(value.workshopContinuation.requestId, value.workshopContinuation);
   }
-  if ((name === resetPreview || name === stageResetPreview) && typeof value?.token === 'string') {
+  if (previewActions.has(name) && typeof value?.token === 'string') {
     scope.resetTokens.clear();
-    scope.resetTokens.set(value.token, name === resetPreview ? resetApply : stageResetApply);
-  } else if ((name === resetApply || name === stageResetApply) && value?.reset) {
+    scope.resetTokens.set(value.token, previewActions.get(name));
+  } else if (((name === resetApply || name === stageResetApply) && value?.reset) || (name === deleteApply && value?.deletedPath)) {
     session.revision = (session.revision ?? 0) + 1;
   } else if (value && (name === 'read_v1_entity_panel' || name.startsWith('submit_') || name === 'save_workshop_review_tab'
     || name === 'save_stage3_route_draft' || name === 'read_stage3_entity_deletions' || name === 'approve_stage3_entity_deletion')) {

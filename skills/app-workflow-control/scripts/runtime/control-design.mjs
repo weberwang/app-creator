@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { checkControlGroup, compareControlCopy, controlCopy, isAdIcon, meaningful } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
-import { checkObservedText, needsAdCopyCheck, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
-import { GLOBAL_VISUAL_CONSISTENCY_PROMPT } from '../../../app-domain-toolkit/scripts/visual/global-visual-consistency-contract.mjs';
+import { checkObservedText, needsUiTask, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
+import { generationBody } from '../../../app-domain-toolkit/scripts/visual/global-visual-consistency-contract.mjs';
 import { assertFigmaControls, readFigmaSnapshot, sameFigmaRef } from './figma-app-contract.mjs';
 import { WorkflowError } from './io.mjs';
 import { requireEqual } from './target-records.mjs';
@@ -13,10 +13,11 @@ export function stateControlSpecs(brief, stateId) {
 }
 
 /** 交稿使用简报的原始数值复算，连同清单一起篡改制作输入也不能改变奖励。 */
-function checkGenerated(row, specs, issues, hasControls) {
+export function checkGenerated(row, specs, issues, hasControls) {
   const { generationInputs: inputs, stateId, prompt } = row;
   const label = '状态 ' + stateId + ' 的 generationInputs';
-  if (!inputs && !hasControls && row.observedVisibleText === undefined && !needsAdCopyCheck(prompt)) return;
+  const body = generationBody(prompt);
+  if (!inputs && !hasControls && row.observedVisibleText === undefined && !needsUiTask(body)) return;
   if (!inputs || typeof inputs !== 'object' || Array.isArray(inputs)) {
     issues.push(label + ' 缺失，请提供实际提示词和控件 ' + specs.map(spec => spec.id).join('、') + ' 的文字归属');
     return;
@@ -26,9 +27,6 @@ function checkGenerated(row, specs, issues, hasControls) {
   if (bound && (inputs.stateId !== stateId || !isDeepStrictEqual(inputs.controlSpecs, specs))) {
     issues.push(label + '.stateId 或 controlSpecs 与简报不符，期望本状态的 ' + specs.map(spec => spec.id).join('、'));
   }
-  // 游戏全局约束是固定的发送尾段，其他附加文字仍然参与正文检查。
-  const body = typeof prompt === 'string' && prompt.trimEnd().endsWith(GLOBAL_VISUAL_CONSISTENCY_PROMPT)
-    ? prompt.trimEnd().slice(0, -GLOBAL_VISUAL_CONSISTENCY_PROMPT.length) : prompt;
   const actual = bound ? { ...inputs, stateId, controlSpecs: specs } : inputs;
   const problems = validateGenerationPromptProjection(actual, body);
   checkObservedText(inputs, row.observedVisibleText, problems);

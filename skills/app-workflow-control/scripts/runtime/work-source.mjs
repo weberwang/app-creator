@@ -1,3 +1,18 @@
+import { WorkflowError } from './io.mjs';
+
+/** 归档保留工作项原始字节，路径与活动目录分离，避免自动扫描重新纳入。 */
+const archiveRoot = '.workflow-control/deleted-work-items/';
+
+/** 初始化查重与删除使用同一个按 ID 保留的归档位置。 */
+export function archivedWorkPath(id) {
+  return archiveRoot + id + '/work-item.json';
+}
+
+/** 显式传入自定义路径也不能把存档当成活动工作项继续写入。 */
+export function assertActiveWorkPath(relativePath) {
+  if (relativePath.toLowerCase().startsWith(archiveRoot)) throw new WorkflowError('已归档的工作项不能直接用于推进，请先恢复原记录');
+}
+
 // 记录真实加载位置，不把控制器内部路径添加到持久化工作项 Schema。
 const sources = new WeakMap();
 // 以本次加载的基线引用为键。重新加载或更换基线后须再次核验，工作项文件不保存选择副本。
@@ -39,6 +54,7 @@ export function getWorkLanguages(work) {
 
 /** 绑定已加载工作项的项目相对路径，供保护控制文件及原始证据边界使用。 */
 export function bindWorkSource(work, relativePath) {
+  if (relativePath) assertActiveWorkPath(relativePath);
   if (work && typeof work === 'object') sources.set(work, relativePath);
   return work;
 }

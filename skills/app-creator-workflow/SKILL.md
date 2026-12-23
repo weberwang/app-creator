@@ -22,10 +22,10 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 ## 按任务读规范
 
-说明交付物与验收入口，按对象选[任务主责](references/task-routing.md#task-ownership)。新增独立产物或验证才协作。只读相关章节。续作核对停点、版本、消费者和约束，默认[联动修复并复用审阅](../app-workflow-control/references/review-reuse.md)。
+明确交付与验收，选[任务主责](references/task-routing.md#task-ownership)。新增独立产物或验证才协作。续作核对停点、版本、消费者和约束，默认[联动修复并复用审阅](../app-workflow-control/references/review-reuse.md)。
 
 - **工坊**。回复不开卡。[改已确认内容](../app-workflow-control/references/chat-review.md)先查 `read_workshop_chat`（`purpose=revise`），确认影响后重审。每轮首开用一次 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。`projectPath` 传绝对路径，送审加 `review` 和平铺材料。[图示优先，附评分，卡内点选](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。
-- **独立素材任务**。压缩指定图片用[通用图片压缩](../app-image-optimization/SKILL.md)，按现成规格核对 PNG 用[素材批检](../app-asset-workflow/references/technical-processing.md#raster-batch-review)。需要接入时再查目标技术栈和消费者。静态 GLB 明确要求减面或生成 LOD 时读取已安装的 `app-meshoptimize/SKILL.md`。
+- **独立素材**。UI 单图、预览、改稿先按[美术与控件规则](../app-asset-workflow/references/style-and-production.md#icon-copy-check)校验再委派。按需[压缩](../app-image-optimization/SKILL.md)或[批检 PNG](../app-asset-workflow/references/technical-processing.md#raster-batch-review)，接入查栈与消费者。静态 GLB 减面或 LOD 才读 `app-meshoptimize/SKILL.md`。
 - **方案与工程**。阶段 5 V1–V3 用[持续模式](references/workflow.md#stage5-persistent)。用户确认 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)后，V2.1 用户整卡确认二维新稿再拆解生产，V3 还原验证，V4 对照定稿。程序只绘纯色底，游戏禁 SaaS 风。[按组复用](references/workflow.md#state-design-reuse)。[工程选型](references/specialist-routing.md#planning-and-foundation)先[核实工具](../app-domain-toolkit/references/tool-capability-verification.md)。
 - **游戏默认设计**。阶段 1–4 和 V1、V2 无具体要求时，按[游戏设计默认推荐规则](references/workflow.md#game-recommended-design)推荐一套方案。
 - **显示、玩法与资产**。按[增量显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#新增显示元素的增量约束)和[默认中心锚点](../app-domain-toolkit/references/reference-domain-display-ownership.md#ui-与二维显示元素的默认锚点)处理相关变化。场景和关卡按[方案探索](../app-domain-toolkit/references/game-design-exploration.md#explore)、[实现路线](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)与[游戏特点识别](../app-domain-toolkit/references/game-characteristics.md)。页面、编辑器、加载、关卡装配与音频见[视觉与内容生产](references/specialist-routing.md#visual-and-content)。[编辑器制作规范](../app-domain-toolkit/references/editor-display-authoring.md)、[游戏音效](../app-audio/references/sfx-production.md#design)和[App 音频](../app-domain-toolkit/references/app-audio.md)按需读取。

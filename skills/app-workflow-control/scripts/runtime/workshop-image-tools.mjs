@@ -26,7 +26,9 @@ export const workshopImageTools = [
   tool('read_workshop_image_request', '读取已登记的生图请求', '读取当前图片目标、冻结的制作依据、图片路线和上一版路径。',
     { requestId }, ['requestId'], { annotations: { readOnlyHint: true } }),
   tool('record_workshop_image', '回填生成的图片候选', '回填本次请求的实际图片路径，或登记可重试的失败原因。V2.1 新稿正式交稿后须整批人工确认，确认后自主生产，V4 集中验收。其他阶段沿用原审阅安排。',
-    { requestId, status: { type: 'string', enum: ['completed', 'failed'] }, path: { type: 'string' }, detail: { type: 'string', maxLength: 1000 } },
+    { requestId, status: { type: 'string', enum: ['completed', 'failed'] }, path: { type: 'string' },
+      generationTaskPath: { type: 'string', description: '含控件的主稿成功回填时，提供已登记 imageRef、实际提示词和原图文字读数的任务 JSON 项目相对路径。' },
+      detail: { type: 'string', maxLength: 1000 } },
     ['requestId', 'status']),
   {
     name: 'generation_receipt', title: '记录或恢复供应商生成任务',

@@ -536,10 +536,12 @@
       }
       if (id === undefined || !method) return;
       // 父卡专用操作不能由子卡发起，也不能把被拒绝的请求误记为已写入而锁死草稿。
-      if (method === 'tools/call' && ['restart_workshop_service', 'prepare_workshop_draft_reset', 'begin_workshop_continuation_delivery',
+      if (method === 'tools/call' && ['preview_workshop_item_deletion', 'apply_workshop_item_deletion', 'review_workshop_cleanup',
+        'restart_workshop_service', 'prepare_workshop_draft_reset', 'begin_workshop_continuation_delivery',
         'finish_workshop_continuation_delivery', 'reconcile_workshop_continuation_delivery'].includes(params?.name)) {
         current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id,
-          error: { code: -32603, message: params.name === 'restart_workshop_service' ? '请从工坊总览重启服务。' : '卡内续作由工坊统一发送' } }, '*');
+          error: { code: -32603, message: params.name === 'restart_workshop_service' ? '请从工坊总览重启服务。'
+            : params.name.endsWith('_deletion') || params.name === 'review_workshop_cleanup' ? '请从阶段 5 总览管理工作项。' : '卡内续作由工坊统一发送' } }, '*');
         return;
       }
       const submitting = method === 'tools/call' && typeof params?.name === 'string' && (params.name.startsWith('submit_')

@@ -5,11 +5,11 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 
 # 统一工作流控制面
 
-参数平铺，`read_workshop` 用 `query` 传查询名。[聊天审阅](references/chat-review.md)先查 `read_workshop_chat`。改已确认内容传 `purpose=revise`，确认影响后改稿重审。回复、查询不开卡。每轮首次用 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。[图示优先，产出附评分](references/stage5-review-cards.md#review-presentation)，长文折叠。
+参数平铺，`read_workshop` 用 `query` 传查询名。[聊天审阅](references/chat-review.md)先查 `read_workshop_chat`。修订传 `purpose=revise`，确认影响后改稿重审。回复、查询不开卡。每轮首次用 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。图示优先，产出附评分，长文折叠。
 
 ## 状态和边界
 
-阶段 5 先做[V0 需求拓展](references/requirement-exploration.md)。[评估影响](references/change-impact.md)后，模块内增改留在本阶段，[复用原确认](references/review-reuse.md)。显示层查布局、尺寸、位置、输入与适配。
+阶段 5 先做[V0 需求拓展](references/requirement-exploration.md)。[评估影响](references/change-impact.md)后模块内增改留本阶段，[复用原确认](references/review-reuse.md)。显示层查布局、尺寸、位置、输入与适配。清理或疑似重复时[先建议，用户逐项确认](references/stage5-review-cards.md)。
 
 阶段 5 V1–V3 用持续模式。V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 人工对照定稿。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
 
@@ -34,7 +34,7 @@ description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item�
 - 已登记 PROJECT 的正式模块在同版阶段 4 完成后送审 V1。可见对象初始化前确定生产范围，传入 `--production-scope` 和 `--production-batch`。最终集成仅传总范围。Node.js 沿用冻结交付清单。
 - 各批次均须有效批准，备选项用[卡内选择](references/stage5-review-cards.md)。阶段 4、6、7 用 `review: "workflow_evidence_review"` 分组展示工程证据，读取整卡决定后验收。
 - 阶段 8 的材料、SDK 检查和构建在[平台标签页](references/platform-release-review.md)办理。收到卡片请求时先用 `read_platform_release_request` 读取已登记操作，按真实技术栈执行，再用 `record_platform_release_action` 回填结果。
-- [单卡或阶段重置](references/workshop-stage-reset.md)填写原因后直接确认，仅将勾选并核实的文件移入恢复目录。推进后可清理无引用的失效决定、作废快照和已登记的过期临时稿，保留历史、工程文件和在用材料。
+- [单卡或阶段重置](references/workshop-stage-reset.md)填原因确认，仅将勾选且核实的文件移入恢复目录。推进后可清理无引用的失效决定、作废快照和已登记过期临时稿，保留历史、工程文件和在用材料。
 - 已明确归属的文件按[工作项文件版本恢复](references/work-item-changes.md)记录版本或撤回指定改动。先冻结文件、预览冲突，再处理选定文件和中断恢复。
 - 新游戏的阶段 1–3、人工确认和回退按[游戏项目阶段](references/game-project-stages.md)执行，后续工作项绑定相同项目及架构模板。触发工作流后，最终答复末行写进度，例如 `进度 5/V1·待确认`。标准 MODULE 同样显示 V，发布用 `发布`。复用已知状态或 `metadata.progress`，未知仅查一次 `status --progress`，仍未知写 `进度 未登记`。纯查询省略。
 

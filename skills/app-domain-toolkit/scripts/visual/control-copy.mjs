@@ -41,7 +41,7 @@ export function adAction(value) {
 /** 观看和所得动作必须相连，不能将两处独立的视频说明拼成一项奖励。 */
 const rewardChinese = new RegExp(watchChinese.source
   + /(?:后|後|即可|可|来|來|以|免费|免費|立即|并|並|再|换取|換取|[,:·])*/u.source
-  + /(?:跳[过過]?(?:本|此|这|這)?[关關]|复活|復活|继续挑战|续命|重试|换款|換款|解[锁鎖]|领取|領取|获得|獲得|翻倍|双倍|加速|[+×x]\d)/u.source, 'iu');
+  + /(?:跳[过過]?(?:本|此|这|這)?[关關]|复活|復活|继续挑战|续命|重试|换款|換款|解[锁鎖]|领取|領取|获得|獲得|得(?=[\p{L}\d])|翻倍|双倍|加速|[+×x]\d)/u.source, 'iu');
 const rewardEnglish = new RegExp(watchEnglish.source
   + /\s+(?:(?:to|and|for)\s+)?(?:skip|revive|retry|unlock|claim|get|double|earn|continue)\b/u.source, 'iu');
 
@@ -338,7 +338,8 @@ export function checkPromptControls(inputs, issues, checkInstructions) {
     if (!assigned.has(index)) issues.push('requiredVisibleText[' + index + '] ' + text + ' 未归属于当前状态的 presentation.visibleText');
   });
   for (const section of byId.values()) {
-    if (!ids.has(section?.id) && (section?.placementId !== undefined || section?.benefitType !== undefined || section?.iconMeaning !== undefined)) {
+    if (!ids.has(section?.id) && (section?.placementId !== undefined || section?.benefitType !== undefined
+      || section?.iconMeaning !== undefined || section?.visibleTextIndexes !== undefined)) {
       issues.push('sections 中的控件 ' + section.id + ' 未绑定状态 ' + stateId + ' 的 controlSpecs');
     }
   }

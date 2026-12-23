@@ -40,7 +40,7 @@
 | 3D 模型 `modeler_3d`、纹理材质 | `app-3d-modeling`、`app-3d-texturing`，按需使用 `app-3d-asset-pipeline` | 版本化模型或可编辑材质源、正式导出、轴向、UV、材质槽、消费者、实际镜头中的轮廓与交互线索及碰撞参考 |
 | 2D 绑定 `rigger_2d`、3D 绑定 `rigger_3d` | `app-character-rigging`、本栈原生绑定模式，既有 Spine 换皮按需读 `app-spine-reskin` | 骨骼、蒙皮、约束、映射和导出，向动画与运行时交接关键姿态、过渡及打断样例。2D 检查代表尺寸，3D 检查视角、挂点及适用重定向 |
 | 角色动画 `character_animator`、动画导演 | [动作设计与动画](../../app-animation/SKILL.md)、[动画导演与动作指导](../../app-domain-toolkit/references/frame-reference-animation-direction.md) | 可编辑片段或帧序、动作预兆、生效、取消与恢复时点。绑定师负责骨骼与权重，`worker` 接入并核对动作和规则同步 |
-| 图像制作 `image_generator` | [素材生产](../../app-asset-workflow/SKILL.md)、宿主的 `imagegen` | 按规格保留指定的视觉线索、轮廓和可读性，回传实际文件、来源、尺寸及透明边界 |
+| 图像制作 `image_generator` | [素材生产](../../app-asset-workflow/SKILL.md)、[界面控件出稿检查](../../app-asset-workflow/references/style-and-production.md#icon-copy-check)、宿主的 `imagegen` | 界面稿须收到主代理校验后的任务 JSON 路径、完整提示词和有序参考图。发送前用 `--check-stdin --task` 复核实际提示词，缺项或失败退回。按规格保留视觉线索、轮廓和可读性，回传实际文件、来源、尺寸及透明边界 |
 | UI／UX | [界面布局](../../app-ui-layout/SKILL.md)、[体验评审](../../app-experience-review/SKILL.md)、[素材生产](../../app-asset-workflow/SKILL.md) | HUD、菜单与状态的层级、命中区、适配规则和可编辑源，说明主操作线索、提示时机和中断后的去向 |
 | 技术美术 `technical_artist` | [素材工作流](../../app-asset-workflow/SKILL.md)、[技术美术交接](../../app-asset-workflow/references/game-technical-art.md)、当前引擎技能。3D 按需读 `app-3d-asset-pipeline`，Unity 2D 动画使用 `app-animation` 的 TA 原生模式 | 导入规则、资源预算、LOD 和表现降级时保留的关键线索，以及在正式消费者中的检查证据 |
 | 游戏特效 `vfx_artist` | [交互反馈](../../app-feedback/SKILL.md#自主判断特效与生产范围)、[动画](../../app-animation/SKILL.md)、当前引擎技能 | 可编辑特效、触发语义、反馈优先级、事件时点、锚点、生命周期及多效果叠加时的关键线索检查 |

@@ -17,6 +17,7 @@ import { MAX_VISUAL_MANIFEST, summarizeWorkshopManifest, workshopFeedbackPlan, w
 import { workshopPreviewImage } from './app-workshop-preview-images.mjs';
 import { readPlatformRelease } from './platform-release-state.mjs';
 import { moduleRepair, readModuleOverview } from './app-workshop-module-overview.mjs';
+import { readDeletionReview } from './workshop-item-deletion.mjs';
 import { visualWorkshopOutputs } from './target-workshop.mjs';
 
 /** 限制单个输出和整次传输，避免大文件占满工坊消息。 */
@@ -76,7 +77,9 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     const modules = readModuleOverview(root, dashboard);
     const quality = summarizeReviewQuality(modules.flatMap((item) => item.reviews));
     const outputQuality = summarizeReviewQuality(modules.map(({ workItemPath, outputQuality }) => ({ workItemPath, quality: outputQuality })));
-    return { stageId, moduleOverview: modules, ...(quality && { quality }), ...(outputQuality && { outputQuality }) };
+    const deletionReview = modules.length && readDeletionReview(root, dashboard.current.projectId);
+    return { stageId, moduleOverview: modules, ...(deletionReview && { deletionReview }),
+      ...(quality && { quality }), ...(outputQuality && { outputQuality }) };
   }
   /** 产出按本阶段的实际工作项逐条展示。整合阶段可能同时有多个工作项，改进时须绑定原路径。 */
   function stageQuality(reviews, owners) {

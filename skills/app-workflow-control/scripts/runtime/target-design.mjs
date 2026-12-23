@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { checkGenerationSize } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { readImageRoutePolicy } from './image-route-policy.mjs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { inspectGenerationFile } from './generation-files.mjs';
@@ -173,9 +174,18 @@ function excludeNonDesign(repo, work, images) {
   }
 }
 
+/** 交稿和冻结回读共用已校验的 PNG 头。差异稿允许局部画幅，按本状态的生成任务独立核对。 */
+function checkDesignSize(brief, row, bytes) {
+  if (brief.method === 'figma-direct' || !row?.generationInputs) return;
+  const issues = [];
+  checkGenerationSize(row.generationInputs, { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }, issues);
+  if (issues.length) throw new WorkflowError('V2.1 状态 ' + row.stateId + ' ' + issues.join('；'));
+}
+
 /** 生产设计图须实际可解码。只验证格式、大小及图源，不自动判断视觉质量。 */
-async function checkSource(repo, ref, viewport) {
-  const bytes = targetPng(repo, ref, 'V2.1 完整效果图', viewport);
+async function checkSource(repo, brief, row, viewport) {
+  const bytes = targetPng(repo, row.imageRef, 'V2.1 完整效果图', viewport);
+  checkDesignSize(brief, row, bytes);
   const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
   try {
     await sharp(bytes, { limitInputPixels: 40_000_000, failOn: 'error' }).raw().toBuffer();
@@ -218,11 +228,11 @@ export async function acceptDesign(repo, work, plan, brief, briefRef, spec, dire
   excludeNonDesign(repo, work, images);
   for (const image of images) assertProducedAfter(repo, briefRef, image, '设计交稿');
   const variants = [];
-  const masterRef = await saveTargetPng(repo, directory + '/design/master.png', await checkSource(repo, spec.imageRef, brief.viewport));
+  const masterRef = await saveTargetPng(repo, directory + '/design/master.png', await checkSource(repo, brief, spec, brief.viewport));
   for (const variant of spec.variants ?? []) {
     if (!states.delete(variant.stateId)) throw new WorkflowError('差异稿须对应 V1 独立差异状态');
     requireText(variant.difference, '差异稿须标明局部变化');
-    const bytes = await checkSource(repo, variant.imageRef);
+    const bytes = await checkSource(repo, brief, variant);
     variants.push({ stateId: variant.stateId, difference: variant.difference,
       imageRef: await saveTargetPng(repo, directory + '/design/variants/' + variants.length + '.png', bytes) });
   }
@@ -232,19 +242,22 @@ export async function acceptDesign(repo, work, plan, brief, briefRef, spec, dire
 
 /** 冻结后读取控制器保存的原始字节，不依赖生图工具临时输出目录。 */
 export function checkDesign(repo, work, brief, briefRef, design) {
-  targetPng(repo, design.masterRef, '完整效果图', brief.viewport);
-  for (const variant of design.variants) targetPng(repo, variant.imageRef, '状态差异稿');
+  let source;
   if (brief.mode === 'reuse') {
     requireEqual(design.sourceGroupsRef, brief.sourceGroupsRef, '效果图复用依据');
     const prior = readTargetJson(repo, design.sourceGroupsRef, '原稿分组').visualTarget;
     requireEqual(design.masterRef, prior.masterRef, '原始效果图');
     requireEqual(design.variants, prior.variants.filter(row => Object.hasOwn(brief.stateLabels, row.stateId)), '复用差异稿');
   } else {
-    const source = readTargetJson(repo, design.recordRef, 'V2.1 设计交稿记录');
+    source = readTargetJson(repo, design.recordRef, 'V2.1 设计交稿记录');
     verifyRecord(repo, work, source, brief, briefRef);
     requireEqual(design.masterRef.sha256, source.imageRef.sha256, '设计稿文件摘要');
     /** 文件移入冻结目录后路径不同，状态、差异说明和图片内容仍须一一对应。 */
     const identity = item => [item.stateId, item.difference, item.imageRef.sha256];
     requireEqual(design.variants.map(identity), (source.variants ?? []).map(identity), '差异稿摘要与状态');
+  }
+  checkDesignSize(brief, source, targetPng(repo, design.masterRef, '完整效果图', brief.viewport));
+  for (const [index, variant] of design.variants.entries()) {
+    checkDesignSize(brief, source?.variants[index], targetPng(repo, variant.imageRef, '状态差异稿'));
   }
 }

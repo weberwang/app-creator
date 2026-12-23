@@ -511,3 +511,21 @@ test('编辑器严格区分阶段和审阅的重置令牌', async () => {
   await edit('apply_app_workshop_reset', 'preview_app_workshop_reset');
   assert.equal(session.revision, 2);
 });
+
+test('本机工坊只能确认当前项目、当前会话预览的工作项删除', async () => {
+  const projectPath = 'project', projectId = 'game', workItemPath = 'work.json';
+  const snapshot = { project: { path: projectPath }, current: { projectId }, workItems: [{ projectId, path: workItemPath }] };
+  const session = { scope: workshopEditorScope('ui://app-workshop/v4/project-workshop.html', snapshot), snapshot, revision: 0 };
+  const preview = 'preview_workshop_item_deletion', apply = 'apply_workshop_item_deletion';
+  /** 模拟已通过后台校验的结果，单独核对会话对预览和确认的授权。 */
+  const dispatch = async name => ({ structuredContent: name === preview ? { token: 'item' } : { deletedPath: workItemPath } });
+  /** 仅用总览分配给当前项目的身份发起调用。 */
+  const edit = (name, args) => callScopedWorkshopEditor(dispatch, name, { projectPath, ...args }, session);
+  await assert.rejects(edit(preview, { projectId: 'other', workItemPath }), /范围/);
+  await assert.rejects(edit(apply, { token: 'item' }), /范围/);
+  await edit(preview, { projectId, workItemPath });
+  await assert.rejects(edit('apply_app_workshop_reset', { token: 'item' }), /范围/);
+  await assert.rejects(edit(apply, { token: 'other' }), /范围/);
+  await edit(apply, { token: 'item' });
+  assert.equal(session.revision, 1);
+});

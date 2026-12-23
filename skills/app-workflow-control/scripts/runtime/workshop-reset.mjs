@@ -146,11 +146,12 @@ export async function applyWorkshopReset(projectPath, token, signal) {
   const repo = realpathSync(projectPath);
   const initial = readResetPreview(repo, token);
   if (initial.mode === 'review') throw new WorkflowError('该预览只可用于重置指定审阅');
+  if (initial.mode) throw new WorkflowError('该预览不能用于阶段重置');
   if (initial.result) return initial.result;
   return withWorkLock(repo, initial.input.workItemPath, async () => {
     signal?.throwIfAborted();
     const preview = readResetPreview(repo, token);
-    if (preview.input.workItemPath !== initial.input.workItemPath || preview.hash !== initial.hash) {
+    if (preview.mode || preview.input.workItemPath !== initial.input.workItemPath || preview.hash !== initial.hash) {
       throw new WorkflowError('重置预览已变化，请重新预览');
     }
     if (preview.result) return preview.result;

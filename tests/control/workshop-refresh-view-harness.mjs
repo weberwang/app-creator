@@ -7,6 +7,7 @@ const assets = new URL('../../skills/app-workflow-control/assets/', import.meta.
 const scripts = await Promise.all(['workshop-card-actions.js', 'workshop-review-shell.js', 'workshop-inline-review.js', 'workshop-progress-actions.js']
   .map((file) => readFile(new URL(file, assets), 'utf8')));
 const workshop = await readFile(new URL('app-workshop.html', assets), 'utf8');
+const deletion = await readFile(new URL('workshop-item-deletion.html', assets), 'utf8');
 const overview = await readFile(new URL('workshop-stage-overview.html', assets), 'utf8');
 
 /** 只驱动正式视图的工具调用和事件，不使用真实计时器或启动面板服务。 */
@@ -38,7 +39,7 @@ export function mount(initial = {}, host = {}, tools = {}) {
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); }, setInterval, clearInterval };
   const context = createContext({ window, document, setTimeout, clearTimeout, setInterval, clearInterval, mountPlatformRelease() {} });
   for (const script of scripts) runInContext(script, context);
-  for (const asset of [overview, workshop]) {
+  for (const asset of [deletion, overview, workshop]) {
     for (const [, script] of asset.matchAll(/<script>([\s\S]*?)<\/script>/gu)) runInContext(script, context);
   }
   const snapshot = { editorSession: 'editor', refreshRevision: 0, workItems: [], stages: [{ id: 'release', label: '发布' }], ...initial };

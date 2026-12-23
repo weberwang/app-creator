@@ -202,6 +202,7 @@ test('游戏主稿只对当前可点的激励入口强调收益感、挽回感�
     assert.equal(target.stateId, stateId);
     assert.deepEqual(target.controlSpecs, brief.controlSpecs.filter(spec => spec.stateId === stateId));
     assert.match(promptInstructions, /玩法焦点、关键轮廓和低干扰区域.*按材质控制反光，克制常驻高光.*可变文字、独立运动/);
+    assert.match(promptInstructions, /必须先读 .*game-art-direction\.md#game-ui-highlights.*用户.*审阅高光、材质和主次操作/);
     assert.doesNotMatch(promptInstructions, /同屏信息|避免层层套卡/);
     assert.equal(promptInstructions.includes('只读状态保留清晰读数'), stateId !== 'ready');
     assert.equal(promptInstructions.includes('等价选项保持同级'), stateId === 'ready');
@@ -241,16 +242,20 @@ test('工坊按状态派发控件，主稿与差异稿分别核对，未独立�
   assert.deepEqual(target.controlSpecs, [brief.controlSpecs[0]]);
   assert.match(promptInstructions, /controlSpecs.*stateControls/);
   assert.match(promptInstructions, /同屏信息.*避免层层套卡/);
+  assert.doesNotMatch(promptInstructions, /game-ui-highlights/);
+  assert.match(promptInstructions, /generationInputs\.output.*aspectRatio.*imageRef\.path.*imageRef\.sha256.*--check-result.*实际文件的像素尺寸与比例/);
   assert.doesNotMatch(promptInstructions, /只读状态保留清晰读数/);
   assert.doesNotMatch(promptInstructions, /玩法焦点、关键轮廓|可变文字、独立运动/);
   assert.doesNotMatch(promptInstructions, /收益感|挽回感|操作吸引力/);
   assert.doesNotMatch(JSON.stringify(target.controlSpecs), /账本|提交中|本局结算号/);
   /** 交稿中的每个独立状态分别携带自己的真实提示词和清单。 */
   async function source(stateId, text, label, fields) {
-    const generationInputs = { stateId, artifact: { kind: '页面', purpose: '结算' }, mode: 'explore',
+    // 差异稿只画局部，不能用主稿视口替代它的实际画幅。
+    const output = stateId === 'ready' ? brief.viewport : { width: 160, height: 160 };
+    const generationInputs = { stateId, artifact: { kind: '页面', purpose: '结算' }, mode: 'explore', output,
       controlSpecs: brief.controlSpecs.filter(spec => spec.stateId === stateId), requiredVisibleText: [label],
       sections: [{ id: 'more', origin: 'fact', text, ...fields, visibleTextIndexes: [0] }] };
-    const imageRef = await frozenReview(repo, await put(repo, 'art/' + stateId + '.png', syntheticDesignPng(stateId, 320, 480)));
+    const imageRef = await frozenReview(repo, await put(repo, 'art/' + request.requestId + '-' + stateId + '.png', syntheticDesignPng(stateId, output.width, output.height)));
     return { imageRef, stateId, generationInputs, observedVisibleText: [label], prompt: prepareGenerationPrompt(generationInputs).prompt };
   }
   const master = { kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId, requestId,
@@ -258,6 +263,30 @@ test('工坊按状态派发控件，主稿与差异稿分别核对，未独立�
       { placementId: 'coin.extra', iconMeaning: '激励广告', benefitType: '金币', accessibleName: '观看广告，领取双倍金币' }) };
   const loading = { difference: '收起入口，只保留提交反馈',
     ...await source('loading', '等待反馈居中。', '提交中', { accessibleName: '提交中，请稍候' }) };
+  // 回填出错时保留原请求，补齐同一张图的实际文字后才允许完成。
+  assert.match(promptInstructions, /--check-stdin.*--check-result.*generationTaskPath/);
+  const completion = { requestId: request.requestId, status: 'completed', path: master.imageRef.path };
+  await assert.rejects(call('record_workshop_image', completion), /generationTaskPath/);
+  /** 用不同的生成记录重复提交同一待办，检查原图、状态和实际文字的绑定。 */
+  async function submitCandidate(task) {
+    const generationTaskPath = await putJson(repo, 'spec/candidate.json', task);
+    return call('record_workshop_image', { ...completion, generationTaskPath });
+  }
+  await assert.rejects(submitCandidate(loading), /imageRef/);
+  await assert.rejects(submitCandidate({ ...loading, imageRef: master.imageRef }), /controlSpecs/);
+  await assert.rejects(submitCandidate({ ...master, observedVisibleText: undefined }), /observedVisibleText/);
+  await assert.rejects(submitCandidate({ ...master, observedVisibleText: ['看广告翻倍'] }), /observedVisibleText/);
+  /** 同步更新提示词，确保拒收依据是交付文件本身与声明不符。 */
+  function withOutput(row, output) {
+    const generationInputs = { ...row.generationInputs, output };
+    return { ...row, generationInputs, prompt: prepareGenerationPrompt(generationInputs).prompt };
+  }
+  const wrongSize = withOutput(master, { width: 640, height: 960 });
+  await assert.rejects(submitCandidate(wrongSize), /成稿实际尺寸 320×480，期望 640×960/);
+  await assert.rejects(submitCandidate(withOutput(master, { aspectRatio: '9:16' })), /不符合输出比例 9:16/);
+  await submitCandidate(master);
+  await assert.rejects(run('master', { ...wrongSize, variants: [loading] }), /ready.*成稿实际尺寸 320×480，期望 640×960/);
+  await assert.rejects(run('master', { ...master, variants: [withOutput(loading, brief.viewport)] }), /loading.*成稿实际尺寸 160×160，期望 320×480/);
   await assert.rejects(run('master', master), /more.*loading.*stateControls/);
   const wrong = structuredClone(loading);
   wrong.generationInputs.requiredVisibleText = ['x2'];
@@ -398,7 +427,7 @@ test('工坊按唯一简报出稿，旧任务和错误尺寸拒绝回填，拆�
   const master = await run('master', {
     kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId,
     requestId: target.designRequestId, method: target.method, stateId: target.stateId, briefRef: target.briefRef,
-    prompt: '完整代表页面', imageRef: await frozenReview(repo, imagePath),
+    prompt: '纸张背景，内容区居中', imageRef: await frozenReview(repo, imagePath),
   });
   const view = await call('read_app_workshop_stage');
   assert.equal(view.imageGeneration, undefined);
@@ -496,7 +525,7 @@ async function prepareButtons(t, withVariant) {
   /** 只检查设计稿身份、状态和派发记录，不判断图像内容。 */
   const image = async id => frozenReview(repo, await put(repo, 'art/' + id + '.png', syntheticDesignPng(id, 320, 480)));
   const master = await run('master', { kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId,
-    requestId, method: 'host-tool', stateId: 'ready', briefRef, prompt: '锁定的道具与设置按钮', imageRef: await image('locked'),
+    requestId, method: 'host-tool', stateId: 'ready', briefRef, prompt: '锁定的道具与设置齿轮', imageRef: await image('locked'),
     variants: withVariant ? [{ stateId: 'loading', difference: '解锁后显示道具图标和数量', imageRef: await image('unlocked') }] : [] });
   await reviewTarget({ repo, workItem: workPath }, master);
   const layout = buttonLayout();

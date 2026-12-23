@@ -3,6 +3,7 @@ import { realpathSync } from 'node:fs';
 import { basename } from 'node:path';
 import { STAGES, STAGE_LABELS, VISUAL_STAGES } from './constants.mjs';
 import { workshopStageFiles, workshopStageStamp } from './workshop-stage-files.mjs';
+import { assertActiveWorkPath } from './work-source.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { workflowStateLabel } from './responses.mjs';
 import { targetReviewProgress } from './target-review.mjs';
@@ -127,6 +128,7 @@ export function readAppWorkshop(projectRoot, { workItemPath } = {}) {
   const warnings = [];
   // 自定义路径必须显式选择，并由控制器校验边界和内容。
   const selectedPath = workItemPath === undefined ? null : repoPath(repo, workItemPath, '工作项路径').relative;
+  if (selectedPath) assertActiveWorkPath(selectedPath);
   const files = workshopStageFiles(repo, selectedPath, warnings);
   const stageStamp = workshopStageStamp(repo, files);
   const items = [];
