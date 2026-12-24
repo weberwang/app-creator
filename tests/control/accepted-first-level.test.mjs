@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { advanceVisual, initializeWork, inspectProductionDependencySource } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertVisualTarget } from '../../skills/app-workflow-control/scripts/runtime/target-gate.mjs';
 import { withProductionDependencyInspection } from '../../skills/app-workflow-control/scripts/runtime/production-dependency-inspector.mjs';
-import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { frozenReview, prepareExploration, put, putJson, readWork } from './controller-fixture.mjs';
 import { acceptFirstLevel, approveLevelPlan, prepareFirstLevel, showLevelPlan } from './accepted-first-level-fixture.mjs';
 import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 
@@ -17,6 +17,7 @@ test('首关经工坊 V4 验收并归档后，同一正式棋盘可一次追加�
     'production-batch': 'more', 'production-dependencies': await putJson(repo, 'spec/deps.json', dependencies) } });
   assert.equal(expansion.metadata.levelProductionBlocked, true);
   const nextPath = expansion.metadata.workItemPath;
+  await prepareExploration(repo, nextPath);
   const next = await readWork(repo, nextPath);
   next.globalState = 'PROPOSAL';
   next.gateStatus.F0 = next.gateStatus.F1 = 'PASS';

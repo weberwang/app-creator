@@ -16,6 +16,7 @@ const WORK_FIELDS = new Set([
   'implementationPackageRef', 'evidenceRef', 'globalVisualBaselineRef', 'assetReviewRef', 'foundationVisualRef', 'foundationDesignPreviewRef', 'globalDataRef',
   'foundationStyleReviewRoot', 'reviewStageRoots',
   'moduleStage', 'modulePlanRef', 'modulePlanDecisionRef', 'moduleAcceptanceRef', 'productionGroupsRef', 'moduleRevision', 'moduleRunRef', 'moduleChanges',
+  'moduleIncrementRef', 'moduleVerificationRef',
   'grillingRef', 'visual', 'visualBaselineRequired', 'evidenceRoot', 'action',
   'returnRecord', 'blockedRecord', 'invalidatedRefs', 'transitionHistory', 'category',
   'workflowMode', 'releaseIntent', 'planningRef', 'integrationPurpose', 'integrationScopeRef', 'integrationEvidenceRef',
@@ -304,7 +305,7 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
   const business = work.workItemType === 'MODULE' && work.workflowMode !== 'light';
   if (business) requireOneOf(work.moduleStage, VISUAL_STAGES, 'moduleStage');
   else if (work.moduleStage !== undefined || work.modulePlanRef !== undefined) throw new WorkflowError('仅正式非视觉模块使用 moduleStage 和 modulePlanRef');
-  for (const key of ['modulePlanRef', 'modulePlanDecisionRef', 'moduleAcceptanceRef', 'productionGroupsRef', 'moduleRunRef']) {
+  for (const key of ['modulePlanRef', 'modulePlanDecisionRef', 'moduleAcceptanceRef', 'moduleIncrementRef', 'moduleVerificationRef', 'productionGroupsRef', 'moduleRunRef']) {
     const ref = work[key];
     if (ref === undefined) continue;
     if (!(business || work.visual) || !ref?.path || !/^[0-9a-f]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(key + ' 需要模块身份、路径及摘要');

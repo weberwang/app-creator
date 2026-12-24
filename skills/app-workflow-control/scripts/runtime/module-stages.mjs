@@ -76,7 +76,7 @@ export async function freezeModuleRuntime(repo, work, files, fileDigest) {
   const evidence = [work.evidenceRef.path, ...manifest.items.filter((item) => item.status === 'PASS').map((item) => item.path)];
   await atomicWriteJson(repo, path, {
     schemaVersion: '1.0', workItemId: work.workItemId,
-    planRef: work.modulePlanDecisionRef, designRef: work.productionGroupsRef,
+    planRef: work.moduleIncrementRef ?? work.modulePlanDecisionRef, designRef: work.productionGroupsRef,
     // 以真实验收绑定首版实体摘要，避免后续普通功能调整悄然改变已经发布的共享契约。
     sharedDefinitions: sharedDefinitionHashes(repo, work),
     evidenceRoot: work.evidenceRoot, files, evidence: [...new Set(evidence)].map((item) => fileDigest(repo, item)),
@@ -91,7 +91,7 @@ export function assertModuleRuntime(repo, work, { historical = false } = {}) {
   const ref = work.moduleRunRef;
   const frozen = readJson(repo, productionIdentity(repo, ref, 'V3 模块运行冻结记录'), 'V3 模块运行冻结记录');
   if (frozen?.schemaVersion !== '1.0' || frozen.workItemId !== work.workItemId
-    || !samePlanRef(repo, frozen.planRef, work.modulePlanDecisionRef)
+    || !samePlanRef(repo, frozen.planRef, work.moduleIncrementRef ?? work.modulePlanDecisionRef)
     || !samePlanRef(repo, frozen.designRef, work.productionGroupsRef)
     || fileIdentityKey(repo, frozen.evidenceRoot) !== fileIdentityKey(repo, work.evidenceRoot)) {
     throw new WorkflowError('V3 运行记录与当前模块方案、设计或证据目录不匹配');

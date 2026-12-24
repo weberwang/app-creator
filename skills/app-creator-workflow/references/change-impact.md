@@ -14,7 +14,7 @@
    - **无关**。没有相关依赖，或变更不会传到这里。说明追踪在何处停止，无需列出整个项目。
 3. 只改前两类，按[验证与交付](verification.md)覆盖改动及需复验的路径。证据仍有效时直接引用。复验发现偏差，先更新判断再修复。
 
-正式工程计划按[系统与模块覆盖](system-module-coverage.md)区分直接目标、联动实施与复用验证，沿用原有模块和理由。阶段 5 模块返工按[控制器修改流程](../../app-workflow-control/references/change-impact.md)先用 `assess-change` 预览，再用 `revise-module` 登记修改。V1 确认方案。二维新稿或改稿在 [V2.1](../../app-workflow-control/references/visual-target.md) 整卡送审，用户确认后连续生产并完成 V3。新增或修改显示物体必须先出设计稿，只有显示内容不变时可免重审。V4 集中审阅、修改和确认。沿用有效决定及既有授权边界，涉及多个组或多个使用方也无需逐项送审。
+正式工程计划按[系统与模块覆盖](system-module-coverage.md)区分直接目标、联动实施与复用验证，沿用原有模块和理由。阶段 5 模块返工按[控制器修改流程](../../app-workflow-control/references/change-impact.md)先用 `assess-change` 预览，再用 `revise-module` 登记修改。首次确认 V1。后续按原工作项持续开发，已明确的业务变化和实体增量直接实现，自动同步当前规则。二维新稿或改稿在 [V2.1](../../app-workflow-control/references/visual-target.md) 整卡送审，用户确认后连续生产并完成 V3。新增或修改显示物体必须先出设计稿，只有显示内容不变时可免重审。V4 首次体验和变化的视觉由用户确认，非视觉增量沿用有效设计并以工程证据核验。沿用有效决定及既有授权边界，涉及多个组或多个使用方也无需逐项送审。
 
 <a id="display"></a>
 ## 显示层的联动判断

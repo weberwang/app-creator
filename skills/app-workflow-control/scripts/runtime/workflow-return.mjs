@@ -128,6 +128,7 @@ function invalidateReturnVisual(repo, work, scope, invalidatedRefs) {
     if (owner) delete owner[key];
   };
   discard(work, 'moduleAcceptanceRef', 'V4');
+  discard(work, 'moduleVerificationRef', 'V4');
   discard(work, 'moduleRunRef', 'V3');
   delete work.moduleRevision;
   if (work.visual && !isWorld3D(work)) invalidateSingleDomainEvidence(repo, work, invalidatedRefs, stage);
@@ -145,6 +146,7 @@ function invalidateReturnVisual(repo, work, scope, invalidatedRefs) {
     if (work.visual.targets) work.visual.targets = [];
   }
   if (stage === 'V1') {
+    delete work.moduleIncrementRef;
     if (['global-baseline', 'requirements', 'requirements-scope', 'commercial-initiation'].includes(name)) {
       discard(work, 'globalVisualBaselineRef', 'V1');
       work.globalVisualBaselineRef = null;

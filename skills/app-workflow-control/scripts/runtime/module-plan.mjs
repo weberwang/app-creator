@@ -53,7 +53,7 @@ export function readModulePlan(repo, work, { historical = false } = {}) {
     if (!plan.entries.some((entry) => entry.kind === kind)) throw new WorkflowError(`V1 模块方案必须登记 ${kind}`);
   }
   assertUIPlan(plan);
-  assertPlacementPlan(work, plan);
+  assertPlacementPlan(work, plan, repo);
   // 在冻结及首次出稿前排除只靠故障才能到达的分支，历史快照仍按原始身份读取。
   if (!historical && ['V1', 'V2'].includes(work.visual.stage)) assertGameModuleStates(repo, work, plan.entries);
   const production = validateProductionScope(repo, work);
@@ -70,11 +70,12 @@ export function readModulePlan(repo, work, { historical = false } = {}) {
     // 合并审阅把逐项封存保存在决定文件中。直接读取未绑定方案时仍须提供独立实体确认。
     const combined = !plan.entityReview && plan.dataLayer.records.length && work.modulePlanDecisionRef
       ? assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef).entityReview : undefined;
-    assertFinalizedModuleEntityReview(combined ? { ...plan, entityReview: combined } : plan);
+    // 自动增量已核对数据合同，不要求为新字段生成用户终审票。已有反馈仍须结清。
+    if (!work.moduleIncrementRef || plan.entityReview) assertFinalizedModuleEntityReview(combined ? { ...plan, entityReview: combined } : plan);
     if (!historical && readEntityReviewReset(repo, plan)) {
       throw new WorkflowError('V1 数据实体审阅已重置，须重新统一确认', 'V1_ENTITY_REVIEW_REQUIRED');
     }
-    if (work.workflowMode !== 'light') assertProductionAnalysis(plan);
+    if (work.workflowMode !== 'light') assertProductionAnalysis(plan, repo, work);
   }
   if (!historical) assertModuleGlobalData(repo, work, plan);
   return plan;

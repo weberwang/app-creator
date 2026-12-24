@@ -5,8 +5,9 @@ import test from 'node:test';
 import { callEntityPanelTool } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-tools.mjs';
 import { readEntityPanelLink } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-links.mjs';
 import { inspectEntityReview, prepareEntityDeletion, resolveEntityDecision } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review-store.mjs';
-import { assertFrozenFoundationData, assertModuleGlobalData, needsFoundationData, readFoundationData } from '../../skills/app-workflow-control/scripts/runtime/foundation-data.mjs';
-import { initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { assessFoundationDataEdit, assertFrozenFoundationData, assertModuleGlobalData, currentFoundationEntities, needsFoundationData, readFoundationData } from '../../skills/app-workflow-control/scripts/runtime/foundation-data.mjs';
+import { sharedConsumers } from '../../skills/app-workflow-control/scripts/runtime/module-change-policy.mjs';
+import { assessChange, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { prepareWorkRecords } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
@@ -366,6 +367,96 @@ async function freezeSharedFixture(repo, workPath, records) {
   await putJson(repo, workPath, foundation);
   return { foundation, records: card.entities.map(({ key, sha256 }) => ({ id: key.slice('record:'.length), sha256 })) };
 }
+
+/** 在独立模块中保留真实计划的冻结摘要，不需创建视觉卡或消耗新审阅令牌。 */
+async function registerReader(repo, id, foundationWorkItemPath, ref) {
+  const { metadata: { workItemPath } } = await initializeWork({ repo, args: { id, type: 'MODULE', stack: 'flutter', objective: '只读数据' } });
+  const work = await readWork(repo, workItemPath);
+  const layer = { records: [], globalData: { foundationWorkItemPath, records: [ref] } };
+  work.modulePlanRef = await frozenReview(repo, await putJson(repo, id + '/plan.json', { workItemId: id, dataLayer: layer }));
+  await putJson(repo, workItemPath, work);
+  return workItemPath;
+}
+
+test('阶段 4 取消、等价保存与字段修改只读分流，同名异源及无关字段不受影响', async t => {
+  const { repo, workPath } = await setup(t);
+  const player = sharedRecord();
+  player.fields.push({ id: 'coins', type: 'integer', meaning: '金币', default: 0, constraints: { min: 0 } });
+  const audio = { ...sharedRecord(), id: 'audio', fields: [{ id: 'volume', type: 'number', meaning: '音量' }] };
+  const { foundation, records } = await freezeSharedFixture(repo, workPath, [player, audio]);
+  const [progress, settings] = records;
+  const shop = await registerReader(repo, 'shop', workPath, { ...progress, fields: ['coins'], purpose: '结算' });
+  const unknown = await registerReader(repo, 'dynamic', workPath, progress);
+  const lobby = await registerReader(repo, 'lobby', workPath, { ...progress, fields: ['level'] });
+  const sound = await registerReader(repo, 'sound', workPath, settings);
+  const other = await registerReader(repo, 'other', 'other/foundation.json', progress);
+  const paths = [workPath, foundation.globalDataRef.path, shop, unknown, lobby, sound, other];
+  /** 对比原始字节，避免相同内容被重写为另一种排版。 */
+  const snapshot = () => Promise.all(paths.map(path => readFile(join(repo, path))));
+  const original = await snapshot();
+  const { plan } = assertFrozenFoundationData(repo, foundation);
+  /** 每次只传入独立编辑稿，原清单仍按审阅摘要读取。 */
+  const assess = draft => assessFoundationDataEdit(repo, workPath, foundation, draft);
+  assert.deepEqual(assess(null), { action: 'retain', changes: [], relatedWorkItems: [] });
+  const draft = structuredClone(plan);
+  draft.dataLayer.records.reverse();
+  draft.dataLayer.records[1].fields.reverse();
+  draft.dataLayer.records[1].consumers.reverse();
+  draft.dataLayer.records[1].meaning += ' ';
+  assert.equal(assess(draft).action, 'retain');
+  draft.dataLayer.records[1].fields[0].default = 100;
+  const result = assess(draft);
+  assert.equal(result.action, 'revalidate');
+  const spec = await putJson(repo, 'edits/spec.json', { entityDraft: await putJson(repo, 'edits/draft.json', draft) });
+  assert.deepEqual(assessChange({ repo, workItem: workPath, spec }).metadata.impact, result);
+  await putJson(repo, spec, { entityDraft: null });
+  assert.deepEqual(assessChange({ repo, workItem: workPath, spec }).metadata.impact, assess(null));
+  assert.deepEqual(result.relatedWorkItems, [unknown, shop].sort());
+  assert.deepEqual(result.changes[0].fields, ['coins']);
+  assert.equal(result.changes[0].consumers.find(row => row.workItemPath === shop).purpose, '结算');
+  assert.equal(result.changes[0].consumers.find(row => row.workItemPath === unknown).dynamic, true);
+  const reader = await readWork(repo, shop);
+  assert.deepEqual(sharedConsumers(repo, shop, reader, [{ kind: 'global-data', entityId: 'player', fields: ['coins'] }]), [unknown]);
+  draft.dataLayer.records[1].fields.shift();
+  assert.deepEqual(assess(draft).changes[0].removedFields, ['coins']);
+  draft.dataLayer.records[1].owner = '新存档服务';
+  assert.deepEqual(assess(draft).relatedWorkItems, [shop, unknown, lobby].sort());
+  draft.dataLayer.records[1] = player;
+  draft.dataLayer.records[0].fields[0].type = 'integer';
+  assert.deepEqual(assess(draft).relatedWorkItems, [sound]);
+  assert.deepEqual(await snapshot(), original);
+});
+
+test('阶段 5 共享演进投影原地更新当前实体，禁止漏报变更或在旧字段仍被使用时冻结删除', async t => {
+  const { repo, workPath } = await setup(t);
+  const record = sharedRecord();
+  const { foundation, records: [ref] } = await freezeSharedFixture(repo, workPath, [record]);
+  const { plan: frozen, ref: original } = assertFrozenFoundationData(repo, foundation);
+  const reader = await registerReader(repo, 'lobby', workPath, { ...ref, fields: ['level'] });
+  const updated = structuredClone(record);
+  updated.fields.push({ id: 'score', type: 'integer', meaning: '积分', optional: true });
+  const link = { ...ref, fields: ['score'], purpose: '只读得分', record: updated };
+  const plan = { dataLayer: { records: [], globalData: { foundationWorkItemPath: workPath, records: [link] } } };
+  const change = { kind: 'shared-add', entityId: 'player', status: 'pending', fields: ['score'] };
+  const work = { projectId: foundation.projectId, stack: foundation.stack, moduleChanges: [change] };
+  const input = { plan, effective: [change], summary: { workItemPath: 'modules/score.json' } };
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, work, plan));
+  const current = currentFoundationEntities(repo, workPath, frozen, [input]);
+  assert.equal(current.length, 1);
+  assert.equal(current[0].record.fields.length, 2);
+  assert.notEqual(current[0].sha256, ref.sha256);
+  assert.equal(frozen.dataLayer.records[0].fields.length, 1);
+  assert.throws(() => currentFoundationEntities(repo, workPath, frozen, [input, input]), /多处当前定义/);
+  change.fields = ['level'];
+  assert.throws(() => assertModuleGlobalData(repo, work, plan), /未覆盖实际定义/);
+  updated.fields.shift();
+  change.fields = ['level', 'score'];
+  assert.throws(() => assertModuleGlobalData(repo, work, plan), /global-data/);
+  change.kind = 'global-data';
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, work, plan));
+  assert.throws(() => assertModuleGlobalData(repo, work, plan, { freeze: true }), error => error.message.includes(reader));
+  assert.deepEqual((await frozenReview(repo, original.path)), original);
+});
 
 test('V1 仅引用实际消费的已冻结实体，拒绝错误版本、重复 ID 和重复定义', async (t) => {
   const { repo, workPath } = await setup(t);

@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
-import { fileIdentityKey, readReference, WorkflowError } from './io.mjs';
+import { existsSync } from 'node:fs';
+import { atomicWriteJson, fileIdentityKey, readJson, readReference, repoPath, WorkflowError } from './io.mjs';
 import { normalizeQuality } from './workshop-scoring.mjs';
 import { qualitySummary } from './workshop-quality-overview.mjs';
+import { projectAnalysis } from './production-analysis-delta.mjs';
+import { validateModuleChanges } from './module-change-history.mjs';
 
 /** V0 只投影分析表，避免把方案中的其他技术字段或审阅材料带入卡片。 */
 const fields = {
@@ -86,21 +89,71 @@ function inspectProductionAnalysis(plan) {
     ...(status === 'ready' && quality && { quality }) };
 }
 
+/** 概览、文档及方案检查复用同一份分析，待验证事实只进入工作版。 */
+export function currentProductionAnalysis(repo, work, plan, options = {}) {
+  const { plan: projected, delta, facts } = projectAnalysis(repo, work, plan, options);
+  const analysis = inspectProductionAnalysis(projected);
+  if (!delta) return analysis;
+  const analysisBasis = createHash('sha256').update(JSON.stringify([
+    work.projectId, work.stack, work.workItemId, analysis.rows, delta.removedIds, facts,
+    delta.items.map(({ status, ...item }) => item),
+  ])).digest('hex');
+  if (delta.qualityStale) delete analysis.quality;
+  // 专项评分按分析内容单独保存。登记转为生效不换分，撤回或修改后只读匹配的依据。
+  const path = ratingPath(analysisBasis);
+  if (!options.localOnly && analysis.status === 'ready' && existsSync(repoPath(repo, path).absolute)) {
+    try {
+      const saved = readJson(repo, path);
+      if (saved.analysisBasis !== analysisBasis) throw new WorkflowError('专项评分依据不匹配');
+      analysis.quality = analysisQuality(saved.productionAnalysisQuality);
+      delta.qualityStale = false;
+    } catch {
+      delete analysis.quality;
+      delta.qualityStale = true;
+    }
+  }
+  return { ...analysis, delta, analysisBasis };
+}
+
+/** 存储位置只由内部计算的摘要决定，不允许评分请求指定输出路径。 */
+function ratingPath(basis) {
+  return '.workflow-control/production-analysis/' + basis + '.json';
+}
+
+/** 仅登记 AI 对当前增量的评分，不触碰方案、工作项、批准记录或验收状态。 */
+export async function rateProductionAnalysis(repo, work, spec) {
+  const card = readProductionAnalysis(repo, work);
+  if (!card?.analysisBasis || !(work.moduleIncrementRef ?? work.visual?.modulePlanRef ?? work.modulePlanRef)
+    || card.status !== 'ready' || spec.analysisBasis !== card.analysisBasis
+    || Object.keys(spec).some(key => !['analysisBasis', 'productionAnalysisQuality'].includes(key))) {
+    throw new WorkflowError('V0 评分须单独提交并匹配当前已完成的增量分析依据，请重新读取 status');
+  }
+  analysisQuality(spec.productionAnalysisQuality);
+  await atomicWriteJson(repo, ratingPath(card.analysisBasis), spec, { maxBytes: 256 * 1024 });
+}
+
 /** V0 无需人工审批，只有分析缺口或无效输入会阻止 V1 送审。 */
-export function assertProductionAnalysis(plan) {
-  const { issues } = inspectProductionAnalysis(plan);
+export function assertProductionAnalysis(plan, repo, work) {
+  const { issues } = repo && work?.moduleChanges?.length
+    ? currentProductionAnalysis(repo, work, plan, { working: true, localOnly: true }) : inspectProductionAnalysis(plan);
   if (issues.length) throw new WorkflowError('V0 生产分析未完成，请打开阶段 5 对应模块的 V0 卡片。' + issues.slice(0, 3).join('，'));
 }
 
 /** 从已绑定方案的同一份字节核对来源和评分。旧版本、撤销或跨模块引用不能继续显示分数。 */
-export function readProductionAnalysis(repo, work) {
+export function readProductionAnalysis(repo, work, options = {}) {
   const stage = work.visual?.stage ?? work.moduleStage;
   if (!stage || work.workflowMode === 'light') return;
-  const ref = work.visual?.modulePlanRef ?? work.modulePlanRef;
+  const ref = work.moduleIncrementRef ?? work.visual?.modulePlanRef ?? work.modulePlanRef;
   const empty = { rows: [], coveredCount: 0, functionCount: 0, editable: false };
-  if (!ref) return { ...empty, status: 'missing', issues: ['请先填写生产分析并绑定模块方案 modulePlanRef。'] };
   const stale = { ...empty, status: 'stale', issues: ['模块方案已变化、失效或无法读取，请核对并重新绑定当前方案。'] };
   try {
+    // 工坊可直接读取未经过控制器加载的工作项。先核验变更归档，避免展示手改的生效状态。
+    if (work.moduleChanges?.length) validateModuleChanges(repo, work);
+    if (!ref) {
+      const provisional = currentProductionAnalysis(repo, work, undefined, { ...options, working: true });
+      if (provisional?.delta) return { ...provisional, editable: false };
+      return { ...empty, status: 'missing', issues: ['请先填写生产分析并绑定模块方案 modulePlanRef。'] };
+    }
     const invalidated = new Set((work.invalidatedRefs ?? []).map(item => fileIdentityKey(repo, item.path)));
     const file = ref.sha256 && readReference(repo, ref, invalidated);
     if (!file) return stale;
@@ -109,17 +162,17 @@ export function readProductionAnalysis(repo, work) {
       || (plan.projectId !== undefined && plan.projectId !== work.projectId)
       || (plan.stack !== undefined && plan.stack !== work.stack)
       || (plan.objectId !== undefined && plan.objectId !== work.visual?.objectId)) return stale;
-    const analysis = inspectProductionAnalysis(plan);
+    const analysis = currentProductionAnalysis(repo, work, plan, { ...options, working: true });
     if (Buffer.byteLength(JSON.stringify(analysis)) > 4 * 1024 * 1024) {
       return { ...stale, issues: ['生产分析超出卡片容量，请精简说明后重新绑定。'] };
     }
     if (analysis.quality) {
       const qualityKey = createHash('sha256').update(JSON.stringify([
-        work.projectId, work.workItemId, work.evidenceRoot, file.path, ref.sha256, analysis.quality,
+        work.projectId, work.workItemId, file.path, ref.sha256, analysis.analysisBasis, analysis.quality,
       ])).digest('hex');
       Object.assign(analysis.quality, { sourceVersion: ref.sha256, qualityKey });
     }
-    const editable = stage === 'V1' && !work.modulePlanDecisionRef
+    const editable = stage === 'V1' && !work.modulePlanDecisionRef && !work.moduleIncrementRef
       && ['INTAKE', 'BASELINE', 'PROPOSAL', 'REVIEW'].includes(work.globalState);
     return { ...analysis, editable };
   } catch { return stale; }
@@ -129,5 +182,7 @@ export function readProductionAnalysis(repo, work) {
 export function productionAnalysisSummary(analysis) {
   if (!analysis) return;
   const { status, functionCount, coveredCount, quality } = analysis;
-  return { status, functionCount, coveredCount, ...(quality && { quality: qualitySummary(quality) }) };
+  const { items, ...summary } = analysis.delta ?? {};
+  return { status, functionCount, coveredCount, ...(items && { delta: summary, analysisBasis: analysis.analysisBasis }),
+    ...(quality && { quality: qualitySummary(quality) }) };
 }

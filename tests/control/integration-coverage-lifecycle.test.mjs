@@ -48,7 +48,7 @@ test('最终集成须承接已采用机会，拒绝缺失模块、历史点位�
   function page(id, objectId, dependencies = [], withPoint = true) {
     const modulePlanRef = f.put(id + '-plan.json', {
       workItemId: id, objectId: 'result',
-      placements: withPoint ? [{ id: 'result.extra', channel: '首版 Web', format: 'rewarded' }] : [],
+      placements: withPoint ? [{ id: 'result.extra', channel: '首版 Web', format: 'rewarded', delivery: 'simulated' }] : [],
       monetizationAssessment: { decision: 'adopted', opportunities: [
         { decision: 'adopted', opportunityId: 'extra', placementId: 'result.extra' },
       ] },
@@ -63,6 +63,68 @@ test('最终集成须承接已采用机会，拒绝缺失模块、历史点位�
   assert.throws(() => collect(page('fake', 'preview')), /最终集成.*盈利评估.*preview/);
   assert.throws(() => collect(page('absent', 'result', [], false)), /最终集成.*缺少点位 result.extra/);
   assert.doesNotThrow(() => collect(current));
+});
+
+/** 使用实际冻结的增量方案建立检查范围，历史计划只提供系统追溯。 */
+test('最终集成只采用本版增量，替换后不能混入旧点位或借用其他渠道的同名机会', t => {
+  const f = fixture(t);
+  f.work.productProjectRef = {};
+  const channels = readMonetizationScope(scopeFixture('ads'), 'ads');
+  bindMonetizationSource(f.work.productProjectRef, 'ads', channels);
+  const point = { id: 'inventory.shield', channel: '首版 Web', format: 'rewarded', delivery: 'simulated' };
+  const row = { decision: 'adopted', opportunityId: 'shield', placementId: point.id, scenario: '背包领取', value: '一件护盾' };
+  const change = { action: 'replace', channel: point.channel, opportunityId: 'shield', replaces: 'extra',
+    reason: '将额外额度替换为护盾', benefitDisposition: '保留已经发放的额度' };
+  const increment = { placements: [point], monetizationAssessment: { decision: 'adopted', changes: [change], opportunities: [row] } };
+  const old = { ...point, id: 'result.extra' };
+  const oldRow = { ...row, opportunityId: 'extra', placementId: old.id };
+  const modulePlanRef = f.put('old-plan.json', { placements: [old], monetizationAssessment: { opportunities: [oldRow] } });
+  const oldWork = f.source('old', { workItemType: 'PAGE', visual: { objectId: 'result', stage: 'V4', modulePlanRef } });
+  const placements = new Map();
+  /** 保留一个真实历史来源，便于核对它没有进入本轮机会或联测入口。 */
+  function collect(extra = {}) {
+    const moduleIncrementRef = f.put('increment.json', increment);
+    const source = f.source('new', { workItemType: 'PAGE', visual: { objectId: 'result', stage: 'V4', modulePlanRef },
+      productionDependencies: [{ workItemRef: oldWork.ref }], moduleIncrementRef, ...extra });
+    return collectIntegrationSystemSources(f.repo, f.work, { objects: [{ objectId: 'result', workItemRef: source.ref }] }, f.passed, placements);
+  }
+  assert.doesNotThrow(() => collect());
+  assert.deepEqual(placements.get('result'), [point]);
+  assert.throws(() => collect({ moduleChanges: [{ status: 'pending' }] }), /待验证的模块增量/);
+  increment.placements.push(old);
+  increment.monetizationAssessment.opportunities.push(oldRow);
+  assert.throws(() => collect(), /盈利评估.*extra/);
+  increment.placements.pop();
+  increment.monetizationAssessment.opportunities.pop();
+  channels.set('桌面版', structuredClone(channels.get(point.channel)));
+  assert.throws(() => collect(), /遗漏已采用机会.*桌面版.*extra/);
+  channels.delete('桌面版');
+  change.benefitDisposition = 'TODO';
+  assert.throws(() => collect(), /benefitDisposition/);
+});
+
+test('最终集成发现遗漏的同版已交付增量，必须纳入真实来源才可抵扣', t => {
+  const f = fixture(t);
+  const productProjectRef = f.put('project.json', { id: 'project' });
+  f.work.productProjectRef = productProjectRef;
+  bindMonetizationSource(productProjectRef, 'none', readMonetizationScope(scopeFixture('none'), 'none'));
+  const point = { id: 'shield.reward', channel: '首版 Web', format: 'rewarded', delivery: 'simulated' };
+  const userDecision = { source: '用户本轮需求 17', request: '背包增加自愿观看激励领取护盾', mode: 'ads', safeguards: '免费路径不变' };
+  const change = { action: 'add', channel: point.channel, opportunityId: 'shield', userDecision, reason: '可选激励与金币兑换互斥' };
+  const moduleIncrementRef = f.put('increment.json', { placements: [point], monetizationAssessment: { decision: 'adopted',
+    changes: [change], opportunities: [{ decision: 'adopted', opportunityId: 'shield', placementId: point.id, scenario: '装备护盾', value: '一件护盾' }] } });
+  const added = f.source('inventory', { productProjectRef, stageId: 'scene-production', moduleIncrementRef,
+    moduleChanges: [{ kind: 'product', resolution: 'sync-only', source: userDecision.source, after: userDecision.request, status: 'effective' }] });
+  const workItemRef = f.put('.workflow-control/work-items/inventory.json', added.work);
+  const main = f.source('main', { productProjectRef });
+  const scope = { objects: [{ objectId: 'main', workItemRef: main.ref }] };
+  const collect = () => collectIntegrationSystemSources(f.repo, f.work, scope, f.passed);
+  assert.throws(collect, /缺少本版增量来源 inventory/);
+  scope.systemSources = [{ workItemRef, objectIds: ['main'] }];
+  assert.doesNotThrow(collect);
+  added.work.moduleChanges[0].after = '其他用途';
+  scope.systemSources[0].workItemRef = f.put('.workflow-control/work-items/inventory.json', added.work);
+  assert.throws(collect, /来源和原始要求/);
 });
 
 /** 从真实冻结来源收集联测范围，同一权益在两页发生只能合计入账一次。 */

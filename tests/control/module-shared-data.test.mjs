@@ -107,6 +107,11 @@ test('新增共享定义必须经过 V1 真实批准和 V4 验收后才可按实
   const accepted = loadWork(repo, workItem);
   assert.deepEqual(publishedModuleEntities(repo, accepted), [{ id: 'order', sha256: reference.sha256, record }]);
   assert.doesNotThrow(() => verify(layer));
+  assert.doesNotThrow(() => verify({ ...layer, moduleData: [{ ...reference, fields: ['number'], purpose: '展示订单号' }] }));
+  for (const fields of [[], ['number', 'number'], ['missing'], 'number']) {
+    assert.throws(() => verify({ ...layer, moduleData: [{ ...reference, fields }] }), /存在且不重复的字段/);
+  }
+  assert.throws(() => verify({ ...layer, moduleData: [{ ...reference, purpose: ' ' }] }), /用途须为非空/);
   assert.throws(() => verify({ ...layer, moduleData: [{ ...reference, workItemPath: consumer }] }), /不能引用自身/);
   const changed = { ...plan, dataLayer: { records: [{ ...record, owner: '另一个模块' }] } };
   assert.throws(() => assertModuleGlobalData(repo, accepted, changed), /首次验收定义不一致.*global-data/);
@@ -169,4 +174,57 @@ test('未声明 globalData 时也不能覆盖阶段 4 已冻结的同名实体',
   await assert.rejects(register(repo, workItem), /已由阶段 4 定义/);
   assert.deepEqual(loadWork(repo, workPath), frozen);
   assert.equal(loadWork(repo, workItem).moduleChanges, undefined);
+});
+
+test('共享定义方新增可选字段后工程核验生效，只读旧字段的消费方保留原绑定', async t => {
+  const { repo, workItem, consumer } = await setup(t);
+  const record = orderRecord();
+  const plan = await preparePlan(repo, workItem, { records: [record] });
+  await register(repo, workItem);
+  await prepareImplementation(repo, workItem);
+  await runEngineeringStage({ repo, workPath: workItem }, 'V3');
+  await advanceVisual({ repo, workItem, to: 'V4' });
+  const decision = await moduleDecision(repo, workItem, 'V4');
+  await transitionWork({ repo, workItem, to: 'PASSED', args: { decision: decision.path } });
+  const first = loadWork(repo, workItem);
+  const [{ sha256 }] = publishedModuleEntities(repo, first);
+  const link = { id: record.id, workItemPath: workItem, sha256, fields: ['number'], purpose: '展示订单号' };
+  const layer = { records: [], noDataReason: '只读订单', moduleData: [link] };
+  await preparePlan(repo, consumer, layer);
+  const reader = loadWork(repo, consumer);
+  const input = { reason: '订单归档记录状态', paths: ['lib/checkout.dart'], changes: [{
+    kind: 'shared-add', id: 'order-status', entityId: 'order', fields: ['status'], object: '订单归档状态',
+    before: '未提供', after: '可读取', source: '订单归档需求', consumers: ['订单列表'], verification: ['核对归档状态'],
+  }] };
+  const spec = await putJson(repo, 'checkout/extend.json', input);
+  const { impact } = assessChange({ repo, workItem, spec }).metadata;
+  assert.deepEqual(impact.relatedWorkItems, []);
+  input.assessment = { basisSha256: impact.basisSha256, noDisplayReason: '无显示变化', decisions: [], relatedWorkItems: [] };
+  await putJson(repo, spec, input);
+  await reviseModule({ repo, workItem, spec });
+  const next = loadWork(repo, workItem);
+  record.fields.push({ id: 'status', type: 'string', meaning: '归档状态', optional: true });
+  next.modulePlanRef = await frozenReview(repo, await putJson(repo, 'checkout/next-plan.json', plan));
+  await putJson(repo, workItem, next);
+  await advanceVisual({ repo, workItem, to: 'V2' });
+  const groups = await readWork(repo, first.productionGroupsRef.path);
+  groups.modulePlanRef = next.modulePlanRef;
+  await advanceVisual({ repo, workItem, to: 'V3', groups: await putJson(repo, 'checkout/next-groups.json', groups) });
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, reader, { dataLayer: layer }));
+  await runEngineeringStage({ repo, workPath: workItem }, 'V3');
+  await advanceVisual({ repo, workItem, to: 'V4' });
+  await transitionWork({ repo, workItem, to: 'PASSED', args: {} });
+  const current = loadWork(repo, workItem);
+  assert.ok(current.moduleIncrementRef && current.moduleVerificationRef);
+  assert.equal(current.modulePlanDecisionRef, undefined);
+  assert.equal(current.moduleAcceptanceRef, undefined);
+  const [published] = publishedModuleEntities(repo, current);
+  assert.deepEqual(published.record, record);
+  assert.notEqual(published.sha256, sha256);
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, reader, { dataLayer: layer }));
+  assert.deepEqual(loadWork(repo, consumer), reader);
+  link.fields = ['status'];
+  assert.throws(() => assertModuleGlobalData(repo, reader, { dataLayer: layer }), /冻结摘要不一致/);
+  link.sha256 = published.sha256;
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, reader, { dataLayer: layer }));
 });

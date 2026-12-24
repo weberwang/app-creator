@@ -7,7 +7,7 @@ import test from 'node:test';
 import { findReviewConsumers, workItemConsumers } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-consumers.mjs';
 import { callStage5ReviewTool, listGenericWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { initializeWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
-import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
+import { createFixture, frozenReview, prepareReviewAnalysis, putJson, readWork } from './controller-fixture.mjs';
 
 /** 使用正式工作项及真实文件摘要搭建依赖，每项测试只读自己的临时项目。 */
 async function setup(t, type = 'FOUNDATION') {
@@ -94,6 +94,23 @@ test('同一基础工程的全局数据实体和美术基线分别按首次真�
   assert.deepEqual(find([{ userMessageRef: 'chosen-visual' }]), [['both', 'V2'], ['visual', 'V2']]);
   assert.deepEqual(find([foundationVisualRef, globalDataRef]), [['both', 'V1'], ['data', 'V1'], ['visual', 'V2']]);
   assert.deepEqual(loadWork(repo, workPath).globalDataRef, globalDataRef);
+});
+
+test('实体预览按来源、实体和字段过滤，未知字段只命中同一实体，显式整卡撤销保留完整范围', async t => {
+  const { repo, workPath, record, item, find } = await setup(t);
+  const foundation = loadWork(repo, workPath);
+  const globalDataRef = await frozenReview(repo, foundation.evidenceRoot + '/global-data.json');
+  await putJson(repo, workPath, { ...foundation, globalDataRef });
+  for (const [id, entity, fields] of [['shop', 'wallet', ['coins']], ['lobby', 'wallet', ['gems']],
+    ['dynamic', 'wallet'], ['settings', 'settings', ['volume']]]) {
+    const modulePlanRef = await record(id + '.json', { dataLayer: { globalData: {
+      foundationWorkItemPath: workPath, records: [{ id: entity, fields }],
+    } } });
+    await item(id, 'PAGE', { visual: { modulePlanRef } });
+  }
+  assert.deepEqual(find([{ ...globalDataRef, entityId: 'wallet', fields: ['coins'] }]), [['dynamic', 'V1'], ['shop', 'V1']]);
+  assert.deepEqual(find([{ ...globalDataRef, entityId: 'settings' }]), [['settings', 'V1']]);
+  assert.equal(find([globalDataRef]).length, 4);
 });
 
 test('冻结决定按工作项、执行包和最终集成引用传递，跨多条路径只返回一次且上游在前', async (t) => {
@@ -218,6 +235,7 @@ test('未冻结清单只重置实际使用决定的卡片，沿活动决定传�
   const shared = await record('common.json', { general: '共享功能说明' });
   const first = await item('chapter', 'PAGE', { globalState: 'PROPOSAL', visual: { stage: 'V2' } });
   const next = await item('next', 'PAGE', { globalState: 'PROPOSAL', visual: { stage: 'V1' } });
+  await prepareReviewAnalysis(repo, next.path);
   /** 用真实送审和决定文件建立跨卡引用，避免直接拼写活动槽。 */
   async function card(workItemPath, reviewId, artifacts, kind, submit = false) {
     const work = loadWork(repo, workItemPath);

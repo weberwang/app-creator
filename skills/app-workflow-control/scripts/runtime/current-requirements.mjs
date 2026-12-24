@@ -3,7 +3,7 @@ import { fileIdentityKey, readJson, WorkflowError } from './io.mjs';
 import { projectWorkItems } from './project-presence.mjs';
 import { assertProjectReady, currentProductReview } from './product-stage-gates.mjs';
 import { productionIdentity } from './production-scope.mjs';
-import { getWorkSource } from './work-source.mjs';
+import { bindWorkSource, getWorkSource } from './work-source.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { modulePlan } from './module-production.mjs';
 import { samePlanRef } from './module-plan.mjs';
@@ -41,7 +41,65 @@ function formalModule(work) {
     && work.workflowMode !== 'light' && work.visual?.designIntent !== 'proposal';
 }
 
-/** 冻结原稿保持只读，按实际生效的工作项和批次生成当前正文与可追溯的增补清单。 */
+/** 本轮可能多次改写同一对象。沿最早待验证行回看登记前快照，不能误用中间草案。 */
+export function deliverySource(repo, source) {
+  let previous = source;
+  while (true) {
+    let first = previous.moduleChanges?.find(row => row.status === 'pending');
+    // 整批撤回时本轮 V1 引用可能已清除，按最后一次显式撤回回看登记前的交付。
+    if (!first && previous.transitionHistory?.at(-1)?.moduleChangeRef && !previous.modulePlanDecisionRef && !previous.moduleIncrementRef) {
+      first = previous.moduleChanges?.findLast(row => row.status === 'rejected' && row.phase === 'V1');
+    }
+    if (!first) return previous;
+    const archive = readJson(repo, productionIdentity(repo, first.archiveRef, '模块增量归档'));
+    if (archive.work?.workItemId !== source.workItemId || archive.work.revision !== first.revision - 1
+      || first.revision > previous.revision) throw new WorkflowError('模块增量归档未绑定登记前版本');
+    previous = bindWorkSource(archive.work, getWorkSource(source));
+  }
+}
+
+/** 自动登记的方案与人工批准分开核验，只有实际登记的引用可以进入模块正文。 */
+function readPlan(repo, source) {
+  if (!source.modulePlanDecisionRef && !source.moduleIncrementRef) return;
+  assertModuleDecision(repo, source, 'V1', 'module-plan', source.modulePlanDecisionRef);
+  if (source.moduleVerificationRef) assertModuleDecision(repo, source, 'V4', 'runtime-acceptance');
+  const plan = modulePlan(repo, source, { historical: true });
+  // 历史方案不重跑当前布局规划，数据契约仍须核对实际提供方与字段摘要。
+  assertModuleGlobalData(repo, source, plan, { historical: true });
+  return plan;
+}
+
+/** 工作版只保留每个对象的最后一条有效或待验证规则，撤回后自然回到交付条款。 */
+function moduleInput(source, plan, rows, pending, planSource = source) {
+  const identity = { workItemPath: getWorkSource(source), workItemId: source.workItemId, batchId: source.productionBatchId };
+  const summary = { ...identity, pending };
+  if (plan) {
+    summary.modulePlanRef = planSource.visual?.modulePlanRef ?? planSource.modulePlanRef;
+    if (planSource.moduleIncrementRef) summary.moduleIncrementRef = planSource.moduleIncrementRef;
+    else summary.decisionRef = planSource.modulePlanDecisionRef;
+  }
+  if (pending && source.globalState === 'BLOCKED') summary.failure = source.blockedRecord?.reason;
+  if (pending && Object.values(source.gateStatus).includes('FAIL')) summary.failure ??= source.returnRecord?.reason ?? '工程检查未通过';
+  const effective = [...new Map(rows.map(row => [row.object, row])).values()];
+  return { identity, summary, source, planSource, plan, effective, designSource: source };
+}
+
+/** 上游章节按明示的决定归属同步，不能只按复验发生的工程阶段分类。 */
+function documentRows(product, inputs) {
+  const documents = { [product]: [], dataDictionary: [], design: [], engineering: [] };
+  for (const { identity, effective, summary } of inputs) {
+    for (const row of effective) {
+      const key = ['private-data', 'shared-add', 'shared-new', 'global-data'].includes(row.kind) ? 'dataDictionary'
+        : ['product', 'goal', 'feature', 'decision', 'new-module', 'content'].includes(row.kind) ? product
+        : ['architecture', 'foundation'].includes(row.kind) ? 'engineering'
+        : row.phase === 'V2' ? 'design' : row.phase === 'V3' ? 'engineering' : product;
+      documents[key].push({ ...identity, ...row, ...(row.status === 'pending' && summary.failure && { failure: summary.failure }) });
+    }
+  }
+  return documents;
+}
+
+/** 冻结原稿保持只读，同一次查询从相同的项目、工作项和变更归档投影两版正文。 */
 export function currentRequirements(repo, workItem, loadWork, verifyFoundation) {
   const work = loadWork(repo, workItem);
   if (!formalModule(work)) throw new WorkflowError('请指定阶段 5 正式模块工作项');
@@ -59,42 +117,38 @@ export function currentRequirements(repo, workItem, loadWork, verifyFoundation) 
   if (current) current.work = work;
   else sources.push({ path: getWorkSource(work), work });
   sources.sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
-  const modules = [];
   const inputs = [];
-  const documents = { [game ? 'GDD' : 'PRD']: [], dataDictionary: [], design: [], engineering: [] };
-  // 不混合其他架构或把新批次的未验收提议当作有效范围。不同工作项的同名对象分别保留身份。
+  const working = [];
+  const product = game ? 'GDD' : 'PRD';
+  // 不混合其他架构，不同工作项的同名对象分别保留身份。
   for (const { path, work: candidate } of sources) {
     if (!formalModule(candidate) || !sameSharedBaseline(repo, work, candidate)
-      || (!candidate.moduleChanges && !candidate.modulePlanDecisionRef && candidate !== work)) continue;
+      || (!candidate.moduleChanges && !candidate.modulePlanDecisionRef && !candidate.moduleIncrementRef && candidate !== work)) continue;
     const source = candidate === work ? work : loadWork(repo, path);
-    const effective = (source.moduleChanges ?? []).filter(row => row.status === 'effective');
-    // 新 V1 虽然可进入制作，增量仍须经 V4 验收，不能从新方案正文提前泄漏到当前版。
-    const pending = (source.moduleChanges ?? []).filter(row => row.status === 'pending');
-    const approved = source.modulePlanDecisionRef && !pending.some(row => row.phase === 'V1');
-    if (!effective.length && !approved && source !== work) continue;
-    const modulePlanRef = source.visual?.modulePlanRef ?? source.modulePlanRef;
-    let plan;
-    if (approved) {
-      assertModuleDecision(repo, source, 'V1', 'module-plan', source.modulePlanDecisionRef);
-      plan = modulePlan(repo, source, { historical: true });
-      // 历史方案不用重跑当前布局规划，跨模块数据仍须复核实际提供方的批准与字段摘要。
-      assertModuleGlobalData(repo, source, plan);
-      if (source === work && !foundation && plan.dataLayer?.globalData) {
-        foundation = currentFoundation(repo, work, loadWork, verifyFoundation, plan.dataLayer.globalData.foundationWorkItemPath);
-      }
-    }
-    const identity = { workItemPath: path, workItemId: source.workItemId, batchId: source.productionBatchId };
-    const summary = { ...identity, ...(approved && { modulePlanRef, decisionRef: source.modulePlanDecisionRef }), pending: pending.length };
-    modules.push(summary);
-    inputs.push({ summary, source, plan, effective });
-    for (const row of effective) {
-      const key = ['private-data', 'shared-add', 'shared-new'].includes(row.kind) ? 'dataDictionary'
-        : row.phase === 'V2' ? 'design' : row.phase === 'V3' ? 'engineering' : game ? 'GDD' : 'PRD';
-      documents[key].push({ ...identity, ...row });
+    const rows = (source.moduleChanges ?? []).filter(row => ['pending', 'effective'].includes(row.status));
+    const pending = rows.filter(row => row.status === 'pending').length;
+    const previous = deliverySource(repo, source);
+    const plan = readPlan(repo, previous);
+    const delivered = moduleInput(previous, plan, rows.filter(row => row.status === 'effective'), 0);
+    if (plan || delivered.effective.length || source === work) inputs.push(delivered);
+    const nextPlan = pending && readPlan(repo, source);
+    const current = pending ? moduleInput(source, nextPlan ?? plan, rows, pending, nextPlan ? source : previous) : delivered;
+    // 业务变更不撤销原版视觉，差异仅以文字列示，未验收分组不得冒充定稿。
+    current.designSource = previous;
+    if (current.plan || rows.length || source === work) working.push(current);
+    const global = plan?.dataLayer?.globalData ?? current.plan?.dataLayer?.globalData;
+    if (source === work && !foundation && global) {
+      foundation = currentFoundation(repo, work, loadWork, verifyFoundation, global.foundationWorkItemPath);
     }
   }
   const baseline = { projectRef, stages, foundation };
+  const modules = working.map(input => input.summary);
+  const documents = documentRows(product, inputs);
   const markdown = currentDocuments(repo, work, baseline, inputs, documents);
+  const workingDocuments = documentRows(product, working);
+  const workingMarkdown = modules.some(module => module.pending)
+    ? currentDocuments(repo, work, baseline, working, workingDocuments, { working: true }) : markdown;
   return { status: 'PASS', stage: work.stageId + '/' + work.globalState, changed: false, blocking: [], next: [],
-    metadata: { workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, baseline, modules, documents, markdown } };
+    metadata: { workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, baseline, modules,
+      documents, markdown, workingDocuments, workingMarkdown } };
 }

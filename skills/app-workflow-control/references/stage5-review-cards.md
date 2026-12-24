@@ -189,13 +189,13 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 ## V0 生产分析
 
-先在[独立的 V0 卡片](content-production.md#v0-生产分析卡)核对功能覆盖和分析缺口。专项评分随当前方案保存，无需另交审阅清单或顶层 `quality`。V0 不占用 V1 设计图或审阅评分的位置。
+正式模块 V1 送审和冻结前，先核对[项目与模块两级需求拓展分析记录](requirement-exploration.md)，再查看[独立的 V0 卡片](content-production.md#v0-生产分析卡)，核对功能覆盖并补齐分析缺口。专项评分随当前方案保存，无需另交审阅清单或顶层 `quality`。V0 不占用 V1 设计图或审阅评分的位置。
 
 ## V1 模块设计图
 
 增量先检查[复用条件](content-production.md)。属于纯内容的 `content-delta` 和纯扩关的 `level-content` 仅提交差异、范围、方案和验证依据。首次制作或新增机制仍按下文提供模块设计图。
 
-首项的 `description` 概述体验、依据、范围与本轮重点，已绑定 `visual.modulePlanRef` 时首项 `artifacts` 必须包含该路径与摘要。按需附上可直接阅读的完整 Markdown 方案。后续 `items` 以实际领域为标题、`description` 为摘要，领域内独立决定放入 `children`，单项也可直接使用父项。保留稳定 ID，标题开头可组合使用【新增】【变更】【推荐】【待决定】【沿用】【假设】，例如「【变更】【推荐】冲刺冷却」。说明中写明依据、推荐值、代价、关联影响与验收。
+首项的 `description` 概述体验、依据、范围与本轮重点。正式模块须先绑定 `visual.modulePlanRef` 或无视觉模块的 `modulePlanRef`，首项 `artifacts` 必须包含该路径与摘要。按需附上可直接阅读的完整 Markdown 方案。后续 `items` 以实际领域为标题、`description` 为摘要，领域内独立决定放入 `children`，单项也可直接使用父项。保留稳定 ID，标题开头可组合使用【新增】【变更】【推荐】【待决定】【沿用】【假设】，例如「【变更】【推荐】冲刺冷却」。说明中写明依据、推荐值、代价、关联影响与验收。
 
 总图下方按领域展开本轮重点，点击「打开审阅项」进入原标签编辑。已确认内容仅作为必要上下文，不重新要求选择。按[关联影响](../../app-domain-toolkit/references/module-design/design-dependencies.md)处理修改，再按差异送审。
 

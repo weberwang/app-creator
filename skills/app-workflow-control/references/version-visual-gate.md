@@ -1,6 +1,6 @@
 # 全局视觉与模块阶段门禁
 
-阶段 5 使用四个阶段。V1 按 [F 功能与依赖](../../app-creator-workflow/references/decision-f.md)确认方案，V2 按 [G 视觉与制作](../../app-creator-workflow/references/decision-g.md)交付设计稿，用户确认后自主生产，V3 自主实现与验证，V4 按实际体验修改并由用户定稿。
+以下描述首次交付。[日常增改](change-impact.md#module-change)使用同一套工程校验，自动登记非视觉增量，不重复确认方案或实体。V1 按 [F 功能与依赖](../../app-creator-workflow/references/decision-f.md)确认方案，V2 按 [G 视觉与制作](../../app-creator-workflow/references/decision-g.md)交付设计稿，用户确认后自主生产，V3 自主实现与验证，V4 按实际体验修改并由用户定稿。
 
 所有正式 `PAGE`、`SCENE`、`DISPLAY_LAYER` 都执行此合同。新增或修改显示物体须先出设计稿并确认，局部工作可沿用未变部分。绑定[生产总范围](../schemas/production-scope.schema.json)时，用 `versionVisual.workItemPaths` 登记第 7 阶段必须纳入的正式来源。各模块按自身批次推进。
 
@@ -40,7 +40,7 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 ## V1 确认方案
 
-标准模块送审前先填写[V0 生产分析](content-production.md#v0-生产分析卡)。视觉和无视觉方案都在 JSON 顶层记录 `productionAnalysis`，专项评分使用 `productionAnalysisQuality`。V0 单独展示和检查，不改变 V1–V4 的推进顺序。
+正式模块在 V1 送审和冻结前，须核对同版项目与本批模块的[两级需求拓展分析记录](requirement-exploration.md)并完成[V0 生产分析](content-production.md#v0-生产分析卡)。视觉和无视觉方案都在 JSON 顶层记录 `productionAnalysis`，专项评分使用 `productionAnalysisQuality`。V0 单独展示和自动检查，无需人工审批，不改变 V1–V4 的推进顺序。
 
 草案完成后、首次送审前，结合六轮反查做一次[内部自检](../../app-domain-toolkit/references/module-design/design-completeness.md#送审前自检)。将必要修正和验收结果写回原方案，再去重送审。可选优化与本批承诺分开，不增加用户确认步骤。
 
@@ -54,7 +54,7 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 拆解业务行为时，将模块职责、公开入口、输入输出与依赖方向写入相关条目。反推数据层后，用正常路径和关键失败路径核对权威状态写入者、失败恢复责任及可观察结果，把公开验收入口和预期写回同一方案的 `acceptance` 和 `command`。仍影响交付的取舍沿用 `rules.openQuestions`。
 
-按[V1 模块技术方案](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)在同一份方案确定场景或页面各部分的构建方式、配置及变体、复用模块及宿主契约、适用的游戏运行规则。已确认的共用方案以来源为准，消费者写明依赖和本模块差异。将适用决定写入相关 `entries` 的 `description`，将跨模块前置写入 `dependencies`，用已有 `acceptance`、`requirementId` 和 `command` 关联可观察结果与 V3 的验证。执行者在冻结前核对这些决定能否支撑出稿、制作及验收，并通过现有 `module-plan` 卡确认新增或实质变化的内容。技术取舍仍待用户决定时沿用 `rules.openQuestions`，依赖范围暂停，独立工作继续。
+按[V1 模块技术方案](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)在同一份方案确定场景或页面各部分的构建方式、配置及变体、复用模块及宿主契约、适用的游戏运行规则。已确认的共用方案以来源为准，消费者写明依赖和本模块差异。将适用决定写入相关 `entries` 的 `description`，将跨模块前置写入 `dependencies`，用已有 `acceptance`、`requirementId` 和 `command` 关联可观察结果与 V3 的验证。执行者在冻结前核对这些决定能否支撑出稿、制作及验收，并在首次交付时通过 `module-plan` 卡确认。后续已明确的增量直接登记。技术取舍仍待用户决定时沿用 `rules.openQuestions`，依赖范围暂停，独立工作继续。
 
 纯数据扩关使用[增量说明](level-batches.md)。其余模块将标注完整流程并展示当前模块全部适用要素的[模块设计图](stage5-review-cards.md#v1-module-design-diagram)放在 `module-plan` 卡首项，与方案同轮送审。调整模块范围、流程或要素时一并修订设计图。
 

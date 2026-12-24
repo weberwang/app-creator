@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { advanceVisual, completeUnit, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
-import { bindEvidence, bindImplementation, frozenReview, prepareFormalVisualFixture, put, putJson, readWork, submitPassingUnits } from './controller-fixture.mjs';
+import { bindEvidence, bindImplementation, frozenReview, prepareExploration, prepareFormalVisualFixture, put, putJson, readWork, submitPassingUnits } from './controller-fixture.mjs';
 import { moduleDecision } from './module-phase-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 
@@ -90,6 +90,7 @@ export async function prepareFirstLevel(t) {
     'object-id': 'board', 'design-route': 'game-ui', 'production-batch': 'first' } });
   const workPath = result.metadata.workItemPath;
   const binding = { repo, workItem: workPath };
+  await prepareExploration(repo, workPath);
   await prepareFormalVisualFixture({ repo, workPath });
   let work = await readWork(repo, workPath);
   work.globalState = 'PROPOSAL';

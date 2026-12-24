@@ -1,4 +1,5 @@
 import { TRANSITIONS } from './constants.mjs';
+import { canFreezeIncrement, engineeringIncrement } from './module-increment.mjs';
 import { isDesignProposal } from './figma-app-contract.mjs';
 import { needsVisualTarget } from './target-records.mjs';
 import { moduleFontInstruction } from './task-policy.mjs';
@@ -39,14 +40,18 @@ export function recoveryInstruction(work) {
 }
 
 /** 显示变更在生产前确认设计，原样沿用的对象不重复送审。 */
-export function visualHandoff(work) {
+export function visualHandoff(work, repo) {
   const stage = work.visual?.stage ?? work.moduleStage;
   if (!stage) return;
+  if (repo && stage === 'V4' && work.globalState === 'VALIDATING' && engineeringIncrement(repo, work)) {
+    return '本轮增量复用有效设计。执行 transition --to PASSED 核验工程结果，无需生成 V4 人工决定。';
+  }
   if (work.globalState === 'VALIDATING') {
     if (stage === 'V3') return '核对运行验证后执行 visual-stage --to V4，交付实际体验。';
     if (stage === 'V4') return '在工坊审阅当前版本。有修改先执行 assess-change --spec 评估本轮 changes，按分流结果执行 revise-module --spec，确认后执行 transition --to PASSED --decision <决定路径>。';
   }
   if (!['PROPOSAL', 'REVIEW'].includes(work.globalState)) return;
+  if (repo && stage === 'V1' && canFreezeIncrement(repo, work)) return '补齐本批增量方案和验收，执行 visual-stage --to V2 自动冻结，不附人工决定。';
   if (stage === 'V1') return '在工坊确认模块方案后执行 visual-stage --to V2 --decision <决定路径>。';
   if (stage === 'V2') return isDesignProposal(work)
     ? '确认设计提案后执行 transition --to COMPLETE，交付 V2 提案。'

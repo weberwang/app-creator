@@ -25,7 +25,7 @@ function currentAssessment(repo, preview, assessment) {
 export function currentImpactPlan(repo, work, stage) {
   const pending = (work.moduleChanges ?? []).filter(row => row.status === 'pending');
   const refs = new Map(pending.map(row => [row.archiveRef.sha256, row.archiveRef]));
-  if (work.moduleRevision && !work.moduleAcceptanceRef && !work.invalidatedRefs?.some(row => row.path === work.moduleRevision.archiveRef.path)) {
+  if (work.moduleRevision && !work.moduleAcceptanceRef && !work.moduleVerificationRef && !work.invalidatedRefs?.some(row => row.path === work.moduleRevision.archiveRef.path)) {
     const revision = readRevisionImpact(repo, work);
     if (revision && !work.transitionHistory?.some(event => event.moduleChangeRef?.sha256 === revision.archiveRef.sha256)) {
       refs.set(revision.archiveRef.sha256, revision.archiveRef);
@@ -55,5 +55,5 @@ export function currentImpactPlan(repo, work, stage) {
   if (!rows.length) return;
   const pendingInput = rows.some(row => row.action === 'pending');
   return impactPlan(rows, pendingInput ? '先重新核对变化或缺失的关联输入，保留无关进度。'
-    : ({ V1: '仅确认变化的模块方案。', V2: '先确认新增或修改的显示设计，再进入实现。', V3: '按已确认范围实施并复验。', V4: '核对实际交付与验收证据，已确认的方案无需重复批准。' })[stage]);
+    : ({ V1: '补齐变化的模块方案并同步当前文档。', V2: '先确认新增或修改的显示设计，再进入实现。', V3: '按已确认范围实施并复验。', V4: '核对实际交付与验收证据，已确认的方案无需重复批准。' })[stage]);
 }

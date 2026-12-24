@@ -78,6 +78,8 @@ export function follows(upstream, row, manifest) {
   if (consumesReview(row.decompositionDecisionRef, refs) || consumesReview(manifest, refs)) return true;
   const kind = upstream.kind;
   if (row.phaseId === STAGES[3]) {
+    // 独立的实体、风格和加载稿仅按上方的真实引用相连。撤销整份数据决定后仍须重验基础工程。
+    if (kind === 'foundation-data') return row.kind === 'foundation-review';
     if (row.kind === 'global-style-sketches') return kind === 'global-style' && !manifest?.styleDecisionRef;
     if (row.kind === 'global-character-design') return kind === 'global-style-sketches' && !manifest?.sketchDecisionRef;
     if (row.kind === 'global-visual-baseline') return !manifest?.artDecisionRef

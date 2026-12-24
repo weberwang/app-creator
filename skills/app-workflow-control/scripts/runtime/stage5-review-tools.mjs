@@ -34,6 +34,7 @@ import { validateStage4ArtReview } from './stage4-art-review.mjs';
 import { assertGameReviewStates } from './game-visible-states.mjs';
 import { assertFeedbackPlan } from './module-feedback.mjs';
 import { assertProductionAnalysis } from './production-analysis.mjs';
+import { assertRequirementExploration, canExploreRequirements } from './requirement-exploration.mjs';
 import { GAME_STACKS } from './constants.mjs';
 import { assertUIPlan } from './module-ui.mjs';
 import { assertPlacementPeers, assertPlacementPlan } from './module-placements.mjs';
@@ -393,6 +394,15 @@ function assertSubmissionReady(repo, work, manifest) {
     targetContext(repo, work, assertFrozenModulePlan(repo, work), readTargetSteps(repo, work, 'layout'));
   }
   const moduleCard = manifest.kind === 'module-plan';
+  const ref = work.visual?.modulePlanRef ?? work.modulePlanRef;
+  let plan;
+  // 显示需求、灰模和内容批次也可先于模块整卡提交，所有正式 V1 入口共用 V0 检查。
+  if (manifest.stage === 'V1' && canExploreRequirements(work)) {
+    assertRequirementExploration(repo, work);
+    if (!ref) throw new WorkflowError('V0 生产分析未完成，送审 V1 前须绑定当前 modulePlanRef');
+    plan = readJson(repo, productionIdentity(repo, ref, 'V1 模块方案'));
+    assertProductionAnalysis(plan, repo, work);
+  }
   const visualDraft = work.visual && ['display-requirements', 'formal-design'].includes(manifest.kind);
   // 公共加载稿和应用显示稿只检查实际展示的标签，无需为它们额外读取游戏方案。
   if (manifest.kind === 'loading-design' || (visualDraft && !GAME_STACKS.includes(work.stack))) {
@@ -400,16 +410,15 @@ function assertSubmissionReady(repo, work, manifest) {
   }
   if (!moduleCard && !visualDraft) return;
   // 提前检查已声明的容器和输入，避免用户批准后才发现无法进入 V2。草稿不提前要求实体审批。
-  const ref = work.visual?.modulePlanRef ?? work.modulePlanRef;
-  const plan = ref && readJson(repo, productionIdentity(repo, ref, 'V1 模块方案'), 'V1 模块方案');
+  plan ??= ref && readJson(repo, productionIdentity(repo, ref, 'V1 模块方案'));
   if (moduleCard && ref) {
     assertUIPlan(plan, Boolean(work.visual));
-    assertPlacementPlan(work, plan);
+    assertPlacementPlan(work, plan, repo);
     assertFeedbackPlan(work, plan, { repo });
     if (plan.placements?.length || plan.controls?.some(row => row.semantic?.sharedKey)) {
       assertPlacementPeers(repo, work, plan, validateProductionScope(repo, work));
     }
-    if (work.workflowMode !== 'light') assertProductionAnalysis(plan);
+    if (work.workflowMode !== 'light' && !canExploreRequirements(work)) assertProductionAnalysis(plan, repo, work);
   }
   assertGameReviewStates(repo, work, manifest, plan?.entries);
 }
@@ -760,7 +769,7 @@ async function prepareSubmission(binding, args, signal, state) {
   }
   if (args.decision === 'APPROVED') {
     assertSubmissionReady(binding.repo, work, content.manifest);
-    // 只有草稿展示和退回可暂缺方案，禁止签发不能用于 V2 的无效批准。
+    // 所有可批准的方案都要有真实引用，含非标准工作项。
     if (current.kind === 'module-plan' && !(work.visual?.modulePlanRef ?? work.modulePlanRef)) {
       throw new WorkflowError('确认 V1 前须绑定当前 modulePlanRef');
     }

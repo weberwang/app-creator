@@ -1,10 +1,11 @@
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
-import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { frozenReview, prepareReviewAnalysis, put, putJson, readWork } from './controller-fixture.mjs';
 
 /** 用真实审阅槽生成可核实的决定，账本和路由测试复用同一送审路径。 */
 export async function continuationCards(repo, workPath) {
   const work = await readWork(repo, workPath);
   await putJson(repo, workPath, { ...work, globalState: 'PROPOSAL' });
+  await prepareReviewAnalysis(repo, workPath);
   /** 修改清单时保持原批次和附件身份。 */
   async function show(reviewId, title = reviewId) {
     const artifact = await put(repo, 'review/' + reviewId + '.md', '稿件' + reviewId);

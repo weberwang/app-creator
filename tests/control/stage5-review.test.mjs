@@ -45,8 +45,7 @@ test('V1 设计图随已绑定的当前方案送审，换版后旧卡不能代�
   const { repo, work, workPath, manifest, call, save } = await setup(t);
   delete work.visual.modulePlanRef;
   await putJson(repo, workPath, work);
-  const draft = await call('show_stage5_review');
-  await assert.rejects(call('submit_stage5_review', { token: draft.token, decision: 'APPROVED' }), /modulePlanRef/);
+  await assert.rejects(call('show_stage5_review'), /V0 生产分析.*modulePlanRef/);
   const path = 'approval/plan.json';
   const plan = moduleCardPlanFixture('dash', '冲刺冷却');
   await putJson(repo, path, plan);

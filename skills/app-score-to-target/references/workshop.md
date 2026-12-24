@@ -23,6 +23,8 @@
 
 ## V0 生产分析评分
 
+持续开发出现 `productionAnalysis.delta` 时，按[增量评分流程](../../app-workflow-control/references/content-production.md#v0-持续更新)读取当前分析行和模块级影响。评分开启时以当前依据复评，使用独立评分记录。已冻结方案不重新绑定，旧卡不能提交新评分。以下写入方案的步骤用于首次方案及未冻结草稿。
+
 阶段 5 的 V0 生产分析用独立卡展示，无需人工审批。用户未关闭评分时，助手将整份分析的评分写入 `plan.productionAnalysisQuality`，不随 V1 的 `module-plan` 审阅卡提交。改进后对照新稿，用同一张 `productionAnalysis` 量表重新评分。
 
 助手逐行读取本轮 `plan.productionAnalysis` 数组，按 `functionIds` 对照方案中的功能和已确认范围，核对以下材料后按量表顺序给分。

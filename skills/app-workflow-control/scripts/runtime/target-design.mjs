@@ -54,8 +54,18 @@ function checkBrief(repo, work, plan, brief, { historical = false } = {}) {
   if (brief.levelRef && !historical) productionIdentity(repo, brief.levelRef, 'V2.1 关卡输入');
 }
 
-/** 限定到本轮 RETURN 的直接来源，不能跳过中间轮次找旧稿。 */
+/** 普通返工与自动续作都只认紧邻的上批原稿，不能跨过失效轮次借用历史确认。 */
 function returnArchive(repo, work) {
+  const latest = work.transitionHistory?.findLast(row => row.moduleChangeRef || row.to === 'RETURN');
+  if (latest?.moduleChangeRef && latest.to === 'PROPOSAL') {
+    const archive = readTargetJson(repo, latest.moduleChangeRef, '续作方案来源');
+    const previous = archive.work;
+    const scope = previous.evidenceRoot + '-return-' + latest.revision;
+    if (previous.workItemId === work.workItemId && previous.revision + 1 === latest.revision && previous.productionGroupsRef
+        && ['new-batch', 'continue'].includes(archive.preview?.route?.action)
+        && (work.evidenceRoot === scope || work.evidenceRoot.startsWith(scope + '-V2-r'))) return archive;
+    return;
+  }
   const root = work.returnRecord?.evidenceRoot;
   const event = work.transitionHistory?.findLast(row => row.to === 'RETURN');
   if (!root || !event?.moduleChangeRef || event.moduleChangeRef.path !== root + '/module-change-' + event.revision + '.json') return;
@@ -182,8 +192,8 @@ function checkReusedBrief(repo, brief, plan) {
 function excludeNonDesign(repo, work, images) {
   assertIndependentModuleDrafts(repo, work, images);
   const hashes = new Set(images.map(ref => ref.sha256));
-  const decision = readTargetJson(repo, work.modulePlanDecisionRef, 'V1 决定');
-  const manifest = readTargetJson(repo, decision.manifestRef, 'V1 设计图清单');
+  const manifest = work.moduleIncrementRef ? readTargetJson(repo, work.moduleIncrementRef, 'V1 增量方案')
+    : readTargetJson(repo, readTargetJson(repo, work.modulePlanDecisionRef, 'V1 决定').manifestRef, 'V1 设计图清单');
   /** V1 图可能嵌套于条目、预览或附件中，不能只检查文件名。 */
   function exclude(value) {
     if (!value || typeof value !== 'object') return;

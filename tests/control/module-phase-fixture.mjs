@@ -3,7 +3,7 @@ import { freezeTarget } from './target-fixture.mjs';
 import { GAME_STACKS } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
 import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
-import { prepareFormalVisualFixture, put, frozenReview, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
+import { prepareExploration, prepareFormalVisualFixture, put, frozenReview, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 import { environmentPlanFixture } from './world3d-fixture.mjs';
 import { productionAnalysisFixture } from './module-rules-fixture.mjs';
@@ -14,6 +14,7 @@ export async function moduleDecision(repo, workPath, stage, feedback = '') {
   const prefix = 'approval/' + work.workItemId + '-' + stage + '-' + work.revision;
   const manifestPath = prefix + '/manifest.json';
   const first = stage === 'V1';
+  if (first) await prepareExploration(repo, workPath);
   const item = first ? (await createModuleDiagramFixture(repo, prefix)).item
     : { id: 'runtime', title: '实际体验与验收', description: '验证各操作状态及恢复', artifacts: [] };
   const ref = first ? work.visual?.modulePlanRef ?? work.modulePlanRef : await frozenReview(repo, work.evidenceRef.path);
@@ -56,7 +57,8 @@ export async function approvePlan(repo, workPath) {
 /** 创建一套最小正式生产材料，支持普通业务、应用页面和游戏界面共用。 */
 export async function prepareImplementation(repo, workPath, { command = 'node --version' } = {}) {
   let work = await readWork(repo, workPath);
-  const prefix = 'fixture-production/' + work.workItemId;
+  // 增量重编方案时，保留原生产组文件，供历史交付复验。
+  const prefix = 'fixture-production/' + work.workItemId + (work.moduleIncrementRef ? '-r' + work.revision : '');
   if (work.visual && !work.visual.modulePlanRef) await prepareFormalVisualFixture({ repo, workPath });
   else if (!work.visual && !work.modulePlanRef) {
     const path = await putJson(repo, prefix + '/plan.json', {

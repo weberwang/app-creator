@@ -1,8 +1,7 @@
 import { existsSync } from 'node:fs';
-import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
-import { sameSharedBaseline } from './module-shared-data.mjs';
+import { repoPath, WorkflowError } from './io.mjs';
+import { sharedConsumerDetails } from './entity-difference.mjs';
 import { projectWorkItems } from './project-presence.mjs';
-import { productionIdentity } from './production-scope.mjs';
 
 /** 按决定的实际归属推导级别，不用文件数量、是否新增或是否跨模块猜测。 */
 const types = new Map([
@@ -17,7 +16,7 @@ const types = new Map([
 
 /** 仅接受可被展示和追溯的原始事实，禁止直接填写级别或审批状态。 */
 function parseChange(work, row, reason) {
-  const fields = ['id', 'kind', 'object', 'source', 'before', 'after', 'consumers', 'verification', 'entityId'];
+  const fields = ['id', 'kind', 'object', 'source', 'before', 'after', 'consumers', 'verification', 'entityId', 'fields', 'resolution', 'functionIds'];
   if (!row || (!types.has(row.kind) && row.kind !== 'withdraw') || Object.keys(row).some(key => !fields.includes(key))) {
     throw new WorkflowError('模块变化含未知 kind 或字段');
   }
@@ -32,6 +31,17 @@ function parseChange(work, row, reason) {
     throw new WorkflowError('共享实体变更须提供 entityId，仅此类变化使用该字段');
   }
   const consumers = row.consumers ?? [];
+  // 功能归属可选。无法定位的事实留在模块层，不能将空列表误判为全模块变化。
+  if (row.functionIds !== undefined && (!Array.isArray(row.functionIds) || !row.functionIds.length
+    || row.functionIds.some(id => typeof id !== 'string' || !id.trim() || id !== id.trim())
+    || new Set(row.functionIds).size !== row.functionIds.length)) throw new WorkflowError('functionIds 须列出不重复的功能编号');
+  if (row.fields !== undefined && (!shared || !Array.isArray(row.fields) || !row.fields.length
+    || row.fields.some(field => typeof field !== 'string' || !field.trim() || field !== field.trim())
+    || new Set(row.fields).size !== row.fields.length)) throw new WorkflowError('共享实体 fields 必须列出不重复的字段标识');
+  // 已明确的要求可同步上游文档。视觉基线和受保护操作仍由原门禁核验。
+  if (row.resolution !== undefined && (row.resolution !== 'sync-only' ||
+    !['goal', 'product', 'architecture', 'global-data', 'foundation'].includes(row.kind)
+    || /^(?:待定|待确认|未知|无|TODO|TBD)$/iu.test(row.source))) throw new WorkflowError('同步上游文档须提供已明确的变更来源');
   for (const list of [consumers, row.verification]) {
     if (!Array.isArray(list) || list.some(value => typeof value !== 'string' || !value.trim()) || new Set(list).size !== list.length) {
       throw new WorkflowError('consumers 和 verification 必须为不重复的文本清单');
@@ -43,13 +53,17 @@ function parseChange(work, row, reason) {
     if (prior?.status !== 'pending' || row.before !== prior.after || row.after !== prior.before) throw new WorkflowError('撤回须精确还原待处理内容');
     return { ...row, consumers, reason, level: prior.level, phase: prior.phase };
   }
-  const [level, target] = types.get(row.kind);
+  let [level, target] = types.get(row.kind);
+  if (row.resolution === 'sync-only' && work.stageId === 'scene-production') {
+    level = 'L2';
+    target = row.kind === 'global-data' ? 'V1' : 'V3';
+  }
   if (prior && row.kind === 'new-module') throw new WorkflowError('已有对象不能登记为独立新模块');
   if (level !== 'L3' && prior && (row.kind === 'shared-new' || prior.kind === 'shared-new')
     && (prior.status === 'effective' || prior.kind !== row.kind || prior.entityId !== row.entityId)) {
     throw new WorkflowError('不能改用新增声明替换已有共享定义，契约冲突须按 global-data 评估');
   }
-  if (level !== 'L3' && prior && (prior.after !== row.before || prior.phase !== target)) {
+  if (level !== 'L3' && prior && (prior.after !== row.before || (prior.phase !== target && prior.kind !== row.kind))) {
     throw new WorkflowError('同一对象须接续上版内容和决定归属，独立的实现或设计请细分对象 ' + row.object);
   }
   return { ...row, consumers, reason, level, ...(level === 'L3' ? { upstream: target } : { phase: target }) };
@@ -57,30 +71,7 @@ function parseChange(work, row, reason) {
 
 /** 同一实体的已登记引用必须纳入影响评估。跨栈或动态消费者仍由计划显式补充。 */
 export function sharedConsumers(repo, workItem, work, rows) {
-  const ids = new Set(rows?.filter(row => row.kind !== 'shared-new').map(row => row.entityId).filter(Boolean));
-  if (!ids.size) return [];
-  const paths = [];
-  for (const { path, work: peer } of projectWorkItems(repo, work, ['PAGE', 'DISPLAY_LAYER', 'SCENE', 'MODULE'])) {
-    const ref = peer.visual?.modulePlanRef ?? peer.modulePlanRef;
-    if (!ref || fileIdentityKey(repo, path) === fileIdentityKey(repo, workItem) || !sameSharedBaseline(repo, work, peer)) continue;
-    let plan;
-    try { plan = readJson(repo, ref.path, '引用共享实体的模块方案'); }
-    catch (error) {
-      // 未冻结的无关草稿可以独立修复，正式使用方缺失方案时不能推定它不受影响。
-      if (peer.modulePlanDecisionRef) throw error;
-      continue;
-    }
-    const layer = plan?.dataLayer;
-    // 从消费方提出扩展时还要核对定义方。只读引用和私有同名记录都不能取得所有权。
-    const owner = Array.isArray(peer.moduleChanges) && peer.moduleChanges.some(row =>
-      row?.kind === 'shared-new' && row.status === 'effective' && ids.has(row.entityId));
-    const used = [layer?.globalData?.records, layer?.moduleData].some(list =>
-      Array.isArray(list) && list.some(row => ids.has(row?.id)));
-    if (!owner && !used) continue;
-    productionIdentity(repo, ref, '共享实体使用方的模块方案');
-    paths.push(path);
-  }
-  return paths;
+  return [...new Set(sharedConsumerDetails(repo, workItem, work, rows).map(row => row.workItemPath))];
 }
 
 /** 独立业务机制只从新工作项起步。不得复用原有组、审批字段或调用方指定的输出路径。 */
@@ -110,6 +101,13 @@ export function moduleChangeRoute(work, spec, directGroupIds, target) {
   }
   if (!Array.isArray(spec.changes) || !spec.changes.length) throw new WorkflowError('changes 须列出本轮实际变化');
   const rows = spec.changes.map(row => parseChange(work, row, spec.reason));
+  // 既有功能内的规则变化直接复验。新增契约或点位才需更新方案结构。
+  if (spec.refreshPlan !== undefined && typeof spec.refreshPlan !== 'boolean') throw new WorkflowError('refreshPlan 须为布尔值');
+  if (current > 'V1' && !target) for (const row of rows) {
+    if (row.upstream || row.kind === 'withdraw') continue;
+    if (spec.refreshPlan && ['feature', 'decision', 'product', 'architecture'].includes(row.kind)) row.phase = 'V1';
+    else if (['feature', 'decision'].includes(row.kind)) row.phase = 'V3';
+  }
   const ids = new Set(work.moduleChanges?.map(row => row.id));
   const objects = new Set();
   for (const row of rows) {
@@ -129,16 +127,17 @@ export function moduleChangeRoute(work, spec, directGroupIds, target) {
   let action = 'merge';
   if (upstream.length) action = 'review-upstream';
   else if (target) {
-    if (directGroupIds.length || rows.some(row => !['new-module', 'shared-new'].includes(row.kind))) {
+    if (directGroupIds.length || rows.some(row => !['new-module', 'shared-new'].includes(row.kind) && !row.resolution)) {
       throw new WorkflowError('独立机制只可附带新增共享定义，原模块修改或同类内容须拆开评估');
     }
     return { level, action: 'new-module', phase, upstream, rows, newModule: target };
   } else if (contentOnly && current !== 'V1') action = 'content-delta';
-  else if (work.globalState === 'COMPLETE') action = 'new-batch';
+  else if (['COMPLETE', 'PASSED'].includes(work.globalState)) action = 'new-batch';
   else if (current === 'V4' && work.globalState === 'VALIDATING' && directGroupIds.length
     && scope && !rows.some(row => row.kind === 'groups')) action = 'revise';
   else if (current > phase || (current === phase && (work.planningRef || work.implementationPackageRef
     || (current === 'V2' && work.visual?.targetProgressRef) || ['IMPLEMENTING', 'VALIDATING'].includes(work.globalState)))) action = 'return';
+  if (action === 'return' && phase !== 'V2' && work.globalState !== 'IMPLEMENTING') action = 'continue';
   return { level, action, phase, scope, upstream, rows };
 }
 
@@ -148,8 +147,8 @@ export function changeInstruction(route) {
   if (action === 'assess-only') return '仅评估影响。' + (upstream.length ? '核对阶段 ' + upstream.join('、') + ' 的实际冲突。' : '在所属模块核对 ' + phase + ' 的实际变化。') + '保留无关决定，按原入口复验交付与授权。';
   if (action === 'review-upstream') return 'L3 仅复核阶段 ' + upstream.join('、') + ' 中冲突的决定和实际依赖。先拆出独立变化，勿重置其余阶段。';
   if (action === 'content-delta') return '按 content-delta 和实际生产批次交付同类内容，仍须核对前置验收。';
-  if (action === 'new-module') return '核对 assessment 后用 revise-module 新建独立业务模块，从 V1 确认新方案，保留原模块进度及验收。';
-  if (action === 'new-batch') return '原工作项已完成，在新的模块批次登记差异，保留原验收。';
+  if (action === 'new-module') return '用 revise-module 登记独立业务模块，补全 V1 方案直接推进，保留原模块进度及验收。';
+  if (action === 'continue' || action === 'new-batch') return '用 revise-module 续做本模块 ' + phase + ' 增量。沿用原决定并同步当前版文档，只确认实际变化的视觉设计。';
   return level + ' 从 ' + phase + ' 处理。核对 assessment 后用 revise-module 登记本批差异，'
     + ({ merge: '沿当前进度推进。', revise: '仅返修已评估的组。', return: '只回退本模块的受影响环节。' })[action];
 }

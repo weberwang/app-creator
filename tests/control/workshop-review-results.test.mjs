@@ -13,7 +13,7 @@ import { callEntityPanelTool } from '../../skills/app-workflow-control/scripts/r
 import { finalizeEntityReview, inspectEntityReview } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review-store.mjs';
 import { allowWorkshopEditorHandoff, callScopedWorkshopEditor, workshopEditorScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 import { createWorkshopLocalEditor } from '../../skills/app-workflow-control/scripts/runtime/workshop-local-editor.mjs';
-import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
+import { createFixture, frozenReview, prepareExploration, putJson, readWork } from './controller-fixture.mjs';
 import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { waitForReviewCleanup } from '../../skills/app-workflow-control/scripts/runtime/review-submission.mjs';
 import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
@@ -55,6 +55,7 @@ test('同一 V 阶段只重置所选审阅，阶段状态、兄弟审阅和原�
   work.visual.modulePlanRef = await frozenReview(repo, await putJson(repo, 'reviews/plan.json', moduleCardPlanFixture('submit', '模块方案')));
   diagram.artifacts.push(work.visual.modulePlanRef);
   await putJson(repo, workPath, work);
+  await prepareExploration(repo, workPath);
   for (const kind of ['module-plan', 'display-requirements']) {
     const manifestPath = await putJson(repo, `reviews/${kind}.json`, {
       schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V1', kind, reviewId: kind,

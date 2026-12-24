@@ -1,4 +1,5 @@
 import { GAME_STACKS } from './constants.mjs';
+import { assertIncrementPlan, assertIncrementVerification } from './module-increment.mjs';
 import { moduleReviewChoices } from './project-review-choices.mjs';
 import { MAX_VISUAL_MANIFEST, workshopFeedbackPlan, workshopLevelPlan, workshopRevisionImpact, workshopUIPlan } from './app-workshop-preview-summary.mjs';
 import { assertLevelRelease, getLevelPlan } from './level-production.mjs';
@@ -142,6 +143,8 @@ export function assertModuleDecision(repo, work, stage, kind, decisionRef) {
   }
   const workItemPath = getWorkSource(work);
   if (!workItemPath) throw new WorkflowError('模块审阅须从实际工作项核对');
+  if (!decisionRef && stage === 'V1' && work.moduleIncrementRef) return assertIncrementPlan(repo, work);
+  if (!decisionRef && stage === 'V4' && work.moduleVerificationRef) return assertIncrementVerification(repo, work);
   const record = JSON.parse(readReferenced(repo, decisionRef, '模块审阅决定', 1024 * 1024).bytes);
   const { ref, manifest } = loadManifest(repo, work, record.manifestRef?.path, kind, true, true);
   if (stage !== manifest.stage || (stage === 'V1' && !(work.visual?.modulePlanRef ?? work.modulePlanRef))

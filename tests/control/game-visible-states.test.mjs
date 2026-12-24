@@ -7,7 +7,8 @@ import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/
 import { callV2SketchReviewTool, SHOW_V2_SKETCH_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/v2-sketch-review-tools.mjs';
 import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertGameModuleStates } from '../../skills/app-workflow-control/scripts/runtime/game-visible-states.mjs';
-import { createFixture, frozenReview, prepareFormalVisualFixture, putJson, readWork } from './controller-fixture.mjs';
+import { createFixture, frozenReview, prepareFormalVisualFixture, prepareReviewAnalysis, putJson, readWork } from './controller-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 
 /** 令牌与工作项都落在临时目录，避免正向送审用例影响本机工坊。 */
 async function reviewFixture(t, stage, stack = 'cocos') {
@@ -31,6 +32,7 @@ async function reviewFixture(t, stage, stack = 'cocos') {
   work.globalState = 'PROPOSAL';
   work.visual.stage = stage;
   await putJson(repo, workPath, work);
+  await prepareReviewAnalysis(repo, workPath, work);
   return { repo, workItemPath: workPath, work };
 }
 
@@ -86,7 +88,8 @@ test('送审前回查当前模块方案，标题中性也会检查转换', async
   const fixture = await reviewFixture(t, 'V1');
   const { work, repo, workItemPath } = fixture;
   const path = await putJson(repo, 'plans/module.json', {
-    entries: [{ kind: 'transition', id: 'retry', trigger: '本地场景加载失败' }],
+    productionAnalysis: productionAnalysisFixture('start'),
+    entries: [{ kind: 'function', id: 'start' }, { kind: 'transition', id: 'retry', trigger: '本地场景加载失败' }],
   });
   work.visual.modulePlanRef = await frozenReview(repo, path);
   await putJson(repo, workItemPath, work);

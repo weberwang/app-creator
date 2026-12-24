@@ -56,7 +56,7 @@ test('V0 独立详情与概览按当前方案显示分数，不占用 V1 审阅�
   const ref = await bind(fixture, plan);
   const detail = read();
   assert.equal(detail.visualStage, 'V0');
-  assert.equal(detail.requirementExploration.module.state, 'inactive');
+  assert.equal(detail.requirementExploration.module.state, 'settled');
   assert.deepEqual(detail.reviews, []);
   assert.equal(detail.productionAnalysis.quality.score, 9);
   assert.equal(detail.productionAnalysis.quality.sourceVersion, ref.sha256);

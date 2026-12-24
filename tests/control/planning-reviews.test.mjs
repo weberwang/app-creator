@@ -8,7 +8,7 @@ import { advanceVisual, completeUnit, inspect, loadWork, transitionWork } from '
 import { prepareWorkRecords, reassessWork, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { loadProfile } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
-import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { createFixture, frozenReview, prepareExploration, put, putJson, readWork } from './controller-fixture.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
@@ -42,6 +42,7 @@ async function planningFixture(t, type) {
       entries: [{ kind: 'function', id: 'feature', requirementId: 'fixture-requirement-1', command: 'node --version' }],
     }));
     await putJson(repo, workItem, work);
+    await prepareExploration(repo, workItem);
   }
   /** 各卡分别保存，历史退回文件允许保留，当前槽必须能核对。 */
   async function show(kind, items, options = {}) {

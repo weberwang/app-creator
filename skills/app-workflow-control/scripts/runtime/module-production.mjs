@@ -47,10 +47,10 @@ export function modulePlan(repo, work, options) {
     keys.add(key);
   }
   assertUIPlan(plan, false);
-  assertPlacementPlan(work, plan);
+  assertPlacementPlan(work, plan, repo);
   if (!options?.historical) assertPlacementPeers(repo, work, plan);
   if (!options?.historical) assertModuleGlobalData(repo, work, plan);
-  if (work.moduleStage === 'V1' && work.workflowMode !== 'light') assertProductionAnalysis(plan);
+  if (work.moduleStage === 'V1' && work.workflowMode !== 'light') assertProductionAnalysis(plan, repo, work);
   return plan;
 }
 
@@ -231,7 +231,7 @@ export async function reviseModuleLocked(repo, workItem, work, spec, confirmed) 
     }
   } else work.moduleStage = stage;
   // 新一轮不能把旧包识别成待恢复的中断写入，也不能再次采用历史运行结论。
-  const superseded = ['planningRef', 'implementationPackageRef', 'evidenceRef', 'moduleRunRef', 'moduleAcceptanceRef'];
+  const superseded = ['planningRef', 'implementationPackageRef', 'evidenceRef', 'moduleRunRef', 'moduleAcceptanceRef', 'moduleVerificationRef'];
   if (stage === 'V2') superseded.push('productionGroupsRef');
   for (const key of superseded) {
     if (work[key]?.path) (work.invalidatedRefs ??= []).push({ path: work[key].path, state: 'V4' });
@@ -242,6 +242,7 @@ export async function reviseModuleLocked(repo, workItem, work, spec, confirmed) 
   }
   delete work.moduleRunRef;
   delete work.moduleAcceptanceRef;
+  delete work.moduleVerificationRef;
   if (work.reviewStageRoots) delete work.reviewStageRoots.V4;
   work.planningRef = work.implementationPackageRef = work.evidenceRef = null;
   work.evidenceRoot += '-return-' + revision;

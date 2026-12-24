@@ -16,7 +16,7 @@ import { assertLevelRelease, getLevelPlan, levelGuidance } from '../../skills/ap
 import { validateScopedGroups } from '../../skills/app-workflow-control/scripts/runtime/module-production.mjs';
 import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { acceptFirstLevel, prepareFirstLevel } from './accepted-first-level-fixture.mjs';
-import { frozenReview, putJson, readWork } from './controller-fixture.mjs';
+import { frozenReview, prepareExploration, putJson, readWork } from './controller-fixture.mjs';
 
 /** 用正式随包样例构造多场景用例，使示例、Schema 与控制器一起演进。 */
 function example(path) {
@@ -169,6 +169,7 @@ test('后续多场景数据仅可登记，工坊和直接推进都不能跳过�
     'production-dependencies': write('spec/deps.json', work.productionDependencies).path,
   } });
   const workItemPath = created.metadata.workItemPath;
+  await prepareExploration(repo, workItemPath);
   const actual = JSON.parse(readFileSync(join(repo, workItemPath), 'utf8'));
   actual.globalState = 'PROPOSAL';
   actual.gateStatus.F0 = actual.gateStatus.F1 = 'PASS';
@@ -547,6 +548,7 @@ test('启用整版视觉时，后续独立场景的 V1、V2 和出稿入口仍�
   assert.equal(initialized.metadata.sceneHandoff, undefined);
   assert.doesNotMatch(initialized.next.join(' '), /完成本批正式场景|制作正式场景|直接推进/);
   const workItem = initialized.metadata.workItemPath;
+  await prepareExploration(repo, workItem);
   const scene = JSON.parse(readFileSync(join(repo, workItem), 'utf8'));
   assert.deepEqual(validateProductionScope(repo, scene).scope.versionVisual.workItemPaths, [...scope.versionVisual.workItemPaths, workItem]);
   const sources = scope.batches.slice(0, 2).map(batch => ({

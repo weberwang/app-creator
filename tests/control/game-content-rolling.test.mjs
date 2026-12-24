@@ -18,7 +18,7 @@ import { contentGuidance, reviewGameScope, reviewModuleContent } from '../../ski
 import { assertLevelRelease } from '../../skills/app-workflow-control/scripts/runtime/level-production.mjs';
 import { freezeProductionDependencies, validateProductionScope } from '../../skills/app-workflow-control/scripts/runtime/production-scope.mjs';
 import { validateProductionBatchEvidence, validateProductionIntegration } from '../../skills/app-workflow-control/scripts/runtime/production-coverage.mjs';
-import { createFixture, frozenReview, projectGrillingFixture, put, putJson } from './controller-fixture.mjs';
+import { createFixture, frozenReview, prepareExploration, projectGrillingFixture, put, putJson } from './controller-fixture.mjs';
 import { withChatMcp } from './workshop-mcp-fixture.mjs';
 import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
 import { approveGdd, approveMonetization, gddText, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
@@ -93,6 +93,7 @@ async function game(t, scale = '至少2') {
     const stage = ['runtime-acceptance', 'version-scope'].includes(kind) ? 'V4' : 'V1';
     const { workItemId, productionScopeRef, productionBatchId } = work;
     if (kind === 'module-plan') {
+      await prepareExploration(repo, path);
       work.modulePlanRef = await save(work.evidenceRoot + '/plan.json', { workItemId, ...moduleCardPlanFixture('collect', '采矿') });
     }
     if (kind === 'runtime-acceptance') {
@@ -198,7 +199,7 @@ test('单模块随 V1 确认，跨批次统一选择，暂缓与取消不授权�
   const lead = await open('second', shared, dependencies);
   const tail = await open('third', shared, dependencies);
   const group = validateProductionScope(repo, tail.work);
-  assert.throws(() => assertBatchChoice(repo, tail.work, group), /content-plan/);
+  assert.throws(() => assertBatchChoice(repo, tail.work, group), /content-plan.*V0.*生产分析/);
   const common = { stage: 'V1', kind: 'content-plan', reviewId: 'content-plan', mode: 'select-one', productionScopeRef: shared };
   const options = Object.entries(CONTENT_CHOICES).map(([id, title]) => ({ id, title }));
   assert.throws(() => reviewGameScope(repo, tail.work, common, options, {}), /增量首个工作项/);

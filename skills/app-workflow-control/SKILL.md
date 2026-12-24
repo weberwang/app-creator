@@ -1,17 +1,17 @@
 ---
 name: app-workflow-control
-description: 维护游戏、应用、设备 GUI 与服务器共用的 Work Item、八阶段状态、功能依赖、执行结果与证据门；正式模块使用 V1–V4，阶段 8 查看平台候选及准备材料。
+description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项、依赖与验证。正式模块使用 V0–V4，阶段 8 查看发布材料。
 ---
 
 # 统一工作流控制面
 
-参数平铺，`read_workshop` 用 `query` 传查询名。[聊天审阅](references/chat-review.md)先查 `read_workshop_chat`。修订传 `purpose=revise`，确认影响后改稿重审。回复、查询不开卡。每轮首次用 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。图示优先，产出附评分，长文折叠。
+参数平铺，`read_workshop` 用 `query` 传查询名。[聊天审阅](references/chat-review.md)先查 `read_workshop_chat`。撤回原卡用 `purpose=revise`。回复、查询不开卡。每轮首次用 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。图示优先，产出附评分，长文折叠。
 
 ## 状态和边界
 
-阶段 5 先做[V0 需求拓展](references/requirement-exploration.md)。[评估影响](references/change-impact.md)后模块内增改留本阶段，[复用原确认](references/review-reuse.md)。增改显示物体先出设计稿，确认后制作。清理或疑似重复时[先建议，用户逐项确认](references/stage5-review-cards.md)。
+阶段 5 必做 V0。首次主动展示[项目与新模块推荐](references/requirement-exploration.md)，自动完成[生产分析](references/content-production.md)，复用有效记录。[评估影响](references/change-impact.md)后直做，[沿用确认](references/review-reuse.md)。显示变化先确认设计稿。清理或疑似重复时[先建议，逐项确认](references/stage5-review-cards.md)。
 
-阶段 5 V1–V3 用持续模式。V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 人工对照定稿。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
+阶段 5 V1–V3 用持续模式。首次 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 核验交付。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
 
 - [阶段](../app-creator-workflow/references/workflow.md#七阶段)、状态和证据以控制器为准。PROJECT 管立项、需求与基线，MODULE 管功能，INTEGRATION 的 `feature` 管跨模块集成、`final` 管整体验收。阶段 8 用 RELEASE，上线须单独授权。
 - F0–F4 分别记录范围、规格、领域质量、工程验证及受保护动作的明确授权。只以当前范围内的真实决定和证据登记通过。执行真机、外部写入、签名、上传、付费、破坏性操作或发布前使用 `check-action` 核对动作、对象、用户消息和 F4。

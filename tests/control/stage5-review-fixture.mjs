@@ -1,12 +1,12 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
-import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { createFixture, frozenReview, prepareExploration, put, putJson, readWork } from './controller-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
 
 /** 使用隔离的项目与令牌目录，所有审阅决定落在本测试的临时工作项。 */
-export async function setup(t, { type = 'PAGE', stack, designRoute } = {}) {
+export async function setup(t, { type = 'PAGE', stack, designRoute, explore = true } = {}) {
   const { repo, workPath } = await createFixture({ type, designRoute, ...(stack && { stack }) });
   const savedTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
   const previousPreviews = process.env.WORKSHOP_RESET_PREVIEWS_DIR;
@@ -24,6 +24,7 @@ export async function setup(t, { type = 'PAGE', stack, designRoute } = {}) {
   const plan = await frozenReview(repo, await putJson(repo, 'approval/feature.json', moduleCardPlanFixture('submit', '模块功能方案')));
   if (work.visual || work.moduleStage) (work.visual ?? work).modulePlanRef = plan;
   await putJson(repo, workPath, work);
+  if (explore && (work.visual || work.moduleStage)) await prepareExploration(repo, workPath);
   const manifestPath = 'approval/input.json';
   const { item: diagram, image, diagramPath } = await createModuleDiagramFixture(repo);
   const reportPath = await put(repo, 'approval/report.txt', '测试仅提供实际文件作为证据');

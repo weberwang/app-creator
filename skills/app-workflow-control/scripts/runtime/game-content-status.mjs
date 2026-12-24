@@ -144,7 +144,8 @@ export function assertBatchChoice(repo, work, result) {
   if (choice === 'pending') throw new WorkflowError('已送审的 content-plan 须先由用户明确确认本批制作');
   if (choice && choice !== 'approve') throw new WorkflowError(`当前批次已选择「${CONTENT_CHOICES[choice]}」，请重新确认范围后再制作`);
   if (!choice && expansionGroup(repo, result, origin).shared) {
-    throw new WorkflowError('跨模块追加须先通过牵头工作项的 content-plan 统一确认范围，再分别审阅各模块差异');
+    // 待决批次暂不下发常规 V1 提示，仍要指出牵头工作项的分析前置。
+    throw new WorkflowError('跨模块追加须先通过牵头工作项的 content-plan 统一确认范围，再分别审阅各模块差异。牵头模块送审前须完成 V0 项目与本批模块需求拓展分析、生产分析，已有记录直接复用。');
   }
 }
 

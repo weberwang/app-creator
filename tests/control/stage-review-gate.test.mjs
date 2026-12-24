@@ -8,9 +8,9 @@ import { callStage5ReviewTool, STAGE5_REVIEW_UI } from '../../skills/app-workflo
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { slotPath } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-records.mjs';
 import { advanceVisual, initializeWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
-import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
+import { createFixture, frozenReview, prepareFormalVisualFixture, prepareReviewAnalysis, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { prepareImplementation } from './module-phase-fixture.mjs';
-import { productionAnalysisFixture } from './module-rules-fixture.mjs';
+import { productionAnalysisFixture, withModuleRules } from './module-rules-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 
 /** 隔离项目和令牌，所有决定都由真实卡片生成。 */
@@ -48,6 +48,7 @@ async function setup(t, type = 'MODULE', stack = 'flutter') {
     await putJson(repo, workItem, work);
     await move('BASELINE');
     await move('PROPOSAL');
+    await prepareReviewAnalysis(repo, workItem);
   }
   /** 每次迁移重新读取工作项。 */
   function move(to) {
@@ -136,6 +137,13 @@ test('非视觉 V1 退回阻止生产，V4 退回或追加待审版本阻止通�
 
 test('V1 送审及批准复核登记的游戏项目，允许独立增量先开卡及上游失效后退回', async (t) => {
   const { repo, workItem, show, submit, propose } = await setup(t, 'SCENE', 'phaser');
+  // 独立游戏模块没有上游基础工程，直接登记带有反馈事件和可达步骤的本地方案。
+  const work = loadWork(repo, workItem);
+  const plan = withModuleRules({ workItemId: work.workItemId, objectId: work.visual.objectId, entries: [
+    { kind: 'function', id: 'enter' }, { kind: 'state', id: 'ready' }, { kind: 'step', id: 'start' },
+  ] }, { game: true });
+  work.visual.modulePlanRef = await frozenReview(repo, await putJson(repo, 'cards/local-plan.json', plan));
+  await putJson(repo, workItem, work);
   await propose();
   const pending = await show('V1', 'module-plan', 'plan');
   await initializeWork({ repo, args: { id: 'game', stack: 'phaser', type: 'PROJECT', objective: '登记同一项目',

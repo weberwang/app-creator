@@ -9,7 +9,9 @@ export function moduleChangeHash(work, kind) {
   if (!['module-plan', 'runtime-acceptance'].includes(kind)) return;
   const active = new Map();
   for (const row of work.moduleChanges ?? []) {
-    if (row.status === 'rejected' || row.status === 'superseded' || (kind === 'module-plan' && row.phase !== 'V1')) continue;
+    // V3 覆盖同一对象的数值时，原 V1 票仍核对其签署时的方案。未交付过的草案不能复活。
+    if (row.status === 'rejected' || (row.status === 'superseded' && !(kind === 'module-plan' && row.acceptanceRef))
+      || (kind === 'module-plan' && row.phase !== 'V1')) continue;
     active.set(row.object, row);
   }
   // 同一对象的新方案通过验收时旧项才失效。仅签署内容和归档身份，状态迁移不改变签名。
@@ -38,12 +40,12 @@ export function registerChanges(work, preview, archiveRef) {
   appendRows(work.moduleChanges ??= [], preview.route.rows, work.revision, archiveRef);
 }
 
-/** 只在工作流核实当前 V4 验收后写入，不能通过修改状态字段自行批准。 */
+/** 人工验收和工程核验分开留证，只有实际 PASSED 才能将本轮变更交付。 */
 export function acceptChanges(work) {
   if (!work.moduleChanges?.some(row => row.status === 'pending')) return;
   const history = work.transitionHistory.at(-1);
-  history.moduleChangeAcceptanceRef = work.moduleAcceptanceRef;
-  promote(work.moduleChanges, work.moduleAcceptanceRef);
+  history.moduleChangeAcceptanceRef = work.moduleVerificationRef ?? work.moduleAcceptanceRef;
+  promote(work.moduleChanges, history.moduleChangeAcceptanceRef);
 }
 
 /** 同对象旧版按生效顺序被替代，其他模块和其他对象的决定不受影响。 */
@@ -71,7 +73,7 @@ function reopen(rows, ref) {
 
 /** 只有工坊重置才撤销已签署的验收；日常新增提议仍保留上一个有效版本。 */
 export function reopenChanges(work, before) {
-  const ref = before.moduleAcceptanceRef;
+  const ref = before.moduleVerificationRef ?? before.moduleAcceptanceRef;
   if (!ref || !reopen(work.moduleChanges, ref)) return;
   (work.transitionHistory ??= []).push({ from: before.globalState, to: 'RETURN', revision: work.revision, moduleChangeReopenRef: ref });
 }
@@ -79,6 +81,12 @@ export function reopenChanges(work, before) {
 /** 按冻结变更归档与真实验收重建列表，避免手填生效状态、改写差异或删除待审项。 */
 export function validateModuleChanges(repo, work) {
   const events = work.transitionHistory?.filter?.(event => event?.moduleChangeRef || event?.moduleChangeAcceptanceRef || event?.moduleChangeReopenRef) ?? [];
+  const lastAcceptance = events.findLast(event => event.moduleChangeAcceptanceRef || event.moduleChangeReopenRef);
+  if (work.moduleVerificationRef && (work.moduleAcceptanceRef || work.moduleChanges?.some(row => row.status === 'pending')
+    || !isDeepStrictEqual(work.moduleVerificationRef, lastAcceptance?.moduleChangeAcceptanceRef))) {
+    throw new WorkflowError('增量工程验证未绑定本轮通过事件');
+  }
+  if (work.moduleIncrementRef && (work.modulePlanDecisionRef || !work.moduleChanges?.length)) throw new WorkflowError('增量方案缺少独立变更依据');
   if (!events.length && work.moduleChanges === undefined) return;
   if (!events.length || !Array.isArray(work.moduleChanges) || work.stageId !== 'scene-production') {
     throw new WorkflowError('模块增量缺少工作项变更历史');
@@ -110,6 +118,18 @@ export function validateModuleChanges(repo, work) {
     } else {
       const accepted = event.moduleChangeAcceptanceRef;
       const decision = readJson(repo, productionIdentity(repo, accepted, '模块增量验收'));
+      if (decision.kind === 'module-verification') {
+        const runtime = readJson(repo, productionIdentity(repo, decision.moduleRunRef, '增量工程运行记录'));
+        if (event.to !== 'PASSED' || decision.workItemId !== work.workItemId || decision.projectId !== work.projectId
+          || decision.stack !== work.stack || runtime.workItemId !== work.workItemId
+          || !isDeepStrictEqual(runtime.designRef, decision.productionGroupsRef)
+          || !runtime.evidence?.some(ref => isDeepStrictEqual(ref, decision.evidenceRef))
+          || decision.moduleChangeHash !== moduleChangeHash({ moduleChanges: rows }, 'runtime-acceptance')) {
+          throw new WorkflowError('增量工程证据与变更范围不一致');
+        }
+        promote(rows, accepted);
+        continue;
+      }
       if (event.to !== 'PASSED' || decision.workItemId !== work.workItemId || decision.stage !== 'V4'
         || decision.kind !== 'runtime-acceptance' || decision.decision !== 'APPROVED' || !isReviewDecisionIdentity(decision)
         || decision.moduleChangeHash !== moduleChangeHash({ moduleChanges: rows }, decision.kind)) {

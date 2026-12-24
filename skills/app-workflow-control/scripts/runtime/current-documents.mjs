@@ -1,11 +1,17 @@
+import { isDeepStrictEqual } from 'node:util';
 import { WorkflowError } from './io.mjs';
 import { checkedInlineText } from './project-review-storage.mjs';
 import { readReferenced } from './stage5-review-records.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { selectedFigmaCandidate } from './figma-app-contract.mjs';
 import { previewVisualResearch } from './visual-research.mjs';
-import { getWorkGameCamera, getWorkLanguages } from './work-source.mjs';
+import { getWorkChannels, getWorkGameCamera, getWorkLanguages } from './work-source.mjs';
 import { publishedModuleEntities } from './module-shared-data.mjs';
+import { workshopMarkdownBodyLines, workshopMarkdownHeadingRanges, workshopMarkdownTables } from './app-workshop-markdown.mjs';
+import { currentFoundationEntities } from './foundation-data.mjs';
+import { STAGE2_MONETIZATION_OPTIONS } from './constants.mjs';
+import { effectiveMonetizationScope } from './monetization-assessment.mjs';
+import { currentProductionAnalysis } from './production-analysis.mjs';
 
 /** 读取与摘要核验同一份字节，允许已签署的 Markdown 原稿带 UTF-8 BOM。 */
 function frozenText(repo, ref, label) {
@@ -24,8 +30,107 @@ function citation(ref) {
   return `\`${ref.path ?? '卡片内联正文'}\` · SHA-256 \`${ref.sha256}\``;
 }
 
+/** 仅替换唯一匹配的正文条款。短数值、同名条目和示例代码不能用全局字符串替换。 */
+function currentClauses(text, stage, inputs, applied) {
+  const original = workshopMarkdownBodyLines(text);
+  const lines = text.split(/\r?\n/u);
+  const matches = new Map();
+  for (const { source, effective } of inputs) {
+    for (const row of effective) {
+      if (({ goal: 1, product: 2, feature: 2, decision: 2, architecture: 3, foundation: 3 })[row.kind] !== stage) continue;
+      // 多轮替代仍要定位首版条款，归档中的中间值不在正文中重复展示。
+      const prior = new Set(source.moduleChanges.filter(item => item.object === row.object
+        && item.revision <= row.revision && item.status !== 'rejected').map(item => item.before));
+      const indexes = original.flatMap((line, i) => prior.has(line.trim().replace(/^[-*+]\s+/u, '')) ? [i] : []);
+      if (indexes.length !== 1) continue;
+      const [i] = indexes;
+      matches.set(i, matches.has(i) ? null : row);
+    }
+  }
+  for (const [i, row] of matches) {
+    if (!row) continue;
+    lines[i] = lines[i].match(/^\s*(?:[-*+]\s+)?/u)[0] + row.after + (row.status === 'pending' ? '（待验证）' : '');
+    applied.add(row.archiveRef.sha256 + '/' + row.id);
+  }
+  return lines.join(text.includes('\r\n') ? '\r\n' : '\n');
+}
+
+/** 保持盈利表的业务列和原有 Markdown 结构，单元格中的换行和竖线不扩展行列。 */
+function tableRow(cells) {
+  return '| ' + cells.map(value => String(value ?? '').replace(/\r?\n/gu, ' ').replaceAll('|', '\\|')).join(' | ') + ' |';
+}
+
+/** 产品章和模块校验使用同一渠道结果，退役或被替代的旧机会不再作为现行条款显示。 */
+function currentProductScope(repo, text, work, inputs) {
+  // 新 V1 尚未冻结时仍展示上一方案。其历史必须从同一快照追溯，防止同一机会被重放两次。
+  const sources = inputs.filter(({ plan, planSource }) => plan?.monetizationAssessment
+      && (plan.monetizationAssessment.changes || planSource.moduleIncrementRef))
+    .map(({ planSource: source, plan, summary }) => ({ owner: source.visual?.objectId ?? source.workItemId, source, plan, pending: summary.pending }));
+  if (!sources.length) return text;
+  const channels = effectiveMonetizationScope(work, sources, repo);
+  const original = getWorkChannels(work);
+  if (!channels || isDeepStrictEqual(channels, original)) return text;
+  const headings = workshopMarkdownHeadingRanges(text);
+  const section = headings.findIndex(heading => heading.title === '首版范围与产品决定');
+  if (section < 0) return text;
+  const lines = text.split(/\r?\n/u);
+  const from = headings[section].end, to = headings[section + 1]?.start ?? lines.length;
+  const chapter = lines.slice(from, to).join('\n');
+  const body = workshopMarkdownBodyLines(chapter);
+  const tables = workshopMarkdownTables(chapter);
+  const names = { rewarded: '激励视频', interstitial: '插页', banner: 'Banner 横幅', purchase: '内购', 'paid-download': '付费下载' };
+  const decisions = { adopted: '采用', deferred: '暂缓', 'not-applicable': '不适用' };
+  const states = { simulated: '本版模拟', live: '本版真实接入', deferred: '暂缓', inapplicable: '不适用' };
+  const updated = [];
+  const changes = sources.flatMap(({ plan }) => plan.monetizationAssessment.changes ?? []);
+  const permissions = changes.filter(change => change.userDecision);
+  const categories = ['机会编号'];
+  for (const [channel, entry] of channels) {
+    const before = original.get(channel);
+    if (entry.mode !== before.mode || entry.promise !== before.promise || entry.ads !== before.ads) categories.push('本版模式');
+    if (!isDeepStrictEqual(entry.formats, before.formats)) categories.push('形式');
+  }
+  // 只重排产品范围章中受影响的正式表格。其他表格、插图、代码示例和章节顺序原样保留。
+  const replaced = new Set();
+  for (const [header, ...rows] of tables) {
+    if (header[0] !== '版本与渠道' || !categories.includes(header[1])) continue;
+    const at = body.findIndex((line, i) => !replaced.has(i) && line.includes('|')
+      && header.every(column => line.includes(column)) && /^\s*\|?\s*:?-+/u.test(body[i + 1]));
+    if (at >= 0) for (let i = at; i < at + rows.length + 2; i++) replaced.add(i);
+  }
+  const scope = [], formats = [], opportunities = [];
+  const originalFormats = tables.filter(([head]) => head[0] === '版本与渠道' && head[1] === '形式').flatMap(([, ...rows]) => rows);
+  for (const [channel, entry] of channels) {
+    const selection = permissions.find(row => row.channel === channel);
+    const mode = entry.mode === 'hybrid' && !entry.ads ? '混合（不含广告）' : STAGE2_MONETIZATION_OPTIONS.find(row => row.id === entry.mode)?.label;
+    scope.push([channel, mode, entry.promise]);
+    for (const [format, status] of entry.formats) {
+      const name = names[format] ?? format;
+      const old = originalFormats.find(row => row[0] === channel && row[1] === name && row[2] === states[status]);
+      const adopted = [...entry.opportunities.values()].find(row => row.format === format && row.decision === 'adopted');
+      formats.push(old ?? [channel, name, states[status], selection?.reason ?? adopted?.reason, adopted?.owner]);
+    }
+    for (const row of entry.opportunities.values()) {
+      opportunities.push([channel, row.id, row.scenario, row.value, names[row.format] ?? row.format,
+        decisions[row.decision], row.owner, row.reason, row.reviewWhen]);
+    }
+  }
+  if (sources.some(source => source.pending)) updated.push('本轮盈利调整待验证。', '');
+  for (const [header, rows] of [
+    [['版本与渠道', '本版模式', '免费或已购承诺'], scope],
+    [['版本与渠道', '形式', '处理状态', '选择依据与不打断的任务', '复核条件或对应模块'], formats],
+    [['版本与渠道', '机会编号', '用户场景', '额外价值', '形式', '处理决定', '负责模块', '取舍依据', '复核条件'], opportunities],
+  ]) {
+    if (!categories.includes(header[1]) || !rows.length) continue;
+    updated.push(tableRow(header), tableRow(header.map(() => '---')), ...rows.map(tableRow), '');
+  }
+  const kept = lines.slice(from, to).filter((_, i) => !replaced.has(i));
+  lines.splice(from, to - from, ...kept, '', ...updated);
+  return lines.join(text.includes('\r\n') ? '\r\n' : '\n');
+}
+
 /** 游戏阶段记录指向原件，产品项目则直接登记卡片决定，交互原型不能替代 PRD。 */
-function projectOriginal(repo, game, { stage, ref }) {
+function projectOriginal(repo, game, { stage, ref }, inputs, applied, work) {
   if (!ref) return '本项目未登记该阶段原稿。';
   const record = frozenJson(repo, ref, '阶段 ' + stage + ' 确认记录');
   const original = game ? [record.conceptRef, record.productRef, record.architectureRef][stage - 1]
@@ -35,6 +140,8 @@ function projectOriginal(repo, game, { stage, ref }) {
     const card = game ? frozenJson(repo, (record.finalApproval ?? record.approval).cardDecisionRef, '立项决定') : record;
     text = checkedInlineText(original, card.inlineText);
   } else text = frozenText(repo, original, '阶段 ' + stage + ' 原稿');
+  if (inputs.some(item => item.effective.length)) text = currentClauses(text, stage, inputs, applied);
+  if (stage === 2) text = currentProductScope(repo, text, work, inputs);
   return ['原件 ' + citation(original), '确认记录 ' + citation(ref), text].join('\n\n');
 }
 
@@ -49,6 +156,9 @@ const labels = {
   stateIds: '状态', dependsOn: '前置组', art: '美术要求', color: '颜色', target: '目标', feedbackEvents: '反馈事件',
   primaryTask: '主要任务', targetUsers: '目标用户', context: '使用场景', keyStates: '关键状态', realContent: '实际内容',
   platformConstraints: '平台约束', hardConstraints: '硬性约束', explorationSpace: '探索范围', variables: '设计变量',
+  opportunityId: '机会编号', placementId: '点位编号', scenario: '用户场景', value: '额外价值', decision: '处理决定',
+  channel: '版本与渠道', format: '形式', delivery: '接入范围', functionId: '关联功能', benefit: '权益', fallback: '失败回退',
+  benefitDisposition: '原权益处置', eligibility: '领取条件', exceptionCase: '异常用例', reason: '依据', reviewWhen: '复核条件',
 };
 
 /** 按原顺序展开分层合同，避免把多字段实体压成一行 JSON 或丢掉嵌套类型。 */
@@ -75,11 +185,13 @@ function entity(title, record, sha256) {
 }
 
 /** 阶段 3 的数据草案不代表最终契约，字段和空清单理由均取自阶段 4。 */
-function foundationData(repo, ref) {
+function foundationData(repo, foundation, inputs) {
+  const ref = foundation?.globalDataRef;
   if (!ref) return '没有已绑定的全局数据清单，仅列出已知模块数据。';
-  const { dataLayer, checkedFlows } = frozenJson(repo, ref, '阶段 4 全局数据清单');
-  return ['原件 ' + citation(ref), dataLayer.noDataReason, '### 已核对的数据流', details(checkedFlows),
-    ...dataLayer.records.map(row => entity('全局实体', row))].filter(Boolean).join('\n\n');
+  const plan = frozenJson(repo, ref, '阶段 4 全局数据清单');
+  const records = currentFoundationEntities(repo, foundation.path, plan, inputs);
+  return ['原件 ' + citation(ref), !records.length && plan.dataLayer.noDataReason, '### 已核对的数据流', details(plan.checkedFlows),
+    ...records.map(({ record, sha256 }) => entity('全局实体', record, sha256))].filter(Boolean).join('\n\n');
 }
 
 /** 仅投影用户选定的方向，组合稿、三维方向文档与图片任务书分别保留各自的来源。 */
@@ -114,51 +226,118 @@ function foundationDesign(repo, ref) {
   return ['清单 ' + citation(ref), ...baselines.map(entry => visualBaseline(repo, entry))].join('\n\n');
 }
 
-/** 已批准的 V1 说明模块行为、接口依赖与业务实体，工程命令留在架构文档。 */
+/** 架构正文和 V0 共用同一版投影。方案尚未冻结时也要交接已登记的变化和复验要求。 */
+function architectureAnalysis(repo, { source, plan }, engineering, options) {
+  const { delta, rows } = currentProductionAnalysis(repo, source, plan, options);
+  if (!delta) return plan && details({ dependencies: plan.dependencies, 生产分析: plan.productionAnalysis, 挂载层: source.gameMount });
+  // 无视觉模块可只提供功能编号，按方案顺序定位，不把内部编号和已移除的功能带入分析。
+  const names = new Map(plan?.entries.filter(entry => entry.kind === 'function')
+    .map((entry, i) => [entry.id, entry.name || entry.title || entry.description || entry.trigger || '功能 ' + (i + 1)]));
+  const parts = [details({ dependencies: plan?.dependencies, 挂载层: source.gameMount }), '#### V0 生产分析'];
+  if (delta.removedIds.length) parts.push(`已移除 ${delta.removedIds.length} 项功能。`);
+  if (delta.unmappedCount) parts.push(`有 ${delta.unmappedCount} 项变化尚未关联具体功能。`);
+  // 下方工程条款已有完整规则和验证，阶段 3 原位更新的条款也不在这里重复展开。
+  const rules = new Set(engineering.map(row => row.after));
+  const checks = new Set(engineering.flatMap(row => row.verification));
+  const dependencies = new Set(plan?.dependencies ?? []);
+  /** 只对完整条目去重，避免短词匹配截断业务说明。 */
+  function additions(values, known) {
+    const extra = [...new Set(values)].filter(value => !known.has(value));
+    for (const value of extra) known.add(value);
+    return extra;
+  }
+  for (const [status, count] of [['pending', delta.pendingCount], ['effective', delta.effectiveCount]]) {
+    const items = delta.items.filter(item => item.status === status);
+    if (!items.length) continue;
+    const functions = new Set(items.flatMap(item => item.functionIds).map(id => names.get(id)).filter(Boolean));
+    const changes = additions(items.map(item => item.after), rules);
+    const links = additions(items.flatMap(item => item.dependencies), dependencies);
+    const verification = additions(items.flatMap(item => item.verification), checks);
+    parts.push(`**${status === 'pending' ? '待验证' : '已交付'} · ${count} 项变化**`,
+      details({ 当前变化: changes, 受影响功能: [...functions], 生产依赖: links, 复验要点: verification }));
+  }
+  // 投影行已合并最新变化。下方保留原操作、样本等上下文，已按状态列出的增量不再逐行重复。
+  const affected = new Set(delta.items.flatMap(item => item.functionIds));
+  const analysis = rows.map(({ functionIds, ...row }) => {
+    if (functionIds.some(id => affected.has(id))) {
+      if (rules.has(row.operation)) delete row.operation;
+      delete row.changes;
+      row.dependencies = row.dependencies.split('；').filter(value => !dependencies.has(value)).join('；') || undefined;
+      row.verification = row.verification.split('；').filter(value => !checks.has(value)).join('；') || undefined;
+    }
+    return { functionIds: functionIds.map(id => names.get(id)).filter(Boolean), ...row };
+  });
+  if (analysis.length) parts.push(details({ 生产分析: analysis }));
+  return parts.filter(Boolean).join('\n\n');
+}
+
+/** 同一份模块方案投影行为、接口依赖、盈利点位与实体，工程命令留在架构文档。 */
 function moduleSections(repo, input, product) {
-  const { source, summary, plan, effective } = input;
+  const { source, summary, plan, effective, designSource } = input;
   const sections = { [product]: [], architecture: [], dataDictionary: [], design: [] };
   const data = sections.dataDictionary;
-  const shared = effective.some(row => row.kind === 'shared-new') ? publishedModuleEntities(repo, source) : [];
+  const shared = !summary.pending && effective.some(row => row.kind === 'shared-new') ? publishedModuleEntities(repo, source) : [];
   for (const { record, sha256 } of shared) data.push(entity('模块共享实体', record, sha256));
   if (!plan) return sections;
-  sections[product].push(plan.purpose ?? source.objective);
+  const purpose = plan.purpose ?? source.objective;
+  // 新完整方案尚未冻结时，已被本轮条款精确取代的旧目标不再和现行规则并列。
+  if (!effective.some(row => row.before === purpose)) sections[product].push(purpose);
   for (const { id, kind, command, ...entry } of plan.entries) {
     sections[product].push(`#### ${kind} · ${id}`, details(entry));
     sections.architecture.push(`- ${kind} · ${id}（${entry.requirementId}）　\`${command}\``);
   }
   if (plan.rules) sections[product].push('#### 业务流程与组合规则', details(plan.rules));
-  sections.architecture.push(details({ dependencies: plan.dependencies, 生产分析: plan.productionAnalysis, 挂载层: source.gameMount }));
+  const opportunities = plan.monetizationAssessment?.opportunities ?? [];
+  if (opportunities.length) {
+    const points = new Map((plan.placements ?? []).map(point => [point.id, point]));
+    sections[product].push('#### 盈利机会与点位', '负责模块　' + (source.visual?.objectId ?? source.workItemId));
+    for (const row of opportunities) {
+      sections[product].push(details({ ...row, 点位: points.get(row.placementId) }));
+    }
+  }
+  for (const change of plan.monetizationAssessment?.changes ?? []) {
+    if (change.benefitDisposition) sections[product].push(details({ channel: change.channel, benefitDisposition: change.benefitDisposition }));
+  }
   const layer = plan.dataLayer;
   if (layer) {
-    data.push(layer.noDataReason, details({ 引用全局实体: layer.globalData, 引用其他模块: layer.moduleData }));
+    // 全局定义仅在数据字典主条目展开，引用保留来源、字段、用途及版本。
+    const global = layer.globalData && { ...layer.globalData, records: layer.globalData.records.map(({ record, ...ref }) => ref) };
+    data.push(layer.noDataReason, details({ 引用全局实体: global, 引用其他模块: layer.moduleData }));
     for (const record of layer.records ?? []) {
-      if (!shared.some(item => item.id === record.id)) data.push(entity('模块实体', record));
+      const declared = effective.some(row => row.kind === 'shared-new' && row.entityId === record.id);
+      if (!shared.some(item => item.id === record.id)) data.push(entity(declared ? '模块共享实体' : '模块实体', record));
     }
   }
   // 精确复核本轮 V4，避免将返修中尚未验收的 V2 设计写入当前规范。
-  if (source.visual && source.moduleAcceptanceRef && !summary.pending) {
-    assertModuleDecision(repo, source, 'V4', 'runtime-acceptance', source.moduleAcceptanceRef);
-    const groups = frozenJson(repo, source.productionGroupsRef, '已验收生产分组');
-    sections.design.push('生产分组 ' + citation(source.productionGroupsRef),
-      details({ 设计路线: source.visual.designRoute, 游戏风格: groups.gameStyle, 分组: groups.groups, 状态映射: groups.states }));
+  if (designSource.visual && (designSource.moduleAcceptanceRef || designSource.moduleVerificationRef)) {
+    assertModuleDecision(repo, designSource, 'V4', 'runtime-acceptance', designSource.moduleAcceptanceRef);
+    const groups = frozenJson(repo, designSource.productionGroupsRef, '已验收生产分组');
+    sections.design.push('生产分组 ' + citation(designSource.productionGroupsRef),
+      details({ 设计路线: designSource.visual.designRoute, 游戏风格: groups.gameStyle, 分组: groups.groups, 状态映射: groups.states }));
     const brief = groups.visualTarget?.briefRef;
     if (brief) sections.design.push('设计简报 ' + citation(brief), details(frozenJson(repo, brief, '设计简报')));
   }
   return sections;
 }
 
-/** 当前值单独列示，旧值只用于定位被替换的基线条款。 */
-function effectiveRule(row) {
-  return [`#### ${row.object} · ${row.id}（${row.kind}）`, '**当前规则**　' + row.after,
-    '- 取代原约定　' + row.before, '- 来源　' + row.source + ' · ' + row.reason,
+/** 区分真实工程验证和人工验收，未交付条款只列复验要求，不生成验收引用。 */
+function effectiveRule(repo, row, applied, receipts) {
+  const ref = row.acceptanceRef;
+  if (ref && !receipts.has(ref.sha256)) {
+    const receipt = frozenJson(repo, ref, '模块增量验收');
+    receipts.set(ref.sha256, receipt.kind === 'module-verification' ? '工程验证' : 'V4 人工验收');
+  }
+  const status = row.status === 'effective' ? '已交付' : row.failure ? '验证未通过' : '待验证';
+  return [`#### ${row.object} · ${row.id}（${row.kind} · ${status}）`,
+    !applied.has(row.archiveRef.sha256 + '/' + row.id) && '**当前规则**　' + row.after,
+    row.failure && '- 未通过原因　' + row.failure, '- 来源　' + row.source + ' · ' + row.reason,
     row.entityId && '- 关联实体　' + row.entityId, row.consumers.length && '- 消费者　' + row.consumers.join('、'),
     '- 验证　' + row.verification.join('、'), '- 修订 ' + row.revision + '　' + citation(row.archiveRef),
-    '- V4 验收　' + citation(row.acceptanceRef)].filter(Boolean).join('\n');
+    ref && '- ' + receipts.get(ref.sha256) + '　' + citation(ref)].filter(Boolean).join('\n');
 }
 
 /** 输出独立可读的四份文档，同一对象的业务决定和工程接入在各自文档中交叉标明。 */
-export function currentDocuments(repo, work, baseline, inputs, documents) {
+export function currentDocuments(repo, work, baseline, inputs, documents, { working = false } = {}) {
   const product = documents.GDD ? 'GDD' : 'PRD';
   const titles = { [product]: product === 'GDD' ? '游戏设计文档 GDD' : '产品需求文档 PRD',
     architecture: '技术架构', dataDictionary: '数据字典', design: '视觉规范' };
@@ -166,33 +345,42 @@ export function currentDocuments(repo, work, baseline, inputs, documents) {
   const camera = getWorkGameCamera(work);
   const languages = getWorkLanguages(work);
   const originals = { [product]: [], architecture: [], dataDictionary: [], design: [] };
+  const applied = new Set();
+  const receipts = new Map();
   for (const stage of stages ?? []) {
-    const title = ['立项构想', product + ' 原稿', '技术方案原稿'][stage.stage - 1];
+    const title = ['立项构想', product, '技术方案'][stage.stage - 1];
     originals[stage.stage === 3 ? 'architecture' : product].push('## 阶段 ' + stage.stage + ' · ' + title,
-      projectOriginal(repo, product === 'GDD', stage));
+      projectOriginal(repo, product === 'GDD', stage, inputs, applied, work));
   }
   if (languages.length) originals[product].push('支持语言　' + languages.join('、'));
   if (camera) originals.design.push('## 已确认游戏视角', details(camera));
-  originals.dataDictionary.push('## 阶段 4 · 全局数据', foundationData(repo, foundation?.globalDataRef));
+  originals.dataDictionary.push('## 阶段 4 · 全局数据', foundationData(repo, foundation, inputs));
   originals.design.push('## 阶段 4 · 全局视觉', foundationDesign(repo, foundation?.foundationVisualRef));
   const sections = inputs.map(input => moduleSections(repo, input, product));
+  // 关联模块必须来自同一版，避免交付版回读其他工作项的待验证变化。
+  const analysisOptions = { working, sources: inputs.map(input => input.source) };
   const output = {};
   for (const [key, title] of Object.entries(titles)) {
-    const lines = ['# 当前版 · ' + title, `项目 \`${work.projectId}\` · 技术栈 \`${work.stack}\``,
+    const lines = [(working ? '# 工作版 · ' : '# 交付版 · ') + title, `项目 \`${work.projectId}\` · 技术栈 \`${work.stack}\``,
       projectRef ? `项目来源 \`${projectRef.path}\` · 批准版本 \`${projectRef.sha256}\`` : '未登记项目基线，仅汇总已知范围。',
       foundation && '基础工程 `' + foundation.path + '`',
-      '同一模块和批次内，已验收的当前规则优先于对应的原稿条款。其余条款沿用冻结原件，其他模块的同名对象单独解释。',
+      working && '待验证或验证未通过的内容仅供本轮开发使用。交付以已验证版本为准。',
       ...originals[key], '## 阶段 5 · 模块与批次'];
     let count = 0;
     for (const [i, { summary, effective }] of inputs.entries()) {
       const rows = documents[key === 'architecture' ? 'engineering' : key].filter(row => row.workItemPath === summary.workItemPath);
-      if (key === 'architecture') rows.push(...effective.filter(row => ['new-module', 'shared-new'].includes(row.kind)));
+      if (key === 'architecture') {
+        rows.push(...effective.filter(row => ['new-module', 'shared-new'].includes(row.kind)));
+        sections[i].architecture.push(architectureAnalysis(repo, inputs[i], rows, analysisOptions));
+      }
       const body = sections[i][key].filter(Boolean);
       if (!body.length && !rows.length) continue;
       count++;
       lines.push(`### ${summary.workItemId} · ${summary.batchId ? '批次 ' + summary.batchId : '独立工作项'}`,
-        '工作项 `' + summary.workItemPath + '`', summary.modulePlanRef && '已确认方案 ' + citation(summary.modulePlanRef),
-        ...body, ...rows.map(effectiveRule));
+        '工作项 `' + summary.workItemPath + '`',
+        summary.modulePlanRef && (summary.moduleIncrementRef ? '增量方案 ' : '已确认方案 ') + citation(summary.modulePlanRef),
+        summary.pending && body.length ? (summary.failure ? '验证未通过　' + summary.failure : '本轮增量待验证') : '',
+        ...body, ...rows.map(row => effectiveRule(repo, row, applied, receipts)));
     }
     if (!count) lines.push('本版暂无该类已确认方案或已验收增量。');
     output[key] = lines.filter(Boolean).join('\n\n') + '\n';

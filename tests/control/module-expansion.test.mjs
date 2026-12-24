@@ -3,12 +3,13 @@ import { test } from 'node:test';
 import { existsSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createFixture, putJson, frozenReview, runEngineeringStage } from './controller-fixture.mjs';
+import { createFixture, putJson, frozenReview, prepareExploration, runEngineeringStage } from './controller-fixture.mjs';
 import { prepareRuntimeReview, prepareImplementation, moduleDecision } from './module-phase-fixture.mjs';
 import { advanceVisual, assessChange, loadWork, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { currentRequirements } from '../../skills/app-workflow-control/scripts/runtime/current-requirements.mjs';
 import { exportCurrentRequirements } from '../../skills/app-workflow-control/scripts/runtime/current-requirements-export.mjs';
 import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 
 /** 按实际来源建立临时项目，所有判断、登记和验收都通过控制器。 */
 async function setup(t, type = 'MODULE', stack = 'flutter') {
@@ -82,6 +83,42 @@ test('V4 页面发起独立机制只创建业务 V1，新机制验收后才进�
   assert.equal(exportCurrentRequirements(repo, documents()).changed, false);
   await putJson(repo, output.metadata.files.PRD, { manual: true });
   assert.throws(() => exportCurrentRequirements(repo, documents()), /拒绝覆盖/);
+  assert.deepEqual(await readFile(join(repo, workItem)), original);
+});
+
+/** 新增无界面模块无需借用原模块的方案票，也不应伪造新的审批。 */
+test('独立道具模块自动冻结、工程交付并同步规则，来源工作项保持不变', async t => {
+  const { repo, workItem, preview } = await setup(t);
+  const original = await readFile(join(repo, workItem));
+  const draft = expansion('shield');
+  draft.changes.push({ kind: 'product', resolution: 'sync-only', id: 'price', object: '护盾/消耗',
+    source: '用户要求护盾消耗金币', before: '未定义', after: '消耗 100 金币获得护盾', verification: ['余额低于 100 时不能扣费'] });
+  const batch = await preview(draft);
+  const path = (await batch.apply()).metadata.workItemPath;
+  const binding = { repo, workItem: path };
+  const work = loadWork(repo, path);
+  const plan = { schemaVersion: '1.0', workItemId: 'shield', productionAnalysis: productionAnalysisFixture('feature'),
+    entries: [{ kind: 'function', id: 'feature', requirementId: 'fixture-requirement-1', command: 'node --version' }] };
+  work.modulePlanRef = await frozenReview(repo, await putJson(repo, 'shield.json', plan));
+  work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
+  work.globalState = 'PROPOSAL';
+  await putJson(repo, path, work);
+  await assert.rejects(advanceVisual({ ...binding, to: 'V2' }), /V0 .*需求拓展分析未完成/);
+  assert.deepEqual(loadWork(repo, path), work);
+  await prepareExploration(repo, path);
+  const approved = await advanceVisual({ ...binding, to: 'V2' });
+  assert.equal(approved.metadata.documentSyncError, undefined);
+  await prepareImplementation(repo, path);
+  await runEngineeringStage({ repo, workPath: path }, 'V3');
+  await advanceVisual({ ...binding, to: 'V4' });
+  const passed = await transitionWork({ ...binding, to: 'PASSED', args: {} });
+  assert.equal(passed.metadata.documentSyncError, undefined);
+  await transitionWork({ ...binding, to: 'COMPLETE', args: {} });
+  const result = loadWork(repo, path);
+  assert.equal(result.modulePlanDecisionRef, undefined);
+  assert.equal(result.moduleAcceptanceRef, undefined);
+  assert.ok(result.moduleIncrementRef && result.moduleVerificationRef);
+  assert.match(currentRequirements(repo, workItem, loadWork, verifyFoundation).metadata.markdown.PRD, /消耗 100 金币获得护盾/);
   assert.deepEqual(await readFile(join(repo, workItem)), original);
 });
 

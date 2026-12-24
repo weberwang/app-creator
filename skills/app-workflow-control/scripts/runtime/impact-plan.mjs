@@ -51,10 +51,16 @@ export function changeImpactPlan(repo, work, preview, spec) {
     const decision = peers.get(fileIdentityKey(repo, peer.workItemPath));
     rows.push(step('dependency', '工作项 · ' + peer.workItemId, decision?.action, decision?.reason || '需核对实际消费关系和交付依据'));
   }
+  if (work.stageId === 'scene-production' && route && !route.upstream.length
+    && route.rows.some(row => !['design', 'groups', 'fix'].includes(row.kind))) {
+    rows.push(step('dependency', 'V0 生产分析', 'sync', route.newModule
+      ? '新模块单独分析，沿用项目讨论' : '同步变化、使用方与复验范围，保留已有讨论，无需重新确认'));
+  }
   for (const row of route?.rows ?? []) {
     const target = row.upstream ? '阶段 ' + row.upstream + ' · ' + row.object : row.phase + ' · ' + row.object;
     if (row.kind === 'withdraw') rows.push(step('dependency', target, 'sync', '撤回待处理差异，保留此前生效的版本'));
-    else if (row.upstream || row.phase === 'V1' && row.kind !== 'content') rows.push(step('review', target, 'review', row.reason));
+    else if (row.upstream) rows.push(step('review', target, 'review', row.reason));
+    else if (row.resolution || row.phase === 'V1') rows.push(step('dependency', target, 'sync', row.reason));
     else rows.push(step('execution', target, 'modify', row.reason));
   }
   if (route?.newModule) rows.push(step('execution', '原工作项 · ' + work.workItemId, 'keep', '新增独立模块，保留来源进度和验收'));

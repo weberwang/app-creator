@@ -89,7 +89,8 @@ export function targetBinding(work) {
     // 游戏独立弹窗没有设计路线。与 JSON 落盘结果保持一致，已声明的路线仍须严格匹配。
     ...(work.visual.designRoute !== undefined && { designRoute: work.visual.designRoute }),
     root: targetDirectory(work), functionBaselineRef: work.visual.functionBaselineRef,
-    modulePlanDecisionRef: work.modulePlanDecisionRef, globalVisualBaselineRef: work.globalVisualBaselineRef,
+    ...(work.moduleIncrementRef ? { moduleIncrementRef: work.moduleIncrementRef } : { modulePlanDecisionRef: work.modulePlanDecisionRef }),
+    globalVisualBaselineRef: work.globalVisualBaselineRef,
     imageRoutesRef: work.imageRoutesRef ?? null,
   };
 }

@@ -1,4 +1,5 @@
 import { editorGuidance, uiGuidance } from './module-ui.mjs';
+import { canFreezeIncrement, engineeringIncrement } from './module-increment.mjs';
 import { feedbackGuidance } from './module-feedback.mjs';
 import { artRepairGuidance, moduleArtGuidance } from './module-art.mjs';
 import { needsVisualTarget, readTargetJson, readTargetSteps, TARGET_STEPS } from './target-records.mjs';
@@ -178,11 +179,16 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const composition = [];
   // 纯数据扩关已有完整的机制和实体方案，只交接新增内容与回归范围。
   const contentOnly = levelTask?.plan?.kind === 'content';
-  // 只有首次筹备主动推荐。查询和既有模块仍可读取记录，绝不把可选讨论变成阻断项。
+  // 扩关等内容批次也必须完成本批 V0，已分析的范围不自动重开讨论。
   const exploration = requirementExploration(repo, work, metadata.workItemPath);
-  const explore = status === 'PASS' && !contentOnly && !pendingBatch && !metadata.impact
+  const explore = status === 'PASS' && !pendingBatch && !metadata.impact
     && explorationInstruction(exploration, work);
   const draftingModule = needsModuleComposition(work);
+  // 只有已登记变更归档的工作项才走增量路径，首次立项仍提示原阶段要求。
+  const increment = repo && work?.moduleChanges?.length && (work.visual?.stage ?? work.moduleStage) === 'V1' && canFreezeIncrement(repo, work);
+  const verifyOnly = repo && work?.globalState === 'VALIDATING' && (work.visual?.stage ?? work.moduleStage) === 'V4' && engineeringIncrement(repo, work);
+  if (increment) composition.push('增量 V1 保留实体合同与用例检查。登记完整方案后直接 visual-stage --to V2，不重复开方案或实体卡。');
+  if (verifyOnly) composition.push('沿用已确认的视觉范围，按本轮工程证据执行 transition --to PASSED，不重复开启 V4 整卡。');
   const composingModule = !contentOnly && draftingModule;
   const preparingPlan = draftingModule || (work?.stageId === 'scene-production' && (work.visual?.stage ?? work.moduleStage) === 'V1'
     && work.globalState === 'REVIEW' && work.workflowMode !== 'light');
@@ -192,7 +198,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     composition.push('按 skills/app-creator-workflow/references/workflow.md#module-core-decisions 先确定模块目的和业务行为，再按 #module-data-layer 检查能否复用现有实体、归入现有实体的字段或按需计算。确需独立建模才新增实体并说明理由，交叉核对后向用户拷问未决取舍。按 #module-composition 核对制作边界。');
   }
   // 接手已进入审查的 V1 时也提示按差异送审，避免重新发起整份方案的审阅。
-  if (preparingPlan && !contentOnly) {
+  if (preparingPlan && !contentOnly && !increment) {
     composition.push('使用同一张 module-plan 卡确认模块设计、适用的实体属性、技术取舍、数值和盈利设计。已有有效决定只确认差异，删除影响及待处理的数据请求须先解决。');
     if (isGame && work.visual?.stage === 'V1') {
       // 工作项顺序不能证明哪个场景承载核心玩法，按职责提示，避免要求每个场景重做首版方案。
@@ -202,7 +208,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       composition.push(GAME_VISIBLE_STATE_RULE);
     }
   }
-  if (composingModule) {
+  if (composingModule && !increment) {
     // 仅视觉工作项提示草图，新旧显示需求是否需要确认由本批范围决定。
     if (work.visual?.stage === 'V1') {
       if (isGame) {
@@ -245,7 +251,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       V4: '停止自主推进，向用户提供实际体验入口、覆盖清单和未验证项。修改意见合并到 changes，先 assess-change。局部修改用 revise-module 按组返修，其他变更按评估结果处理。最终显示与体验由用户确认。',
     }[phase];
     // 已评估的变更由具体分流结果指引，避免再次要求评估或把新增组送入已有组返修。
-    if (prompt && !contentOnly && !pendingDesign && !(phase === 'V4' && metadata.impact)) {
+    if (prompt && !verifyOnly && !contentOnly && !pendingDesign && !(phase === 'V4' && metadata.impact)) {
       composition.push('按 skills/app-domain-toolkit/references/module-design/design-completeness.md#handoff 交接。' + prompt);
       if (phase === 'V4' && getWorkChannels(work) && getWorkMonetization(work) !== 'none') {
         composition.push('沿连续操作核对免费与已购路径、广告和付费提示的密度与互斥、经济影响、取消恢复及跨页权益，把待体验项合并到本轮验收。');
@@ -276,7 +282,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     }
   }
   // 自检属于起草收尾。恢复到已送审的方案时只处理原卡与差异，不再发起开放式优化。
-  if (preparingPlan && !pendingBatch) {
+  if (preparingPlan && !pendingBatch && !increment) {
     const first = status === 'PASS' && !hasModulePlanReview(repo, getWorkSource(work), work);
     if (first || !contentOnly) {
       composition.push('按 skills/app-domain-toolkit/references/module-design/design-completeness.md 从原始目标反查遗漏。'
@@ -313,6 +319,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(task ? [`由 ${sceneOwner(work)} 在 V1 完成本批正式场景／关卡设计。核实可复用部分，明确目标、路线、挑战节奏、胜负条件、场景衔接、生成规则和验收。`] : []),
       ...(task?.designRoute === 'world-3d' ? ['先确认机位稿再制作正式场景。在空间规格填写 spatialRisk，低风险直接推进，中风险验证关键组件或搭建局部灰模，高风险运行分区或完整灰模。按 skills/app-workflow-control/references/world3d-scenes.md#environment-rendering 用 environment 冻结光照、阴影、天空目标和画质档位帧预算。沿用空间确认和 V4 正式验收。'] : []),
         ...composition, ...(!pendingDesign && target?.decision !== 'REJECTED' ? next : []),
+        ...(metadata.documentSyncError ? [metadata.documentSyncError] : []),
     ],
     metadata: {
       ...(gameCamera && { gameCamera }),

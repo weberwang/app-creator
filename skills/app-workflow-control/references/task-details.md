@@ -10,7 +10,7 @@
 | `status`、`check`、`run` | 读取当前状态、检查门禁或推进安全控制状态。`status --progress` 只输出一行，用于最终回复缺少当前进度时。 |
 | `visual-stage` | V1 带 `--to V2 --decision <决定>`，V2 带 `--to V3 --groups <分组>`，V3 验证通过后带 `--to V4` |
 | `assess-change` | 修改前用 `--spec <修改文件>` 只读预览组、文件、宿主和消费者的[影响范围](change-impact.md) |
-| `explore-requirements` | 用 `--scope project` 或 `--scope module` 读取 [V0 需求拓展对话](requirement-exploration.md)，加 `--spec <本轮记录>` 登记建议、选择、暂缓或跳过。不会推进正式阶段 |
+| `explore-requirements` | 用 `--scope project` 和 `--scope module` 分别核对 [V0 两级需求拓展记录](requirement-exploration.md#控制器记录)。先在聊天中说明推荐及理由，再加 `--spec <本轮记录>` 写入。`analyze` 和 `propose` 均须提供 `analysis`、`recommendation` 和 `assistantMessageRef`。`propose` 另附建议，每项必填 `decisionType`，`core` 和 `monetization` 必填当轮问出的 `question`。`decide` 按用户真实答复记录选择，`defer` 仅暂缓已提出的待决建议。不会推进正式阶段 |
 | `revise-module` | 补齐同一 `--spec <修改文件>` 的依据、联动与复验结论，按[模块变更归属](change-impact.md#module-change)合并差异或局部返工 |
 | `current-requirements` | 指定阶段 5 模块，只读生成[四份当前版文档](current-requirements.md)，加 `--write` 保存一组 Markdown 文件 |
 | `check-global-visual-draft` | 在阶段 4 全局视觉出稿前用 `--proposal <方案路径>` 核对已确认的游戏画法或 App 视觉风格与界面策略。游戏首次用 `show_app_workshop`（`review: "stage4_style_review"`） 省略 `proposalPath`，收到 `stage4-style-source` 后按用户选择搜索关键词或依据文档推理，再带方案路径提交整套方案。有界面的非游戏 App 用 `show_app_workshop`（`review: "stage4_app_style_review"`） 提交[一套推荐方案及依据](stage4-style-review.md)，由用户确认或填写修改意见。收到 `stage4-online-reference` 时按[卡片按需联网](../references/visual-reference-research.md)处理。 |

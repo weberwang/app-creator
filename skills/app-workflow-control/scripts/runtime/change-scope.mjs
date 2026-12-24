@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { DISPLAY_CHECKS } from './change-display.mjs';
 import { assertKeepGroup, DISPLAY_KINDS, groupChangeScope, groupSourcePaths } from './change-groups.mjs';
 import { changeFileIdentity, engineeringScope, relatedChanges } from './change-peers.mjs';
-import { fileIdentityKey, pathMatch, repoPath, WorkflowError } from './io.mjs';
+import { fileIdentityKey, pathMatch, readJson, repoPath, WorkflowError } from './io.mjs';
+import { productionIdentity } from './production-scope.mjs';
 import { inspectExecution } from './execution-state.mjs';
 import { expansionTarget, moduleChangeRoute, sharedConsumers } from './module-change-policy.mjs';
 
@@ -87,7 +88,7 @@ export function checkActionScope(repo, preview, data, actions, complete = false)
 
 /** 只读推导本次调整的可见影响；工作项、分组、实际文件或关联工作项变化后先前判断即过期。 */
 export function buildChangeScope(repo, workItem, work, spec, data) {
-  checkImpactFields(spec, ['scope', 'reason', 'groupIds', 'relatedGroupIds', 'paths', 'relatedWorkItemPaths', 'assessment', 'changes', 'newModule'], '修改计划');
+  checkImpactFields(spec, ['scope', 'reason', 'groupIds', 'relatedGroupIds', 'paths', 'relatedWorkItemPaths', 'assessment', 'changes', 'newModule', 'refreshPlan'], '修改计划');
   if (typeof spec.reason !== 'string' || !spec.reason.trim()) throw new WorkflowError('须说明修改原因 reason');
   if (spec.scope !== undefined && !['production', 'implementation'].includes(spec.scope)) throw new WorkflowError('修订范围 scope 无效');
   const paths = uniquePaths(repo, spec.paths ?? [], '待改路径');
@@ -98,6 +99,13 @@ export function buildChangeScope(repo, workItem, work, spec, data) {
   const direct = spec.groupIds === undefined ? bySource : impactList(spec.groupIds, '直接修改组', true);
   const target = expansionTarget(repo, work, spec);
   const route = moduleChangeRoute(work, spec, direct, target);
+  // 结构调整允许引用尚未冻结的新功能，留到 V1 校验。直接续做须能在当前方案定位。
+  if (route?.phase > 'V1' && !route.upstream.length && route.rows.some(row => row.functionIds)) {
+    const ref = work.moduleIncrementRef ?? work.visual?.modulePlanRef ?? work.modulePlanRef;
+    const plan = readJson(repo, productionIdentity(repo, ref, '当前模块方案'));
+    const ids = new Set(plan.entries.filter(entry => entry.kind === 'function').map(entry => entry.id));
+    if (route.rows.some(row => row.functionIds?.some(id => !ids.has(id)))) throw new WorkflowError('functionIds 引用未知功能，新增功能请使用 refreshPlan');
+  }
   // 以新模块为依赖起点。来源页面不自动成为新机制的宿主、修改目标或显示验收对象。
   const expansion = route?.newModule;
   const subject = expansion ? { projectId: work.projectId, stack: work.stack, workItemType: 'MODULE',

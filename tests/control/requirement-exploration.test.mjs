@@ -5,18 +5,27 @@ import { readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createFixture, putJson } from './controller-fixture.mjs';
+import { createFixture, putJson, runEngineeringStage } from './controller-fixture.mjs';
 import { prepareImplementation } from './module-phase-fixture.mjs';
-import { initializeWork, inspect, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
-import { exploreRequirements, requirementExploration } from '../../skills/app-workflow-control/scripts/runtime/requirement-exploration.mjs';
+import { setup as reviewFixture } from './stage5-review-fixture.mjs';
+import { advanceVisual, assessChange, initializeWork, inspect, loadWork, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { explorationInstruction, exploreRequirements, requirementExploration } from '../../skills/app-workflow-control/scripts/runtime/requirement-exploration.mjs';
+import { bindMonetizationSource } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
 import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
 import { currentRequirements } from '../../skills/app-workflow-control/scripts/runtime/current-requirements.mjs';
 import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 
 /** 一条可讨论的机制建议，优先级再高也没有批准效力。 */
 function suggestion(id) {
-  return { id, title: '满包处理 ' + id, priority: 'essential', design: '满包停手并自动返航',
+  return { id, title: '满包处理 ' + id, priority: 'essential', decisionType: 'suggestion', design: '满包停手并自动返航',
     benefit: '避免丢矿', cost: '增加一次容量判断和导航', impact: '联动背包和矿脉' };
+}
+
+/** 模拟一次同时展示开发顺序和首模块推荐的助手消息，两个范围分别登记。 */
+function presentation(scope) {
+  const recommendation = scope === 'project' ? '先打通开采和回营出售，便于尽早验证收益循环。'
+    : '建议满包即停并保留余矿，避免玩家丢失产出。';
+  return { recommendation, assistantMessageRef: '助手展示采矿顺序和满包设计' };
 }
 
 /** 隔离对话和实际 V1 决定目录，每次修改前从公共读取入口取得当前依据。 */
@@ -36,10 +45,26 @@ async function setup(t, options = {}) {
     const before = await exploreRequirements(args);
     if (!update) return before;
     const basisSha256 = before.metadata.requirementExploration[scope].basisSha256;
-    const spec = await putJson(repo, 'round-' + ++index + '.json', { basisSha256, ...update });
+    const shown = ['analyze', 'propose'].includes(update.action) ? presentation(scope) : {};
+    const spec = await putJson(repo, 'round-' + ++index + '.json', { basisSha256, ...shown, ...update });
     return exploreRequirements({ ...args, spec });
   }
-  return { repo, workItem, result, run };
+  /** 使用实际评估和登记入口，验证变更归档与文档同步不会改写讨论。 */
+  async function register(change, extra = {}) {
+    const plan = { reason: '落实用户明确要求', paths: ['lib/rule.dart'], changes: [change], ...extra };
+    const spec = await putJson(repo, 'change.json', plan);
+    const { impact } = assessChange({ repo, workItem, spec }).metadata;
+    plan.assessment = { basisSha256: impact.basisSha256, noDisplayReason: '仅业务规则' };
+    await putJson(repo, spec, plan);
+    return reviseModule({ repo, workItem, spec });
+  }
+  return { repo, workItem, result, run, register };
+}
+
+/** 同一对象各版以不同编号登记，保留来源和真实复验条件。 */
+function capacity(id, before, after) {
+  return { id, kind: 'feature', object: '背包/容量', before, after, source: '用户要求 ' + id,
+    consumers: ['开采'], verification: ['达到容量后停止入包'] };
 }
 
 test('首次启动主动推荐两级 V0，讨论和部分采纳不改工作项、正式文档或生产分析', async t => {
@@ -48,6 +73,7 @@ test('首次启动主动推荐两级 V0，讨论和部分采纳不改工作项�
   assert.equal(initial.project.state, 'suggest');
   assert.equal(initial.module.state, 'suggest');
   assert.match(result.next.join(''), /项目全局.*开发顺序.*当前模块专项设计/);
+  assert.match(result.next.join(''), /主动交流一次.*先向用户展示.*assistantMessageRef/);
   const original = await readFile(join(repo, workItem));
   const before = await run('project');
   assert.equal(before.changed, false);
@@ -66,6 +92,9 @@ test('首次启动主动推荐两级 V0，讨论和部分采纳不改工作项�
   const partial = await run('module', selection);
   const view = partial.metadata.requirementExploration;
   assert.equal(view.module.state, 'discussing');
+  assert.equal(view.module.recommendation, presentation('module').recommendation);
+  assert.equal(view.project.recommendation, presentation('project').recommendation);
+  assert.ok(!JSON.stringify(view).includes('助手展示采矿顺序和满包设计'));
   assert.deepEqual(view.module.proposals.map(row => row.decision), ['accepted', 'declined', 'pending']);
   assert.deepEqual(view.handoff, [{ scope: 'module', id: 'stop', title: '满包处理 stop', design: '只停手，保留余矿', userMessageRef: '用户选择 2' }]);
   const final = await run('module', { action: 'decide', userMessageRef: '用户选择 3', choices: [{ id: 'drop', decision: 'deferred' }] });
@@ -82,6 +111,50 @@ test('首次启动主动推荐两级 V0，讨论和部分采纳不改工作项�
   assert.deepEqual(await readFile(join(repo, workItem)), original);
 });
 
+test('只有内部结论、缺展示出处或使用占位内容均不满足两级 V0，失败不落盘', async t => {
+  const { repo, run } = await setup(t);
+  for (const scope of ['project', 'module']) {
+    for (const round of [{ action: 'analyze' }, { action: 'propose', proposals: [suggestion('tip')] }]) {
+      const input = { ...round, analysis: '核对可用容量和收取时机' };
+      await assert.rejects(run(scope, { ...input, recommendation: undefined }), /recommendation/);
+      await assert.rejects(run(scope, { ...input, recommendation: input.analysis }), /推荐及理由/);
+      await assert.rejects(run(scope, { ...input, assistantMessageRef: undefined }), /assistantMessageRef/);
+      await assert.rejects(run(scope, { ...input, assistantMessageRef: '已展示' }), /assistantMessageRef/);
+    }
+  }
+  // 获取跨工作项锁可能创建父目录。拒绝的输入不得留下任何讨论记录。
+  const directory = join(repo, '.workflow-control/requirement-exploration');
+  assert.deepEqual(existsSync(directory) ? await readdir(directory) : [], []);
+});
+
+test('核心取舍和新盈利需要具体问题，助手推荐不能当作答复，未答复部分不进入交接', async t => {
+  const { repo, workItem, run } = await setup(t);
+  const analysis = '原版满包后停手，自动返航与广告扩容都需要用户取舍';
+  await run('project', { action: 'analyze', analysis });
+  const core = { ...suggestion('return'), decisionType: 'core', question: '满包后留在原地还是自动返航？' };
+  const ad = { ...suggestion('reward'), decisionType: 'monetization', title: '临时扩容',
+    design: '自愿观看广告临时加一格', question: '是否增加自愿观看广告的扩容选项？' };
+  const propose = { action: 'propose', analysis, proposals: [core, ad] };
+  for (const row of propose.proposals) {
+    await assert.rejects(run('module', { ...propose, proposals: [{ ...row, question: undefined }] }), /question/);
+  }
+  await assert.rejects(run('module', { ...propose, proposals: [{ ...core, decisionType: 'auto' }] }), /decisionType/);
+  const { metadata, next } = await run('module', propose);
+  assert.deepEqual(metadata.requirementExploration.handoff, []);
+  assert.doesNotMatch(next.join(''), /继续当前模块对话|主动分析当前模块/);
+  const choice = { action: 'decide', choices: [{ id: 'return', decision: 'accepted' }] };
+  // 后续展示不能让旧助手消息成为合法的用户答复，也不能替用户关闭问题。
+  await run('module', { action: 'analyze', analysis: '补充回营路径断线恢复', assistantMessageRef: '助手第二轮补充恢复机制' });
+  await assert.rejects(run('module', { ...choice, userMessageRef: presentation('module').assistantMessageRef }), /不能代替用户答复/);
+  const accepted = await run('module', { ...choice, userMessageRef: '用户选择自动返航' });
+  assert.deepEqual(accepted.metadata.requirementExploration.handoff.map(row => row.id), ['return']);
+  const current = inspect({ repo, workItem });
+  assert.doesNotMatch(current.next.join(''), /继续当前模块对话|主动分析当前模块/);
+  assert.equal(current.metadata.requirementExploration.module.proposals[1].decision, 'pending');
+  await run('module', { action: 'decide', choices: [{ id: 'reward', decision: 'declined' }], userMessageRef: '用户拒绝广告' });
+  assert.deepEqual(inspect({ repo, workItem }).metadata.requirementExploration.handoff.map(row => row.id), ['return']);
+});
+
 test('项目讨论跨模块复用，模块、项目、技术栈和批准版本彼此隔离，并发结果不得相互覆盖', async t => {
   const { repo, workItem, run } = await setup(t);
   const other = await initializeWork({ repo, args: { type: 'MODULE', id: 'store', stack: 'flutter', objective: '出售矿石' } });
@@ -96,7 +169,7 @@ test('项目讨论跨模块复用，模块、项目、技术栈和批准版本�
     run('project', { ...decide, basisSha256: second.basisSha256 }, path)]);
   assert.equal(results.filter(row => row.status === 'fulfilled').length, 1);
   assert.match(results.find(row => row.status === 'rejected').reason.message, /依据已变化/);
-  await run('module', { action: 'skip', reason: '按原范围' });
+  await run('module', { action: 'analyze', analysis: '开采后立即入包，满包时保持余矿' });
   const current = (await run('module', undefined, path)).metadata.requirementExploration;
   assert.equal(current.project.state, 'settled');
   assert.equal(current.module.state, 'suggest');
@@ -107,6 +180,107 @@ test('项目讨论跨模块复用，模块、项目、技术栈和批准版本�
     assert.deepEqual(isolated.handoff, []);
     assert.equal(isolated.module.revision, 0);
   }
+});
+
+test('登记、替换与撤回只更新当前明确要求，文档同步不重开探索或代签', async t => {
+  const { repo, workItem, register, run } = await setup(t);
+  await run('project', { action: 'analyze', analysis: '优先验证开采到入包的完整路径' });
+  const first = { ...capacity('small', '初始容量', '容量八格'), kind: 'product', resolution: 'sync-only' };
+  const result = await register(first);
+  assert.ok(result.metadata.currentRequirements?.workingFiles?.PRD, result.metadata.documentSyncError);
+  const view = inspect({ repo, workItem }).metadata.requirementExploration;
+  assert.equal(view.project.state, 'settled');
+  assert.equal(view.module.state, 'suggest');
+  assert.deepEqual(view.handoff, []);
+  assert.deepEqual(view.explicitChanges, [{ id: 'small', object: first.object, source: first.source, after: first.after,
+    kind: first.kind, resolution: first.resolution, consumers: first.consumers, verification: first.verification, status: 'pending' }]);
+  await run('module', { action: 'propose', analysis: '按当前容量检查满包处理', proposals: [suggestion('stop')] });
+  const updated = { ...first, id: 'medium', before: first.after, after: '容量十格' };
+  await register(updated);
+  const next = inspect({ repo, workItem });
+  assert.equal(next.metadata.requirementExploration.module.state, 'discussing');
+  assert.doesNotMatch(next.next.join(''), /继续当前模块对话|主动分析项目全局/);
+  assert.deepEqual(next.metadata.requirementExploration.explicitChanges.map(row => row.after), [updated.after]);
+  assert.doesNotMatch(JSON.stringify(next.metadata.requirementExploration.explicitChanges), /容量八格/);
+  await register({ ...capacity('remove', updated.after, updated.before), kind: 'withdraw' });
+  const withdrawn = (await run('module')).metadata.requirementExploration;
+  assert.deepEqual(withdrawn.explicitChanges, []);
+  assert.equal(withdrawn.module.revision, 1);
+  assert.deepEqual(withdrawn.handoff, []);
+});
+
+test('完成后同工作项新批次沿用采纳，当前要求优先展示待验证值，撤回后保留已生效版本', async t => {
+  const { repo, workItem, register, run } = await setup(t);
+  await run('module', { action: 'propose', analysis: '处理满包', proposals: [suggestion('stop')] });
+  const accepted = await run('module', { action: 'decide', userMessageRef: '用户答复', choices: [{ id: 'stop', decision: 'accepted' }] });
+  const binding = { repo, workItem };
+  await prepareImplementation(repo, workItem);
+  await register(capacity('base', '初始容量', '容量八格'));
+  await runEngineeringStage({ repo, workPath: workItem }, 'V3');
+  await advanceVisual({ ...binding, to: 'V4' });
+  await transitionWork({ ...binding, to: 'PASSED', args: {} });
+  await transitionWork({ ...binding, to: 'COMPLETE', args: {} });
+  const next = await register(capacity('extra', '容量八格', '容量十格'), { refreshPlan: true });
+  assert.equal(next.metadata.route.action, 'new-batch');
+  const current = inspect(binding);
+  const view = current.metadata.requirementExploration;
+  assert.equal(view.project.state, 'settled');
+  assert.equal(view.module.state, 'settled');
+  assert.deepEqual(view.handoff, accepted.metadata.requirementExploration.handoff);
+  assert.deepEqual(view.explicitChanges.map(row => [row.after, row.status]), [['容量十格', 'pending']]);
+  assert.doesNotMatch(current.next.join(''), /主动分析项目全局|主动分析当前模块/);
+  await register({ ...capacity('remove', '容量十格', '容量八格'), kind: 'withdraw' });
+  const restored = inspect(binding).metadata.requirementExploration;
+  assert.deepEqual(restored.explicitChanges.map(row => [row.after, row.status]), [['容量八格', 'effective']]);
+  assert.deepEqual(restored.handoff, view.handoff);
+  const other = requirementExploration(repo, { ...loadWork(repo, workItem), productionBatchId: 'other' }, workItem);
+  assert.deepEqual(other.handoff, []);
+});
+
+test('独立机制只推荐专项，全局未决项不追问且未采纳项不交接', async t => {
+  const { repo, workItem, register, run } = await setup(t);
+  await run('project', { action: 'analyze', analysis: '先跑通采矿，再补充任务进度' });
+  const created = await register({ ...capacity('quests', '尚无任务', '追踪任务进度'), object: '任务/进度', kind: 'new-module' },
+    { newModule: { id: 'quests', objective: '追踪独立任务进度' } });
+  const path = created.metadata.workItemPath;
+  assert.equal(created.metadata.requirementExploration.project.state, 'settled');
+  assert.equal(created.metadata.requirementExploration.module.state, 'suggest');
+  assert.match(created.next.join(''), /explicitChanges.*主动分析当前模块/);
+  assert.match(created.next.join(''), /主动展示推荐设计及理由/);
+  assert.equal(inspect({ repo, workItem }).metadata.requirementExploration.project.state, 'settled');
+  await run('project', { action: 'propose', analysis: '规划共用能力', proposals: [suggestion('bag'), suggestion('reward')] });
+  await run('project', { action: 'decide', userMessageRef: '用户答复', choices: [{ id: 'bag', decision: 'accepted' }] });
+  const next = inspect({ repo, workItem: path });
+  const view = next.metadata.requirementExploration;
+  assert.equal(view.project.state, 'discussing');
+  assert.deepEqual(view.handoff.map(row => row.id), ['bag']);
+  assert.deepEqual(view.explicitChanges.map(row => row.id), ['quests']);
+  assert.match(next.next.join(''), /主动分析当前模块/);
+  assert.doesNotMatch(next.next.join(''), /继续项目全局对话/);
+  assert.match((await run('project', undefined, path)).next[0], /继续项目全局对话/);
+  assert.deepEqual(inspect({ repo, workItem }).metadata.requirementExploration.explicitChanges, []);
+});
+
+test('明确要求保留功能、实体与复验关联，不夹带历史快照或审阅引用', async t => {
+  const { repo, workItem } = await setup(t);
+  const detail = { ...capacity('add', '仅重量', '按格计数'), kind: 'shared-add', entityId: 'Bag',
+    functionIds: ['collect'], fields: ['slots'], status: 'effective' };
+  const work = { ...loadWork(repo, workItem), moduleChanges: [{ ...detail, acceptanceRef: { path: 'private.json' } }] };
+  const view = requirementExploration(repo, work, workItem);
+  const { before, ...expected } = detail;
+  assert.deepEqual(view.explicitChanges, [expected]);
+  assert.deepEqual(view.handoff, []);
+});
+
+test('探索按已核验的商业模式保护免费承诺，未知时不推断，专项列出实体、依赖与验收', async t => {
+  const { repo, workItem, result } = await setup(t);
+  assert.match(result.next[0], /未知时不推断盈利机会/);
+  const work = { ...loadWork(repo, workItem), productProjectRef: { path: 'project.json', sha256: 'b'.repeat(64) } };
+  const view = requirementExploration(repo, work, workItem);
+  bindMonetizationSource(work.productProjectRef, 'none');
+  assert.match(explorationInstruction(view, work, 'module'), /本版暂无商业化.*不新增收费或广告/);
+  bindMonetizationSource(work.productProjectRef, 'iap');
+  assert.match(explorationInstruction(view, work, 'module'), /实体、依赖和验收条件.*已允许的商业模式.*盈利机会.*免费或已购承诺/);
 });
 
 test('拒绝未授权状态、陈旧决定及改写已选项，讨论文件损坏不阻断业务工作项', async t => {
@@ -132,18 +306,58 @@ test('拒绝未授权状态、陈旧决定及改写已选项，讨论文件损�
   assert.deepEqual(status.metadata.requirementExploration.handoff, []);
 });
 
-test('跳过后可以直接进入 V1 审阅，V3 可按需重开，不重置原进度和已确认方案', async t => {
+test('两级分析均不可跳过，明确需求直接记录分析，V3 可按需重开且保留进度', async t => {
   const { repo, workItem, run } = await setup(t);
-  await run('project', { action: 'skip', reason: '只做核心' });
-  await run('module', { action: 'skip', reason: '沿用已有规则' });
+  for (const scope of ['project', 'module']) {
+    await assert.rejects(run(scope, { action: 'skip', reason: '直接推进' }), /不允许跳过/);
+    await assert.rejects(run(scope, { action: 'defer', reason: '尚未分析' }), /仅可暂缓/);
+    await assert.rejects(run(scope, { action: 'analyze', analysis: '跳过' }), /分析结论/);
+    await assert.rejects(run(scope, { action: 'analyze', analysis: '先做采矿', userMessageRef: '自动采纳' }), /未知字段/);
+    const saved = await run(scope, { action: 'analyze', analysis: scope === 'project' ? '先验证采矿，再开放交易' : '满包时停止采矿，余矿留在原处' });
+    assert.equal(saved.metadata.requirementExploration[scope].state, 'settled');
+    assert.deepEqual(saved.metadata.requirementExploration.handoff, []);
+  }
   assert.doesNotMatch(inspect({ repo, workItem }).next.join(''), /主动分析当前模块|主动分析项目全局/);
   const actual = await prepareImplementation(repo, workItem);
   assert.equal(actual.moduleStage, 'V3');
   const proposal = await run('module', { action: 'propose', analysis: '实测发现新机会', proposals: [suggestion('tip')] });
-  assert.match(proposal.next[0], /继续当前模块/);
+  assert.doesNotMatch(proposal.next[0], /继续当前模块对话/);
+  assert.match((await run('module')).next[0], /继续当前模块对话/);
   await run('module', { action: 'defer', reason: '下轮再考虑' });
   assert.deepEqual(loadWork(repo, workItem), actual);
   assert.equal(inspect({ repo, workItem }).metadata.requirementExploration.module.state, 'deferred');
+});
+
+test('已绑定完整方案也要补齐两级分析，送审后丢失记录不能批准，未决建议不新增审批', async t => {
+  const { repo, workPath: workItem, call, save } = await reviewFixture(t, { explore: false });
+  const original = await readFile(join(repo, workItem));
+  /** 直接走当前记录的摘要，避免夹具自动补齐掩盖缺失的前置。 */
+  async function record(scope, round) {
+    const args = { repo, workItem, scope, loadWork };
+    const { metadata } = await exploreRequirements(args);
+    const spec = await putJson(repo, 'analysis.json', { basisSha256: metadata.requirementExploration[scope].basisSha256,
+      ...presentation(scope), ...round });
+    return exploreRequirements({ ...args, spec });
+  }
+  await assert.rejects(call('show_stage5_review'), /V0 项目全局.*scope project/);
+  // 单独送审显示需求也不能先于 V0，防止绕过整卡的入口检查。
+  const display = await save({ kind: 'display-requirements', reviewId: 'display' }, 'approval/requirements.json');
+  await assert.rejects(call('show_stage5_review', { workItemPath: workItem, manifestPath: display }), /V0 项目全局/);
+  await record('project', { action: 'propose', analysis: '优先采矿，联动背包', proposals: [suggestion('bag')] });
+  await assert.rejects(call('show_stage5_review'), /V0 当前模块.*scope module/);
+  await record('module', { action: 'analyze', analysis: '达到容量后停止采集，保留余矿' });
+  const card = await call('show_stage5_review');
+  const directory = join(repo, '.workflow-control/requirement-exploration');
+  const file = (await readdir(directory)).find(name => name.startsWith('module-'));
+  const recordFile = JSON.parse(await readFile(join(directory, file), 'utf8'));
+  delete recordFile.rounds[0].assistantMessageRef;
+  await putJson(repo, recordFile.path, recordFile);
+  await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /V0 当前模块.*assistantMessageRef/);
+  await rm(join(directory, file));
+  await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /V0 当前模块/);
+  assert.deepEqual(await readFile(join(repo, workItem)), original);
+  await record('module', { action: 'analyze', analysis: '达到容量后停止采集，保留余矿' });
+  await call('submit_stage5_review', { token: card.token, decision: 'APPROVED' });
 });
 
 test('CLI 支持读取和写入，轻量修复、设计提案及未完成基础工程没有拓展入口', async t => {
@@ -161,10 +375,11 @@ test('CLI 支持读取和写入，轻量修复、设计提案及未完成基础�
     '--scope', 'module', '--work-item', init.metadata.workItemPath, ...extra]));
   const read = command([]);
   assert.equal(read.changed, false);
-  const spec = await putJson(repo, 'skip.json', { action: 'skip', reason: '本轮按既定需求推进',
+  const spec = await putJson(repo, 'analysis.json', { action: 'analyze', analysis: '先处理入包，再核对余额更新',
+    ...presentation('module'),
     basisSha256: read.metadata.requirementExploration.module.basisSha256 });
   const saved = command(['--spec', spec]);
   assert.equal(saved.changed, true);
-  assert.equal(saved.metadata.requirementExploration.module.state, 'skipped');
+  assert.equal(saved.metadata.requirementExploration.module.state, 'settled');
   assert.equal(loadWork(repo, workItem).workItemType, 'FOUNDATION');
 });

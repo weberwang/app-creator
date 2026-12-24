@@ -105,15 +105,23 @@
 
 无共享实体时按 [D10](#foundation-data-walkthrough)填写实际走查的流程和空清单理由，保留当前基础工程的身份字段。
 
-## 送审与冻结
+## 首次送审与冻结
 
 清单有实体时，调用 `show_app_workshop`（`review: "stage4_global_entities"`），传入项目相对的 FOUNDATION `workItemPath`，宿主工作目录不同时另传 `projectPath`。切换标签查看实体简要说明和属性表。可修改或删除表中的属性，在表下用自然语言保存新增属性请求，或删除当前实体。点「确认审阅」交接待回写的请求，回写前可撤销。复核更新后的清单后再次确认。审阅过程保存在同一证据目录的 `global-data-review.json`。
 
 删除全局实体沿用 [D19 实体删除的影响分析与职责迁移](../../app-creator-workflow/references/module-entity-review.md#entity-deletion-impact)。首次确认后列出设计、验收、所有者和各消费模块受影响的功能，逐项写明原职责由哪里接手。用 `prepare_v1_entity_deletion` 登记影响方案，关联 `checkedFlows` 时使用 `entries` 中的 `{ "kind": "flow", "id": "<流程 ID>" }`。用户在原卡确认影响计划后才变更清单和消费方引用。回写后复核保留实体的 `verification` 和各模块的共享引用，保留仍在使用的走查流程及验收。
 
-全局属性变更按 [D18 属性变更与影响判定](../../app-creator-workflow/references/module-entity-review.md#entity-field-changes)核对原字段及所有实际消费者，更新清单和受影响的走查流程，逐条结清请求后重新确认。当前清单没有实体且已写明理由时，首次无需实体终审。已有审阅反馈时仍要结清并按审阅流程处理。
+全局属性变更按 [D18 属性变更与影响判定](../../app-creator-workflow/references/module-entity-review.md#entity-field-changes)核对原字段及所有实际消费者，更新清单和受影响的走查流程。首次终审或用户明确要求重置时，逐条结清请求后确认。日常变化走下述实体增量。当前清单没有实体且已写明理由时，首次无需实体终审。已有审阅反馈时仍要结清并按审阅流程处理。
 
-FOUNDATION 正式进入实施时，控制器核对清单身份、流程、实体及适用的统一确认，并将当前清单作为 `globalDataRef` 冻结。全局实体通过[「重置此审阅」](workshop-stage-reset.md)填写原因后直接重置。冻结后会保留原合同，将草案和审计记录带入新轮次，基础工程回到返工状态，使用该契约的模块按影响范围重新确认。普通工程返修复用仍有效的契约，独立的风格审阅继续有效。
+FOUNDATION 正式进入实施时，控制器核对清单身份、流程、实体及适用的统一确认，并将当前清单作为 `globalDataRef` 冻结。
+
+## 冻结后的日常修改
+
+以当前全局数据字典为准准备独立的完整清单草案，保留原始签署文件和工作项。阶段 4 调用 `assess-change`，计划文件使用 `{ "entityDraft": "edits/global-data.json" }`，取消时使用 `{ "entityDraft": null }`。保存时按来源、实体 ID 和字段 ID 比较定义，忽略实体、字段、消费者的排列以及说明首尾空白。含义、类型、默认值、约束、身份、所有者、持久化、恢复方式或生命周期有实质变化时，列出受影响的读写方和恢复路径。仅增加道具配置行时不改实体结构。等价保存不修改下游文件或审阅绑定。
+
+阶段 5 通过负责模块的增量同步当前定义，保留原签署清单。新增或改变视觉表现时，仅对显示该变化的页面和状态进行视觉确认。数据变化不撤销全局风格、草图、角色、代表稿、加载设计或基础视觉冻结清单。
+
+只有用户明确要求撤销整张实体卡时才使用[「重置此审阅」](workshop-stage-reset.md)。重置保留原合同，将草案和审计记录带入新轮次，基础工程回到返工状态。整卡撤销仍须核对该卡所有实际消费者。
 
 ## 阶段 5 模块引用
 
@@ -127,19 +135,19 @@ FOUNDATION 正式进入实施时，控制器核对清单身份、流程、实体
 | --- | --- | --- |
 | 基础工程 | `foundationWorkItemPath` 指向同项目、同技术栈且状态为 `COMPLETE` 的正式阶段 4 FOUNDATION。适用时核对 `gameProjectRef` 路径与摘要及项目方案的有效性。 | 核实当前项目绑定。来源未完成、尚未冻结或审阅已失效时先恢复来源，不能用草稿摘要代替。 |
 | 视觉来源 | 模块同时绑定 `foundationVisualRef` 时，视觉清单和数据引用指向同一基础工程工作项。 | 追溯两份来源并纠正绑定。没有共享依赖时无需为了匹配视觉来源而填空引用。 |
-| 实体版本 | `globalData.records` 非空。每个 `id` 无首尾空白、唯一且存在于冻结清单，`sha256` 与该实体的审阅摘要完全一致。 | 重新读取当前冻结实体，核对变化和受影响的验收。不得填入整个 `globalDataRef.sha256` 或其他实体的摘要。 |
+| 实体版本 | `globalData.records` 非空。每个 `id` 无首尾空白、唯一且存在于冻结清单，`sha256` 取当前字典中对应实体的摘要。旧绑定仅在已使用字段未变时沿用。 | 重新读取当前实体，核对变化和受影响的验收。不得填入整个 `globalDataRef.sha256` 或其他实体的摘要。 |
 | 本地定义 | `dataLayer.records` 只登记需要维护的模块定义，不能重用来源清单中任何全局实体的 ID，包括本模块未引用的实体。 | 同一事实改为引用，不同事实修正冲突的标识并同步关联条目。涉及移除已登记定义时沿用删除影响确认流程。 |
 
 控制器对当前方案中已提交的引用执行上述结构、来源与版本检查。省略 `globalData` 时不会自动推断漏报、换名复制或多报的依赖。送审前仍须用实际消费路径核对范围。
 
 **示例。** 大厅只读取全局关卡进度，不使用全局音量设置，也没有本地实体。此时 `dataLayer.records` 为空并填写 `noDataReason`，同时在 `dataLayer.globalData.records` 中仅引用进度实体。音量设置单独变更且基础工程重新完成冻结后，进度摘要未变即可沿用原引用。
 
-V1 模块实际使用共享实体时，在 `dataLayer.globalData` 指定已完成的 FOUNDATION 工作项路径及所用实体版本。读取阶段 4 冻结清单的审阅结果，去掉 `entities` 中各项 `key` 的 `record:` 前缀得到 `id`，并沿用对应的 `sha256`。已有卡片可通过 `list_v1_entities` 和 `linkToken` 读取。
+模块实际使用共享实体时，在 `dataLayer.globalData` 指定已完成的 FOUNDATION 工作项路径及所用实体版本。首次冻结时可从审阅结果的 `entities` 读取摘要，去掉各项 `key` 的 `record:` 前缀得到 `id`。后续从当前数据字典读取版本。使用 `fields` 列出读写的字段 ID，使用 `purpose` 说明用途。字段未知时省略 `fields`，复验该实体的实际使用方并核实动态引用。
 
 ```json
 {
   "foundationWorkItemPath": ".workflow-control/work-items/foundation-main.json",
-  "records": [{ "id": "player-progress", "sha256": "<冻结实体的实际 SHA-256>" }]
+  "records": [{ "id": "player-progress", "sha256": "<实体的实际 SHA-256>", "fields": ["unlockedLevel"], "purpose": "大厅读取可进入的最高关卡" }]
 }
 ```
 
@@ -147,10 +155,10 @@ V1 模块实际使用共享实体时，在 `dataLayer.globalData` 指定已完�
 
 ### 阶段 5 新增共享实体和跨模块引用
 
-新功能需要独立共享记录时，先核对 [D06 独立实体成立条件](../../app-creator-workflow/references/workflow.md#independent-entity)和已有定义。若既有权威、消费者及恢复约定仍成立，在负责该记录的正式模块按[模块增量](change-impact.md#module-change)登记 `shared-new`，从本模块 V1 确认，不重开阶段 4。来源工作项须放在 `.workflow-control/work-items/` 下，便于查重和汇总。同项目、同技术栈、同一方案基线内，不能占用阶段 4 已冻结的 ID 或其他模块待审、已生效的共享 ID。
+新功能需要独立共享记录时，先核对 [D06 独立实体成立条件](../../app-creator-workflow/references/workflow.md#independent-entity)和已有定义。若既有权威、消费者及恢复约定仍成立，在负责该记录的正式模块按[模块增量](change-impact.md#module-change)登记 `shared-new`，自动同步当前数据字典。来源工作项须放在 `.workflow-control/work-items/` 下，便于查重和汇总。同项目、同技术栈、同一方案基线内，不能占用阶段 4 已冻结的 ID 或其他模块待验证、已生效的共享 ID。
 
 1. 变更行填写 `entityId`、实际 `consumers` 和复验方式。来源模块在 V1 的 `dataLayer.records` 中登记唯一同名定义。按 [D11](#global-entity-completeness) 补齐业务含义、身份、权威、来源、读写、保存、生命周期、消费者及字段。消费者应与本次变更登记一致，顺序不限。此处的 `verification` 使用 V1 的 `{ "kind": "function", "id": "submit-order" }` 等引用，必须指向本方案的实际验收条目。
-2. 随 V1 审阅并冻结定义，按正常生产流程完成 V4 人工验收。仅已生效的 `shared-new` 定义可供引用，模块私有实体、待审稿及已撤销的批准均不可用。纯逻辑 MODULE 同样适用，省略 `objectId` 时使用工作项 ID 核算实体摘要。运行冻结记录的 `sharedDefinitions` 保存本轮共享实体 ID 和摘要，后续修改功能时仍按首次验收的定义复核。
+2. 首次基线按原审阅流程冻结。已明确的非视觉增量随模块方案自动登记，完成真实工程核验后生效，不重复审批实体卡。工作版标明待验证的定义，交付版仅使用已生效的定义。私有实体、已撤回的变更及被显式重置的批准不能成为共享依据。纯逻辑 MODULE 省略 `objectId` 时使用工作项 ID 核算实体摘要。运行冻结记录的 `sharedDefinitions` 保存本轮共享实体 ID 和摘要。
 3. 消费模块在 V1 的 `dataLayer.moduleData` 数组中按实际使用的实体各列一项，使用来源工作项路径、实体 ID 和该实体审阅摘要。可从当前数据字典核对来源与摘要。不能填整个方案文件的摘要、引用自身或在本地及 `globalData` 中再登记同名实体。没有模块共享引用时省略 `moduleData`。
 
 例如，订单列表只读取下单模块验收的订单，消费方的 `dataLayer` 可以这样填写。
@@ -163,10 +171,17 @@ V1 模块实际使用共享实体时，在 `dataLayer.globalData` 指定已完�
     {
       "workItemPath": ".workflow-control/work-items/checkout.json",
       "id": "order",
+      "fields": ["number"],
+      "purpose": "只读展示订单号",
       "sha256": "<订单实体的实际审阅 SHA-256>"
     }
   ]
 }
 ```
 
-若现有约定允许增加可选字段，且原消费者、权威来源及恢复规则继续成立，登记 `shared-add`，通过 `globalData` 或 `moduleData` 引用原实体并复验相关消费者。若需删除字段、改变含义、所有者或恢复规则，按 `global-data` 评估冲突并复核受影响的原决定。只有引用了发生变化的实体的模块需要更新该引用并复核验收。清单目录、排版和其他实体的变更不影响当前实体摘要。
+## 更新已有定义
+
+- 新增可选字段或消费者登记 `shared-add`。变更行的 `fields` 表示变化字段，消费引用的 `fields` 表示已用字段。双方均已知时按交集复验，省略一方时仅扩大到同一来源、同一实体的消费者。实体级变化省略变更行的 `fields`。
+- 模块自有共享实体在原定义方的 `dataLayer.records` 更新，原 `shared-new` 继续标明所有权。消费方使用 `moduleData` 引用，不在本地复制定义。模块私有实体使用 `private-data`。
+- 阶段 4 已冻结的实体由一个负责模块在 `globalData.records[]` 的 `record` 中登记完整现行定义。该条目的 `sha256` 保留原签署实体摘要，`record.id` 必须与引用相同，`verification` 仍指向已走查的流程。其他使用方只引用现行实体摘要。重复登记或范围未覆盖实际修改时，先解决定义冲突。
+- 删除或改名、类型、所有者或恢复规则变化按 `global-data` 登记。明确的变更同步工作版，先说明替代职责并迁移实际读写和恢复路径。冻结工程证据时仍有旧字段引用或未核实的动态引用，先修复所列消费者再验证。真实生产数据迁移仍须另行授权。

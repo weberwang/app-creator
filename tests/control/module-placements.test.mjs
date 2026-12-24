@@ -9,6 +9,7 @@ import { bindMonetizationSource, getWorkChannels } from '../../skills/app-workfl
 import { controlCopy } from '../../skills/app-domain-toolkit/scripts/visual/control-copy.mjs';
 import { prepareGenerationPrompt } from '../../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { readMonetizationScope } from '../../skills/app-workflow-control/scripts/runtime/monetization-scope.mjs';
+import { effectiveMonetizationScope } from '../../skills/app-workflow-control/scripts/runtime/monetization-assessment.mjs';
 import { summarizeUIPlan } from '../../skills/app-workflow-control/scripts/runtime/module-ui.mjs';
 import { scopeFixture } from './stage2-gdd-fixture.mjs';
 import { frozenReview, putJson } from './controller-fixture.mjs';
@@ -169,6 +170,152 @@ test('V1 依据渠道和机会编号核对采用状态、形式、负责模块�
   assert.doesNotThrow(() => assertPlacementPlan(work, plan));
   web.opportunities.set('second', { ...another, id: 'second', owner: 'result' });
   assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+});
+
+/** 复用原有激励能力，额度和护盾分别发放。初版负责方仍须兑现原机会。 */
+function shieldFixture(mode = 'ads') {
+  const { work, plan, point, adopted } = fixture(mode);
+  work.visual.objectId = 'inventory';
+  point.id = 'inventory.shield';
+  adopted.placementId = point.id;
+  Object.assign(plan.controls[0], { placementId: point.id, semantic: { action: 'claim', object: 'shield' },
+    accessibleName: '观看广告，获得{value}件护盾',
+    presentation: { icons: ['激励广告'], visibleText: ['护盾 +{value} 件'], stateFeedback: 'press' } });
+  Object.assign(adopted, { opportunityId: 'shield', scenario: '装备槽为空时主动领取防护', value: '自愿观看可得一件护盾，也能消耗已有金币' });
+  Object.assign(point.benefit, { id: 'shield', type: '护盾', unit: '件', owner: '背包' });
+  const change = { action: 'add', channel: point.channel, opportunityId: 'shield', reason: '可选领取不影响免费游玩' };
+  plan.monetizationAssessment = { decision: 'adopted', opportunities: [adopted], changes: [change] };
+  return { work, plan, point, adopted, change };
+}
+
+test('同一轮登记新增机会、负责模块与真实点位，反复读取不改签署清单', () => {
+  const { work, plan, point, adopted, change } = shieldFixture();
+  const original = structuredClone(getWorkChannels(work));
+  const read = () => effectiveMonetizationScope(work, [{ owner: work.visual.objectId, source: work, plan }]);
+  assert.doesNotThrow(() => assertPlacementPlan(work, plan));
+  const scope = read();
+  assert.deepEqual(scope, read());
+  assert.deepEqual(scope.get(point.channel).opportunities.get('shield'), {
+    id: 'shield', scenario: adopted.scenario, value: adopted.value, owner: 'inventory',
+    format: point.format, decision: 'adopted', reason: change.reason, reviewWhen: '',
+  });
+  assert.deepEqual(getWorkChannels(work), original);
+  for (const [key, value, message] of [
+    ['channel', '其他渠道', /未登记渠道/], ['reason', 'TODO', /reason/], ['owner', 'result', /负责方/],
+    ['opportunityId', 'missing', /采用行和实际点位/], ['action', 'unknown', /action/],
+  ]) {
+    const broken = structuredClone(plan);
+    broken.monetizationAssessment.changes[0][key] = value;
+    assert.throws(() => assertPlacementPlan(work, broken), message);
+  }
+  plan.monetizationAssessment.changes.push({ ...change });
+  assert.throws(() => assertPlacementPlan(work, plan), /重复变更/);
+  plan.monetizationAssessment.changes.pop();
+  point.functionId = 'unknown';
+  assert.throws(() => assertPlacementPlan(work, plan), /function/);
+  point.functionId = 'batch';
+  point.delivery = 'live';
+  assert.throws(() => assertPlacementPlan(work, plan), /live.*simulated/);
+  point.delivery = 'simulated';
+  point.format = 'interstitial';
+  assert.throws(() => assertPlacementPlan(work, plan), /暂缓/);
+});
+
+test('无广告决定只接受本模块明确且仍生效的产品变更，默认限于模拟验证', () => {
+  const { work, plan, point, change } = shieldFixture('none');
+  assert.throws(() => assertPlacementPlan(work, plan), /none/);
+  const userDecision = { source: '用户追加需求 17', request: '允许首版 Web 在背包主动观看激励领取护盾',
+    mode: 'ads', safeguards: '基础玩法继续免费，已购用户可直接领取' };
+  change.userDecision = userDecision;
+  assert.throws(() => assertPlacementPlan(work, plan), /来源和原始要求/);
+  const row = { kind: 'product', resolution: 'sync-only', source: userDecision.source, after: userDecision.request, status: 'pending' };
+  work.moduleChanges = [row];
+  assert.doesNotThrow(() => assertPlacementPlan(work, plan));
+  const scope = effectiveMonetizationScope(work, [{ owner: 'inventory', plan, source: work }]);
+  assert.equal(scope.get(point.channel).promise, userDecision.safeguards);
+  assert.deepEqual([...scope.get(point.channel).formats], [['rewarded', 'simulated']]);
+  assert.equal(getWorkChannels(work).get(point.channel).ads, false);
+  for (const mutation of [{ source: '代理建议' }, { after: '改为其他功能' }, { kind: 'feature' }, { status: 'rejected' }, { status: 'superseded' }]) {
+    work.moduleChanges = [{ ...row, ...mutation }];
+    assert.throws(() => assertPlacementPlan(work, plan), /来源和原始要求/);
+  }
+  work.moduleChanges = [{ ...row, status: 'effective' }];
+  point.delivery = 'live';
+  assert.throws(() => assertPlacementPlan(work, plan), /simulated/);
+  point.delivery = 'simulated';
+  userDecision.safeguards = '待定';
+  assert.throws(() => assertPlacementPlan(work, plan), /safeguards/);
+});
+
+test('替换和下线仅处理自己的有效机会，原权益必须明确处置', () => {
+  const { work, plan, change, point } = shieldFixture();
+  Object.assign(change, { action: 'replace', replaces: 'extra', benefitDisposition: '已发额度仍有效，未处理的确认按原任务结算' });
+  assert.throws(() => assertPlacementPlan(work, plan), /本模块已采用/);
+  work.visual.objectId = 'result';
+  assert.doesNotThrow(() => assertPlacementPlan(work, plan));
+  const scope = effectiveMonetizationScope(work, [{ owner: 'result', source: work, plan }]);
+  assert.deepEqual([...scope.get(point.channel).opportunities.keys()], ['shield']);
+  change.benefitDisposition = '无';
+  assert.throws(() => assertPlacementPlan(work, plan), /benefitDisposition/);
+  const retire = { action: 'retire', channel: point.channel, opportunityId: 'extra', reason: '额外额度改由免费路径领取',
+    benefitDisposition: '此前发放的额度仍可继续使用' };
+  plan.monetizationAssessment.changes = [retire];
+  plan.monetizationAssessment.opportunities[0].opportunityId = 'extra';
+  assert.throws(() => assertPlacementPlan(work, plan), /当前版采用/);
+  plan.monetizationAssessment.decision = 'not-applicable';
+  plan.monetizationAssessment.opportunities = [{ type: 'rewarded', decision: 'not-applicable', scenario: '保存后领取额度', reason: retire.reason }];
+  delete plan.placements;
+  delete plan.controls;
+  plan.entries = plan.entries.filter(row => row.kind !== 'element');
+  assert.doesNotThrow(() => assertPlacementPlan(work, plan));
+  retire.opportunityId = 'unknown';
+  assert.throws(() => assertPlacementPlan(work, plan), /本模块已采用/);
+  retire.opportunityId = 'extra';
+  retire.userDecision = { mode: 'none', source: '用户追加需求 20', request: '首版 Web 下线全部广告', safeguards: '全部额度改为免费获得' };
+  work.moduleChanges = [{ kind: 'product', resolution: 'sync-only', status: 'pending', source: retire.userDecision.source, after: retire.userDecision.request }];
+  plan.monetizationAssessment = { decision: 'disabled', changes: [retire] };
+  assert.doesNotThrow(() => assertPlacementPlan(work, plan));
+  const channel = effectiveMonetizationScope(work, [{ owner: 'result', source: work, plan }]).get(point.channel);
+  assert.equal(channel.mode, 'none');
+  assert.equal(channel.ads, false);
+  assert.equal(channel.formats.size, 0);
+});
+
+test('新增商品只允许模拟交易，同一机会的其他点位也不能改成真实扣费', () => {
+  const { work, plan, adopted, point, change } = shieldFixture('iap');
+  delete work.visual;
+  work.workItemId = 'inventory';
+  work.moduleStage = 'V1';
+  delete plan.controls;
+  Object.assign(point, { format: 'purchase', product: { id: 'shield', priceSource: '渠道商品目录', kind: 'consumable', restore: '恢复未交付的交易' } });
+  const another = { ...point, id: 'inventory.another' };
+  plan.placements.push(another);
+  plan.monetizationAssessment.opportunities.push({ ...adopted, placementId: another.id });
+  assert.doesNotThrow(() => assertPlacementPlan(work, plan));
+  another.delivery = 'live';
+  assert.throws(() => assertPlacementPlan(work, plan), /新增购买仅可验证 simulated/);
+  change.opportunityId = 'quota';
+  adopted.opportunityId = 'quota';
+  assert.throws(() => assertPlacementPlan(work, plan), /不能重复采用/);
+});
+
+test('上轮新增的机会须持续兑现，后续可用冻结归档中的原决定明确下线', async t => {
+  const repo = await mkdtemp(join(tmpdir(), 'opportunity-retirement-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const { work, plan, point } = shieldFixture();
+  const moduleIncrementRef = await frozenReview(repo, await putJson(repo, 'previous-plan.json', plan));
+  const previous = { ...work, moduleIncrementRef, globalState: 'COMPLETE', revision: 4 };
+  const archiveRef = await frozenReview(repo, await putJson(repo, 'before.json', { work: previous }));
+  work.moduleChanges = [{ revision: 5, phase: 'V1', status: 'pending', archiveRef }];
+  const current = { entries: [], monetizationAssessment: { decision: 'not-applicable', opportunities: [
+    { type: 'rewarded', decision: 'not-applicable', scenario: '领取新护盾', reason: '当前版本改为金币兑换' },
+  ] } };
+  assert.throws(() => assertPlacementPlan(work, current, repo), /遗漏已采用机会.*shield/);
+  current.monetizationAssessment.changes = [{ action: 'retire', channel: point.channel, opportunityId: 'shield',
+    reason: '当前版本改为金币兑换', benefitDisposition: '保留库存和未消费护盾' }];
+  assert.doesNotThrow(() => assertPlacementPlan(work, current, repo));
+  work.moduleChanges[0].status = 'rejected';
+  assert.throws(() => assertPlacementPlan(work, current, repo), /本模块已采用/);
 });
 
 test('V1 点位属于同一流程，具备触发与回退、适用频控、发放身份和实际入口', () => {

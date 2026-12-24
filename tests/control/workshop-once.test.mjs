@@ -7,7 +7,8 @@ import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { atomicWriteJson } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
-import { createFixture, putJson, readWork } from './controller-fixture.mjs';
+import { createFixture, frozenReview, prepareExploration, putJson, readWork } from './controller-fixture.mjs';
+import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 
 const MCP = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/module-entity-review-mcp.mjs', import.meta.url));
@@ -331,18 +332,27 @@ test('立项卡回执超时后可回读并原样重试，冲突提交和换稿�
   assert.equal((await invoke(read)).isError, true);
 });
 
+/** 重连与回读都使用绑定当前模块方案的正式清单，保证两次打开核对的是同一份材料。 */
+async function preparePageReview(repo, workPath) {
+  await prepareExploration(repo, workPath);
+  const work = { ...await readWork(repo, workPath), globalState: 'PROPOSAL' };
+  work.visual.modulePlanRef = await frozenReview(repo, await putJson(repo, 'approval/feature.json', moduleCardPlanFixture('submit', '模块功能方案')));
+  await putJson(repo, workPath, work);
+  const { item } = await createModuleDiagramFixture(repo);
+  item.artifacts.push(work.visual.modulePlanRef);
+  const manifest = { schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V1', kind: 'module-plan',
+    reviewId: 'module', title: '模块方案', mode: 'all', items: [item] };
+  const manifestPath = await putJson(repo, 'approval/input.json', manifest);
+  return { manifest, manifestPath };
+}
+
 test('卡内提交回读复用已登记的决定和续作，拒绝跨令牌、未提交和换稿后的请求', async (t) => {
   const fixture = await createFixture({ type: 'PAGE' });
   const { repo, workPath } = fixture;
   const { call, target } = await workshop(t, fixture);
   // Windows 要先关闭以临时项目为当前目录的服务进程。
   t.after(() => rm(repo, { recursive: true, force: true }));
-  const work = { ...await readWork(repo, workPath), globalState: 'PROPOSAL' };
-  await putJson(repo, workPath, work);
-  const { item } = await createModuleDiagramFixture(repo);
-  const manifest = { schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V1', kind: 'module-plan',
-    reviewId: 'module', title: '模块方案', mode: 'all', items: [item] };
-  const manifestPath = await putJson(repo, 'approval/input.json', manifest);
+  const { manifest, manifestPath } = await preparePageReview(repo, workPath);
   const shown = opened(await call(SHOW, { ...target, review: 'stage5_review', manifestPath }));
   const child = await call('open_workshop_inline_review', { ...target, editorId: shown.editorSession, reviewId: shown.focusReviewId });
   const { editorSession, token } = child.structuredContent.snapshot;
@@ -373,11 +383,7 @@ test('模块方案重启后按原入口恢复，已换代的模块稿不能复�
   const fixture = await createFixture({ type: 'PAGE' });
   const { repo, workPath } = fixture;
   t.after(() => rm(repo, { recursive: true, force: true }));
-  const work = { ...await readWork(repo, workPath), globalState: 'PROPOSAL' };
-  await putJson(repo, workPath, work);
-  const { item } = await createModuleDiagramFixture(repo);
-  const manifestPath = await putJson(repo, 'approval/input.json', { schemaVersion: '1.0', workItemId: work.workItemId,
-    stage: 'V1', kind: 'module-plan', reviewId: 'module', title: '模块方案', mode: 'all', items: [item] });
+  const { manifestPath } = await preparePageReview(repo, workPath);
   const first = await workshop(t, fixture);
   const meta = { threadId: 'module' };
   const shown = opened(await first.call(SHOW, { ...first.target, review: 'stage5_review', manifestPath }, meta));

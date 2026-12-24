@@ -37,6 +37,8 @@ test('实际产品模板可直接使用，停用形式不要求有投放点位',
   const scope = readMonetizationScope(template, 'ads');
   const entry = scope.get('工具应用首版 · Web');
   assert.equal(entry.ads, true);
+  assert.equal(entry.mode, 'ads');
+  assert.ok(entry.promise);
   assert.deepEqual([...entry.formats], [['rewarded', 'simulated'], ['interstitial', 'inapplicable'], ['banner', 'deferred']]);
   assert.deepEqual([...entry.opportunities.values()].map(({ format, decision }) => [format, decision]),
     [['rewarded', 'adopted'], ['interstitial', 'not-applicable'], ['banner', 'deferred']]);
@@ -117,6 +119,8 @@ test('混合按渠道决定是否含广告，未明确豁免时仍须逐项评�
   const scope = readMonetizationScope(assessed(text, extra, purchase), 'hybrid');
   assert.equal(scope.get('首版 · Web').ads, true);
   assert.equal(scope.get('首版 · App').ads, false);
+  assert.equal(scope.get('首版 · App').mode, 'hybrid');
+  assert.equal(scope.get('首版 · App').promise, '基础功能含在下载价内，订阅含额外批处理');
   assert.equal(scope.get('首版 · App').opportunities.get('extra').format, 'purchase');
   rejected(assessed(text, extra, extra.replace('Web', 'App')), 'hybrid', /首版 · App.*激励视频.*未在本渠道启用/u);
   rejected(section(both, rewarded.replace('Web', 'App')), 'hybrid', /首版 · App.*不得启用/u);

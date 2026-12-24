@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createFixture, frozenReview, putJson, readWork, prepareFormalVisualFixture } from './controller-fixture.mjs';
+import { createFixture, frozenReview, putJson, readWork, prepareFormalVisualFixture, prepareReviewAnalysis } from './controller-fixture.mjs';
 import { initializeWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { previewWorkshopReviewReset, applyWorkshopReviewReset, listWorkshopReviewResults, listWorkshopCardReviews } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { applyWorkshopReset, previewWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset.mjs';
@@ -12,6 +12,7 @@ import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/
 import { commitReviewWrites } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-transaction.mjs';
 import { readTargetSteps } from '../../skills/app-workflow-control/scripts/runtime/target-records.mjs';
 import { assertStageReviews } from '../../skills/app-workflow-control/scripts/runtime/engineering-review-gate.mjs';
+import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
 
 /** 临时项目独占预览令牌，测试只通过真实工作项和审阅入口确认。 */
 async function setup(t, options = {}) {
@@ -115,6 +116,7 @@ test('V1 正式方案是母稿的必需依据，重置方案须重审母稿与�
 
 test('已归档的 V1 原卡可重置，保持同级独立卡的原始决定与可读身份', async (t) => {
   const { repo, work, workPath, preview } = await setup(t);
+  await prepareReviewAnalysis(repo, workPath, work);
   work.globalState = 'PROPOSAL';
   await putJson(repo, workPath, work);
   const cards = [];
@@ -145,6 +147,12 @@ test('已归档的 V1 原卡可重置，保持同级独立卡的原始决定与�
   assert.deepEqual(callStage5ReviewTool(repo, 'read_stage5_review', cards[1].args).decisionRef, cards[1].decision.decisionRef);
   const replacement = await readWork(repo, cards[0].args.manifestPath);
   await putJson(repo, cards[0].args.manifestPath, { ...replacement, title: '替换后的方案' });
+  // 用户显式重置清除了方案引用，重新送审前必须补回生产分析，已有两级分析仍可沿用。
+  await assert.rejects(callStage5ReviewTool(repo, 'show_stage5_review', cards[0].args), /V0 生产分析/);
+  const revised = loadWork(repo, workPath);
+  revised.visual.modulePlanRef = await frozenReview(repo, await putJson(repo, 'cards/revised-plan.json',
+    moduleCardPlanFixture('feature', '按调整后的布局核对入口和实际操作')));
+  await putJson(repo, workPath, revised);
   const reopened = await callStage5ReviewTool(repo, 'show_stage5_review', cards[0].args);
   assert.throws(() => assertStageReviews(repo, loadWork(repo, workPath), 'V1'), /重置后须重新确认/);
   await callStage5ReviewTool(repo, 'submit_stage5_review', { token: reopened.token, decision: 'APPROVED' });
@@ -174,6 +182,7 @@ test('同场景只重置主动打开的目标编辑卡，保留兄弟卡片和�
 
 test('V1 局部决定只沿真实引用传到 V2，同目标独立稿、另一生产批次和后续消费者保留', async t => {
   const { repo, work, workPath, preview, create } = await setup(t);
+  await prepareReviewAnalysis(repo, workPath, work);
   work.globalState = 'PROPOSAL';
   await putJson(repo, workPath, work);
   /** 分别登记目标、资产与生产批次，显式决定引用可以跨越这些边界。 */
@@ -212,6 +221,8 @@ test('V1 局部决定只沿真实引用传到 V2，同目标独立稿、另一�
 test('未冻结跨模块决定只重置直接消费卡，旧历史和同一输入不影响独立卡', async (t) => {
   const { repo, work, workPath, create, preview } = await setup(t);
   const target = await create('chapter', 'PAGE');
+  await prepareReviewAnalysis(repo, workPath, work);
+  await prepareReviewAnalysis(repo, target);
   const shared = await frozenReview(repo, await putJson(repo, 'shared.json', { name: '共用输入' }));
   /** 真实审阅槽的批次身份在预览和重新提交时保持一致。 */
   async function card(path, id, artifacts) {
@@ -258,6 +269,7 @@ test('跨模块更新决定引用时同一选择可沿用，改选后即使接�
   const target = await create('target', 'PAGE');
   for (const path of [workPath, target]) {
     await putJson(repo, path, { ...await readWork(repo, path), globalState: 'PROPOSAL' });
+    await prepareReviewAnalysis(repo, path);
   }
   /** 使用同一份候选清单，单独改变用户实际选项。 */
   async function select(selectedId) {

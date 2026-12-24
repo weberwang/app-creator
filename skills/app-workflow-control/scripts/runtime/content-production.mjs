@@ -15,20 +15,22 @@ const guidance = {
   release: '核对候选与已验收代码、配置、资源和内容清单的版本。按变更影响复验，实际发布仍须单独授权。',
 };
 
-/** V0 是内部分析。以冻结范围为准暴露同组候选，实际可提交的成员仍由审阅工具在锁内判断。 */
+/** V0 的生产分析由助手自动完成，需求推荐另行展示。正式可提交的成员由审阅工具在锁内判断。 */
 export function productionAnalysis(repo, work, phase) {
   if (!work || work.workflowMode === 'light' || ['RETURN', 'BLOCKED'].includes(work.globalState)) return;
   const archived = work.globalState === 'COMPLETE';
-  if (archived && (phase !== 'V4' || work.gameProjectRef || !work.productionScopeRef)) return;
   if (work.stageId !== 'scene-production') {
     if (guidance[work.stageId] && ['INTAKE', 'BASELINE', 'PROPOSAL'].includes(work.globalState)) {
       return { instruction: guidance[work.stageId] };
     }
     return;
   }
-  if (!['V1', 'V2', 'V4'].includes(phase)) return;
+  if (!['V1', 'V2', 'V3', 'V4'].includes(phase)) return;
   const analysis = {};
-  if (repo && work.productionScopeRef && work.productionBatchId) {
+  const card = repo && readProductionAnalysis(repo, work);
+  if (phase === 'V3' && !card?.delta) return;
+  const archivedScope = phase === 'V4' && !work.gameProjectRef && work.productionScopeRef;
+  if (repo && work.productionScopeRef && work.productionBatchId && phase !== 'V3' && (!archived || archivedScope)) {
     const result = readBoundProductionScope(repo, work);
     const group = result.batch.reviewGroup;
     if (group) {
@@ -38,12 +40,17 @@ export function productionAnalysis(repo, work, phase) {
     if (result.collections) analysis.collections = phase === 'V4'
       ? staticContentProgress(repo, work, result) : result.collections;
   }
-  if (archived && !analysis.collections) return;
+  if (archived && !analysis.collections && !card?.delta) return;
   const instructions = [];
+  if (card && (phase === 'V1' || card.delta)) analysis.card = { ...productionAnalysisSummary(card), issues: card.issues };
+  if (card?.delta) {
+    instructions.push('V0 已同步本轮规则和依赖，按变化复验，沿用既有讨论与未改决定。');
+    if (card.status === 'ready' && !card.quality && (work.moduleIncrementRef ?? work.visual?.modulePlanRef ?? work.modulePlanRef)) {
+      instructions.push('评分开启时按 content-production.md 依据当前分析补评，单独提交 analysisBasis 和 productionAnalysisQuality，不等待用户确认。');
+    }
+  }
   if (phase === 'V1') {
-    const card = repo && readProductionAnalysis(repo, work);
-    if (card) analysis.card = { ...productionAnalysisSummary(card), issues: card.issues };
-    instructions.push('按 skills/app-workflow-control/references/content-production.md 做 V0 内部分析。拓展对话可跳过，生产分析仍须完成。在模块方案填写 productionAnalysis 和专项评分，绑定 modulePlanRef 后查看独立的 V0 卡片，补齐缺口再送审 V1。先验通用能力，合并同类内容，分别划分生产、审阅和验证。已有前置 V4 且行为范围未变时可用 content-delta 复用方案图。');
+    instructions.push('按 skills/app-workflow-control/references/content-production.md 核对 V0 项目与模块推荐已向用户展示。沿用有效结论，不重复确认。自动完成 productionAnalysis 和适用的专项评分，绑定 modulePlanRef 后查看独立 V0 卡片，补齐缺口再送审或冻结 V1。先验通用能力，合并同类内容，分别划分生产、审阅和验证。已有前置 V4 且行为范围未变时可用 content-delta 复用方案图。');
   }
   if (phase === 'V2') instructions.push('先核实已确认母稿能否复用。仅内容对象变化时用 content-design 集中审阅对象图，纯配置用清单；新机制、新布局和关键视觉差异仍按原合同送审。');
   if (phase === 'V4' && analysis.collections?.some(row => row.mode === 'expandable' && !row.confirmed)) {

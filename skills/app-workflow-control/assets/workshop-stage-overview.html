@@ -500,16 +500,18 @@
   }
 
   /** 分析完成度只统计本模块的功能覆盖，独立于正式阶段进度与评分。 */
-  function workshopAnalysisSummary({ status, coveredCount, functionCount }) {
+  function workshopAnalysisSummary({ status, coveredCount, functionCount, delta }) {
     const states = { missing: '未填写', incomplete: '待补全', ready: '已就绪', stale: '已过期' };
-    return `${states[status]} · 已覆盖 ${coveredCount}/${functionCount} 项功能`;
+    const count = delta && delta.pendingCount + delta.effectiveCount;
+    return `${states[status]} · 已覆盖 ${coveredCount}/${functionCount} 项功能` + (count ? ` · 登记变化 ${count} 项` : '');
   }
 
-  /** 用纯文本分组展示分析依据，缺口和专项评分不复用 V1 审阅卡。 */
+  /** 增量可能使同一稿件的评分过期，展示和投递前都要检查最新依据。 */
   function renderWorkshopProductionAnalysis(elements, data, args, rawRequest, makeElement, callTool) {
     const { productionAnalysis: analysis, requirementExploration } = data;
     if (!analysis) throw new Error('未能读取生产分析，请刷新工坊。');
-    const { issues, rows, quality, editable } = analysis;
+    const { issues, rows, delta, editable } = analysis;
+    const quality = delta?.qualityStale ? undefined : analysis.quality;
     elements.stageState.hidden = true;
     elements.previewStatus.textContent = workshopAnalysisSummary(analysis);
     if (requirementExploration) {
@@ -522,7 +524,8 @@
       for (const issue of issues) list.append(makeElement('li', '', issue));
       card.append(makeElement('strong', '', '分析缺口'), list);
     }
-    card.append(makeElement('strong', '', quality ? '生产分析专项评分' : '生产分析专项评分 · 未评分'));
+    const note = delta?.qualityStale ? ' · 需重新评分' : quality ? '' : ' · 未评分';
+    card.append(makeElement('strong', '', '生产分析专项评分' + note));
     if (quality && globalThis.WorkshopQuality) {
       const panel = makeElement('div', '');
       const { sourceVersion, qualityKey } = quality;
@@ -534,12 +537,13 @@
           const latest = fresh.productionAnalysis;
           if (fresh.stageId !== args.stageId || fresh.visualStage !== args.visualStage || fresh.workItemPath !== args.workItemPath
             || latest?.editable !== true || latest.quality?.sourceVersion !== sourceVersion || latest.quality.qualityKey !== qualityKey
-            || !canSendWorkshopFeedback()) throw new Error('生产分析已变更或冻结，请刷新工坊。');
+            || latest.delta?.qualityStale || !canSendWorkshopFeedback()) throw new Error('生产分析已变更或冻结，请刷新工坊。');
           return requestOutputImprovement(rawRequest, { ...args, sourceVersion, qualityKey }, selection);
         },
       } : { readOnly: true });
       card.append(panel);
     }
+    const table = delta ? renderWorkshopAnalysisDelta(card, delta, rows.length, makeElement) : card;
     const fields = { operation: '用户操作', shared: '共用能力与模板', changes: '独有变化', sources: '内容来源和集合',
       samples: '代表样本与边界', dependencies: '生产依赖', review: '本次要确认的差异', verification: '验证范围' };
     for (const row of rows) {
@@ -548,7 +552,7 @@
       for (const [field, label] of Object.entries(fields)) {
         section.append(makeElement('p', 'workshop-review-text', label + ' · ' + (row[field] || '待补充')));
       }
-      card.append(section);
+      table.append(section);
     }
     elements.previewContent.append(card);
   }
@@ -978,11 +982,12 @@
       }
       const actions = completed ? heading : makeElement('div', 'workshop-module-actions');
       if (item.productionAnalysis && /^V[1-4]$/.test(item.visualStage)) {
-        const score = globalThis.WorkshopQuality?.compact(item.productionAnalysis.quality) || '未评分';
+        const score = item.productionAnalysis.delta?.qualityStale ? '需重新评分'
+          : globalThis.WorkshopQuality?.compact(item.productionAnalysis.quality) || '未评分';
         card.append(makeElement('p', 'workshop-muted', '生产分析 · ' + workshopAnalysisSummary(item.productionAnalysis) + ' · 专项评分 ' + score));
         if (item.canExploreRequirements) {
-          card.append(makeElement('p', 'workshop-muted', canSendWorkshopFeedback()
-            ? '在 V0 可讨论项目与模块的需求拓展。' : '在 V0 可查看需求拓展记录。'));
+          card.append(makeElement('p', 'workshop-muted', 'V1 送审或冻结前须完成 V0 项目需求分析、模块需求分析和生产分析。'
+            + (canSendWorkshopFeedback() ? '进入 V0 补齐缺项。' : '本地仅展示分析记录。')));
         }
         actions.append(makeWorkshopModuleAction(makeElement, 'V0 · 生产分析', `查看${item.title}的 V0 生产分析`, () => openDetails(item, 'V0')));
       }

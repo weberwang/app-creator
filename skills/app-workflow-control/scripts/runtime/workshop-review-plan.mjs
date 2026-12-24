@@ -104,7 +104,12 @@ function rewindItem(repo, item, target, reason, selected) {
     if (visual) {
       delete next.foundationVisualRef;
       delete next.globalVisualBaselineRef;
-    } else preserve(next, next, 'foundationDesignPreviewRef', work.foundationDesignPreviewRef);
+    } else {
+      // 实体卡重置会轮换工程证据，未实际消费该契约的原视觉稿及冻结引用仍属于原轮次。
+      for (const key of ['foundationDesignPreviewRef', 'foundationVisualRef', 'globalVisualBaselineRef']) {
+        preserve(next, next, key, work[key]);
+      }
+    }
   }
   if (work.visual) {
     const keepFrozen = new Set(rows.filter((row) => !affected.includes(row)).flatMap(nodeRefs).map((ref) => ref.path));

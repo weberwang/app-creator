@@ -145,7 +145,8 @@ export function readMonetizationScope(section, selectedId) {
     }
     requireDetail(promise, location, '免费或已购承诺');
     const ads = selectedId === 'ads' || (selectedId === 'hybrid' && mode !== '混合（不含广告）');
-    scope.set(channel, { ads, formats: new Map(), opportunities: new Map() });
+    // 增量逐渠道继承模式与承诺。混合模式下仍用 ads 区分承诺无广告的已购渠道。
+    scope.set(channel, { mode: selectedId, promise, ads, formats: new Map(), opportunities: new Map() });
   }
   if (!scope.size) {
     throw new WorkflowError(`${chapter}未读到盈利范围，须按表头 ${scopeColumns.join(' | ')} 填写至少一行`);

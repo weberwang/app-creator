@@ -114,15 +114,15 @@ test('专用卡的实体删除不能借模块整卡批准跳过，撤销请求�
   assert.ok((await approve(card.token)).entityReview);
 });
 
-test('未绑定方案时预览首项实体，批准前必须正式绑定同一份方案', async t => {
+test('实体附件不能替代 V0 生产分析，绑定同一份方案后才可正式送审和批准', async t => {
   const { work, workPath, repo, ref, call, approve } = await fixture(t);
   delete work.modulePlanRef;
   await putJson(repo, workPath, work);
-  const card = await call('show_stage5_review');
-  assert.equal(card.items[1].id, 'module-entity:wallet');
-  await assert.rejects(approve(card.token), /modulePlanRef/);
+  await assert.rejects(call('show_stage5_review'), /V0 生产分析.*modulePlanRef/);
   work.modulePlanRef = ref;
   await putJson(repo, workPath, work);
+  const card = await call('show_stage5_review');
+  assert.equal(card.items[1].id, 'module-entity:wallet');
   assert.equal((await approve(card.token)).entityReview.finalizationPlanSha256, ref.sha256);
 });
 

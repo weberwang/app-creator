@@ -75,10 +75,16 @@ export function verifyModuleRepair(root, workItemPath, work, repairKey, batchId,
 export function readModuleOverview(root, dashboard) {
   const current = dashboard.current;
   if (!current) return [];
-  return dashboard.workItems.filter((item) => item.stageId === 'scene-production'
-    && item.projectId === current.projectId).map((item) => {
+  const modules = dashboard.workItems.filter((item) => item.stageId === 'scene-production' && item.projectId === current.projectId);
+  // 概览共用本次读取的来源，不能让每张卡都重新扫描项目目录。
+  const loaded = new Map();
+  for (const item of modules) {
+    try { loaded.set(item.path, readJson(root, item.path, '工作项')); } catch { /* 下方按单项不可用处理。 */ }
+  }
+  const sources = [...loaded.values()].filter(work => work?.moduleChanges?.length);
+  return modules.map((item) => {
     try {
-      const work = readJson(root, item.path, '工作项');
+      const work = loaded.get(item.path);
       const levelPlan = workshopLevelPlan(root, work);
       const stage = item.visualStage || undefined;
       // 与阶段详情共用本轮校验结果，避免再扫描一次所有模块清单和审阅槽。
@@ -106,7 +112,7 @@ export function readModuleOverview(root, dashboard) {
       // 生产产出可独立于审阅交付，不能与审阅卡重复计入均分。
       const quality = summarizeReviewQuality(reviews);
       const outputQuality = qualitySummary(readOutputQuality(root, item.path, item.stageId, stage));
-      const productionAnalysis = stage && productionAnalysisSummary(readProductionAnalysis(root, work));
+      const productionAnalysis = stage && productionAnalysisSummary(readProductionAnalysis(root, work, { sources, workItemPath: item.path }));
       return { workItemPath: item.path, title: item.title, state: item.state, stateLabel: item.stateLabel,
         ...(productionAnalysis && { productionAnalysis }),
         ...(productionAnalysis && canExploreRequirements(work) && { canExploreRequirements: true }),

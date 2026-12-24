@@ -3,6 +3,7 @@ import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { readAppWorkshop } from './app-workshop-state.mjs';
 import { VISUAL_STAGES } from './constants.mjs';
 import { dependencyPath } from './feature-dependencies.mjs';
+import { affectedEntityUse } from './entity-difference.mjs';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { listGenericWorkshopReviewResults } from './stage5-review-tools.mjs';
 import { loadWork } from './workflow.mjs';
@@ -13,14 +14,14 @@ const HISTORY = new Set(['transitionHistory', 'invalidatedRefs', 'returnRecord',
 /** 依赖按首次实际使用的环节归属，不能将全局画风的变化扩大到模块功能。 */
 const VISUAL_INPUTS = new Map([
   ['V1', ['gameProjectRef', 'productProjectRef', 'productionDependencies', 'functionDependencies',
-    'modulePlanRef', 'modulePlanDecisionRef', 'functionBaselineRef', 'spaceApprovalRef', 'blockoutRunRef']],
+    'modulePlanRef', 'moduleIncrementRef', 'modulePlanDecisionRef', 'functionBaselineRef', 'spaceApprovalRef', 'blockoutRunRef']],
   ['V2', ['foundationVisualRef', 'globalVisualBaselineRef', 'visualResearchRef', 'displayPlanDraftRef',
     'displayPlanReviewRef', 'moduleDesignRef', 'moduleDesignReviewRef', 'versionDesignSnapshotRef',
     'targetProgressRef', 'designDecisionRef', 'reviewManifestRef',
     'coverageRef', 'sceneDesignRef', 'directionApprovalRef', 'productionGroupsRef', 'V2',
     'levelAssemblyRef', 'levelAssemblySnapshotRef', 'modelProductionBasisRef', 'modelSpecRef',
     'assetReviewRef', 'modelBaselineRef', 'sampleRef']],
-  ['V3', ['moduleRuntimeRef', 'moduleRunRef', 'integrationEvidenceRef', 'formalRunRef', 'implementationPackageRef', 'evidenceRef']],
+  ['V3', ['moduleRuntimeRef', 'moduleRunRef', 'moduleVerificationRef', 'integrationEvidenceRef', 'formalRunRef', 'implementationPackageRef', 'evidenceRef']],
   ['V4', ['moduleAcceptanceRef']],
 ].flatMap(([stage, names]) => names.map((name) => [name, stage])));
 
@@ -85,13 +86,13 @@ function indexConsumer(repo, node, workKeys, { keyFor, read }, register) {
   }
 
   /** 外部工作项、全局数据合同和普通材料分别登记，避免同一个基础工程的两个领域互相传播。 */
-  function link(path, stage, sha256, row, kind) {
+  function link(path, stage, sha256, row, kind, entity) {
     const key = keyFor(path);
     if (!key || closed.has(key)) return;
     if (workKeys.has(key) || key.startsWith('.workflow-control/work-items/')) {
       // 文件清单、输出目录中的路径可能只是索引。完整冻结文件、正式工作项引用和受保护操作仍逐项核对。
       if (!kind && !sha256 && !node.deletion && !final && work.workItemType !== 'RELEASE' && !work.action?.approval) return;
-      if (workKeys.has(key) && key !== node.key) register((kind ?? 'file') + ':' + key, { node, stage, sha256, row });
+      if (workKeys.has(key) && key !== node.key) register((kind ?? 'file') + ':' + key, { node, stage, sha256, row, entity });
       return;
     }
     register('ref:' + key, { node, stage, sha256, row });
@@ -120,7 +121,9 @@ function indexConsumer(repo, node, workKeys, { keyFor, read }, register) {
       if (name === 'userMessageRef' && typeof item === 'string') register('message:' + item, { node, stage, row });
       if (name === 'foundationWorkItemPath') {
         // 全局数据仅以来源工作项和已用实体登记；视觉引用则沿各模块实际采用的清单和基线核对。
-        if (Array.isArray(value.records) && value.records.length) link(item, work.visual || work.moduleStage ? 'V1' : stage, undefined, row, 'data');
+        if (Array.isArray(value.records)) {
+          for (const record of value.records) link(item, work.visual || work.moduleStage ? 'V1' : stage, undefined, row, 'data', record);
+        }
         continue;
       }
       // 共用的生产范围会列出全部模块，只有最终验收要求这些对象全部交付。
@@ -129,7 +132,8 @@ function indexConsumer(repo, node, workKeys, { keyFor, read }, register) {
       }
       if (name === 'workItemPath') {
         // 清单上的工作项路径通常只标识签发方。共享实体按来源的实际验收生效，删除时还须保留全部路径关系。
-        link(item, stage, undefined, row, field === 'moduleData' ? 'file' : undefined);
+        if (field === 'moduleData') link(item, stage, undefined, row, 'file', value);
+        else link(item, stage, undefined, row);
         continue;
       }
       if (typeof item === 'string' && (['targetRef', 'resultPath', 'outputFile'].includes(name)
@@ -215,8 +219,9 @@ function decisionOutputs(repo, node, row) {
 /** 工作项回退后，固定了其执行包或验收输出的集成任务也需要重验，普通输入不得反向传播。 */
 function affectedOutputs(repo, node) {
   const { work, targetStage: stage } = node;
-  const refs = [work.implementationPackageRef, work.evidenceRef, work.integrationEvidenceRef, work.moduleRunRef, work.moduleAcceptanceRef, work.visual?.moduleRuntimeRef];
-  if (stage === 'V1') refs.push(work.visual?.functionBaselineRef, work.modulePlanDecisionRef);
+  const refs = [work.implementationPackageRef, work.evidenceRef, work.integrationEvidenceRef, work.moduleRunRef,
+    work.moduleVerificationRef, work.moduleAcceptanceRef, work.visual?.moduleRuntimeRef];
+  if (stage === 'V1') refs.push(work.visual?.functionBaselineRef, work.moduleIncrementRef, work.modulePlanDecisionRef);
   if (stage === 'V1' || stage === 'V2') refs.push(work.visual?.targetProgressRef, work.visual?.versionDesignSnapshotRef, work.productionGroupsRef);
   if (work.workItemType === 'FOUNDATION') refs.push(work.foundationVisualRef, work.globalVisualBaselineRef, work.globalDataRef);
   return refs.filter(Boolean).concat(decisionOutputs(repo, node));
@@ -273,13 +278,15 @@ export function findReviewConsumers(repo, workItemPath, work, refs, warnings = [
     indexConsumer(repo, node, keys, reader, register);
   }
 
-  const pending = [{ parent: origin, active: refs, rollback: refs.some((ref) => referenceKey(repo, ref?.path) === origin.key) }];
+  const pending = [{ parent: origin, active: refs, rollback: refs.some((ref) => !ref?.entityId && referenceKey(repo, ref?.path) === origin.key) }];
   for (let i = 0; i < pending.length; i++) {
     const { parent, active, rollback } = pending[i];
     /** 更早的命中需要继续传递新增失效项；重复命中和引用环不重复入队。 */
-    function propagate(key, sha256) {
+    function propagate(key, sha256, change) {
       for (const edge of index.get(key) ?? []) {
         const { node, stage, row } = edge;
+        // 单实体预览只沿同源且字段相交的消费关系传播；显式撤销整卡仍覆盖该卡所有引用。
+        if (change?.entityId && (!edge.entity || !affectedEntityUse(change, edge.entity))) continue;
         // 本项的同层卡片已由 affectedNodes 覆盖，不能再次将它们加入跨项队列。
         if ((node === parent && (rollback || row)) || (sha256 && edge.sha256 && sha256 !== edge.sha256)) continue;
         if (parent !== node) node.parents.add(parent);
@@ -317,10 +324,11 @@ export function findReviewConsumers(repo, workItemPath, work, refs, warnings = [
       if (ref?.userMessageRef) propagate('message:' + ref.userMessageRef);
       const key = referenceKey(repo, ref?.path);
       if (!key) continue;
-      propagate('ref:' + key, ref.sha256);
+      if (!ref.entityId) propagate('ref:' + key, ref.sha256);
+      else if (key === parent.key) propagate('file:' + parent.key, undefined, ref);
       if (parent.work.globalDataRef && key === referenceKey(repo, parent.work.globalDataRef.path)
         && (!ref.sha256 || ref.sha256 === parent.work.globalDataRef.sha256)) {
-        propagate('data:' + parent.key);
+        propagate('data:' + parent.key, undefined, ref);
       }
     }
   }

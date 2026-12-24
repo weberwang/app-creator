@@ -22,7 +22,7 @@ import { callStage3ReviewTool, SHOW_STAGE3_REVIEW } from '../../skills/app-workf
 import { attachWorkshopReviewTabs, callStage3DeletionTool, saveWorkshopReviewTab } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
 import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
-import { bindImplementation, prepareGlobalVisualFixture, putFoundationDataFixture, submitPassingUnits } from './controller-fixture.mjs';
+import { bindImplementation, prepareExploration, prepareGlobalVisualFixture, putFoundationDataFixture, submitPassingUnits } from './controller-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 import { withModuleRules } from './module-rules-fixture.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
@@ -474,6 +474,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   // 已确认免费版本的 HUD 只核对体验，不主动安排商业入口。
   assert.match(counter.next.join(' '), /本版暂无商业化，不新增收费或广告入口/u);
   assert.doesNotMatch(counter.next.join(' '), /主动分析盈利机会/u);
+  await prepareExploration(repo, module);
   assert.match(call('visual-stage', '--work-item', module, '--to', 'V2').stderr, /阶段 4 基础工程/);
   const facts = write(repo, 'docs/scene-facts.json', { gateAssessments: {
     F0: { status: 'PASS', reason: '首批范围已确认' }, F1: { status: 'PASS', reason: '已核对入口和批次' },

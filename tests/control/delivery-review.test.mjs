@@ -5,7 +5,7 @@ import { advanceVisual, initializeWork } from '../../skills/app-workflow-control
 import { callStage5ReviewTool, readStage5Submission } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { workshopReviewText } from '../../skills/app-workflow-control/scripts/runtime/workshop-handoff-text.mjs';
 import { attachWorkshopReviewTabs, saveWorkshopReviewTab } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
-import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { frozenReview, prepareExploration, put, putJson, readWork } from './controller-fixture.mjs';
 import { acceptFirstLevel, prepareFirstLevel, showLevelPlan } from './accepted-first-level-fixture.mjs';
 import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { withChatMcp } from './workshop-mcp-fixture.mjs';
@@ -35,6 +35,7 @@ async function openDelivery(t, together = false) {
     const result = await initializeWork({ repo, args: { ...args, id: batchId, type: 'MODULE', objective: '追加棋盘',
       'production-scope': extension, 'production-batch': batchId, 'production-dependencies': dependencies } });
     const path = result.metadata.workItemPath;
+    await prepareExploration(repo, path);
     const work = await readWork(repo, path);
     work.globalState = 'PROPOSAL';
     work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';

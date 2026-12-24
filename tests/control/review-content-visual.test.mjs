@@ -175,7 +175,7 @@ test('同名短卡采用实际阶段和当前项生成结构图', async () => {
 });
 
 test('差异按纯文本在卡头展示一次，原方案可展开，附件、原图和必选题仍能操作', async () => {
-  const change = { status: 'pending', level: 'L2', object: '剩余次数 < 3', before: '仅提示',
+  const change = { status: 'pending', level: 'L2', phase: 'V1', object: '剩余次数 < 3', before: '仅提示',
     after: '<img src=x onerror=alert(1)> & [重试](https://example.invalid)', reason: '减少中断',
     consumers: ['结算页'], verification: ['检查重复点击'] };
   const moduleChangeSummary = workshopModuleChanges({ moduleChanges: [change] }, 'V1');

@@ -3,17 +3,49 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { initializeWork, transitionWork, completeUnit } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { initializeWork, transitionWork, completeUnit, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { canExploreRequirements, exploreRequirements } from '../../skills/app-workflow-control/scripts/runtime/requirement-exploration.mjs';
 import { loadProfile } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { attachFigmaBaselineFixture } from './figma-app-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
-import { withModuleRules } from './module-rules-fixture.mjs';
+import { moduleCardPlanFixture, withModuleRules } from './module-rules-fixture.mjs';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
 import { GAME_STACKS } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
 import { unitySdkAsyncPackage } from '../../skills/app-skill-runtime/unity-sdk-async.mjs';
 
 const qualityDimensions = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'];
+
+/** 正式送审夹具通过真实入口补齐两级分析。保留已有建议和选择，初始化本身不写 V0。 */
+export async function prepareExploration(repo, workItem) {
+  const work = loadWork(repo, workItem);
+  if (work.stageId !== 'scene-production' || !canExploreRequirements(work)) return;
+  for (const scope of ['project', 'module']) {
+    const args = { repo, workItem, scope, loadWork };
+    const { metadata } = await exploreRequirements(args);
+    const current = metadata.requirementExploration[scope];
+    if (current.analysis) continue;
+    const analysis = scope === 'project' ? '按已确定目标先交付核心操作，再验证跨模块联动和数据恢复。'
+      : work.objective + '。覆盖入口、正常结果和失败重试，验证重复操作不会重复提交。';
+    const recommendation = scope === 'project' ? '建议先验证主要操作，再接入依赖模块，便于隔离故障。'
+      : '建议保留操作结果和重试入口，避免中断后丢失进度。';
+    const spec = await putJson(repo, 'fixtures/v0-' + work.workItemId + '-' + scope + '.json',
+      { action: 'analyze', analysis, recommendation, assistantMessageRef: '夹具推荐记录 ' + work.workItemId, basisSha256: current.basisSha256 });
+    await exploreRequirements({ ...args, spec });
+  }
+}
+
+/** 独立审阅卡夹具也要有完整 V0。已有方案直接复用，避免覆盖测试专门准备的输入。 */
+export async function prepareReviewAnalysis(repo, workItem, work) {
+  work ??= await readWork(repo, workItem);
+  const target = work.visual ?? work;
+  if (!target.modulePlanRef) {
+    const plan = moduleCardPlanFixture('feature', '核对本批入口与实际操作');
+    target.modulePlanRef = await frozenReview(repo, await putJson(repo, 'fixtures/' + work.workItemId + '-analysis.json', plan));
+    await putJson(repo, workItem, work);
+  }
+  await prepareExploration(repo, workItem);
+}
 
 /** 构建隔离项目并通过正式 init 接口建立类型有效的 Work Item。 */
 export async function createFixture({ id = 'sample', stack = 'flutter', type = 'FOUNDATION', releaseIntent, designRoute,
@@ -228,7 +260,9 @@ export async function prepareFormalVisualFixture({ repo, workPath }) {
 
 /** 建立当前阶段的唯一实施包与执行结果路径。 */
 export async function bindImplementation({ repo, work, workPath, stage, commands = ['node --version'], unitPaths = ['lib/sample.dart'], resultPaths }) {
-  const packPath = `.workflow-control/implementation-packages/${work.workItemId}-${stage}${work.moduleRevision ? "-r" + work.revision : ""}.json`;
+  // 完成后续作和局部修订均要保留上次执行包，不能覆盖已经冻结的来源。
+  const revised = work.moduleRevision || work.moduleIncrementRef || (work.moduleChanges?.length && work.invalidatedRefs?.length);
+  const packPath = `.workflow-control/implementation-packages/${work.workItemId}-${stage}${revised ? "-r" + work.revision : ""}.json`;
   const units = unitPaths.map((path, index) => ({
     unitId: `unit-${index + 1}`, sequence: index + 1,
     type: work.workItemType === 'PAGE' ? 'PAGE' : work.workItemType === 'SCENE' ? 'SCENE' : 'MODULE',

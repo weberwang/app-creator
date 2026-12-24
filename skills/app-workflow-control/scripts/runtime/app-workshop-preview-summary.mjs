@@ -31,7 +31,7 @@ export function workshopModuleChanges(work, stage, repo) {
     if (row?.status !== 'pending' || !['L0', 'L1', 'L2'].includes(row.level)) continue;
     const { object, before, after, reason, consumers } = row;
     // 只传审阅所需的文字，不把来源路径、内部编号或版本记录带进卡片。
-    const items = row.level === 'L2' ? decisions : sync;
+    const items = row.level === 'L2' && row.phase === 'V1' && !row.resolution && !work.moduleIncrementRef ? decisions : sync;
     items.push({ object, before, after, consumers });
     if (reason) reasons.add(reason);
     for (const check of row.verification) verification.add(check);

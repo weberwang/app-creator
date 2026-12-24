@@ -9,6 +9,32 @@ import { assertGameProjectBinding, assertSameGameProject } from './game-project.
 import { assertProductProjectReady } from './product-stage-gates.mjs';
 import { assertSharedBenefits, assertSharedPresentation } from './module-placements.mjs';
 import { assertFinalOpportunities } from './monetization-assessment.mjs';
+import { projectWorkItems } from './project-presence.mjs';
+import { sameSharedBaseline } from './module-shared-data.mjs';
+
+/** 已交付但未被最终范围引用的增量不能悄悄消失。目录只用于发现遗漏，绝不拿来抵扣严格检查。 */
+function assertIncrementSources(repo, work, current, historical) {
+  const channels = getWorkChannels(work);
+  if (!channels) return;
+  for (const { path, work: source } of projectWorkItems(repo, work, ['MODULE', 'PAGE', 'DISPLAY_LAYER', 'SCENE'])) {
+    const key = fileIdentityKey(repo, path);
+    if (current.has(key) || historical.has(key) || source.stageId !== 'scene-production'
+        || !['COMPLETE', 'PASSED'].includes(source.globalState) || source.workflowMode === 'light'
+        || source.visual?.designIntent === 'proposal' || !sameSharedBaseline(repo, work, source)
+        || (source.productionScopeRef && !matchesProductionSource(repo, work, source))
+        || source.moduleChanges?.some(row => row.status === 'pending')) continue;
+    const ref = source.moduleIncrementRef ?? source.visual?.modulePlanRef ?? source.modulePlanRef;
+    if (!ref || !(source.moduleIncrementRef || source.modulePlanDecisionRef)) continue;
+    const plan = frozenJson(repo, ref, '已交付的盈利增量方案').value;
+    const points = new Map((plan.placements ?? []).map(point => [point.id, point]));
+    // 方案只保留本轮变化，前几轮新增且仍在使用的机会仍须随当前负责方进入最终范围。
+    const inherited = plan.monetizationAssessment?.opportunities?.some(row => row.decision === 'adopted'
+      && channels.get(points.get(row.placementId)?.channel)?.opportunities.get(row.opportunityId)?.decision !== 'adopted');
+    if (plan.monetizationAssessment?.changes?.length || inherited) {
+      throw new WorkflowError(`最终集成盈利评估缺少本版增量来源 ${source.visual?.objectId ?? source.workItemId}（${path}）`);
+    }
+  }
+}
 
 /** 最终跨模块用例在已完成的同基线阶段 6 批次中应有对应的覆盖。 */
 export function assertGameIntegrationCoverage(repo, work, scope, packages, featurePackages) {
@@ -122,6 +148,7 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
   const visualSources = new Map();
   const featurePackages = new Set();
   const modulePlans = new Map();
+  const historicalPaths = new Set();
   const objectPaths = new Map(scope.objects.map(item => [item.objectId, fileIdentityKey(repo, item.workItemRef.path)]));
 
   /** 合并同一来源的消费对象，要求每份不同阶段的需求都参与最终映射。 */
@@ -155,16 +182,24 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
       if (!result || typeof result.then === 'function' || result.status !== 'PASS' || result.blocking?.length) throw new WorkflowError(`参与对象 ${objectId} 严格检查未通过`);
       if (source.visual) visualSources.set(fileIdentityKey(repo, loaded.ref.path), loaded.ref);
       // 同一模块可能服务多个页面。只汇总本版实际消费的方案，已替换的历史批次不参与权益比对。
-      const planRef = source.visual?.modulePlanRef ?? source.modulePlanRef;
+      const planRef = source.moduleIncrementRef ?? source.visual?.modulePlanRef ?? source.modulePlanRef;
+      const pathKey = fileIdentityKey(repo, loaded.ref.path);
+      if (historical) historicalPaths.add(pathKey);
       if (!historical && planRef) {
-        if (!modulePlans.has(planRef.sha256)) {
+        // 引用同一文件的多个消费者只算一次。即使内容摘要相同，也不能合并两个不同的责任主体。
+        if (!modulePlans.has(pathKey)) {
+          if (source.moduleChanges?.some(row => row.status === 'pending')) {
+            throw new WorkflowError('最终集成来源仍有待验证的模块增量 ' + source.workItemId);
+          }
           const plan = frozenJson(repo, planRef, '最终集成模块方案').value;
+          if (work.productProjectRef?.path && (plan.monetizationAssessment || plan.placements?.length)
+            && !sameSharedBaseline(repo, work, source)) throw new WorkflowError('最终集成盈利评估来源未绑定同一产品基线');
           // 责任身份取自实际交付的工作项，不能用方案中自填的对象名替另一模块交付。
-          modulePlans.set(planRef.sha256, { owner: source.visual?.objectId ?? source.workItemId, plan });
+          modulePlans.set(pathKey, { owner: source.visual?.objectId ?? source.workItemId, plan, source });
         }
         // 共享服务仍核对发放定义，跨页面联测只计算实际入口，不能把服务当成第二次点击。
         if (objectPaths.get(objectId) === fileIdentityKey(repo, loaded.ref.path)) {
-          objectPlacements.set(objectId, modulePlans.get(planRef.sha256).plan.placements ?? []);
+          objectPlacements.set(objectId, modulePlans.get(pathKey).plan.placements ?? []);
         }
       }
       if (source.productionScopeRef && source.globalState === 'COMPLETE') {
@@ -245,7 +280,8 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
     }
   }
   assertGameIntegrationCoverage(repo, work, scope, packages, featurePackages);
-  assertFinalOpportunities(work, modulePlans.values());
+  assertIncrementSources(repo, work, modulePlans, historicalPaths);
+  assertFinalOpportunities(work, modulePlans.values(), repo);
   const plans = [...modulePlans.values()].map(source => source.plan);
   assertSharedBenefits(plans.flatMap(plan => plan.placements ?? []));
   assertSharedPresentation(plans);

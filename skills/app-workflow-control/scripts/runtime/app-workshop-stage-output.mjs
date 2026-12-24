@@ -2,6 +2,9 @@ import { stageRecheckNotice } from './workshop-recheck.mjs';
 import { readProductionAnalysis } from './production-analysis.mjs';
 import { requirementExploration } from './requirement-exploration.mjs';
 import { realpathSync } from 'node:fs';
+import { currentRequirements } from './current-requirements.mjs';
+import { loadWork } from './workflow.mjs';
+import { verifyFoundation } from './artifacts.mjs';
 import { extname } from 'node:path';
 import { TextDecoder } from 'node:util';
 import { GAME_STACKS, STAGES, VISUAL_STAGES } from './constants.mjs';
@@ -130,7 +133,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     if (fileIdentityKey(root, current.path) !== fileIdentityKey(root, workItemPath)
       || work.workItemId !== current.id || work.projectId !== current.projectId || work.stageId !== stageId
       || work.workflowMode === 'light') throw new WorkflowError('当前工作项没有可读取的 V0 生产分析');
-    const productionAnalysis = readProductionAnalysis(root, work);
+    const productionAnalysis = readProductionAnalysis(root, work, { workItemPath: current.path });
     // 人工确认到控制器推进之间，决定可能只在审阅记录中，不能再向已确认方案发出改进请求。
     if (productionAnalysis?.editable && productionAnalysis.quality
       && listWorkshopCardReviews(root, current.path, work, stageId, 'V1')
@@ -399,6 +402,34 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   }
 
   const projectItems = dashboard.workItems.filter((item) => item.projectId === current.projectId);
+  // 只读当前版差异，不改写原卡、签名或文档。历史图集及无业务增量的项目无需生成正文。
+  const phase = STAGES.indexOf(stageId) + 1;
+  if (!collectingHistory && phase >= 1 && phase <= 5) {
+    for (const item of projectItems) {
+      if (item.stageId !== 'scene-production' || item.stack !== current.stack || (phase === 5 && item.path !== current.path)) continue;
+      try {
+        const candidate = readJson(root, item.path, '模块变更来源');
+        if (!candidate.moduleChanges?.length || candidate.projectId !== current.projectId || candidate.stack !== current.stack) continue;
+        const { metadata } = currentRequirements(root, item.path, loadWork, verifyFoundation);
+        if (phase === 4 && foundation && metadata.baseline.foundation?.path !== foundation.path) continue;
+        const rows = Object.values(metadata.workingDocuments).flat().filter(row => {
+          if (phase === 5) return row.workItemPath === item.path;
+          const target = { goal: 1, architecture: 3, foundation: 3, fix: 3, detail: 3,
+            'global-data': 4, 'shared-add': 4, 'shared-new': 4, 'private-data': 4, design: 5, groups: 5 };
+          return (target[row.kind] ?? 2) === phase;
+        });
+        if (rows.length) {
+          const pending = rows.filter(row => row.status === 'pending').length;
+          addSummary({ title: '当前版变更', text: `已交付 ${rows.length - pending} 项，待验证 ${pending} 项。原审阅记录保留。`,
+            items: rows.slice(0, 40).map(row => [row.status === 'pending' ? '待验证' : '已交付', row.object, row.after].join(' · ').slice(0, 480)) }, true);
+        }
+        break;
+      } catch {
+        // 某份材料暂时不可读时仍展示其余历史结果，不将未核实的数据当作当前版。
+        unavailableCount += 1;
+      }
+    }
+  }
   const foundationItems = stageId === 'foundation-engineering'
     ? projectItems.filter((item) => item.stageId === stageId && item.type === 'FOUNDATION') : [];
   // 阶段 4 只读选中的基础工作项，避免旧基础工程的审阅和图片随当前卡片加载。

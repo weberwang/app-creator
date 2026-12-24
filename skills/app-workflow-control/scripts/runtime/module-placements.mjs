@@ -4,9 +4,9 @@ import { existsSync } from 'node:fs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { dependencyPath } from './feature-dependencies.mjs';
-import { getWorkChannels, getWorkMonetization } from './work-source.mjs';
+import { getWorkMonetization } from './work-source.mjs';
 import { assertCompactControls } from './compact-controls.mjs';
-import { assertMonetizationAssessment } from './monetization-assessment.mjs';
+import { assertChannelFormat, assertMonetizationAssessment, effectiveMonetizationScope } from './monetization-assessment.mjs';
 
 /** 业务自定义的广告形式使用产品表中的原名。购买和商店资格有单独的兑现路径。 */
 const purchases = new Set(['purchase', 'paid-download']);
@@ -22,10 +22,8 @@ function details(record, keys, label) {
 }
 
 /** 以已复核的真实选择为准。独立增量没有项目卡片时，仍须有本轮明确的需求依据。 */
-function assertScope(work, plan, point, label) {
+function assertScope(work, plan, point, label, scope) {
   const bound = getWorkMonetization(work);
-  const scope = getWorkChannels(work);
-  const commercial = purchases.has(point.format);
   const mode = bound ?? plan.monetization?.mode;
   if (!bound && (work.gameProjectRef || work.productProjectRef)) {
     // 冻结后的制图、历史读回可只持有方案引用；实际送审、冻结时必须先完成项目复核。
@@ -33,17 +31,7 @@ function assertScope(work, plan, point, label) {
     throw new WorkflowError(label + ' 缺少本次已核验的阶段 2 盈利决定');
   }
   if (!bound) details(plan.monetization, ['basis'], label + ' 的独立增量盈利依据 monetization');
-  const allowed = commercial ? (point.format === 'purchase' ? ['iap', 'hybrid'] : ['paid-download', 'hybrid']) : ['ads', 'hybrid'];
-  if (!allowed.includes(mode)) throw new WorkflowError(`${label} 的 ${point.format} 与已选模式 ${mode ?? '未决'} 冲突，须先核对产品决定`);
-  if (!scope) return;
-  const channel = scope.get(point.channel);
-  if (!channel) throw new WorkflowError(`${label}.channel 实际为 ${point.channel}，期望产品范围内的 ${[...scope.keys()].join('、')}`);
-  if (commercial) return;
-  const expected = channel.formats.get(point.format);
-  if (!channel.ads || expected !== point.delivery) {
-    const choice = { deferred: '暂缓', inapplicable: '不适用' }[expected] ?? expected ?? '未评估';
-    throw new WorkflowError(`${label} ${point.channel} 的 ${point.format} 实际为 ${point.delivery}，阶段 2 为 ${choice}，请修正点位或复审产品规格`);
-  }
+  assertChannelFormat(scope, mode, point, label);
 }
 
 /** 上限与插页触发阈值是不同概念。没有数值限制时记录依据，不补默认次数或时长。 */
@@ -110,13 +98,13 @@ function onSameFlow(plan, functionId, stateId) {
 }
 
 /** 功能条目提供来源需求、触发、成功结果和验收命令，点位仅补充该分支特有的事实。 */
-function assertPoint(plan, work, point, index, points, states, functions) {
+function assertPoint(plan, work, point, index, points, states, functions, channels) {
   const label = `V1 placements[${index}] 点位 ${point?.id ?? '缺失'}`;
   details(point, ['id', 'format', 'channel', 'functionId', 'eligibility', 'fallback', 'exceptionCase'], label);
   if (point.id !== point.id.trim() || points.has(point.id)) throw new WorkflowError(label + ' 的 id 重复或含首尾空格');
   points.set(point.id, point);
   if (!['simulated', 'live'].includes(point.delivery)) throw new WorkflowError(label + '.delivery 期望 simulated 或 live');
-  assertScope(work, plan, point, label);
+  assertScope(work, plan, point, label, channels);
   const entry = functions.get(point.functionId);
   if (!entry) throw new WorkflowError(label + ' 未关联可达的 function 条目 ' + point.functionId);
   details(entry, ['requirementId', 'trigger', 'resolution', 'acceptance', 'command'], label + ' 关联的 function ' + entry.id);
@@ -255,11 +243,13 @@ function assertControls(plan, work, points, states) {
 }
 
 /** 即使没有控件或点位，已选商业模式的模块也要说明评估结果。 */
-export function assertPlacementPlan(work, plan) {
+export function assertPlacementPlan(work, plan, repo) {
+  const owner = work.visual?.objectId ?? work.workItemId;
+  const channels = effectiveMonetizationScope(work, [{ owner, plan, source: work }], repo);
   // 纯业务方案无须生成控件规格，仍按当前项目和负责模块检查漏报。
   if (plan.placements === undefined && plan.controls === undefined &&
       !(work.visual && Array.isArray(plan.entries) && plan.entries.some(row => row?.kind === 'element'))) {
-    return assertMonetizationAssessment(work, plan, new Map());
+    return assertMonetizationAssessment(work, plan, new Map(), channels);
   }
   for (const key of ['placements', 'controls']) {
     if (plan[key] !== undefined && !Array.isArray(plan[key])) throw new WorkflowError('V1 ' + key + ' 必须为数组');
@@ -269,15 +259,15 @@ export function assertPlacementPlan(work, plan) {
   const states = new Set(entries.filter(entry => entry.kind === 'state').map(entry => entry.id));
   const functions = new Map(entries.filter(entry => entry.kind === 'function').map(entry => [entry.id, entry]));
   const points = new Map();
-  for (const [index, point] of (plan.placements ?? []).entries()) assertPoint(plan, work, point, index, points, states, functions);
+  for (const [index, point] of (plan.placements ?? []).entries()) assertPoint(plan, work, point, index, points, states, functions, channels);
   assertSharedBenefits(points.values());
   assertControls(plan, work, points, states);
-  assertMonetizationAssessment(work, plan, points);
+  assertMonetizationAssessment(work, plan, points, channels);
 }
 
 /** 同版已定稿页面共用表达和权益。并行规划中尚未落稿的页面留到其送审及最终集成再查。 */
 export function assertPlacementPeers(repo, work, plan, production) {
-  if ((work.visual?.stage ?? work.moduleStage) !== 'V1') return;
+  if ((work.visual?.stage ?? work.moduleStage) !== 'V1' && !work.moduleIncrementRef) return;
   const current = (plan.placements ?? []).filter(point => point.benefit);
   if (!current.length && !plan.controls?.some(row => row.semantic?.sharedKey)) return;
   const paths = new Set([
@@ -288,8 +278,8 @@ export function assertPlacementPeers(repo, work, plan, production) {
   for (const path of paths) {
     if (!existsSync(repoPath(repo, path).absolute)) continue;
     const peer = readJson(repo, path, '共享权益来源');
-    const ref = peer.visual?.modulePlanRef ?? peer.modulePlanRef;
-    if (!ref || !peer.modulePlanDecisionRef || peer.workItemId === work.workItemId || peer.stack !== work.stack
+    const ref = peer.moduleIncrementRef ?? peer.visual?.modulePlanRef ?? peer.modulePlanRef;
+    if (!ref || !(peer.moduleIncrementRef || peer.modulePlanDecisionRef) || peer.workItemId === work.workItemId || peer.stack !== work.stack
         || peer.projectId !== work.projectId || (peer.visual && peer.visual.objectId === work.visual?.objectId)) continue;
     const other = readJson(repo, productionIdentity(repo, ref, '已确认的共享权益方案'), '共享权益方案');
     assertSharedPresentation([other, plan]);

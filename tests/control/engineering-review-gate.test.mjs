@@ -136,12 +136,13 @@ test('没有工程卡时基础工程完成直接交给阶段 5，重读不重复
   assert.equal(dashboard.workItems.length, 1);
   await initializeWork({ repo, args: { id: 'other', stack: 'flutter', type: 'PAGE', 'project-id': 'other', objective: '其他项目' } });
   assert.equal(readAppWorkshop(repo, { workItemPath: workItem }).stages[4].status, 'pending');
-  // 以基础工程作锚点跳过全局讨论。首个真实页面应沿用决定并只推荐模块专项探索。
-  const spec = await putJson(repo, 'skip-project.json', { action: 'skip', reason: '本轮直接按原路线',
+  // 基础工程移交时先完成全局分析，首个真实页面只补模块专项。
+  const spec = await putJson(repo, 'analyze-project.json', { action: 'analyze', analysis: '先实现首页入口，再联调详情和返回路径',
+    recommendation: '优先打通首页到详情，便于尽早发现导航断点。', assistantMessageRef: '助手交接时推荐首页优先',
     basisSha256: done.metadata.requirementExploration.project.basisSha256 });
   await exploreRequirements({ repo, workItem, loadWork, scope: 'project', spec });
   const home = await initializeWork({ repo, args: { id: 'home', stack: 'flutter', type: 'PAGE', objective: '首页' } });
-  assert.equal(home.metadata.requirementExploration.project.state, 'skipped');
+  assert.equal(home.metadata.requirementExploration.project.state, 'settled');
   assert.equal(home.metadata.requirementExploration.module.state, 'suggest');
   assert.match(home.next.join(''), /主动分析当前模块/);
   const pinned = readAppWorkshop(repo, { workItemPath: workItem });

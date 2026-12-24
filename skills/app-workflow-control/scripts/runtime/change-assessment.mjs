@@ -41,7 +41,7 @@ export function confirmRevisionImpact(repo, workItem, work, spec, data) {
   if (!spec?.assessment) throw new WorkflowError('修改前须先执行 assess-change 并填写 assessment');
   checkImpactFields(spec.assessment, ['basisSha256', 'decisions', 'relatedWorkItems', 'display', 'noDisplayReason'], 'assessment');
   const preview = buildChangeScope(repo, workItem, work, spec, data);
-  if (preview.route && !['merge', 'return', 'revise', 'new-module'].includes(preview.route.action)) throw new WorkflowError(changeInstruction(preview.route));
+  if (preview.route && !['merge', 'return', 'revise', 'new-module', 'new-batch', 'continue'].includes(preview.route.action)) throw new WorkflowError(changeInstruction(preview.route));
   if (!preview.directGroupIds.length && !preview.route) throw new WorkflowError('模块修订须指定实际生产组 groupIds');
   if (spec.assessment.basisSha256 !== preview.basisSha256) {
     throw new WorkflowError('修改依据已变化或影响范围扩大，请重新执行 assess-change 并核对新增影响');
