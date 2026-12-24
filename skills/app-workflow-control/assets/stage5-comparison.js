@@ -31,22 +31,56 @@ function stage5DesignControls(root, mapping, make, onChange) {
   return show;
 }
 
-/** 单图审阅与同批附项共用预览，原始尺寸缩放只在原稿模式下开放。 */
-window.stage5DesignImage = function stage5DesignImage(root, mapping, make, frame, zoom) {
-  /** 切到差异稿时同步清理主稿比例，避免污染其他审阅图。 */
-  function resize(inViewport) {
-    const ratio = inViewport ? mapping.viewport.width / mapping.viewport.height : 0;
-    frame.classList.toggle('design-viewport', inViewport);
-    frame.style.aspectRatio = inViewport ? String(ratio) : '';
-    frame.style.maxWidth = inViewport ? (ratio * 65) + 'vh' : '';
-    zoom.hidden = inViewport;
+/** 跳转稿只提供整图裁切参考，比例和模拟边界都留在当前标签内。 */
+function stage5LoadingControls(root, make, resize) {
+  const modes = make('div', 'design-modes');
+  const ratio = make('select');
+  ratio.setAttribute('aria-label', '跳转画面预览比例');
+  for (const [title, value] of [
+    ['原稿', ''], ['竖屏 9:16', 9 / 16], ['长竖屏 9:20', 9 / 20], ['横屏 16:9', 16 / 9],
+    ['宽横屏 20:9', 20 / 9], ['平板竖屏 3:4', 3 / 4], ['平板横屏 4:3', 4 / 3],
+  ]) {
+    const option = make('option', '', title);
+    option.value = String(value);
+    ratio.append(option);
   }
-  if (mapping) stage5DesignControls(root, mapping, make, resize);
+  const safe = make('input');
+  safe.type = 'checkbox';
+  const label = make('label', 'selection');
+  label.append(safe, make('span', '', '模拟安全区'));
+  modes.append(ratio, label);
+  root.replaceChildren(modes, make('p', 'meta', '切换比例仅示意整张平面稿等比居中裁切的风险。虚线为模拟边界，预览不能代替实际分层重排或设备验收。'));
+  root.hidden = false;
+
+  /** 原稿可滚动查看原始像素，安全区只相对于所选目标视口绘制。 */
+  function show() {
+    safe.disabled = !ratio.value;
+    if (safe.disabled) safe.checked = false;
+    resize(Number(ratio.value), safe.checked);
+  }
+  ratio.addEventListener('change', show);
+  safe.addEventListener('change', show);
+  show();
+}
+
+/** 单图审阅与同批附项共用预览，原始尺寸缩放只在原稿模式下开放。 */
+window.stage5DesignImage = function stage5DesignImage(root, mapping, make, frame, zoom, navigation = false) {
+  /** 切到其他稿件时同步清理视口与模拟边界，保留原始图像和缩放状态。 */
+  function resize(ratio, safe = false) {
+    frame.classList.toggle('design-viewport', !navigation && Boolean(ratio));
+    frame.classList.toggle('loading-viewport', navigation && Boolean(ratio));
+    frame.classList.toggle('loading-safe', safe);
+    frame.style.aspectRatio = ratio ? String(ratio) : '';
+    frame.style.maxWidth = ratio ? (ratio * 65) + 'vh' : '';
+    zoom.hidden = Boolean(ratio);
+  }
+  if (navigation) stage5LoadingControls(root, make, resize);
+  else if (mapping) stage5DesignControls(root, mapping, make, target => resize(target ? mapping.viewport.width / mapping.viewport.height : 0));
   else {
     root.hidden = true;
     if (!root.children.length) return;
     root.replaceChildren();
-    resize(false);
+    resize(0);
   }
 };
 

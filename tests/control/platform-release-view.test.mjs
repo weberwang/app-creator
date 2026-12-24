@@ -54,6 +54,7 @@ async function fixture({ withIcon = false, withCover = false, respond, connected
     readiness: { debug: { ready: true, missing: [] }, release: { ready, missing: ready ? [] : ['签名证书'] } },
     requests: [], values: {} });
   const data = { stack: 'unity', workItemPath: 'work/release.json',
+    packaging: { ready: true, cleanup: 1, compression: 1 },
     platforms: [platform('steam', 'Steam', true), platform('app-store', 'App Store', false)] };
   const mount = runInNewContext(`${source}\nmountPlatformRelease`, {
     window, Blob, Uint8Array,
@@ -111,6 +112,127 @@ test('阶段 8 平台与模式切换更新导出门禁，并把选中的范围�
   assert.deepEqual(messages, ['回填已登记请求']);
 });
 
+/** 用成功次数构造项目缺项，同时保留各平台、各模式自己的构建条件。 */
+function withPackaging(data, cleanup, compression) {
+  const missing = [];
+  if (!cleanup) missing.push('项目清理缺少成功记录');
+  if (!compression) missing.push('资源压缩缺少成功记录');
+  return { ...data, packaging: { ready: !missing.length, cleanup, compression },
+    platforms: data.platforms.map((platform) => ({ ...platform,
+      readiness: Object.fromEntries(Object.entries(platform.readiness).map(([mode, state]) => [mode, {
+        ready: state.ready && !missing.length, missing: [...state.missing, ...missing],
+      }])) })) };
+}
+
+test('一键执行清理和压缩，跨平台阻止重复请求，部分成功后只重试缺项', async () => {
+  let snapshot;
+  const { find, calls, data, messages, reopen, refreshPending } = await fixture({
+    /** 返回登记后的快照，模拟后台回填时只更新发起平台的版本。 */
+    respond(name) {
+      if (name === 'read_app_workshop_stage') return { stageId: 'release', platformRelease: snapshot };
+      const request = snapshot.platforms[0].requests.at(-1);
+      return { platformRelease: snapshot, requestId: request.id, message: request.message };
+    },
+  });
+  /** 每次切换标签或收到回填后重新定位按钮。 */
+  const button = (label) => find((node) => node.tag === 'button' && node.textContent === label);
+  const action = '一键执行清理和压缩';
+  const incomplete = withPackaging(data, 0, 0);
+  /** 保留之前的失败记录，以核对新请求和成功回填会取代旧提示。 */
+  function update(revision, requests, state = incomplete) {
+    const [steam, appStore] = state.platforms;
+    snapshot = { ...state, platforms: [{ ...steam, revision, requests }, appStore] };
+  }
+  reopen({ ...incomplete, platforms: [{ ...incomplete.platforms[0], supported: false }] });
+  assert.equal(button(action).disabled, true);
+  button(action).click();
+  assert.equal(calls.length, 0);
+  reopen(incomplete);
+  const build = find((node) => node.tag === 'section' && node.children[0]?.textContent === '构建与导出');
+  assert.ok(build.contains(button(action)));
+  assert.ok(find((node) => node.textContent === '项目清理缺少成功记录，资源压缩缺少成功记录，暂不能导出候选。', [build]));
+  assert.ok(find((node) => node.textContent === '只执行缺少成功记录的任务，保留原件。', [build]));
+  assert.equal(find((node) => node.textContent?.startsWith('待准备：')), undefined);
+  assert.equal(button('导出候选').disabled, true);
+  assert.equal(button('导出物料').disabled, false);
+  const pending = { id: 'first', action: 'run-packaging', packagingTasks: ['cleanup', 'compression'],
+    status: 'pending', message: '执行项目清理和资源压缩' };
+  update(8, [pending]);
+  const first = button(action);
+  first.click();
+  first.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [{ name: 'request_platform_release_action', args: {
+    projectPath: '/current/project', workItemPath: 'work/release.json', platformId: 'steam', revision: 7,
+    action: 'run-packaging', packagingTasks: ['cleanup', 'compression'],
+  } }]);
+  assert.deepEqual(messages, [pending.message]);
+  assert.ok(find((node) => node.textContent === '执行清理和压缩 · 处理中'));
+  assert.equal(button(action).disabled, true);
+  reopen(snapshot);
+  button('重发执行清理和压缩请求').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(messages, [pending.message, pending.message]);
+  button('App Store').click();
+  assert.ok(find((node) => node.textContent === '待准备：签名证书'));
+  button('Debug').click();
+  assert.ok(find((node) => node.textContent === 'Steam 正在执行清理和压缩。'));
+  assert.equal(button(action).disabled, true);
+  button(action).click();
+  assert.equal(calls.length, 1);
+  const failed = { ...pending, status: 'failed', detail: '资源压缩失败' };
+  const partial = withPackaging(data, 2, 0);
+  update(9, [failed], partial);
+  await refreshPending();
+  button('Steam').click();
+  assert.ok(find((node) => node.textContent === failed.detail));
+  assert.equal(button(action), undefined);
+  assert.ok(find((node) => node.textContent === '资源压缩缺少成功记录，暂不能导出候选。'));
+  assert.equal(button('一键执行压缩').disabled, false);
+  assert.equal(button('导出候选').disabled, true);
+  const retry = { ...pending, id: 'second', packagingTasks: ['compression'], message: '执行资源压缩' };
+  update(10, [failed, retry], partial);
+  button('一键执行压缩').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.at(-1).args, { projectPath: '/current/project', workItemPath: 'work/release.json',
+    platformId: 'steam', revision: 9, action: 'run-packaging', packagingTasks: ['compression'] });
+  assert.equal(messages.at(-1), retry.message);
+  assert.ok(find((node) => node.textContent === 'Steam 正在执行压缩。'));
+  assert.ok(find((node) => node.textContent === '执行清理和压缩 · 失败 · 资源压缩失败'));
+  assert.equal(find((node) => node.textContent === failed.detail), undefined);
+  button('App Store').click();
+  update(11, [failed, { ...retry, status: 'completed' }], withPackaging(data, 2, 1));
+  await refreshPending();
+  assert.ok(find((node) => node.textContent === '项目清理成功 2 次 · 资源压缩成功 1 次'));
+  assert.equal(find((node) => node.textContent?.startsWith('一键执行')), undefined);
+  assert.equal(find((node) => node.textContent?.includes('暂不能导出候选')), undefined);
+  assert.equal(button('导出候选').disabled, false);
+  button('Release').click();
+  assert.equal(button('导出候选').disabled, true);
+  assert.ok(find((node) => node.textContent?.includes('签名证书')));
+  button('Steam').click();
+  assert.equal(button('导出候选').disabled, false);
+  assert.equal(find((node) => node.textContent?.startsWith('一键执行')), undefined);
+  assert.ok(find((node) => node.textContent === '执行压缩 · 已完成'));
+});
+
+test('已有压缩记录时只提示并提交项目清理，重开后可恢复单项请求', async () => {
+  const { data, reopen, calls, find } = await fixture();
+  const partial = withPackaging(data, 0, 1);
+  reopen(partial);
+  assert.ok(find((node) => node.textContent === '项目清理缺少成功记录，暂不能导出候选。'));
+  assert.equal(find((node) => node.textContent?.includes('资源压缩缺少成功记录')), undefined);
+  find((node) => node.textContent === '一键执行清理').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls[0].args, { projectPath: '/current/project', workItemPath: 'work/release.json',
+    platformId: 'steam', revision: 7, action: 'run-packaging', packagingTasks: ['cleanup'] });
+  partial.platforms[0].requests = [{ id: 'cleanup', action: 'run-packaging', packagingTasks: ['cleanup'],
+    status: 'pending', message: '执行项目清理' }];
+  reopen(partial);
+  assert.ok(find((node) => node.textContent === '重发执行清理请求'));
+  assert.ok(find((node) => node.textContent === '复制执行清理请求'));
+});
+
 test('App Store 预检按钮独立于构建条件，并显示报告及失败重试', async () => {
   const { find, calls, clipboard, data, reopen } = await fixture();
   const button = (label) => find((node) => node.tag === 'button' && node.textContent === label);
@@ -157,6 +279,7 @@ test('阶段 8 展示实际目录中的全部平台，无工作项也能浏览�
     view.find((node) => node.id === `platform-release-tab-${id}`).click();
     assert.equal(view.find((node) => node.id === 'platform-release-tab')['aria-labelledby'], `platform-release-tab-${id}`);
     assert.equal(view.find((node) => node.textContent === '导出候选').disabled, true);
+    assert.equal(view.find((node) => node.textContent === '一键执行清理和压缩').disabled, true);
   }
 });
 
@@ -341,13 +464,13 @@ test('未绑定聊天时保留可复制的图标请求，失败回填后可重�
   assert.ok(find((node) => node.textContent === '图片生成失败'));
 });
 
-test('物料导出独立于候选门禁，失败时保留旧物料包并支持下载', async () => {
+test('缺少清理和压缩记录时仍可导出物料，失败时保留旧物料包并支持下载', async () => {
   let revision = 7;
   let requests = [];
-  const { find, calls, downloads, refreshPending } = await fixture({ connected: false, respond(name, args, data) {
+  const { find, calls, downloads, refreshPending, data, reopen } = await fixture({ connected: false, respond(name, args) {
     if (name === 'read_platform_materials_archive') return { name: 'materials.zip', mimeType: 'application/zip', data: 'UEs=' };
-    const [steam, appStore] = data.platforms;
-    const platformRelease = { ...data, platforms: [steam, { ...appStore, revision, requests }] };
+    const [steam, appStore] = incomplete.platforms;
+    const platformRelease = { ...incomplete, platforms: [steam, { ...appStore, revision, requests }] };
     if (name === 'read_app_workshop_stage') return { stageId: 'release', platformRelease };
     assert.equal(args.action, 'export-materials');
     assert.equal(args.mode, undefined);
@@ -357,13 +480,19 @@ test('物料导出独立于候选门禁，失败时保留旧物料包并支持�
     platformRelease.platforms[1].requests = requests;
     return { platformRelease, requestId: request.id, message: request.message };
   } });
+  const incomplete = withPackaging(data, 0, 0);
+  reopen(incomplete);
   /** 在当前标签页定位操作按钮。 */
   const button = (label) => find((node) => node.tag === 'button' && node.textContent === label);
   button('App Store').click();
+  button('Debug').click();
+  assert.equal(button('一键执行清理和压缩').disabled, false);
   assert.equal(button('导出候选').disabled, true);
   assert.equal(button('导出物料').disabled, false);
   button('导出物料').click();
   await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls[0].args, { projectPath: '/current/project', workItemPath: 'work/release.json',
+    platformId: 'app-store', revision: 7, action: 'export-materials' });
   assert.equal(button('物料导出中…').disabled, true);
   assert.ok(button('复制导出物料请求'));
   requests = [{ ...requests[0], status: 'completed', output: 'release/materials.zip', downloadable: true }];

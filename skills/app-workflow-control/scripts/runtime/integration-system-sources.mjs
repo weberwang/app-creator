@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { readJson, repoPath, requireFile, fileIdentityKey, WorkflowError } from './io.mjs';
 import { dependencyPath } from './feature-dependencies.mjs';
-import { bindWorkSource } from './work-source.mjs';
+import { bindWorkSource, getWorkChannels } from './work-source.mjs';
 import { matchesProductionSource, validateProductionScope } from './production-scope.mjs';
 import { collectSystemCoverageReferences } from './system-coverage.mjs';
-import { assertSameGameProject } from './game-project.mjs';
+import { assertGameProjectBinding, assertSameGameProject } from './game-project.mjs';
+import { assertProductProjectReady } from './product-stage-gates.mjs';
 import { assertSharedBenefits, assertSharedPresentation } from './module-placements.mjs';
+import { assertFinalOpportunities } from './monetization-assessment.mjs';
 
 /** 最终跨模块用例在已完成的同基线阶段 6 批次中应有对应的覆盖。 */
 export function assertGameIntegrationCoverage(repo, work, scope, packages, featurePackages) {
@@ -107,6 +109,11 @@ export function assertFinalVisualScope(repo, work, source, production, finalScop
 /** 从最终对象及其真实功能／生产前批追溯系统设计；局部功能旧包保留独立身份。 */
 export function collectIntegrationSystemSources(repo, work, scope, inspectSource, objectPlacements = new Map()) {
   if (typeof inspectSource !== 'function') throw new WorkflowError('最终集成必须严格检查参与对象');
+  // 工坊续作可能直接从磁盘回读最终工作项，尚未经过状态迁移的本轮项目核验。
+  if (!getWorkChannels(work)) {
+    if (work.gameProjectRef) assertGameProjectBinding(repo, work);
+    else if (work.productProjectRef) assertProductProjectReady(repo, work);
+  }
   const packages = new Map();
   const completedBatches = new Map();
   const production = validateProductionScope(repo, work);
@@ -152,11 +159,12 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
       if (!historical && planRef) {
         if (!modulePlans.has(planRef.sha256)) {
           const plan = frozenJson(repo, planRef, '最终集成模块方案').value;
-          modulePlans.set(planRef.sha256, plan);
+          // 责任身份取自实际交付的工作项，不能用方案中自填的对象名替另一模块交付。
+          modulePlans.set(planRef.sha256, { owner: source.visual?.objectId ?? source.workItemId, plan });
         }
         // 共享服务仍核对发放定义，跨页面联测只计算实际入口，不能把服务当成第二次点击。
         if (objectPaths.get(objectId) === fileIdentityKey(repo, loaded.ref.path)) {
-          objectPlacements.set(objectId, modulePlans.get(planRef.sha256).placements ?? []);
+          objectPlacements.set(objectId, modulePlans.get(planRef.sha256).plan.placements ?? []);
         }
       }
       if (source.productionScopeRef && source.globalState === 'COMPLETE') {
@@ -237,7 +245,9 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
     }
   }
   assertGameIntegrationCoverage(repo, work, scope, packages, featurePackages);
-  assertSharedBenefits([...modulePlans.values()].flatMap(plan => plan.placements ?? []));
-  assertSharedPresentation(modulePlans.values());
+  assertFinalOpportunities(work, modulePlans.values());
+  const plans = [...modulePlans.values()].map(source => source.plan);
+  assertSharedBenefits(plans.flatMap(plan => plan.placements ?? []));
+  assertSharedPresentation(plans);
   return [...packages.values()];
 }

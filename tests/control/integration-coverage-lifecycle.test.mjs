@@ -10,6 +10,9 @@ import { validateIntegrationScope } from '../../skills/app-workflow-control/scri
 import { placementLinks, assertLinkedPlacementRuns } from '../../skills/app-workflow-control/scripts/runtime/placement-integration.mjs';
 import { validateSystemCoverage } from '../../skills/app-workflow-control/scripts/runtime/system-coverage.mjs';
 import { coverageIdentity, putCoveragePackage } from './integration-coverage-fixture.mjs';
+import { bindMonetizationSource } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
+import { readMonetizationScope } from '../../skills/app-workflow-control/scripts/runtime/monetization-scope.mjs';
+import { scopeFixture } from './stage2-gdd-fixture.mjs';
 
 /** 创建隔离的合同测试工程，所有完成标记均为测试替身，不表示运行验收。 */
 function fixture(t, stack = 'flutter') {
@@ -35,6 +38,32 @@ function fixture(t, stack = 'flutter') {
   const passed = () => ({ status: 'PASS', blocking: [] });
   return { repo, project, work, pack, source, put, passed };
 }
+
+/** 产品清单经由实际工作项和冻结方案追溯，防止历史入口替代本版交付。 */
+test('最终集成须承接已采用机会，拒绝缺失模块、历史点位及其他模块冒领', t => {
+  const f = fixture(t);
+  f.work.productProjectRef = {};
+  bindMonetizationSource(f.work.productProjectRef, 'ads', readMonetizationScope(scopeFixture('ads'), 'ads'));
+  /** 只替换严格检查已负责的模块内部数据，保留真实的冻结引用及遍历过程。 */
+  function page(id, objectId, dependencies = [], withPoint = true) {
+    const modulePlanRef = f.put(id + '-plan.json', {
+      workItemId: id, objectId: 'result',
+      placements: withPoint ? [{ id: 'result.extra', channel: '首版 Web', format: 'rewarded' }] : [],
+      monetizationAssessment: { decision: 'adopted', opportunities: [
+        { decision: 'adopted', opportunityId: 'extra', placementId: 'result.extra' },
+      ] },
+    });
+    const source = f.source(id, { workItemType: 'PAGE', visual: { objectId, stage: 'V4', modulePlanRef }, productionDependencies: dependencies });
+    return { objectId, workItemRef: source.ref };
+  }
+  const current = page('current', 'result');
+  const other = f.source('other', { productionDependencies: [current] });
+  const collect = object => collectIntegrationSystemSources(f.repo, f.work, { objects: [object] }, f.passed);
+  assert.throws(() => collect({ objectId: 'other', workItemRef: other.ref }), /最终集成.*盈利评估.*首版 Web.*extra.*result/);
+  assert.throws(() => collect(page('fake', 'preview')), /最终集成.*盈利评估.*preview/);
+  assert.throws(() => collect(page('absent', 'result', [], false)), /最终集成.*缺少点位 result.extra/);
+  assert.doesNotThrow(() => collect(current));
+});
 
 /** 从真实冻结来源收集联测范围，同一权益在两页发生只能合计入账一次。 */
 test('当前页面共享发放上限，旧批不参与，不同页面须对同一结算联测', t => {

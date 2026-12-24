@@ -34,7 +34,7 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 从零游戏和有正式显示界面的标准基础工程先取得视觉确认，再冻结阶段 4 实施计划。其 `foundationVisualRef: {path,sha256}` 指向 JSON，字段为 `schemaVersion: "1.0"`、`projectId`、`stack`、`foundationWorkItemPath` 及 `baselines`。各基线记录 `{route,ref:{path,sha256}}`。路线取 `image`、`figma-app` 或 `world-3d`，直接 Figma 条目保留已获授权的 `designSource`。各路线使用既有基线合同，记录用户对代表稿及全局方向的确认，并将清单的准确路径与摘要纳入基础工程的 `systemCoverage.modules[].designRefs`。正式模块绑定同一个 `foundationVisualRef` 和当前路线对应的 `globalVisualBaselineRef`。纯服务端和无显示对象的设备无需视觉确认。
 
-全局视觉确定后，阶段 4 继续按[加载显示任务拆解与交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析实际场景，分别确认场景内等待层和跳转加载进度页的设计稿。跳转稿及其实现须透明无背景，只展示前景，保留全屏输入隔离。实施包的适用模块通过 `designRefs` 关联稿件和确认依据，再实现服务及对应视图。全局方向确认不代替具体稿件确认。后续模块接入已有组件，只对变化部分重审。
+全局视觉确定后，阶段 4 继续按[加载显示任务拆解与交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析实际场景，分别确认场景内等待层和跳转加载进度页的设计稿。等待层默认透明，结合实际宿主审阅。跳转稿展示含独立背景的完整画面，确认后默认用全局全屏组件分层适配，保留全屏输入隔离。实施包的适用模块通过 `designRefs` 关联稿件和确认依据，再实现服务及对应视图。全局方向确认不代替具体稿件确认。后续模块接入已有组件，只对变化部分重审。
 
 阶段 5 的用户选稿、确认和修改意见统一使用[工坊审阅卡片](stage5-review-cards.md)。
 
@@ -46,7 +46,7 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 每个模块在确定显示需求和接口前，依据本版已确认的盈利模式[设计触发点和盈利功能点](../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)。在原 `module-plan` 卡说明取舍。适用时把触发事件、资格与抑制条件、操作、收益及回退写入功能与状态条目，沿 `requirementId` 关联验收，核对同一场景下触发与不触发的结果。只有间接影响时标明依赖和回归范围，无合适机会时保留正常路径。
 
-所有可见模块执行[最小充分信息表达](../../app-domain-toolkit/references/ui-copy-principles.md#minimum-information)，按状态用 `controls` 连接同名要素、`semantic`、`presentation` 和独立 `accessibleName`。启用点位时按[点位和控件模板](monetization-placements.md)在同一方案填 `placements`，沿用产品决定中的渠道和接入状态。无界面服务只交接调用、资格、结果、恢复及用例。无商业化不新增商业入口。
+所有可见模块执行[最小充分信息表达](../../app-domain-toolkit/references/ui-copy-principles.md#minimum-information)，按状态用 `controls` 连接同名要素、`semantic`、`presentation` 和独立 `accessibleName`。商业化模块按[盈利评估和点位模板](monetization-placements.md)填 `monetizationAssessment`，没有点位也说明原因。采用项关联 `placements`，沿用产品决定中的渠道和接入状态。无界面服务只交接调用、资格、结果、恢复及用例。无商业化不新增商业入口。
 
 先按[模块深度设计](../../app-domain-toolkit/references/module-design/overview.md)完成[冻结前反查](../../app-domain-toolkit/references/module-design/design-completeness.md)。标准无视觉 `MODULE` 在 `modulePlanRef` 绑定 `{schemaVersion:"1.0",workItemId,entries,productionAnalysis}`。条目记录 `id`、`kind`（至少一个 `function`，按需补 `state`、`step` 或 `transition`）、`requirementId` 和 `command`，列明调用、输入、结果和恢复行为。下述显示合同适用于视觉对象。
 

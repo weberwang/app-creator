@@ -62,7 +62,8 @@ test('阶段 4 全局视觉之后分别交接共享等待层和跳转加载进�
     assert.match(next({ stack }), /脑暴至少两种.*真实事件.*推荐一组.*分别出设计稿/u);
     assert.match(next({ stack, globalState: 'IMPLEMENTING' }), /designRefs/u);
     for (const globalState of ['PROPOSAL', 'IMPLEMENTING', 'VALIDATING']) {
-      assert.match(next({ stack, globalState }), /全屏跳转加载必须透明无背景.*Logo.*禁用底色.*遮罩.*拦截输入/u);
+      assert.match(next({ stack, globalState }), /透明紧凑等待组件.*全局宿主上的全屏组件.*独立背景.*完整画面稿.*背景等比覆盖.*主体等比完整.*安全区.*拦截下层输入/u);
+      assert.match(next({ stack, globalState }), /纯本地加载或缓存命中时不重试.*不预留重试按钮.*远程数据或远程资源加载失败.*可安全重试.*按需提供重试/u);
     }
     assert.match(next({ stack, globalState: 'VALIDATING' }), /进度来源.*跳转优先、两者互斥.*准备期间无显示状态.*实际展示时不被遮挡/u);
   }

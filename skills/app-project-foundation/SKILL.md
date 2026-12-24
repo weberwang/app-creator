@@ -43,7 +43,7 @@ description: "为已支持的游戏、应用、ESP32 GUI 或 Node.js 服务器�
 
 ## 阶段 4 项目基础设置
 
-客户端在阶段 4 全局视觉确定后，按[加载显示任务拆解与交接](../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析场景内资源、前台远程请求和导航路径。广告在后台静默准备，不列入加载设计。从项目内容[脑暴加载创意](../app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation)，比较并推荐一组表现方式。场景内等待层和独立跳转加载进度页分别出设计稿。跳转进度页透明无背景，全屏仅用于布局和输入隔离，保留稳定旧画面至新内容可显示，不以截图作背景。取得用户确认后在本阶段实现统一服务和对应视图。无界面服务端跳过。
+客户端在阶段 4 全局视觉确定后，按[加载显示任务拆解与交接](../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析场景内资源、前台远程请求和导航路径。广告在后台静默准备，不列入加载设计。从项目内容[脑暴加载创意](../app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation)，比较并推荐一组表现方式。按项目实际画幅分别绘制场景内等待层和跳转加载进度页。前者默认在当前画面上展示背景透明的紧凑组件，后者提供含独立背景、主体与进度反馈的完整画面稿。仅本次需加载远程数据或远程资源且失败后可安全重试时，才按需设计重试入口。取得用户确认后在本阶段实现统一服务和对应视图。无界面服务端跳过。
 
 根据第 3 阶段的技术方案，将适用的全局默认设置写入实际使用的项目配置、启动入口、首场景或原生编辑器资产，并保存。既有工程先读取现值，按本批范围补齐或修正。选择与当前技术栈、目标平台和首条正式功能切片有关的设置。
 

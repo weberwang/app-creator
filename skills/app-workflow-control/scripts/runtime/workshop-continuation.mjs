@@ -10,7 +10,7 @@ import { artRepairGuidance } from './module-art.mjs';
 import { moduleFontInstruction, persistentModuleInstruction } from './task-policy.mjs';
 import { monetizationDesignInstruction } from './product-spec-review.mjs';
 import { foundationContinuation, isStandardFoundation } from './foundation-handoff.mjs';
-import { appSketchComparison, loadingIdeation, navigationForeground, silentAdPreparation, sketchComparison } from './stage4-sketch-directions.mjs';
+import { appSketchComparison, loadingIdeation, loadingComponents, silentAdPreparation, sketchComparison } from './stage4-sketch-directions.mjs';
 import { assertContinuationDecision, assertPendingContinuationTarget } from './workshop-continuation-review.mjs';
 import { isContentDesign, isTargetReview } from './target-review.mjs';
 import { needsVisualTarget } from './target-records.mjs';
@@ -267,9 +267,9 @@ function continuationAction(entry, work, record) {
     }
     if (kind === 'loading-design') {
       return entry.intent === 'revise'
-        ? '按 source 的逐图反馈修改受影响的加载设计。' + navigationForeground + silentAdPreparation + '若用户改选备选创意，将选定方向移至 loadingIdeas 首项，同步更新取舍和受影响的稿件。保留其他确认内容和原 reviewId，用 art_review 重新送审 loading-design。'
+        ? '按 source 的逐图反馈修改受影响的加载设计。' + loadingComponents + silentAdPreparation + '若用户改选备选创意，将选定方向移至 loadingIdeas 首项，同步更新取舍和受影响的稿件。保留其他确认内容和原 reviewId，用 art_review 重新送审 loading-design。'
         : '读取 source 指向的确认决定，按 manifestRef 核对清单中 loadingIdeas 首项及设计稿，将稿件和决定纳入基础工程 designRefs。在阶段 4 实现统一加载服务、场景内等待层及独立跳转加载进度页，按适用范围绑定真实进度与完成事件，核对快速跳过、慢速循环和中断恢复。'
-          + navigationForeground + silentAdPreparation + foundationContinuation(work);
+          + loadingComponents + silentAdPreparation + foundationContinuation(work);
     }
     if (entry.intent === 'advance') {
       if (kind === 'global-style') {

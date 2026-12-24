@@ -17,11 +17,18 @@
 #comparison-repairs { font-size: .9rem; }
 .design-modes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block: 8px; }
 .design-modes .meta { margin: 0; font-size: .85rem; }
+.design-modes select { font: inherit; color: CanvasText; background: Canvas; padding: 4px; max-width: 100%; }
+.design-modes .selection { margin: 0; }
 .design-warning { font-size: .9rem; border-inline-start: 3px solid #bb7a19; padding-inline-start: 8px; margin-block: 6px; }
 .design-viewport {
   background: repeating-linear-gradient(135deg, Canvas 0 5px, color-mix(in srgb, CanvasText 16%, Canvas) 5px 10px);
 }
-.image-frame.design-viewport {
+.image-frame.design-viewport, .image-frame.loading-viewport {
   position: relative; width: 100%; margin-inline: auto; border: 0; outline: 1px solid GrayText;
 }
-.image-frame.design-viewport img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.image-frame.design-viewport img, .image-frame.loading-viewport img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.image-frame.loading-viewport img { object-fit: cover; }
+/* 固定内缩用于人工检查边缘风险，不推断设备的实际安全区。 */
+.image-frame.loading-viewport.loading-safe::after {
+  content: ""; position: absolute; inset: 6%; border: 2px dashed white; box-shadow: 0 0 0 1px black, inset 0 0 0 1px black; pointer-events: none;
+}

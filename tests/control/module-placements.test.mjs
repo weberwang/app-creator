@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertPlacementPlan, assertPlacementPeers, plannedControls, assertControlObservations } from '../../skills/app-workflow-control/scripts/runtime/module-placements.mjs';
 import { assertControlComponents, assertDesignControls, assertReusableControls, assertRewardIcons } from '../../skills/app-workflow-control/scripts/runtime/control-design.mjs';
-import { bindMonetizationSource } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
+import { bindMonetizationSource, getWorkChannels } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
 import { controlCopy } from '../../skills/app-domain-toolkit/scripts/visual/control-copy.mjs';
 import { prepareGenerationPrompt } from '../../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { readMonetizationScope } from '../../skills/app-workflow-control/scripts/runtime/monetization-scope.mjs';
@@ -34,7 +34,21 @@ function fixture(mode = 'ads') {
     rules: { flows: [{ functionIds: ['batch'], stateIds: ['saved', 'waiting'] }] },
     placements: [point], controls: [control],
   };
-  return { work, plan, point, control };
+  const adopted = { type: 'benefit-boost', scenario: '导出完成后需要继续批处理', decision: 'adopted',
+    value: '保留已保存结果，另加一次批处理额度', opportunityId: 'extra', placementId: point.id };
+  if (mode !== 'none') plan.monetizationAssessment = { decision: 'adopted', opportunities: [adopted] };
+  return { work, plan, point, control, adopted };
+}
+
+/** 其他模块承接激励入口，当前页只做评估，特意省略两个数组以覆盖无控件时的早退路径。 */
+function unplacedFixture() {
+  const { work, plan } = fixture();
+  work.visual.objectId = 'preview';
+  plan.entries = plan.entries.filter(row => row.kind !== 'element');
+  delete plan.placements;
+  delete plan.controls;
+  delete plan.monetizationAssessment;
+  return { work, plan };
 }
 
 /** 所有反例须指出修正位置，不能把读取异常当成成功拦截。 */
@@ -55,6 +69,106 @@ test('V1 复核签署的模式、渠道和接入程度，无商业化及暂缓�
   rejectMutation(({ work }) => { work.productProjectRef = {}; }, /缺少.*阶段 2/);
   rejectMutation(({ work }) => { delete work.productProjectRef; }, /独立增量.*basis/);
   rejectMutation(({ work, plan }) => { delete work.productProjectRef; plan.monetization = { basis: '现有产品文档' }; }, /未决/);
+});
+
+test('V1 已知盈利模式即使没有点位也须评估，仅无商业化可禁用', () => {
+  const { work, plan } = unplacedFixture();
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+  assert.throws(() => assertPlacementPlan(work, { ...plan, placements: [], controls: [] }), /盈利评估/);
+  assert.throws(() => assertPlacementPlan(work, { ...plan, monetization: { mode: 'none' } }), /盈利评估.*冲突/);
+  assert.doesNotThrow(() => assertPlacementPlan({ ...work, workflowMode: 'light' }, plan));
+  plan.monetizationAssessment = { decision: 'disabled', opportunities: [] };
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+  const free = fixture('none').work;
+  assert.doesNotThrow(() => assertPlacementPlan(free, plan));
+  delete work.productProjectRef;
+  plan.monetization = { mode: 'ads', basis: '独立改版保留导出后的激励入口' };
+  delete plan.monetizationAssessment;
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+  const standalone = fixture();
+  delete standalone.work.productProjectRef;
+  standalone.plan.monetization = plan.monetization;
+  assert.doesNotThrow(() => assertPlacementPlan(standalone.work, standalone.plan));
+  delete standalone.adopted.opportunityId;
+  assert.throws(() => assertPlacementPlan(standalone.work, standalone.plan), /盈利评估/);
+});
+
+test('V1 未采用的机会须说明原因，按间接关联、暂缓、不适用的优先级汇总', () => {
+  const { work, plan } = unplacedFixture();
+  const excluded = { type: 'banner', scenario: '预览原图', decision: 'not-applicable', reason: '横幅会遮住原图校对区域' };
+  const assessment = { decision: 'not-applicable', opportunities: [] };
+  plan.monetizationAssessment = assessment;
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+  assessment.opportunities.push(excluded);
+  assert.doesNotThrow(() => assertPlacementPlan(work, plan));
+  assert.equal(summarizeUIPlan(plan).text, '盈利评估：不适用');
+  for (const field of ['type', 'scenario', 'decision', 'reason']) {
+    assessment.opportunities[0] = { ...excluded, [field]: '' };
+    assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+  }
+  assessment.opportunities[0] = { ...excluded, reason: '不适用' };
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+  assessment.opportunities[0] = excluded;
+  const deferred = { type: 'interstitial', scenario: '预览切换', decision: 'deferred', reason: '切换图片时需要连续对比' };
+  assessment.opportunities.push(deferred);
+  assessment.decision = 'deferred';
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+  deferred.reviewWhen = '新增批量对比结束页后';
+  assert.doesNotThrow(() => assertPlacementPlan(work, plan));
+  assessment.decision = 'not-applicable';
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+  const indirect = { type: 'benefit-boost', scenario: '预览批处理结果', decision: 'indirect', reason: '导出后由结果页统一发放额度' };
+  assessment.opportunities.push(indirect);
+  assessment.decision = 'indirect';
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+  indirect.relatedModuleId = 'result';
+  assert.doesNotThrow(() => assertPlacementPlan(work, plan));
+  indirect.relatedModuleId = work.visual.objectId;
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估.*相邻模块/);
+  delete indirect.relatedModuleId;
+  indirect.benefitId = 'quota';
+  assert.doesNotThrow(() => assertPlacementPlan(work, plan));
+  assessment.decision = 'deferred';
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+  assessment.decision = 'indirect';
+  work.visual.objectId = 'result';
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+});
+
+test('V1 每个采用入口须唯一对应实际点位，已采用优先于其他评估结论', () => {
+  rejectMutation(({ plan }) => { delete plan.monetizationAssessment; }, /盈利评估/);
+  for (const field of ['type', 'scenario', 'decision', 'value', 'opportunityId', 'placementId']) {
+    rejectMutation(({ adopted }) => { delete adopted[field]; }, /盈利评估/);
+  }
+  rejectMutation(({ adopted }) => { adopted.placementId = 'ghost'; }, /盈利评估/);
+  rejectMutation(({ plan, adopted }) => { plan.monetizationAssessment.opportunities.push({ ...adopted }); }, /盈利评估/);
+  const { work, plan } = fixture();
+  plan.monetizationAssessment.opportunities.push({ type: 'benefit-boost', scenario: '同步到预览页',
+    decision: 'indirect', reason: '预览页复用已到账额度', relatedModuleId: 'preview' });
+  assert.doesNotThrow(() => assertPlacementPlan(work, plan));
+  plan.monetizationAssessment.decision = 'indirect';
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+});
+
+test('V1 依据渠道和机会编号核对采用状态、形式、负责模块及全部应落地机会', () => {
+  rejectMutation(({ adopted }) => { adopted.opportunityId = 'ghost'; }, /盈利评估/);
+  for (const change of [{ decision: 'deferred' }, { format: 'purchase' }, { owner: 'preview' }]) {
+    rejectMutation(({ work }) => {
+      const opportunities = getWorkChannels(work).get('首版 Web').opportunities;
+      opportunities.set('extra', { ...opportunities.get('extra'), ...change });
+    }, /盈利评估/);
+  }
+  const { work, plan } = fixture();
+  const channels = getWorkChannels(work);
+  const web = channels.get('首版 Web');
+  const another = { id: 'extra', decision: 'adopted', owner: 'result', format: 'rewarded' };
+  // 相同编号在另一渠道仍需独立落地，不能被首版 Web 的入口抵消。
+  channels.set('桌面版', { ...web, opportunities: new Map([['extra', another]]) });
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+  another.owner = 'toolbar';
+  assert.doesNotThrow(() => assertPlacementPlan(work, plan));
+  web.opportunities.set('second', { ...another, id: 'second', owner: 'result' });
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
 });
 
 test('V1 点位属于同一流程，具备触发与回退、适用频控、发放身份和实际入口', () => {
@@ -131,6 +245,8 @@ test('V1 共享权益入口沿用同一发放方、去重键和上限，同版�
   const peerPoint = { ...structuredClone(point), id: 'toolbar.extra', stateId: 'waiting' };
   plan.placements.push(peerPoint);
   plan.controls.push({ ...control, stateId: 'waiting', placementId: peerPoint.id });
+  assert.throws(() => assertPlacementPlan(work, plan), /盈利评估/);
+  plan.monetizationAssessment.opportunities.push({ ...plan.monetizationAssessment.opportunities[0], placementId: peerPoint.id });
   assert.doesNotThrow(() => assertPlacementPlan(work, plan));
   peerPoint.frequency.limit = 2;
   assert.throws(() => assertPlacementPlan(work, plan), /toolbar.extra.*result.extra.*frequency.limit.*2.*1/);
@@ -144,6 +260,7 @@ test('V1 共享权益入口沿用同一发放方、去重键和上限，同版�
     visual: { ...work.visual, objectId: 'tools', modulePlanRef } });
   const production = { scope: { versionVisual: { workItemPaths: [path, 'future.json'] } } };
   plan.placements.pop();
+  plan.monetizationAssessment.opportunities.pop();
   assert.throws(() => assertPlacementPeers(repo, work, plan, production), /result.extra.*toolbar.extra.*benefit.owner/);
   point.benefit.id = 'different';
   assert.doesNotThrow(() => assertPlacementPeers(repo, work, plan, production));
@@ -152,7 +269,7 @@ test('V1 共享权益入口沿用同一发放方、去重键和上限，同版�
 test('无界面服务只要求实际事件、资格、结果、恢复及用例，无奖励广告不填发放数值', () => {
   const { work, plan, point } = fixture();
   delete work.visual;
-  Object.assign(work, { moduleStage: 'V1' });
+  Object.assign(work, { moduleStage: 'V1', workItemId: 'result' });
   delete point.stateId;
   delete point.visibleWhen;
   delete point.conflicts;
@@ -179,7 +296,10 @@ test('无界面服务只要求实际事件、资格、结果、恢复及用例�
 });
 
 test('购买显示商品实际价格与订阅周期，全部去广告有替代权益，商店已购不编造售价', () => {
-  const { work, plan, point, control } = fixture('hybrid');
+  const { work, plan, point, control, adopted } = fixture('hybrid');
+  const channel = getWorkChannels(work).get('首版 Web');
+  channel.opportunities = new Map([['pro', { id: 'pro', decision: 'adopted', format: 'purchase', owner: 'result' }]]);
+  Object.assign(adopted, { opportunityId: 'pro', type: 'membership', value: '订阅期间免广告' });
   point.format = 'purchase';
   point.removesAds = 'all';
   point.product = { id: 'pro', priceSource: '商店查询', kind: 'subscription', period: '每月', price: '¥12', restore: '同步账户' };
@@ -201,6 +321,8 @@ test('购买显示商品实际价格与订阅周期，全部去广告有替代�
   control.presentation.visibleText = ['13个月 ¥12'];
   assert.throws(() => assertPlacementPlan(work, plan), /13个月.*期望显示订阅周期 3个月/);
   point.format = 'paid-download';
+  channel.opportunities = new Map([['app', { id: 'app', decision: 'adopted', format: 'paid-download', owner: 'result' }]]);
+  Object.assign(adopted, { opportunityId: 'app', type: 'entitlement', value: '已购用户恢复访问' });
   point.product = { id: 'app', restore: '重新核验购买记录' };
   delete plan.controls;
   plan.entries = plan.entries.filter(row => row.kind !== 'element');

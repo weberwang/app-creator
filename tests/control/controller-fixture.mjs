@@ -44,6 +44,19 @@ export async function readWork(repo, workPath) {
   return JSON.parse(await readFile(resolve(repo, ...workPath.split('/')), 'utf8'));
 }
 
+/** 通过工坊真实请求绑定合成执行记录，候选测试不实际清理或改写工程资源。 */
+export async function completePackagingCheck(repo, call, platformId, revision) {
+  const { requestId } = await call('request_platform_release_action', { platformId, revision, action: 'run-packaging',
+    packagingTasks: ['cleanup', 'compression'] });
+  const { projectId } = await call('read_platform_release_request', { platformId, requestId });
+  const evidencePath = `checks/${requestId}.json`;
+  await putJson(repo, evidencePath, { projectId, requestId,
+    cleanup: { successfulRuns: 1, observation: '合成清理记录，已核对临时构建文件和保留项' },
+    compression: { successfulRuns: 2, observation: '合成压缩记录，两轮均已生成并校验资源候选' } });
+  await call('record_platform_release_action', { platformId, requestId, status: 'completed', evidencePath });
+  return evidencePath;
+}
+
 /** 写出机器可读记录，自动建立项目内父目录。 */
 export async function putJson(repo, path, value) {
   return put(repo, path, `${JSON.stringify(value, null, 2)}\n`);

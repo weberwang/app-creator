@@ -43,9 +43,18 @@ document.getElementById('restart').onclick = () => { count = 0; document.getElem
 export function scopeFixture(mode = 'none') {
   const rows = {
     none: '本版暂无商业化 | 全程免费完成主任务，已有权益继续有效',
+    iap: '内购 | 基础结果免费可取，已购额外额度继续有效',
     'paid-download': '付费下载 | 商店已购用户可完成全部任务，重装后恢复资格',
     ads: '广告 | 基础结果免费可取，未观看时仍能继续',
     hybrid: '混合 | 免费保存，广告和购买各提供额外额度，不重复抵扣',
+  };
+  /** 机会编号和负责模块与模块方案测试使用同一事实。 */
+  const extra = '| 首版 Web | extra | 完成任务取回结果后 | 一次额外额度 | 激励视频 | 采用 | result | 主动领取不影响基础结果 | |';
+  const opportunities = {
+    ads: extra,
+    hybrid: extra,
+    iap: '| 首版 Web | quota | 基础额度用完后 | 追加任务额度 | 内购 | 采用 | result | 满足额外需求，基础结果可取 | |',
+    'paid-download': '| 首版 Web | access | 购买后重新安装 | 恢复全部任务使用权 | 付费下载 | 采用 | access | 商店核验已购资格，避免重复购买 | |',
   };
   return ['| 版本与渠道 | 本版模式 | 免费或已购承诺 |', '| --- | --- | --- |', `| 首版 Web | ${rows[mode]} |`,
     ...(['ads', 'hybrid'].includes(mode) ? [
@@ -54,6 +63,10 @@ export function scopeFixture(mode = 'none') {
       '| 首版 Web | 激励视频 | 本版模拟 | 结果可取后主动选择 | 结算 |',
       '| 首版 Web | 插页 | 暂缓 | 连续操作期间没有间隙 | 新增独立任务结束页后复核 |',
       '| 首版 Web | Banner 横幅 | 不适用 | 没有独立展示空间 | - |',
+    ] : []),
+    ...(mode !== 'none' ? [
+      '', '| 版本与渠道 | 机会编号 | 用户场景 | 额外价值 | 形式 | 处理决定 | 负责模块 | 取舍依据 | 复核条件 |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- | --- |', opportunities[mode],
     ] : [])].join('\n');
 }
 

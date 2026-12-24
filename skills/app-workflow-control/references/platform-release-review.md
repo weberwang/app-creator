@@ -17,6 +17,16 @@
 - 准备正式签名 Release 上传包时，按[SDK 隐私流程与业务可用性检查](../../app-release/references/release-readiness.md#sdk-隐私流程与业务可用性检查)盘点实际包中的直接和间接第三方 SDK，检查隐私状态对初始化和首次业务调用的影响，并核对自动启动及同意管理自身依赖。记录可复用的实际证据和待验证范围，构建后对照当前签名包复核；必要证据缺失或存在误阻塞时不标记正式上传就绪。
 - 构建字段随平台和模式变化。证书、描述文件和密钥库用项目内文件引用。密码字段填写本机构建环境的环境变量名，密码原值通过实际平台的安全通道提供，勿写入聊天、界面记录或日志。
 
+## 打包前检查清理和压缩
+
+阶段 8 导出 Debug 或 Release 候选前，在「构建与导出」核对项目清理和资源压缩。两项各至少成功执行一次。同一项目的工作项、渠道和构建模式共用有效记录，无需重复执行。导出商店物料 ZIP、准备材料或检查 SDK 不受此条件限制。
+
+1. 卡片列出缺少成功记录的任务。点击「一键执行清理和压缩」或对应单项按钮，工坊将 `run-packaging` 请求交给当前聊天。用 `read_platform_release_request` 读取 `request.packagingTasks`，只执行列出的项目。先按[打包前执行记录](../../app-release/references/release-readiness.md#打包前执行记录)复用可核实的历史结果，缺项直接按下列范围执行，无需用户另发指令。
+   - `cleanup` 按[项目清理](../../app-artifact-cleanup/SKILL.md)执行引用核对、已授权的清理和验证。归属不明的文件保留，待授权的删除不能记为完成。
+   - `compression` 对本项目实际打包资源使用本栈工具，适用的静态图用[图片压缩命令](../../app-image-optimization/SKILL.md#独立压缩图片)生成独立候选并读取报告，保留原件。点击执行仅授权本地候选处理，不授权覆盖、签名、上传或发布。
+2. 两项相互独立，一项受阻时继续可执行的另一项。用 `record_platform_release_action` 回填结果。请求内全部成功填 `completed`，存在失败填 `failed` 和具体原因。有成功项时同时提供项目内 `evidencePath`，每次请求使用独立 JSON，不超过 8 MiB。顶层填请求返回的 `projectId` 和本次 `requestId`，仅为本次成功项填 `cleanup` 或 `compression` 对象。每项填正整数 `successfulRuns` 和非空的 `observation`，说明实际范围、命令或操作、结果及原始记录位置。
+3. 卡片按项保留成功记录，重试只补缺项。控制器在发起导出、读取待办、回填候选和审阅候选时核对报告。报告丢失或变化后重新检查，旧请求和旧候选不能沿用新报告。实际执行内容由回填者对照原始记录核实。
+
 ## 导出物料 ZIP
 
 在所选平台的「文件与材料」点击「导出物料」。读取请求返回的 `contract.fields` 和 `contract.uploads`，以平台专项及当前官方要求为准，按[商店文案与展示素材制作](../../app-release/references/store-marketing-assets.md)使用实际产品规格、已实现功能和真实渠道素材准备填写稿。优先复用有效文件，所需生成图片按对应平台的同一品牌及画幅制作。截图和预览视频须有实际运行来源，未取得的材料列入待补。按[Google Play 填写要求](https://support.google.com/googleplay/android-developer/answer/9859152)、[App Store 版本资料](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information)和对应平台专项核对长度、格式与素材槽位。
@@ -35,7 +45,7 @@
 2. 执行已登记操作。导出按实际引擎版本、渠道和模式使用本栈构建或离线打包入口。工程不支持、工具不可用、输入或授权不足时记录实际缺口。真机、签名、外部写入或付费继续核对 [F4 与明确授权](../SKILL.md#状态和边界)。导出范围为本地候选，上传、提审和发布各自授权。
 3. 用 `record_platform_release_action` 回填。图标、封面、缩略图及启动图片用实际 `path`，启动页同时附生效配置的 `evidencePath`。不同材料使用各自请求 ID。SDK 用 `sdks: [{id,enabled,evidencePath}]` 逐项登记。导出回填实际构建文件 `path` 和 `evidencePath`，证据关联当前请求、模式、构建输入、命令和退出结果。失败用 `status: "failed"` 和简短原因。
 
-导出按钮仅在该平台和模式的必需材料、构建字段以及 SDK 检查齐备时启用。真实产物与证据回到同一平台标签页。上线及审核结果依 [RELEASE 合同](../../app-release/SKILL.md)另行记录。
+「导出候选」仅在项目清理和资源压缩记录有效，且该平台和模式的必需材料、构建字段以及 SDK 检查齐备时启用。真实产物与证据回到同一平台标签页。上线及审核结果依 [RELEASE 合同](../../app-release/SKILL.md)另行记录。
 
 ## 正式签名上传包
 

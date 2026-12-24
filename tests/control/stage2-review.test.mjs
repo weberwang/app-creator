@@ -263,8 +263,13 @@ test('盈利卡回读和续作只确定本版边界，具体盈利点留到模�
     assert.match(read.designInstruction, expected);
     assert.equal(read.designInstruction.includes('激励视频、插页和 Banner 横幅'), ['ads', 'hybrid'].includes(selectedId));
     assert.doesNotMatch(read.designInstruction, /定价|频控|发放|叠加|资格恢复/u);
-    if (selectedId !== 'none') assert.match(read.designInstruction, /触发点和盈利功能点留到阶段 5 V1/u);
-    else assert.doesNotMatch(read.designInstruction, /盈利功能点/u);
+    if (selectedId !== 'none') {
+      assert.match(read.designInstruction, /逐渠道.*盈利机会.*用户场景.*额外价值.*取舍依据.*负责模块.*暂缓.*复核条件.*不适用/u);
+      assert.match(read.designInstruction, /阶段 5 V1.*机会编号.*触发点和盈利功能点/u);
+    } else {
+      assert.match(read.designInstruction, /免填盈利机会清单.*不得采用/u);
+      assert.doesNotMatch(read.designInstruction, /盈利功能点/u);
+    }
     prior = await register(approved);
     const claim = await callWorkshopContinuation('claim_workshop_continuation', prior);
     assert.ok(claim.instruction.startsWith(read.designInstruction));
@@ -425,6 +430,9 @@ test('广告 GDD 末组列全遗漏，补齐暂缓和不适用后允许只启用
   for (const kind of gddGroups.slice(0, 2)) await submit(await card({ kind, briefPath }), { decision: 'APPROVED' });
   const target = { kind: gddGroups.at(-1), briefPath };
   await assert.rejects(card(target), /首版 Web.*缺少插页、Banner 横幅评估/u);
+  // 其他章节中的机会清单不能替代本版范围，移出范围章后须要求补评。
+  await put(briefPath, complete.replace('| 版本与渠道 | 机会编号 |', '## 示例\n\n| 版本与渠道 | 机会编号 |'));
+  await assert.rejects(card(target), /首版 Web.*缺少盈利机会评估/u);
   await put(briefPath, complete);
   const pending = await card(target);
   await put(briefPath, incomplete);

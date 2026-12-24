@@ -483,9 +483,9 @@
         : designReview
         ? (item.id === 'master' ? '请检查整体画风、布局比例和操作区域，确认文字清晰、关键信息无遮挡。'
           : '请对照主稿检查状态变化，留意控件位置、文字和遮挡。')
-        : snapshot.kind === 'loading-design'
-        ? (item.id === 'scene-wait' ? '能从小动作认出项目特色吗？请检查是否挡住原场景或让人误以为操作已完成。'
-          : '请检查全屏加载是否透明无背景，仅显示图片、Logo、进度等前景。进度是否清楚，失败时能否找到恢复入口？可在修改说明中指定备选方向。')
+        : snapshot.kind === 'loading-design' ? (item.id === 'scene-wait'
+          ? '请检查透明、紧凑的等待组件叠在实际宿主画面上时，是否遮挡关键信息。小动作能体现项目特色、让人看出仍在等待吗？'
+          : '请检查全局全屏跳转组件的完整画面。独立背景能否等比铺满，主体能否等比完整显示？进度与提示是否在安全区内独立布局、清晰可见？可在修改说明中指定备选方向。') + '纯本地加载不设重试。仅远程数据或资源加载失败且可安全重试时，才按需提供重试。'
         : snapshot.kind === 'global-character-design'
         ? (snapshot.appArt ? '请对照产品需求核对首批角色、表情、动作和适用的成长阶段，检查造型与选中代表页是否一致。可直接填写角色名称和修改意见。'
           : '请对照游戏文档核对首批角色是否齐全、全身是否完整可见，检查各图的画风是否与已确认的草图一致。可直接填写角色名称和修改意见。')
@@ -502,7 +502,8 @@
       elements.imageRetry.hidden = true;
       elements.imageStatus.textContent = '';
       elements.imageDimensions.hidden = true;
-      window.stage5DesignImage?.(document.getElementById('image-design'), item.designMapping, make, elements.imageFrame, elements.imageSize);
+      window.stage5DesignImage?.(document.getElementById('image-design'), item.designMapping, make, elements.imageFrame, elements.imageSize,
+        snapshot.stage === '4' && snapshot.kind === 'loading-design' && item.id === 'navigation-progress' && item.hasImage);
       elements.modelFrame.hidden = true;
       elements.modelActions.hidden = !item.hasModel;
       elements.modelRetry.hidden = true;
@@ -517,7 +518,6 @@
       elements.imageSize.textContent = imageZoomLabel = '查看原始尺寸';
       renderStatus();
     }
-
     /** 只接受项目内工具返回的安全图像类型和 Base64 字节。 */
     function imageData(result) {
       if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '图片加载失败。');

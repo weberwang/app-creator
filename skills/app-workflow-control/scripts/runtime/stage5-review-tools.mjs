@@ -98,7 +98,7 @@ export const stage5ReviewTools = [
   },
   {
     name: SHOW_ART, title: '审阅当前图稿',
-    description: '阶段 4 审阅风格草图、角色设定、全局视觉或加载显示。全局视觉确认后，loading-design 用 baselineDecisionRef 绑定该决定，在 loadingIdeas 比较至少两种项目创意，用 recommendationReason 说明取舍，整批审阅首项的场景内等待层与跳转加载进度页。navigation-progress 只交透明无背景的前景稿，可用图片、Logo 和进度动效。修订沿用原审阅标识。',
+    description: '阶段 4 审阅风格草图、角色设定、全局视觉或加载显示。全局视觉确认后，loading-design 用 baselineDecisionRef 绑定该决定，在 loadingIdeas 比较至少两种项目创意，用 recommendationReason 说明取舍，整批审阅首项的场景内等待层与跳转加载进度页。scene-wait 展示宿主中的紧凑等待组件，navigation-progress 提交含独立背景的不透明完整画面稿，说明主体和进度的适配。两类稿件均不为本地加载设计重试，仅远程数据或资源加载失败且可安全重试时按需提供。修订沿用原审阅标识。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },

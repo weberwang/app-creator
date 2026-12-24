@@ -37,6 +37,7 @@ const SHOW_FALLBACK = {
 
 /** 机器动作可在对话里说明目的，真实参数仅在领取后交给执行工具。 */
 const PLATFORM_ACTION_TEXT = {
+  'run-packaging': '按审阅卡的请求范围执行缺少记录的清理或压缩，保留原件',
   'generate-icon': '生成平台图标', 'generate-startup': '生成并替换启动页', 'generate-image': '生成平台图片',
   'check-sdk': '检查平台 SDK', 'check-app-store-preflight': '运行 App Store 提审预检', export: '导出平台候选', 'export-materials': '整理并导出平台物料',
 };
@@ -384,15 +385,17 @@ async function attachPlatformResultReceipt(root, previous, output, signal) {
   const work = loadWork(root, workItemPath);
   const platform = readPlatformRelease(root, { workItemPath, stack: work.stack, projectId: work.projectId })
     .platforms.find(({ id }) => id === request.platformId);
-  const completed = platform?.requests.find(({ id, status }) => id === request.requestId && status === 'completed');
-  if (!completed || completed.action === 'export') throw new WorkflowError('须先回填有效的平台准备结果，构建导出请另送候选卡');
-  const candidate = { receiptId: randomUUID(), workItemPath, node: `release//platform-result/${platform.id}/${completed.id}`,
+  // 打包前任务即使部分失败也要返回原卡，展示缺项并允许重试。打开回执不能放行导出。
+  const result = platform?.requests.find(({ id, status, action }) => id === request.requestId
+    && (status === 'completed' || (action === 'run-packaging' && status === 'failed')));
+  if (!result || result.action === 'export') throw new WorkflowError('须先回填有效的平台准备结果，构建导出请另送候选卡');
+  const candidate = { receiptId: randomUUID(), workItemPath, node: `release//platform-result/${platform.id}/${result.id}`,
     uri: output._meta.ui.resourceUri, title: `${platform.label}准备结果` };
   const state = await recordWorkshopContinuation(root, { ...scope, status: 'review-ready', receipt: candidate }, {
     verifyReceipt: ({ entry }) => entry.payload?.platformId === request.platformId && entry.payload?.requestId === request.requestId,
   }, signal);
   return { ...output, structuredContent: { ...value,
-    editorSelection: { stageId: 'release', platformId: platform.id, platformRequestId: completed.id },
+    editorSelection: { stageId: 'release', platformId: platform.id, platformRequestId: result.id },
     continuationReceipt: { projectPath: root, workItemPath, requestId: previous.requestId, receiptId: state.receipt.receiptId },
   } };
 }

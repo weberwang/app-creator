@@ -4,7 +4,7 @@ import { WorkflowError } from './io.mjs';
 import { gameContentInventory } from './game-content-plan.mjs';
 import { readMonetizationScope } from './monetization-scope.mjs';
 
-/** 阶段 2 只确定本版承诺，避免在具体模块设计前固定收费流程。 */
+/** 阶段 2 明确产品承诺和机会取舍，具体交互留给负责模块。 */
 const monetizationScope = {
   iap: '内购明确免费体验与消耗品、永久功能或订阅等增值权益的边界，保障已购权益。',
   ads: '广告明确不受广告阻断的核心体验，区分初期模拟与后续真实接入。',
@@ -16,10 +16,14 @@ const monetizationScope = {
 /** 供审阅回读与续作共用，按正式选择出题，不从推荐文案猜测用户决定。 */
 export function monetizationDesignInstruction(selectedId, languages) {
   if (!Object.hasOwn(monetizationScope, selectedId)) throw new WorkflowError('缺少有效的盈利模式决定');
-  return '阶段 2 只在 GDD 或 PRD 记录本版盈利模式、适用范围和体验保障。' + monetizationScope[selectedId]
+  return '阶段 2 在 GDD 或 PRD 记录本版盈利模式、适用范围和体验保障。' + monetizationScope[selectedId]
     + '按 skills/app-domain-toolkit/references/monetization.md#product-scope 在「首版范围与产品决定」逐渠道填写本版模式与免费或已购承诺。'
     + (['ads', 'hybrid'].includes(selectedId) ? '含广告的渠道分别评估激励视频、插页和 Banner 横幅，标明本版模拟、本版真实接入、暂缓或不适用及依据。暂缓写复核条件，不要求全部启用。' : '')
-    + (selectedId === 'none' ? '' : '具体触发点和盈利功能点留到阶段 5 V1 结合各模块设计。')
+    + (selectedId === 'none' ? '免填盈利机会清单，不得采用盈利机会。'
+      : '逐渠道沿用户流程主动评估盈利机会，清单写明机会编号、用户场景、额外价值、形式和取舍依据。'
+        + '采用时写负责模块的稳定标识（视觉 objectId 或非视觉 workItemId），暂缓写复核条件，没有合适机会时写不适用及原因。'
+        + (['ads', 'hybrid'].includes(selectedId) ? '每种启用的广告形式至少对应一个采用的机会。' : '')
+        + '入口细节留到阶段 5 V1，由负责模块按机会编号设计触发点和盈利功能点。')
     + (languages ? `将已确认的界面语言清单 ${JSON.stringify(languages)} 写入项目配置及「首版范围与产品决定」，逐语言核对文案、字体和布局。`
       + `按设备语言初始化，未匹配时使用 ${languages.defaultLanguage}。`
       + (languages.allowLanguageSwitch

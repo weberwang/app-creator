@@ -15,6 +15,7 @@ import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
 import { chineseOnly, prdSections, scopeFixture } from './stage2-gdd-fixture.mjs';
 import { getWorkChannels } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
+import { collectIntegrationSystemSources } from '../../skills/app-workflow-control/scripts/runtime/integration-system-sources.mjs';
 import { productFinalSections, PRD_FINAL_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/product-spec-review.mjs';
 import { createFixture, put, putJson, projectGrillingFixture } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
@@ -64,8 +65,12 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: technical.decisionRef });
   bindProductProject(repo, draft);
   assert.equal(getWorkChannels(draft).get('首版 Web').formats.get('interstitial'), 'deferred');
+  assert.equal(getWorkChannels(draft).get('首版 Web').opportunities.get('extra').owner, 'result');
   assert.match(draft.productProjectRef.sha256, /^[a-f0-9]{64}$/);
   assert.doesNotThrow(() => assertProductProjectReady(repo, draft));
+  // 续作从磁盘读取的引用没有进程内缓存，仍须按真实 PRD 检出未交付的机会。
+  const final = { ...structuredClone(draft), workItemType: 'INTEGRATION', integrationPurpose: 'final' };
+  assert.throws(() => collectIntegrationSystemSources(repo, final, { objects: [] }, () => ({})), /最终集成.*盈利评估.*extra.*result/u);
   assert.throws(() => assertProductProjectReady(repo, { ...draft, productProjectRef: undefined }), /未绑定/);
   assert.throws(() => assertProductProjectReady(repo, { ...draft, productProjectRef: { ...draft.productProjectRef, sha256: '0'.repeat(64) } }), /未绑定/);
   // 同一个模块必须能接续重审后的基线，不能靠新建同名任务、替换摘要或继承旧结论恢复。
@@ -73,6 +78,7 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   const workItem = module.metadata.workItemPath;
   for (const result of [module, inspect({ repo, workItem })]) {
     assert.match(result.next.join(' '), /混合模式.*内购和广告.*触发点.*盈利功能点/u);
+    assert.match(result.next.join(' '), /monetizationAssessment/u);
   }
   const input = { repo, workItem, reason: '按新技术方案重验模块' };
   const original = loadWork(repo, workItem);

@@ -393,7 +393,7 @@ test('隐藏不发请求，恢复可见后避开输入，销毁后忽略迟到�
 
 test('原卡刷新须精确命中已经渲染的平台结果才发送回执，再次刷新不重发', async () => {
   const ui = mount();
-  for (const platformRequestId of ['other', 'done']) {
+  for (const platformRequestId of ['other', 'sdk', 'retry', 'done']) {
     ui.window.emit('focus');
     const editorSelection = { stageId: 'release', platformId: 'app', platformRequestId };
     ui.reads.at(-1).resolve({ revision: ui.reads.length, editorSelection, continuationReceipt: { platformRequestId } });
@@ -401,10 +401,9 @@ test('原卡刷新须精确命中已经渲染的平台结果才发送回执，�
     assert.equal(ui.timers.size, 0);
   }
   ui.get('workshop-refresh').emit('click');
-  ui.reads.at(-1).resolve({ revision: 2, changed: false });
+  ui.reads.at(-1).resolve({ revision: 4, changed: false });
   await ui.settle();
-  assert.equal(ui.receipts.length, 1);
-  assert.equal(ui.receipts[0].platformRequestId, 'done');
+  assert.deepEqual(ui.receipts.map((entry) => entry.platformRequestId), ['retry', 'done']);
 });
 
 test('阶段变化跟随正在查看的当前阶段，不重开审阅，手动回看时保留所选阶段', async () => {

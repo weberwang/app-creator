@@ -4,7 +4,10 @@ const workshopPlatformSelections = new WeakMap();
 function mountPlatformRelease({ container, data, callTool, projectPath, sendMessage, reload, initialPlatformId, selectedRequestId }) {
   const statuses = { ready: '已准备', missing: '待准备', stale: '待重新核对', mismatch: '与当前选择不一致' };
   const requestLabels = { 'generate-icon': '生成图标', 'generate-startup': '生成并替换启动页', 'generate-image': '生成图片',
-    'check-sdk': '检查 SDK', 'check-app-store-preflight': '运行提审预检', 'export-materials': '导出物料', export: '导出候选' };
+    'check-sdk': '检查 SDK', 'check-app-store-preflight': '运行提审预检',
+    'export-materials': '导出物料', export: '导出候选' };
+  const packagingLabels = { cleanup: '清理', compression: '压缩' };
+  const packagingReasons = { cleanup: '项目清理缺少成功记录', compression: '资源压缩缺少成功记录' };
   const imageActions = { 'app-icon': 'generate-icon', 'startup-image': 'generate-startup' };
   const selection = workshopPlatformSelections.get(container) || { platformId: initialPlatformId || '', mode: 'release', note: '', drafts: new Map(), handoffs: new Map() };
   workshopPlatformSelections.set(container, selection);
@@ -185,8 +188,8 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
       const name = definition.id === 'app-icon' ? '图标' : definition.id === 'startup-image' ? '启动页' : definition.label;
       const caption = pending ? `${name}${stored?.value ? '重新' : ''}生成中…`
         : retry ? `重新生成${name}` : action === 'generate-image' ? `生成${name}` : requestLabels[action];
-      row.append(actionButton(platform, action, pending || !platform.supported || !data.workItemPath, undefined, caption,
-        action === 'generate-image' ? definition.id : undefined));
+      row.append(actionButton(platform, action, pending || !platform.supported || !data.workItemPath,
+        action === 'generate-image' ? { itemId: definition.id } : {}, caption));
       if (latest?.status === 'failed') row.append(node('p', 'workshop-muted', workshopCardDetail(latest.detail) || '生成失败，可重新生成。'));
     }
     return row;
@@ -231,14 +234,44 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     return row;
   }
 
-  /** 请求按钮只提交当前选中平台；服务器会再次核验导出门禁。 */
-  function actionButton(platform, action, disabled, mode, label = requestLabels[action], itemId) {
+  /** 历史和重发使用原请求范围，避免部分完成后把旧任务误标成当前缺项。 */
+  function requestLabel({ action, packagingTasks }) {
+    return action === 'run-packaging' ? `执行${packagingTasks.map((key) => packagingLabels[key]).join('和')}` : requestLabels[action];
+  }
+
+  /** 仅提交按钮渲染时显示的操作范围，服务器会再次核验导出条件和项目缺项。 */
+  function actionButton(platform, action, disabled, args = {}, label = requestLabels[action]) {
     const button = node('button', '', label);
     button.type = 'button';
     button.disabled = busy || disabled;
-    button.addEventListener('click', () => { void execute(platform, 'request_platform_release_action', { action,
-      ...(mode && { mode }), ...(itemId && { itemId }) }); });
+    button.addEventListener('click', () => { void execute(platform, 'request_platform_release_action', { action, ...args }); });
     return button;
+  }
+
+  /** 清理和压缩的成功记录由项目共享，待办仍在发起平台上重发或复制。 */
+  function packagingRow(platform, actionsDisabled) {
+    const row = node('div', 'platform-release-item');
+    const { cleanup, compression, ready } = data.packaging;
+    if (ready) {
+      row.append(node('p', '', `项目清理成功 ${cleanup} 次 · 资源压缩成功 ${compression} 次`));
+      return row;
+    }
+    // 按清理、压缩的顺序提交缺项。部分成功后重试只执行仍缺记录的任务。
+    const packagingTasks = Object.keys(packagingReasons).filter((key) => data.packaging[key] === 0);
+    const reasons = packagingTasks.map((key) => packagingReasons[key]).join('，');
+    const label = requestLabel({ action: 'run-packaging', packagingTasks });
+    const pending = data.platforms.find((entry) => entry.requests?.some(
+      ({ action, status }) => action === 'run-packaging' && status === 'pending'));
+    row.append(node('p', 'workshop-notice', `${reasons}，暂不能导出候选。`),
+      node('p', 'workshop-muted', '只执行缺少成功记录的任务，保留原件。'),
+      actionButton(platform, 'run-packaging', actionsDisabled || Boolean(pending), { packagingTasks }, `一键${label}`));
+    if (pending) {
+      row.append(node('p', 'workshop-muted', `${pending.label} 正在${label}。`));
+    } else {
+      const latest = platform.requests?.findLast(({ action }) => action === 'run-packaging');
+      if (latest?.status === 'failed') row.append(node('p', 'workshop-muted', workshopCardDetail(latest.detail) || '执行失败，请重试。'));
+    }
+    return row;
   }
 
   /** 下载时按当前工作项和已完成的请求重新读取 ZIP，超额时可复制位置。 */
@@ -351,7 +384,8 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
       panel.append(section);
     }
     const build = node('section', 'platform-release-section');
-    build.append(node('h4', '', '构建与导出'), tabList('构建模式', modes.map(([id, spec]) => [id, spec.label]), mode,
+    build.append(node('h4', '', '构建与导出'), packagingRow(platform, actionsDisabled));
+    build.append(tabList('构建模式', modes.map(([id, spec]) => [id, spec.label]), mode,
       (id) => { selection.mode = id; render(); }, 'platform-release-build'));
     const buildPanel = node('div', 'platform-release-grid');
     buildPanel.id = 'platform-release-build';
@@ -362,8 +396,10 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     }
     const readiness = platform.readiness?.[mode];
     build.append(buildPanel);
-    if (readiness?.missing?.length) build.append(node('p', 'workshop-muted', `待准备：${readiness.missing.join('、')}`));
-    build.append(actionButton(platform, 'export', actionsDisabled || !readiness?.ready, mode));
+    // 项目级缺项已在执行按钮旁提示，构建模式下只列其余条件。
+    const missing = readiness?.missing?.filter((reason) => !Object.values(packagingReasons).includes(reason));
+    if (missing?.length) build.append(node('p', 'workshop-muted', `待准备：${missing.join('、')}`));
+    build.append(actionButton(platform, 'export', actionsDisabled || !readiness?.ready, { mode }));
     const requests = platform.requests || [];
     const built = requests.findLast((entry) => entry.action === 'export' && entry.mode === mode && entry.status === 'completed' && entry.output);
     if (built) build.append(copyButton('复制候选位置', built.output, '候选位置已复制。'));
@@ -387,7 +423,7 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
       for (const entry of latest) {
         const status = { completed: '已完成', failed: '失败', pending: '处理中', stale: '需重新发起' }[entry.status] || entry.status;
         const modeLabel = entry.mode ? ` ${platform.modes?.[entry.mode]?.label || entry.mode}` : '';
-        history.append(node('p', 'platform-release-record', [requestLabels[entry.action] + modeLabel, status, workshopCardDetail(entry.detail)].filter(Boolean).join(' · ')));
+        history.append(node('p', 'platform-release-record', [requestLabel(entry) + modeLabel, status, workshopCardDetail(entry.detail)].filter(Boolean).join(' · ')));
       }
       panel.append(history);
     }
@@ -409,10 +445,11 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
       feedback.append(node('p', 'workshop-muted', sendMessage
         ? '若当前聊天未收到请求，可重发或复制请求。' : '请复制请求到当前项目聊天继续。'));
     }
-    for (const { id, action, message, itemId, mode } of pending) {
+    for (const entry of pending) {
+      const { id, action, message, itemId, mode } = entry;
       // 同平台可能同时有多张图片或不同模式的候选待办。
       const material = action === 'generate-image' && platform.materials.find((entry) => entry.id === itemId);
-      const label = material ? `生成${material.label}` : requestLabels[action] + (mode ? ` ${platform.modes?.[mode]?.label || mode}` : '');
+      const label = material ? `生成${material.label}` : requestLabel(entry) + (mode ? ` ${platform.modes?.[mode]?.label || mode}` : '');
       // 只用当前待办的原始交接指令重建续作身份，不能重发上一次投递的回执。
       if (sendMessage && message) {
         const retry = node('button', '', `重发${label}请求`);

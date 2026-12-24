@@ -7,9 +7,9 @@ import { APP_FRAME_RULE, APP_STYLE_STACKS, APP_TASK_RULE, ASSET_LAYERING_RULE, G
 import { sceneOwner } from './v3-scene-routing.mjs';
 import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
 import { explorationInstruction, requirementExploration } from './requirement-exploration.mjs';
-import { getWorkGameCamera, getWorkMonetization, getWorkSource } from './work-source.mjs';
+import { getWorkChannels, getWorkGameCamera, getWorkMonetization, getWorkSource } from './work-source.mjs';
 import { hasModulePlanReview } from './stage5-review-records.mjs';
-import { loadingIdeation, navigationForeground } from './stage4-sketch-directions.mjs';
+import { loadingIdeation, loadingComponents } from './stage4-sketch-directions.mjs';
 import { levelGuidance } from './level-production.mjs';
 import { contentGuidance } from './game-content-review.mjs';
 import { productionAnalysis } from './content-production.mjs';
@@ -51,9 +51,17 @@ function designFocus(work, isGame) {
 }
 
 /** 只在模块方案起草时推导具体盈利机会。独立增量和恢复会话先回查规格，不把缺少依据当成默认同意。 */
-function moduleMonetizationGuidance(selectedId) {
+function moduleMonetizationGuidance(work) {
+  const selectedId = getWorkMonetization(work);
   const guide = '按 skills/app-creator-workflow/references/domain-production.md#feature-monetization-impact ';
   if (selectedId === 'none') return guide + '核对本模块的免费路径和既有权益。本版暂无商业化，不新增收费或广告入口。';
+  // 只列当前模块应交付的机会，其他模块仍沿真实业务路径独立评估。
+  const assigned = [];
+  for (const [channel, scope] of getWorkChannels(work) ?? []) {
+    for (const item of scope.opportunities.values()) {
+      if (item.decision === 'adopted' && item.owner === (work.visual?.objectId ?? work.workItemId)) assigned.push([channel, item.id]);
+    }
+  }
   const focus = {
     iap: '内购从用户主动选择增值内容或能力的时刻切入，明确商品、价格、购买确认、发放与恢复，已拥有永久权益时直接使用。',
     ads: '广告只选本渠道启用的形式。激励视频与插页互斥，同一任务只选一种。激励广告由用户主动选择，点击立即返回，确认后只发奖一次。插页限自然间隙，横幅避开关键操作。禁止为广告请求、回调和互斥状态建业务实体。明确频控、中断与失败后的恢复路径，区分模拟与真实接入。',
@@ -62,7 +70,8 @@ function moduleMonetizationGuidance(selectedId) {
   }[selectedId];
   return guide + (focus ?? '先核对本版已确认的盈利模式与体验边界。暂无商业化时只验证免费路径，未确定时不擅自加入商业功能。')
     + '在 V1 沿本模块的实际操作或调用路径主动分析盈利机会。适用时把触发点、抑制条件、盈利功能点、用户所得、跳过或失败后的恢复及验收写入模块方案。'
-    + '按 skills/app-workflow-control/references/monetization-placements.md 登记启用的 placements，复核同渠道的共享权益和上限。商业入口沿用通用 controls 表达规则，另核对条件、费用与权益。'
+    + '按 skills/app-workflow-control/references/monetization-placements.md 在已选商业模式下填写 monetizationAssessment，即使没有点位也写明理由。采用项按渠道和机会编号关联 placements，复核控件、共享权益和上限。'
+    + (assigned.length ? '本模块负责的版本与渠道、机会编号为 ' + JSON.stringify(assigned) + '。' : '')
     + '仅间接影响时追踪资源和权益的消费方，无合适机会时保留原路径。';
 }
 
@@ -101,7 +110,7 @@ function foundationLoadingStep(work) {
       + loadingIdeation + '两者分别出设计稿，按 skills/app-workflow-control/references/stage5-review-cards.md#loading-design 同批送审。用户确认后在阶段 4 实现，将适用稿件和确认依据纳入 designRefs。';
   }
   if (work.globalState === 'VALIDATING') {
-    return guide + navigationForeground + '对照确认稿回读场景内等待层和跳转加载进度页的正式源、统一服务、进度来源及输入交接。核对跳转优先、两者互斥和失败恢复。有广告时核对准备期间无显示状态、不阻断输入，实际展示时不被遮挡。运行及人工显示未验项单独交接。';
+    return guide + loadingComponents + '对照确认稿回读场景内等待层和跳转加载进度页的正式源、统一服务、进度来源及输入交接。核对跳转优先、两者互斥和失败恢复。有广告时核对准备期间无显示状态、不阻断输入，实际展示时不被遮挡。运行及人工显示未验项单独交接。';
   }
 }
 
@@ -179,7 +188,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     && work.globalState === 'REVIEW' && work.workflowMode !== 'light');
   if (composingModule) {
     composition.push(`先读 skills/app-domain-toolkit/references/module-design/overview.md，从粗略需求递归推导隐含机制、边界、反馈与关联影响。${designFocus(work, isGame)}给一套有依据的方案，只复核本批变化及其消费者。`);
-    if (status !== 'BLOCKED') composition.push(moduleMonetizationGuidance(getWorkMonetization(work)));
+    if (status !== 'BLOCKED') composition.push(moduleMonetizationGuidance(work));
     composition.push('按 skills/app-creator-workflow/references/workflow.md#module-core-decisions 先确定模块目的和业务行为，再按 #module-data-layer 检查能否复用现有实体、归入现有实体的字段或按需计算。确需独立建模才新增实体并说明理由，交叉核对后向用户拷问未决取舍。按 #module-composition 核对制作边界。');
   }
   // 接手已进入审查的 V1 时也提示按差异送审，避免重新发起整份方案的审阅。
@@ -238,6 +247,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
     // 已评估的变更由具体分流结果指引，避免再次要求评估或把新增组送入已有组返修。
     if (prompt && !contentOnly && !pendingDesign && !(phase === 'V4' && metadata.impact)) {
       composition.push('按 skills/app-domain-toolkit/references/module-design/design-completeness.md#handoff 交接。' + prompt);
+      if (phase === 'V4' && getWorkChannels(work) && getWorkMonetization(work) !== 'none') {
+        composition.push('沿连续操作核对免费与已购路径、广告和付费提示的密度与互斥、经济影响、取消恢复及跨页权益，把待体验项合并到本轮验收。');
+      }
     }
     if (target?.next === 'brief' && visual?.modulePlanRef && !visual.moduleDesignRef) {
       if (isGame) composition.push('阶段 4 全局稿仅作美术参考。按全部适用要素独立设计玩法稿，明确程序化生成规则。首次制作提交一套原创推荐视觉设计，等待人工确认。'

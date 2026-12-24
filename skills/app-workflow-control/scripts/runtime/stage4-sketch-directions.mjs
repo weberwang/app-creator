@@ -18,9 +18,12 @@ export const appSketchComparison = '为同一核心任务独立绘制 A、B、C 
 /** 初次设计、返修和实施共用同一边界，避免把 SDK 的内部就绪状态画成等待层。 */
 export const silentAdPreparation = '广告在后台静默准备，即使已点击也不显示等待层、进度或按钮加载态，不阻断输入。';
 
-/** 跳转期间全屏仅用于定位与输入隔离，加载服务不绘制任何底层。 */
-export const navigationForeground = '全屏跳转加载必须透明无背景，只显示前景图片、Logo、动效或进度提示。禁用底色、背景图、截图、渐变、遮罩和模糊。保留稳定的宿主画面并拦截输入，目标可显示后再切换。';
+/** 出稿、修改和实施沿用同一组件边界，完整画面仅用于审阅，运行时按层适配。 */
+export const loadingComponents = '场景内默认使用透明紧凑等待组件，结合实际宿主出稿。全屏跳转加载默认使用全局宿主上的全屏组件，提交含独立背景的不透明完整画面稿。'
+  + '确认后分层实现，背景等比覆盖视口，主体等比完整，进度和文案在安全区内独立布局，全屏拦截下层输入。'
+  + '两类组件在纯本地加载或缓存命中时不重试，不预留重试按钮。仅本次必需的远程数据或远程资源加载失败且可安全重试时，才按需提供重试。'
+  + '按目标屏幕和长文案核对重排。仅独立渲染环境、复杂 3D 演出或引擎要求可用独立加载场景。';
 
 /** 全局视觉确认和中途接手共用一份构思要求，已选定的方案无需重新发散。 */
-export const loadingIdeation = silentAdPreparation + navigationForeground + '出稿前按 skills/app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation 从本项目的核心动作、标志物或下一幕脑暴至少两种不同的加载创意。'
+export const loadingIdeation = silentAdPreparation + loadingComponents + '出稿前按 skills/app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation 从本项目的核心动作、标志物或下一幕脑暴至少两种不同的加载创意。'
   + '分别推演短等待循环与跳转进度如何联动真实事件，比较辨识度、遮挡和资源开销，推荐一组并说明取舍。只为推荐方向出稿，复用本轮有效构思。';

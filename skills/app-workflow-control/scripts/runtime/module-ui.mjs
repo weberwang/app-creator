@@ -171,7 +171,10 @@ function placementSummary(placements) {
 export function summarizeUIPlan(plan) {
   const count = (plan.entries ?? []).filter(entry => entry.assembly === 'dynamic-container').length;
   const modes = new Set((plan.inputTargets ?? []).map(({ platform, primary }) => platforms[platform].name + ' · ' + controls[primary]));
-  const placements = placementSummary(plan.placements);
+  // 未开通入口也展示取舍结论，完整原因留在原方案，避免把自由文本混入摘要。
+  const dispositions = new Map([['indirect', '涉及相邻模块或权益'], ['deferred', '暂缓'], ['not-applicable', '不适用'], ['disabled', '本版暂无商业化']]);
+  const decision = dispositions.get(plan.monetizationAssessment?.decision);
+  const placements = placementSummary(plan.placements) || (decision && '盈利评估：' + decision);
   if (!count && !modes.size && !placements) return null;
   const text = [placements, count && '数据容器 ' + count + ' 组', ...[...modes].slice(0, 6), modes.size > 6 && '共 ' + modes.size + ' 种操作环境']
     .filter(Boolean).join('，');

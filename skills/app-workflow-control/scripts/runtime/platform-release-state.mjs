@@ -14,7 +14,10 @@ const PREVIEW_LIMIT = 3 * 1024 * 1024;
 const IMAGE_MATERIALS = { 'generate-icon': 'app-icon', 'generate-startup': 'startup-image' };
 const EXPORT_MATERIALS = 'export-materials';
 const PREFLIGHT = 'check-app-store-preflight';
-const ACTIONS = [...Object.keys(IMAGE_MATERIALS), 'generate-image', 'check-sdk', 'export', EXPORT_MATERIALS, PREFLIGHT];
+const PACKAGING = 'run-packaging';
+/** 只允许工坊定义的两项本地任务，顺序与审阅卡一致。 */
+const PACKAGING_TASKS = { cleanup: '项目清理', compression: '资源压缩' };
+const ACTIONS = [...Object.keys(IMAGE_MATERIALS), 'generate-image', 'check-sdk', 'export', EXPORT_MATERIALS, PREFLIGHT, PACKAGING];
 
 /** 按项目身份分隔发布记录，避免不同项目的渠道配置混用。 */
 function statePath(context) {
@@ -46,6 +49,56 @@ function platform(id) {
 /** 创建平台初始状态，默认选项与实际 SDK 检查结果分别保存。 */
 function initial() {
   return { revision: 0, materials: {}, sdks: {}, modes: { debug: {}, release: {} }, requests: [] };
+}
+
+/** 只接受本次点击范围内的成功项。部分失败时保留已完成项，重试无需再跑一遍。 */
+function recordPackaging(repo, context, request, state, args) {
+  if (!args.evidencePath) {
+    if (args.status === 'failed') return;
+    throw new WorkflowError('请回填项目清理和资源压缩的执行证据');
+  }
+  const evidence = releaseFile(repo, args.evidencePath);
+  if (evidence.bytes > STATE_LIMIT) throw new WorkflowError('打包前检查报告超出读取上限');
+  const report = readJson(repo, evidence.path, '打包前检查报告');
+  if (report?.projectId !== context.projectId || report.requestId !== request.id) {
+    throw new WorkflowError('打包前检查报告不属于当前项目和请求');
+  }
+  const completed = {};
+  for (const [key, label] of Object.entries(PACKAGING_TASKS)) {
+    if (!request.packagingTasks.includes(key)) {
+      if (Object.hasOwn(report, key)) throw new WorkflowError(`${label}不在本次执行范围内`);
+      continue;
+    }
+    const result = report[key];
+    if (args.status === 'failed' && result === undefined) continue;
+    if (!Number.isSafeInteger(result?.successfulRuns) || result.successfulRuns < 1
+      || typeof result.observation !== 'string' || !result.observation.trim()) {
+      throw new WorkflowError(`${label}须至少成功执行一次并记录实际结果`);
+    }
+    completed[key] = { requestId: request.id, evidence, successfulRuns: result.successfulRuns };
+  }
+  if (args.status === 'failed' && Object.keys(completed).length === request.packagingTasks.length) {
+    throw new WorkflowError('失败记录不能将全部任务登记为成功');
+  }
+  if (!releaseFileCurrent(repo, evidence, true)) throw new WorkflowError('打包前检查报告已变化，请重新回填');
+  state.packaging = { ...state.packaging, ...completed };
+  request.evidence = evidence;
+  request.detail = Object.entries(completed).map(([key, result]) => `${PACKAGING_TASKS[key]} ${result.successfulRuns} 次`).join('，');
+}
+
+/** 分项核验项目级记录，同一份报告只读一次。任一项失效都要撤销对应的导出依据。 */
+function packagingStatus(repo, state, strict = false) {
+  const counts = { cleanup: 0, compression: 0 };
+  const checked = new Map();
+  for (const key of Object.keys(PACKAGING_TASKS)) {
+    const record = state.packaging?.[key];
+    if (!record?.requestId || !Number.isSafeInteger(record.successfulRuns) || record.successfulRuns < 1) continue;
+    if (!checked.has(record.requestId)) checked.set(record.requestId, releaseFileCurrent(repo, record.evidence, strict));
+    if (checked.get(record.requestId)) counts[key] = record.successfulRuns;
+  }
+  const missing = Object.keys(PACKAGING_TASKS).filter((key) => !counts[key]);
+  const basis = JSON.stringify(Object.keys(PACKAGING_TASKS).map((key) => [state.packaging?.[key]?.requestId, counts[key]]));
+  return { ...counts, ready: !missing.length, missing, basis };
 }
 
 /** 对本机密码只保存环境变量标识，绝不读取密码内容。 */
@@ -88,11 +141,14 @@ function basis(item) {
 }
 
 /** 图片请求只冻结自己的当前材料，不同材料可以独立完成和回填。 */
-function requestBasis(item, request) {
+function requestBasis(item, request, packaging) {
+  if (request.action === PACKAGING) return packaging.basis;
   // 提审预检读取项目工程快照，与渠道材料或签名字段的修改无关。
   if (request.action === PREFLIGHT) return PREFLIGHT;
-  if (request.action === 'export' && request.mode === 'release' && item.sdkPrivacy) {
-    return createHash('sha256').update(JSON.stringify([basis(item), item.sdkPrivacy])).digest('hex');
+  if (request.action === 'export') {
+    // 重新补齐检查后不得追认检查前的旧包或待办。
+    const privacy = request.mode === 'release' ? item.sdkPrivacy : undefined;
+    return createHash('sha256').update(JSON.stringify([basis(item), privacy, packaging.basis])).digest('hex');
   }
   if (request.action === EXPORT_MATERIALS) return createHash('sha256').update(JSON.stringify(item.materials)).digest('hex');
   const id = request.itemId ?? IMAGE_MATERIALS[request.action];
@@ -108,7 +164,7 @@ function requiredFor(entry, item, mode) {
 }
 
 /** 导出条件按当前平台、模式及已核验的材料和 SDK 计算。 */
-function projectPlatform(repo, spec, item, context, budget, strict = false) {
+function projectPlatform(repo, spec, item, context, budget, packaging, strict = false) {
   const materials = Object.fromEntries(spec.materials.map((entry) => [entry.id, projectValue(repo, item.materials[entry.id], budget, strict)]));
   const sdks = Object.fromEntries(spec.sdks.map((entry) => {
     const stored = item.sdks[entry.id] ?? {};
@@ -128,6 +184,7 @@ function projectPlatform(repo, spec, item, context, budget, strict = false) {
     if (!context.projectId || !context.workItemPath) missing.push('请选择项目工作项');
     if (!supported) missing.push('当前项目技术栈尚未确认支持该平台');
     if (!config) missing.push('该模式不适用');
+    for (const key of packaging.missing) missing.push(`${PACKAGING_TASKS[key]}缺少成功记录`);
     if (mode === 'release' && signedRelease(spec, item) && !sdkPrivacyCurrent(repo, item, strict)) {
       missing.push('请检查 SDK 隐私流程、允许后的初始化和业务调用');
     }
@@ -153,20 +210,21 @@ function projectPlatform(repo, spec, item, context, budget, strict = false) {
   // 平台材料在项目内共享，执行请求只显示在发起它的工作项中。
   const requests = item.requests.filter(({ workItemPath }) => workItemPath === context.workItemPath);
   return { ...spec, supported, revision: item.revision, signedRelease: signedRelease(spec, item), values: { materials, sdks, modes }, readiness,
-    requests: requests.map((request) => presentRequest(repo, item, request, context, spec.id)) };
+    requests: requests.map((request) => presentRequest(repo, item, request, context, spec.id, packaging)) };
 }
 
 /** 待办和已完成的构建候选都要核对输入，失效候选不再提供产物位置。 */
-function presentRequest(repo, item, request, context, platformId) {
+function presentRequest(repo, item, request, context, platformId, packaging) {
   const { id, action, itemId, mode, status, output, evidence, detail, basis: original } = request;
   const candidate = action === 'export' && status === 'completed';
   const signedOutput = candidate && mode === 'release'
     && signedRelease(platform(platformId), item, extname(output?.path ?? '').slice(1).toLowerCase());
   // 生成图片和导出物料本身会回填资料，完成后不能再用原输入判断这些动作是否失效。
-  const stale = ((status === 'pending' || candidate) && original !== requestBasis(item, request))
+  const stale = ((status === 'pending' || candidate) && original !== requestBasis(item, request, packaging))
     || (signedOutput && !sdkPrivacyCurrent(repo, item, false))
     || Boolean(output && !releaseFileCurrent(repo, output)) || Boolean(evidence && !releaseFileCurrent(repo, evidence));
   return { id, action, ...(itemId && { itemId }), ...(mode && { mode }), status: stale ? 'stale' : status,
+    ...(action === PACKAGING && { packagingTasks: request.packagingTasks }),
     ...(!stale && status === 'pending' && { message: handoff(repo, context, request, platformId) }),
     ...(!stale && action === EXPORT_MATERIALS && status === 'completed' && platformMaterialsDownloadable(output) && { downloadable: true }),
     ...(output && !(candidate && stale) && { output: output.path }),
@@ -176,9 +234,11 @@ function presentRequest(repo, item, request, context, platformId) {
 /** 读取所有平台的实际材料状态，不创建项目文件。 */
 export function readPlatformRelease(repo, context = {}) {
   const state = load(repo, context);
+  const packaging = packagingStatus(repo, state);
   const budget = { remaining: PREVIEW_LIMIT };
   return { ...(context.stack && { stack: context.stack }), ...(context.workItemPath && { workItemPath: context.workItemPath }),
-    platforms: PLATFORM_RELEASE_CATALOG.map((entry) => projectPlatform(repo, entry, state.platforms[entry.id] ?? initial(), context, budget)) };
+    packaging: { ready: packaging.ready, cleanup: packaging.cleanup, compression: packaging.compression },
+    platforms: PLATFORM_RELEASE_CATALOG.map((entry) => projectPlatform(repo, entry, state.platforms[entry.id] ?? initial(), context, budget, packaging)) };
 }
 
 /** 平台候选审阅绑定已完成的真实导出，并重新核对输入、文件和证据。 */
@@ -191,15 +251,17 @@ export function assertPlatformReleaseCandidate(repo, work, manifest) {
   }
   const context = { projectId: work.projectId, stack: work.stack };
   const spec = platform(candidate.platformId);
-  const item = load(repo, context).platforms[spec.id] ?? initial();
+  const state = load(repo, context);
+  const packaging = packagingStatus(repo, state, true);
+  const item = state.platforms[spec.id] ?? initial();
   const request = item.requests.find((entry) => entry.id === candidate.requestId);
   if (!request || request.action !== 'export' || request.status !== 'completed' || request.mode !== candidate.mode
-    || !request.output || !request.evidence || request.basis !== requestBasis(item, request)) {
+    || !request.output || !request.evidence || request.basis !== requestBasis(item, request, packaging)) {
     throw new WorkflowError('平台候选没有匹配当前材料的已完成导出');
   }
   const source = readJson(repo, repoPath(repo, request.workItemPath, '导出请求工作项').relative, '导出请求工作项');
   if (source.projectId !== work.projectId || source.stack !== work.stack) throw new WorkflowError('平台候选不属于当前项目及技术栈');
-  const readiness = projectPlatform(repo, spec, item, { ...context, workItemPath: request.workItemPath }, { remaining: 0 }, true);
+  const readiness = projectPlatform(repo, spec, item, { ...context, workItemPath: request.workItemPath }, { remaining: 0 }, packaging, true);
   if (!readiness.readiness[candidate.mode].ready || !releaseFileCurrent(repo, request.output, true)
     || !releaseFileCurrent(repo, request.evidence, true)) throw new WorkflowError('平台候选的输入、产物或工程证据已失效');
   const artifacts = manifest.items.flatMap((entry) => [entry, ...(Array.isArray(entry?.children) ? entry.children : [])])
@@ -224,7 +286,7 @@ async function mutate(repo, context, args, signal, callback) {
     const state = load(repo, context);
     const item = state.platforms[spec.id] ?? initial();
     if (args.revision !== undefined && args.revision !== item.revision) throw new WorkflowError('平台资料已更新，请刷新后重试');
-    const result = await callback(spec, item);
+    const result = await callback(spec, item, state);
     item.revision += 1;
     state.platforms[spec.id] = item;
     signal?.throwIfAborted();
@@ -261,6 +323,10 @@ export async function savePlatformRelease(repo, context, args, signal) {
 /** 动作交给原聊天执行，消息只包含任务标识，不包含凭据。 */
 function handoff(repo, context, request, platformId) {
   const args = JSON.stringify({ projectPath: repo, workItemPath: context.workItemPath, platformId, requestId: request.id });
+  if (request.action === PACKAGING) {
+    const tasks = request.packagingTasks.map((key) => PACKAGING_TASKS[key]).join('和');
+    return `工坊阶段 8 一键执行${tasks}。请用参数 ${args} 调用 read_platform_release_request，按请求范围实际执行缺项，保留原件，用 record_platform_release_action 回填结果。`;
+  }
   if (request.action === PREFLIGHT) {
     return `$app-creator-workshop:app-release 工坊运行 App Store 提审预检。用参数 ${args} 调用 read_platform_release_request，按 app-release/references/app-store-preflight.md 运行工坊内置预检脚本，再用 record_platform_release_action 回填实际报告 evidencePath。扫描失败记录 failed 和原因；有发现的扫描仍为 completed。`;
   }
@@ -272,38 +338,52 @@ function handoff(repo, context, request, platformId) {
 }
 
 /** 只有当前项目和材料版本的待办可读取、交接或回填。 */
-function currentRequest(item, context, id) {
+function currentRequest(item, context, id, packaging) {
   const request = item.requests.find((entry) => entry.id === id && entry.workItemPath === context.workItemPath);
   if (!request || request.status !== 'pending') throw new WorkflowError('平台请求不存在或已完成');
-  if (request.basis !== requestBasis(item, request)) throw new WorkflowError('平台资料已变化，请重新发起请求');
+  if (request.basis !== requestBasis(item, request, packaging)) throw new WorkflowError('平台资料或打包前检查证据已变化，请重新发起请求');
   return request;
 }
 
 /** 创建绑定当前材料版本的请求，并拒绝绕过导出条件。 */
 export async function requestPlatformReleaseAction(repo, context, args, signal) {
-  return mutate(repo, context, args, signal, async (spec, item) => {
+  return mutate(repo, context, args, signal, async (spec, item, state) => {
     if (!ACTIONS.includes(args.action)) throw new WorkflowError('平台操作无效');
     if (!context.projectId || !context.workItemPath) throw new WorkflowError('请选择项目工作项');
     if (args.action !== EXPORT_MATERIALS && !spec.stacks.includes(context.stack)) throw new WorkflowError('当前技术栈尚未确认支持该平台');
     if (args.action === PREFLIGHT && spec.id !== 'app-store') throw new WorkflowError('提审预检仅适用于 App Store');
     if (args.action === PREFLIGHT && args.mode !== undefined) throw new WorkflowError('提审预检不接受构建模式');
     if (args.action === EXPORT_MATERIALS && args.mode !== undefined) throw new WorkflowError('导出物料不接受构建模式');
+    const packaging = packagingStatus(repo, state, args.action === 'export' || args.action === PACKAGING);
+    if (args.action === PACKAGING) {
+      if (args.mode !== undefined) throw new WorkflowError('打包前检查不接受构建模式');
+      if (packaging.ready) throw new WorkflowError('项目清理和资源压缩已有有效记录，无需重复执行');
+      // 卡片打开后若证据发生变化，不得把点击单项的意图自动扩大成两项。
+      if (JSON.stringify(args.packagingTasks) !== JSON.stringify(packaging.missing)) {
+        throw new WorkflowError('执行范围与当前缺项不符，请刷新卡片后重试');
+      }
+      const pending = PLATFORM_RELEASE_CATALOG.find(({ id }) => id !== spec.id && state.platforms[id]?.requests.some(
+        (entry) => entry.workItemPath === context.workItemPath && entry.action === PACKAGING && entry.status === 'pending'
+          && entry.basis === packaging.basis));
+      if (pending) throw new WorkflowError(`请在 ${pending.label} 继续打包前任务`);
+    } else if (args.packagingTasks !== undefined) throw new WorkflowError('当前操作不接受打包前任务');
     const itemId = IMAGE_MATERIALS[args.action] ?? (args.action === 'generate-image' ? args.itemId : undefined);
     if (args.action === 'generate-image' && !spec.materials.some((entry) => entry.id === itemId && entry.kind === 'image' && entry.generate
       && !['app-icon', 'startup-image'].includes(entry.id))) throw new WorkflowError('该材料不支持图片生成');
     if (args.itemId !== undefined && args.action !== 'generate-image') throw new WorkflowError('当前操作不接受材料标识');
     if (args.action === 'export') {
       if (!['debug', 'release'].includes(args.mode)) throw new WorkflowError('请选择构建模式');
-      const readiness = projectPlatform(repo, spec, item, context, { remaining: 0 }, true).readiness[args.mode];
+      const readiness = projectPlatform(repo, spec, item, context, { remaining: 0 }, packaging, true).readiness[args.mode];
       if (!readiness.ready) throw new WorkflowError(`尚未准备：${readiness.missing.join('、')}`);
     }
     // 重新检查期间撤销旧放行结果，失败或中断不能继续使用旧证据。
     if (args.action === 'check-sdk') delete item.sdkPrivacy;
-    const currentBasis = requestBasis(item, { action: args.action, itemId, mode: args.mode });
+    const currentBasis = requestBasis(item, { action: args.action, itemId, mode: args.mode }, packaging);
     const existing = item.requests.find((request) => request.status === 'pending' && request.workItemPath === context.workItemPath
       && request.action === args.action && request.itemId === itemId && request.mode === args.mode && request.basis === currentBasis);
     if (existing) return { requestId: existing.id, message: handoff(repo, context, existing, spec.id) };
     const request = { id: randomUUID(), action: args.action, ...(itemId && { itemId }), ...(args.mode && { mode: args.mode }),
+      ...(args.action === PACKAGING && { packagingTasks: packaging.missing }),
       workItemPath: context.workItemPath, status: 'pending', basis: currentBasis };
     item.requests.push(request);
     if (item.requests.length > 100) item.requests = item.requests.slice(-100);
@@ -314,10 +394,12 @@ export async function requestPlatformReleaseAction(repo, context, args, signal) 
 /** 查询单次已登记的任务，供原聊天获得真实上下文。 */
 export function readPlatformReleaseRequest(repo, context, args) {
   const spec = platform(args.platformId);
-  const item = load(repo, context).platforms[spec.id] ?? initial();
-  const request = currentRequest(item, context, args.requestId);
-  const snapshot = projectPlatform(repo, spec, item, context, { remaining: 0 }, request.action === 'export');
-  if (request.action === 'export' && !snapshot.readiness[request.mode].ready) throw new WorkflowError('导出材料或 SDK 状态已失效');
+  const state = load(repo, context);
+  const item = state.platforms[spec.id] ?? initial();
+  const packaging = packagingStatus(repo, state, true);
+  const request = currentRequest(item, context, args.requestId, packaging);
+  const snapshot = projectPlatform(repo, spec, item, context, { remaining: 0 }, packaging, request.action === 'export');
+  if (request.action === 'export' && !snapshot.readiness[request.mode].ready) throw new WorkflowError('导出材料、打包前检查或 SDK 状态已失效');
   if (request.action === EXPORT_MATERIALS) {
     const { id, label, reference } = spec;
     const contract = platformMaterialContract(spec);
@@ -328,17 +410,21 @@ export function readPlatformReleaseRequest(repo, context, args) {
   }
   const privacy = snapshot.signedRelease && (request.action === 'check-sdk' || (request.action === 'export' && request.mode === 'release'));
   return { request: { ...request }, platform: snapshot, projectId: context.projectId,
+    ...(request.action === PACKAGING && { packagingInstructions: '按 app-workflow-control/references/platform-release-review.md 实际执行 request.packagingTasks 中的缺项。先复用可核实记录，cleanup 用 app-artifact-cleanup 执行项目清理，compression 用本栈工具或 app-image-optimization 生成离线压缩候选。保留原件，不越权删除、覆盖或发布。evidencePath 的 JSON 填 projectId、requestId，仅为成功项填 successfulRuns 和 observation。部分失败回填 failed、原因及成功项证据。' }),
     ...(privacy && { privacyInstructions: '按 app-workflow-control/references/platform-release-review.md 的正式签名上传包规则，核对隐私流程对 SDK 初始化与实际调用的影响。在 evidencePath 的 JSON 中回填 sdkPrivacy。缺少真实证据不得报通过。' }),
     workItemPath: context.workItemPath, releaseWorkItemPath: context.releaseWorkItemPath, stack: context.stack };
 }
 
 /** 接受已登记请求的结果，并验证输出与原材料版本对应。 */
 export async function recordPlatformReleaseAction(repo, context, args, signal) {
-  return mutate(repo, context, args, signal, async (spec, item) => {
-    const request = currentRequest(item, context, args.requestId);
+  return mutate(repo, context, args, signal, async (spec, item, state) => {
+    const packaging = packagingStatus(repo, state, true);
+    const request = currentRequest(item, context, args.requestId, packaging);
     if (!['completed', 'failed'].includes(args.status)) throw new WorkflowError('平台结果状态无效');
     if (typeof args.detail === 'string' && args.detail.length > 1000) throw new WorkflowError('结果说明过长');
-    if (args.status === 'completed') {
+    if (request.action === PACKAGING) {
+      recordPackaging(repo, context, request, state, args);
+    } else if (args.status === 'completed') {
       if (request.action === EXPORT_MATERIALS) {
         if (!args.materials) throw new WorkflowError('请回填实际文案、上传素材及待补项');
         const bundle = await collectPlatformMaterials(repo, spec, item, args.materials);
@@ -384,7 +470,7 @@ export async function recordPlatformReleaseAction(repo, context, args, signal) {
         request.detail = `严重 ${summary.critical} 项，高 ${summary.high} 项，提示 ${summary.warn} 项`;
       } else {
         if (request.action === 'export') {
-          if (!projectPlatform(repo, spec, item, context, { remaining: 0 }, true).readiness[request.mode]?.ready) throw new WorkflowError('导出材料或 SDK 状态已失效');
+          if (!projectPlatform(repo, spec, item, context, { remaining: 0 }, packaging, true).readiness[request.mode]?.ready) throw new WorkflowError('导出材料、打包前检查或 SDK 状态已失效');
           const extension = extname(args.path ?? '').slice(1).toLowerCase();
           if (!spec.modes[request.mode].artifactExtensions.includes(extension)) throw new WorkflowError('导出文件类型与平台不匹配');
           const outputKey = fileIdentityKey(repo, args.path);
@@ -412,7 +498,7 @@ export async function recordPlatformReleaseAction(repo, context, args, signal) {
       }
     }
     request.status = args.status;
-    if (args.detail && ((request.action !== EXPORT_MATERIALS && request.action !== PREFLIGHT) || args.status === 'failed')) request.detail = args.detail;
+    if (args.detail && (![EXPORT_MATERIALS, PREFLIGHT, PACKAGING].includes(request.action) || args.status === 'failed')) request.detail = args.detail;
     return {};
   });
 }
@@ -430,9 +516,10 @@ export function downloadPlatformMaterials(repo, context, args) {
 export function allowPlatformReleaseHandoff(repo, context, text) {
   if (typeof text !== 'string') return false;
   const state = load(repo, context);
+  const packaging = packagingStatus(repo, state);
   return PLATFORM_RELEASE_CATALOG.some(({ id }) => {
     const item = state.platforms[id];
     return item?.requests.some((request) => request.status === 'pending' && request.workItemPath === context.workItemPath
-      && request.basis === requestBasis(item, request) && text === handoff(repo, context, request, id));
+      && request.basis === requestBasis(item, request, packaging) && text === handoff(repo, context, request, id));
   });
 }

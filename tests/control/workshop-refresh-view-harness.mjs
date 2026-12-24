@@ -62,7 +62,8 @@ export function mount(initial = {}, host = {}, tools = {}) {
     assert.equal(name, 'read_app_workshop_stage');
     stageReads.push(args.visualStage || args.stageId);
     if (args.stageId !== 'release') return { stageId: args.stageId, reviews: [], outputs: [] };
-    return { stageId: 'release', platformRelease: { platforms: [{ id: 'app', requests: [{ id: 'done', status: 'completed' }] }] } };
+    return { stageId: 'release', platformRelease: { platforms: [{ id: 'app', requests: [{ id: 'done', status: 'completed' },
+      { id: 'retry', action: 'run-packaging', status: 'failed' }, { id: 'sdk', action: 'check-sdk', status: 'failed' }] }] } };
   }
   let view;
   const create = window.mountWorkshopInlineReview;

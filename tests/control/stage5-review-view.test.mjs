@@ -44,32 +44,6 @@ test('V1 方案和显示需求共享整稿选择，跨标签保留，回执一�
   }
 });
 
-test('加载审阅按当前视图展示本稿动作、项目来源、取舍与备选，其他审阅不显示创意区', async () => {
-  const ui = await panel();
-  await open(ui, sample({ stage: '4', kind: 'loading-design', mode: 'all',
-    items: [{ id: 'scene-wait', title: '等待层', hasImage: true }, { id: 'navigation-progress', title: '进度页', hasImage: true }],
-    loadingIdeas: [
-      { name: '出航', source: '送信航线', 'scene-wait': '罗盘轻摆', 'navigation-progress': '按进度航行' },
-      { name: '折船', source: '折信操作', 'scene-wait': '信纸掀角', 'navigation-progress': '逐步折船' },
-    ], recommendationReason: '航线可展示连续下载进度' }));
-  const card = ui.getNode('loading-ideas');
-  assert.equal(card.hidden, false);
-  assert.equal(card.children[0].textContent, '本稿 · 出航');
-  assert.equal(card.children[1].textContent, '罗盘轻摆');
-  assert.doesNotMatch(ui.getNode('visual-checks').textContent, /透明无背景/u);
-  const comparison = card.children[2].children;
-  assert.equal(comparison[1].textContent, '送信航线');
-  assert.equal(comparison[2].textContent, '航线可展示连续下载进度');
-  assert.equal(comparison[4].textContent, '信纸掀角');
-  ui.getNode('item-nav').children[1].dispatch('click');
-  assert.equal(card.children[1].textContent, '按进度航行');
-  assert.match(ui.getNode('visual-checks').textContent, /透明无背景.*Logo/u);
-  assert.equal(card.children[2].children[4].textContent, '逐步折船');
-  const other = await panel();
-  await open(other);
-  assert.equal(other.getNode('loading-ideas').hidden, true);
-});
-
 test('草图重连只接收父卡同代凭据并保留选稿和意见', async () => {
   const ui = await panel();
   await open(ui, sample({ stage: '4', kind: 'global-style-sketches', reviewVersion: 'same' }));

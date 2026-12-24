@@ -4,6 +4,7 @@ import { approveMonetization, scopeFixture } from './stage2-gdd-fixture.mjs';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import sharp from '../../skills/app-skill-runtime/sharp.mjs';
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
 import { advanceProjectReviewStage } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
@@ -197,7 +198,7 @@ test('阶段 4 加载稿必须在全局视觉确认后同批送审，并按项�
   const work = await readWork(repo, workPath);
   await putJson(repo, workPath, { ...work, globalState: 'PROPOSAL' });
   /** 仅生成文件身份夹具，不作视觉判断。 */
-  const image = async (id) => frozenReview(repo, await put(repo, 'proposal/' + id + '.png', id === 'progress' ? loadingAlphaFixture() : syntheticDesignPng(id, 6, 6)));
+  const image = async (id) => frozenReview(repo, await put(repo, 'proposal/' + id + '.png', syntheticDesignPng(id, 6, 6)));
   const args = { workItemPath: workPath, manifestPath: 'proposal/loading.json' };
   const base = { schemaVersion: '1.0', workItemId: work.workItemId, stage: '4', mode: 'all',
     kind: 'global-visual-baseline', reviewId: 'visual', title: '全局视觉', items: [{ id: 'direction', title: '方向', image: await image('direction') }] };
@@ -225,11 +226,23 @@ test('阶段 4 加载稿必须在全局视觉确认后同批送审，并按项�
   await assert.rejects(show({ mode: 'select-one' }), /整批确认/u);
   await assert.rejects(show({ items: items.slice(0, 1) }), /不适用原因/u);
   await assert.rejects(show({ items: [items[0], { ...items[1], image: items[0].image }] }), /独立设计图/u);
-  // 仅校验合成文件的透明通道，不对项目截图做视觉判断。场景内等待层仍能用完整宿主稿。
-  for (const [name, edge, center] of [['实底', 255, 255], ['蒙层', 80, 255], ['镂空', 255, 0], ['空白', 0, 0]]) {
+  // 只检查完整画面稿的技术属性。保留透明通道但像素全不透明的稿件也可通过。
+  for (const [name, edge, center] of [['仅前景', 0, 255], ['蒙层', 80, 255], ['镂空', 255, 0], ['空白', 0, 0]]) {
     const ref = await frozenReview(repo, await put(repo, 'proposal/' + name + '.png', loadingAlphaFixture(edge, center)));
-    await assert.rejects(show({ items: [items[0], { ...items[1], image: ref }] }), /透明无背景/u);
+    await assert.rejects(show({ items: [items[0], { ...items[1], image: ref }] }), /独立背景.*不透明完整画面/u);
   }
+  /** 单独送审跳转稿，确保校验依据条目标识而非两张稿件的排列顺序。 */
+  async function navigationOnly(file, bytes) {
+    const ref = await frozenReview(repo, await put(repo, 'proposal/' + file, bytes));
+    return show({ reviewId: 'navigation-only', items: [{ ...items[1], image: ref }], omittedReason: '只有地图切换需要阻塞' });
+  }
+  // 首帧完整、次帧半透明时也须拒绝。无透明通道的 JPEG 仍需完整解码。
+  const animation = await sharp(Buffer.from([255, 0, 0, 255, 0, 0, 255, 80]),
+    { raw: { width: 1, height: 2, channels: 4, pageHeight: 1 } }).webp({ lossless: true, delay: [50, 100] }).toBuffer();
+  await assert.rejects(navigationOnly('partial.webp', animation), /不透明完整画面/u);
+  const jpeg = await sharp(syntheticDesignPng('跳转', 6, 6)).jpeg().toBuffer();
+  await assert.rejects(navigationOnly('broken.jpg', jpeg.subarray(0, 16)), /解码失败/u);
+  assert.equal((await navigationOnly('progress.jpg', jpeg)).items[0].id, 'navigation-progress');
   await assert.rejects(show({ loadingIdeas: loadingIdeas.slice(0, 1) }), /至少两种/u);
   await assert.rejects(show({ recommendationReason: ' ' }), /推荐理由/u);
   await assert.rejects(show({ loadingIdeas: [loadingIdeas[0], { ...loadingIdeas[1], source: '' }] }), /项目内容来源/u);
@@ -392,8 +405,9 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
   const loading = await route('loading-design', 'approved-loading');
   for (const step of [baseline, revision, loading]) {
     assert.match(step.instruction, /广告在后台静默准备.*不显示等待层.*按钮加载态/u);
+    assert.match(step.instruction, /纯本地加载或缓存命中时不重试.*远程数据或远程资源加载失败.*可安全重试/u);
+    assert.match(step.instruction, /跳转加载.*全局宿主上的全屏组件.*独立背景.*完整画面稿.*安全区.*拦截下层输入/u);
   }
-  for (const step of [baseline, revision, loading]) assert.match(step.instruction, /跳转加载必须透明无背景.*Logo.*拦截输入/u);
   assert.match(loading.instruction, /阶段 4 实现统一加载服务/u);
   assert.match(loading.instruction, game ? /COMPLETE.*自动进入阶段 5.*SCENE.*完整局内循环/u : /COMPLETE.*自动进入阶段 5.*PAGE/u);
   assert.doesNotMatch(revision.instruction, /自动进入阶段 5/u);

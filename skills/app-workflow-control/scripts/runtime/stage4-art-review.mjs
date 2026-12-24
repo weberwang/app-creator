@@ -87,23 +87,23 @@ function validateLoadingIdeas({ loadingIdeas, recommendationReason, items }) {
 }
 
 /** 同份审阅会在打开、确认和工程交接时多次校验，只缓存已解码通过的内容摘要。 */
-const verifiedOverlays = new Set();
+const verifiedNavigationImages = new Set();
 
-/** 全屏跳转单独送透明前景，场景内等待层继续允许在宿主画面上展示。 */
+/** 仅检查全屏跳转合成稿的覆盖范围，不对拆分素材和场景内等待组件施加不透明要求。 */
 function validateNavigationImage(repo, ref) {
   const { bytes } = readReferenced(repo, ref, '全屏跳转加载稿', 15 * 1024 * 1024);
-  if (verifiedOverlays.has(ref.sha256)) return;
+  if (verifiedNavigationImages.has(ref.sha256)) return;
   imageType(bytes);
   const decoder = fileURLToPath(new URL('./flutter-image-inspection.mjs', import.meta.url));
-  const result = spawnSync(process.execPath, [decoder, '--loading-alpha'], {
+  const result = spawnSync(process.execPath, [decoder, '--loading-composite'], {
     input: bytes, encoding: 'utf8', windowsHide: true, timeout: 30000,
   });
   if (result.status !== 0 || result.error) throw new WorkflowError('全屏跳转加载稿解码失败，请检查原图和图片解码环境');
   if (!JSON.parse(result.stdout).valid) {
-    throw new WorkflowError('全屏跳转加载稿必须透明无背景。请导出含可见前景和透明边缘的图片，可保留 Logo、图标或进度动效，不要铺底或加遮罩。');
+    throw new WorkflowError('请为全屏跳转加载稿合成独立背景，导出每帧都铺满画布的不透明完整画面。透明主体和动效请留作分层素材。');
   }
-  if (verifiedOverlays.size >= 64) verifiedOverlays.delete(verifiedOverlays.values().next().value);
-  verifiedOverlays.add(ref.sha256);
+  if (verifiedNavigationImages.size >= 64) verifiedNavigationImages.delete(verifiedNavigationImages.values().next().value);
+  verifiedNavigationImages.add(ref.sha256);
 }
 
 /** 加载显示是两个不同的使用场景，不能选一张替代另一张或沿用失效的全局方向。 */

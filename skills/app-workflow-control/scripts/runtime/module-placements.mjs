@@ -6,6 +6,7 @@ import { productionIdentity } from './production-scope.mjs';
 import { dependencyPath } from './feature-dependencies.mjs';
 import { getWorkChannels, getWorkMonetization } from './work-source.mjs';
 import { assertCompactControls } from './compact-controls.mjs';
+import { assertMonetizationAssessment } from './monetization-assessment.mjs';
 
 /** 业务自定义的广告形式使用产品表中的原名。购买和商店资格有单独的兑现路径。 */
 const purchases = new Set(['purchase', 'paid-download']);
@@ -253,10 +254,13 @@ function assertControls(plan, work, points, states) {
   assertSharedPresentation([plan]);
 }
 
-/** 未选择的形式不创建点位。已启用的分支在原卡送审及方案冻结时复用同一检查。 */
+/** 即使没有控件或点位，已选商业模式的模块也要说明评估结果。 */
 export function assertPlacementPlan(work, plan) {
+  // 纯业务方案无须生成控件规格，仍按当前项目和负责模块检查漏报。
   if (plan.placements === undefined && plan.controls === undefined &&
-      !(work.visual && Array.isArray(plan.entries) && plan.entries.some(row => row?.kind === 'element'))) return;
+      !(work.visual && Array.isArray(plan.entries) && plan.entries.some(row => row?.kind === 'element'))) {
+    return assertMonetizationAssessment(work, plan, new Map());
+  }
   for (const key of ['placements', 'controls']) {
     if (plan[key] !== undefined && !Array.isArray(plan[key])) throw new WorkflowError('V1 ' + key + ' 必须为数组');
   }
@@ -268,6 +272,7 @@ export function assertPlacementPlan(work, plan) {
   for (const [index, point] of (plan.placements ?? []).entries()) assertPoint(plan, work, point, index, points, states, functions);
   assertSharedBenefits(points.values());
   assertControls(plan, work, points, states);
+  assertMonetizationAssessment(work, plan, points);
 }
 
 /** 同版已定稿页面共用表达和权益。并行规划中尚未落稿的页面留到其送审及最终集成再查。 */

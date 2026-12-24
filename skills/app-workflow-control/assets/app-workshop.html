@@ -806,8 +806,8 @@
             renderReviews(data, reviewContainer);
           }
           const { platformId, platformRequestId } = platformResult.editorSelection ?? {};
-          const hasSelectedResult = Boolean(platformRequestId) && data.platformRelease.platforms?.some((platform) => platform.id === platformId
-            && platform.requests?.some(({ id, status }) => id === platformRequestId && status === 'completed'));
+          const hasSelectedResult = Boolean(platformRequestId) && data.platformRelease.platforms?.find((p) => p.id === platformId)
+            ?.requests?.some(({ id, status, action }) => id === platformRequestId && (status === 'completed' || (action === 'run-packaging' && status === 'failed')));
           disposePlatform = mountPlatformRelease({ container: platformContainer, data: data.platformRelease,
             ...(hasSelectedResult && { initialPlatformId: platformId, selectedRequestId: platformRequestId }),
             callTool, projectPath, sendMessage, reload: () => selectStage('release') });

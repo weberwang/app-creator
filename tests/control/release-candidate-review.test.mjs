@@ -10,7 +10,7 @@ import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/r
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation, prepareWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { allowWorkshopEditorHandoff } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
-import { frozenReview, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
+import { completePackagingCheck, frozenReview, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { withChatMcp } from './workshop-mcp-fixture.mjs';
 
@@ -41,6 +41,25 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
   await mkdir(join(repo, 'dist'));
   await writeFile(join(repo, 'dist/candidate.zip'), Buffer.from('504b03040000', 'hex'));
   let state = await current();
+  // 一键任务经聊天领取，失败回到同一平台的重试入口，不能凭回执解除导出限制。
+  const context = { projectPath: repo, workItemPath, platformId };
+  const run = { ...context, revision: state.revision, action: 'run-packaging', packagingTasks: ['cleanup', 'compression'] };
+  const task = await call('request_platform_release_action', run);
+  const response = await attachWorkshopContinuation('request_platform_release_action', run, { structuredContent: task });
+  const continuation = response.structuredContent.workshopContinuation;
+  assert.match(continuation.message, /执行缺少记录的清理或压缩/u);
+  const execution = { requestId: continuation.requestId, claimId: randomUUID(), workItemPath };
+  const claimed = await callWorkshopContinuation('claim_workshop_continuation', { projectPath: repo, ...execution });
+  assert.deepEqual(call('read_platform_release_request', claimed.payload).request.packagingTasks, run.packagingTasks);
+  await call('record_platform_release_action', { ...claimed.payload, status: 'failed', detail: '资源尚未就绪' });
+  const failed = await attachWorkshopContinuationReceipt(repo, 'show_app_workshop', context, execution,
+    { _meta: { ui: { resourceUri: 'ui://app-workshop/v5/project-workshop.html' } }, structuredContent: await call('show_app_workshop') });
+  assert.equal(failed.structuredContent.editorSelection.platformRequestId, task.requestId);
+  await callWorkshopContinuation('ack_workshop_continuation_opened', failed.structuredContent.continuationReceipt);
+  state = await current();
+  assert.ok(state.readiness.debug.missing.includes('项目清理缺少成功记录'));
+  await completePackagingCheck(repo, call, platformId, state.revision);
+  state = await current();
   for (const material of state.materials.filter(({ required }) => required)) {
     await call('save_platform_release', { platformId, revision: state.revision, section: 'material', itemId: material.id,
       value: material.kind === 'image' ? 'thumbnail.png' : '示例资料' });
@@ -51,7 +70,6 @@ test('平台候选卡绑定当前导出、构建证据和同项目工作项', as
     state = await current();
   }
   const sdk = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'check-sdk' });
-  const context = { projectPath: repo, workItemPath, platformId };
   const sdkResponse = await attachWorkshopContinuation('request_platform_release_action', { ...context, action: 'check-sdk' }, { structuredContent: sdk });
   const { requestId, message } = sdkResponse.structuredContent.workshopContinuation;
   assert.match(message, /检查平台 SDK/u);

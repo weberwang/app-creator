@@ -11,7 +11,7 @@ import { loadProfile } from '../../skills/app-workflow-control/scripts/runtime/v
 import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
-import { loadingAlphaFixture, syntheticDesignPng } from './visual-image-fixture.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 /** 不提前生成实施包，先在隔离项目中完成适用的卡片送审。 */
 async function planningFixture(t, type) {
@@ -133,7 +133,7 @@ test('V1 方案先退回再确认可冻结计划并关闭，拒绝混入无关�
 test('阶段 4 全局视觉、加载稿和全局数据同轮确认后可冻结计划并完成工程验收', async (t) => {
   const { repo, show, submit, complete } = await planningFixture(t, 'FOUNDATION');
   /** 图片只提供测试用文件身份，显示效果不在此断言。 */
-  const image = async (id) => frozenReview(repo, await put(repo, 'docs/' + id + '.png', id === 'progress' ? loadingAlphaFixture() : syntheticDesignPng(id, 6, 6)));
+  const image = async (id) => frozenReview(repo, await put(repo, 'docs/' + id + '.png', syntheticDesignPng(id, 6, 6)));
   const base = await submit(await show('global-visual-baseline', [{ id: 'base', title: '全局方向', image: await image('direction') }]));
   const items = [
     { id: 'scene-wait', title: '场景内等待', description: '接口等待层', image: await image('wait') },

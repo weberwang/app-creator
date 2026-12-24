@@ -35,6 +35,8 @@ TapTap 发布准备按[填写信息与资质材料](references/taptap-release-pr
 
 ## 共用操作步骤
 
+阶段 8 打包前核对[执行记录](references/release-readiness.md#打包前执行记录)。本项目清理和资源压缩须各至少成功执行一次，已有有效记录直接复用。缺项时暂停打包，在审阅卡提示并提供一键执行。
+
 构建与交付按[实际构建输出与候选绑定](references/release-readiness.md#实际构建输出与候选绑定)明确本次真实输出位置及其当前输入依据；不按目录惯例、修改时间或首个存在的旧包猜选候选。工具／SDK 的宣称与实际结果按[能力核实](../app-domain-toolkit/references/tool-capability-verification.md)分别对照。
 
 正式签名 Release 上传包在构建前和构建后按[SDK 隐私流程与业务可用性检查](references/release-readiness.md#sdk-隐私流程与业务可用性检查)核对实际第三方 SDK。允许条件满足后仍被隐私流程阻塞、自动启动绕过控制或缺少可验证证据的候选保持待处理，不标为正式上传就绪。

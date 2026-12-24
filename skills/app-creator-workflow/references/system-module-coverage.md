@@ -16,6 +16,8 @@ V1 对照本轮范围的玩法、模式、内容、配置及产品规则，主�
 
 阶段 5 先按[关联推导](../../app-domain-toolkit/references/module-design/design-dependencies.md)从每个新增结果追踪读者、写入、显示与中断。发现未覆盖的必要模块时回补原始需求对应的设计、责任方、实施任务与验收，增量仅复核受影响的关系。
 
+按[模块盈利机会筛选](domain-production.md#feature-monetization-impact)从产品采用项反查本批负责模块、触发点、权威发放方和实际消费者。用现有需求与验证关联直接和间接影响。负责模块的 `objectId` 或 `workItemId` 用于定位方案，`systemCoverage` 仍按实际 `moduleId` 追踪依赖。
+
 ### 每次修改前判断联动范围
 
 无论首次实施、局部修正还是 V4 返修，先对照实际工程追查直接修改点、共享来源、上下游、宿主和使用它们的状态、关卡或场景。逐项判断哪些要同步改、哪些保持并复验、哪些有明确依据可排除。把结论写入本批 `systemCoverage`，再动工程。实施期间发现新影响时先更新判断，已冻结范围或验证有变动就按原 RETURN 路径重排，不增加逐项审批。
@@ -86,6 +88,8 @@ Work Plan 和 Implementation Package 都必填内联 `systemCoverage`，结构�
 `reuse` 的既有工程证据不能是需求或设计文件本身，也不能通过改名或硬链接自证。已有工程没有控制器历史时，引用实际代码消费者、可复现检查及真实工程输出，不要求虚构完成工作项；执行者仍须核对证据实际用途、来源版本和本批适用性。
 
 ## 最终集成的系统覆盖闭环
+
+从产品规格逐渠道、逐编号核对每项已采用机会是否有实际入口或外部来源、可兑现的结果和回归用例，反查是否出现未经采用的入口。按[点位与控件交接](../../app-workflow-control/references/monetization-placements.md)连续走完跨页路径，用累计次数和间隔检查展示密度，核对互斥、共享上限、经济影响和失败恢复。对照免费与已购承诺复验拒绝、重进及恢复权益后的路径。无商业化时核对未新增商业入口且既有权益仍可用。
 
 最终范围在 REVIEW／进入实施前严格重验所有参与来源的计划、设计及执行快照，并冻结 `systemCoverageMappings`，结构见[映射 Schema](../../app-workflow-control/schemas/integration-system-coverage.schema.json)及[模板](../../app-workflow-control/templates/integration-system-coverage.json)。每项以 `{sourcePackageRef:{path,sha256},requirementId,moduleIds,objectIds,verifications:[{caseId,unitId,command}]}` 关联一个来源包的当前需求、完整模块集合、实际消费者及本次最终验证；每条最终用例都必须映射，验收命令同时属于本次单元和其系统覆盖声明。
 

@@ -215,6 +215,11 @@ test('游戏底图从制作简报、额外画幅预览一直绑定到 V3 各状�
 function coinPlan(plan, ready) {
   plan.entries.push({ ...ready, id: 'more', kind: 'element', description: '结算操作' });
   plan.monetization = { mode: 'ads', basis: '增量需求允许主动获得额外金币' };
+  // 游戏与应用共用同一项收益增强机会，等待态仅反馈发放进度。
+  plan.monetizationAssessment = { decision: 'adopted', opportunities: [{
+    type: '收益增强', scenario: '结算后主动领取双倍金币', decision: 'adopted',
+    value: '保留基础收益，完整观看后补发等额金币', opportunityId: 'coin-bonus', placementId: 'coin.extra',
+  }] };
   plan.placements = [{ id: 'coin.extra', format: 'rewarded', functionId: 'open', channel: '本版 Web',
     delivery: 'simulated', stateId: 'ready', visibleWhen: '已显示基础金币', eligibility: '未发放且无挂起请求',
     frequency: { event: '有效入账', scope: '任务', reset: '新任务', limit: 1 },

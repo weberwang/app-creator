@@ -7,6 +7,7 @@ import test from 'node:test';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
+import { completePackagingCheck } from './controller-fixture.mjs';
 
 /** 为每项测试提供隔离的本地项目及真实控制器工作项。 */
 async function fixture(t, stack = 'unity') {
@@ -29,10 +30,120 @@ async function current(call, platformId) {
   return result.platformRelease.platforms.find(({ id }) => id === platformId);
 }
 
+test('打包前清理与压缩必须各成功至少一次，跨平台和模式复用，报告失效后阻止旧请求', async (t) => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'itchio';
+  /** 使用没有预设 SDK 的平台，确保缺少打包前检查是唯一阻断项。 */
+  async function act(name, args) {
+    return call(name, { platformId, revision: (await current(call, platformId)).revision, ...args });
+  }
+  for (const mode of ['debug', 'release']) {
+    const fields = { 'output-directory': 'dist', 'target-host': 'Windows' };
+    if (mode === 'release') Object.assign(fields, { 'itch-project': 'game', 'itch-channel': 'win' });
+    for (const [itemId, value] of Object.entries(fields)) {
+      await act('save_platform_release', { section: 'field', mode, itemId, value });
+    }
+    await assert.rejects(act('request_platform_release_action', { action: 'export', mode }), /项目清理缺少成功记录、资源压缩缺少成功记录/u);
+  }
+  const check = { action: 'run-packaging', packagingTasks: ['cleanup', 'compression'] };
+  await assert.rejects(act('request_platform_release_action', { ...check, mode: 'debug' }), /不接受构建模式/u);
+  const { requestId } = await act('request_platform_release_action', check);
+  assert.equal((await act('request_platform_release_action', check)).requestId, requestId);
+  await assert.rejects(call('request_platform_release_action', { ...check, platformId: 'steam', revision: 0 }), /itch.io/u);
+  const { projectId, packagingInstructions } = await call('read_platform_release_request', { platformId, requestId });
+  assert.match(packagingInstructions, /successfulRuns/u);
+  const evidencePath = 'check.json';
+  /** 每次只替换一个条件，确保不能凭缺项、零次、空说明或其他项目记录通过。 */
+  async function submit(overrides) {
+    const row = { successfulRuns: 1, observation: '合成执行记录' };
+    await writeFile(join(repo, evidencePath), JSON.stringify({ projectId, requestId, cleanup: row, compression: row, ...overrides }));
+    return call('record_platform_release_action', { platformId, requestId, status: 'completed', evidencePath });
+  }
+  await assert.rejects(submit({ projectId: 'unrelated' }), /当前项目/u);
+  await assert.rejects(submit({ requestId: 'other' }), /请求/u);
+  await assert.rejects(submit({ cleanup: undefined }), /项目清理/u);
+  await assert.rejects(submit({ compression: { successfulRuns: 0, observation: '已跳过' } }), /资源压缩/u);
+  await assert.rejects(submit({ cleanup: { successfulRuns: 1, observation: '  ' } }), /项目清理/u);
+  await call('record_platform_release_action', { platformId, requestId, status: 'failed', detail: '缺少实际记录' });
+  assert.equal((await current(call, platformId)).readiness.debug.ready, false);
+
+  const path = await completePackagingCheck(repo, call, 'steam', 0);
+  const state = (await call('read_app_workshop_stage', { stageId: 'release' })).platformRelease;
+  assert.equal(state.packaging.cleanup, 1);
+  assert.equal(state.packaging.compression, 2);
+  await assert.rejects(act('request_platform_release_action', check), /无需重复/u);
+  const pending = [];
+  for (const mode of ['debug', 'release']) {
+    const result = await act('request_platform_release_action', { action: 'export', mode });
+    pending.push({ platformId, requestId: result.requestId });
+  }
+  await writeFile(join(repo, path), '{}');
+  // 只读请求同步校验，写入则在异步项目锁内再次核对。
+  assert.throws(() => call('read_platform_release_request', pending[0]), /打包前检查/u);
+  await assert.rejects(call('record_platform_release_action', { ...pending[1], status: 'completed' }), /打包前检查/u);
+  const changed = await current(call, platformId);
+  assert.equal(changed.readiness.release.ready, false);
+  assert.equal(changed.requests.find(({ id }) => id === pending[0].requestId).status, 'stale');
+  await completePackagingCheck(repo, call, platformId, changed.revision);
+  assert.equal((await current(call, platformId)).readiness.release.ready, true);
+  assert.throws(() => call('read_platform_release_request', pending[0]), /重新发起/u);
+});
+
+test('一键执行绑定卡片缺项，部分失败后只重试失败项，独立证据失效只撤销对应记录', async (t) => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'itchio';
+  /** 模拟卡片提交用户看到的缺项，服务器再次检查实际范围。 */
+  async function run(packagingTasks) {
+    return call('request_platform_release_action', { platformId, revision: (await current(call, platformId)).revision,
+      action: 'run-packaging', packagingTasks });
+  }
+  /** 每个请求单独写入测试证据，避免重试改动已成功项的依据。 */
+  async function record(requestId, status, results) {
+    const { projectId } = call('read_platform_release_request', { platformId, requestId });
+    const evidencePath = `${requestId}.json`;
+    await writeFile(join(repo, evidencePath), JSON.stringify({ projectId, requestId, ...results }));
+    return call('record_platform_release_action', { platformId, requestId, status, evidencePath,
+      ...(status === 'failed' && { detail: '压缩工具不可用' }) });
+  }
+  const both = ['cleanup', 'compression'];
+  const cleanup = { successfulRuns: 1, observation: '合成清理已执行，无可移除项' };
+  const compression = { successfulRuns: 1, observation: '合成压缩候选已生成' };
+  await assert.rejects(run(['cleanup']), /范围与当前缺项/u);
+  const first = await run(both);
+  assert.match(first.message, /一键执行项目清理和资源压缩/u);
+  const partial = await record(first.requestId, 'failed', { cleanup });
+  assert.deepEqual(partial.platformRelease.packaging, { ready: false, cleanup: 1, compression: 0 });
+  const state = await current(call, platformId);
+  assert.deepEqual(state.requests.at(-1).packagingTasks, both);
+  assert.ok(state.readiness.debug.missing.includes('资源压缩缺少成功记录'));
+  assert.ok(!state.readiness.debug.missing.includes('项目清理缺少成功记录'));
+  await assert.rejects(run(both), /范围与当前缺项/u);
+  const retry = await run(['compression']);
+  assert.match(retry.message, /一键执行资源压缩/u);
+  const loaded = call('read_platform_release_request', { platformId, requestId: retry.requestId });
+  assert.deepEqual(loaded.request.packagingTasks, ['compression']);
+  assert.match(loaded.packagingInstructions, /实际执行/u);
+  await assert.rejects(record(retry.requestId, 'completed', { cleanup, compression }), /不在本次执行范围/u);
+  const completed = await record(retry.requestId, 'completed', { compression });
+  assert.deepEqual(completed.platformRelease.packaging, { ready: true, cleanup: 1, compression: 1 });
+  await writeFile(join(repo, `${first.requestId}.json`), '{}');
+  const recheck = await run(['cleanup']);
+  assert.deepEqual(recheck.platformRelease.packaging, { ready: false, cleanup: 0, compression: 1 });
+  assert.match(recheck.message, /一键执行项目清理/u);
+  // 展示单项后另一项也失效，不能静默扩大这次点击授权的执行范围。
+  await writeFile(join(repo, `${retry.requestId}.json`), '{}');
+  assert.throws(() => call('read_platform_release_request', { platformId, requestId: recheck.requestId }), /重新发起/u);
+  await assert.rejects(run(['cleanup']), /范围与当前缺项/u);
+  assert.notEqual((await run(both)).requestId, first.requestId);
+});
+
 test('正式 APK 上传包检查隐私阻塞、实际调用、隐藏依赖和最终签名包，Debug 不受影响', async (t) => {
   const { repo, workItemPath } = await fixture(t);
   const call = api(repo, workItemPath);
   const platformId = 'taptap';
+  await completePackagingCheck(repo, call, platformId, 0);
   /** 按当前卡片版本执行，避免测试绕过并发检查。 */
   async function act(name, args) {
     const state = await current(call, platformId);
@@ -283,6 +394,7 @@ test('检查 SDK 与导出均绑定真实证据和当前平台资料', async (t)
   const { repo, workItemPath } = await fixture(t);
   const call = api(repo, workItemPath);
   const platformId = 'youtube-playables';
+  await completePackagingCheck(repo, call, platformId, 0);
   const file = async (name, contents) => writeFile(join(repo, name), contents);
   await file('thumbnail.png', syntheticDesignPng('缩略图', 32, 32));
   await file('sdk.txt', '工程 SDK 配置及启用检查');

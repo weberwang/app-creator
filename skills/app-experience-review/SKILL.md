@@ -41,6 +41,8 @@ description: "从玩家或用户视角推演游戏和应用的完整使用路径
 
 按[路径与功能比较](references/task-details.md#路径与功能比较)沿首次使用、再次进入、异常退出和恢复找断点，区分实际观察与设计假设。
 
+按[盈利机会](../app-creator-workflow/references/domain-production.md#feature-monetization-impact)对照免费、拒绝与已购路径。V4 核对跨页频次、收益和取消恢复。
+
 <a id="hud-and-live-operations"></a>
 ### 游戏场景 HUD 与运营入口
 

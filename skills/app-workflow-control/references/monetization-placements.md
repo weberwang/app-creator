@@ -6,6 +6,21 @@
 
 ## V1 模块方案
 
+已选商业模式的模块在方案顶层填写 `monetizationAssessment`。即使没有控件或点位，也要沿实际操作或调用路径评估。只列与本模块有关的候选，不为凑数逐类填表。已确认暂无商业化时可省略评估，或写 `{"decision":"disabled"}`，不设商业入口。独立增量未确定模式时只推进免费部分，已明确时用 `monetization.mode` 和 `monetization.basis` 说明依据。
+
+`opportunities` 是非空数组，每行写机会类型 `type`、具体用户场景 `scenario` 和决定 `decision`。总决定 `monetizationAssessment.decision` 按下表从上到下取第一种实际出现的决定。
+
+| 决定 | 每行补充内容 |
+| --- | --- |
+| `adopted` 采用 | `value` 说明额外价值，`opportunityId` 对应阶段 2 机会编号，`placementId` 关联实际点位。每个点位恰好一行，同一机会可有多个入口。独立增量按需求自定稳定编号 |
+| `indirect` 间接影响 | `reason` 说明影响和去向，填写相邻模块 `relatedModuleId` 或共享权益 `benefitId` |
+| `deferred` 暂缓 | `reason` 解释当前限制，`reviewWhen` 写明何时复核 |
+| `not-applicable` 不适用 | `reason` 说明该场景为何应保留原路径，如输入期间没有安全展示间隙 |
+
+例如预览页可填 `{"decision":"indirect","opportunities":[{"type":"额度","scenario":"预览批处理结果","decision":"indirect","reason":"导出结果页统一发放额度，预览只读余额","relatedModuleId":"export-result"}]}`。
+
+点位的渠道、形式及当前对象 `objectId`（无界面模块取 `workItemId`）必须匹配已采用的产品机会。本模块负责的采用项不能跳过。新增机会超出清单或需改派时先更新对应产品决定。最终集成从当前已验证模块核对全版采用项，不以被替换的历史批次抵扣。
+
 沿用 `module-plan` 及其审阅卡。按原需求编号选定实际入口，把此表中适用的内容写到当前功能、状态和用例。只有本版启用的点位列入方案顶层 `placements`，同一入口在接口、控件、设计稿和测试中使用同一标识。具体奖励、价格或免费范围变动时先核对产品承诺，超出已确认范围先复审受影响的产品决定。
 
 | 核对项 | 写入已有方案的位置 |
@@ -47,6 +62,14 @@
 
 ~~~json
 {
+  "monetizationAssessment": {
+    "decision": "adopted",
+    "opportunities": [{
+      "type": "收益增强", "scenario": "通关后基础金币已到账", "decision": "adopted",
+      "value": "自愿观看后补发等额金币，可直接继续下一关",
+      "opportunityId": "round-bonus", "placementId": "result.extra"
+    }]
+  },
   "placements": [{
     "id": "result.extra", "channel": "首版 Web", "format": "rewarded", "delivery": "simulated",
     "functionId": "settle", "stateId": "result", "visibleWhen": "基础金币已到账并显示，尚未领取本局额外收益",
