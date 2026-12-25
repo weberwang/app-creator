@@ -133,7 +133,7 @@ test('刷新和断线恢复不以旧快照的失效焦点重开审阅', async ()
 
 test('手动刷新即使收到相同阶段摘要也重新读取详情，完成前持续反馈', async () => {
   const current = { path: 'project.json', stageId: 'release', projectId: 'project' };
-  const ui = mount({ current, workItems: [current], stageStamp: 'same' });
+  const ui = mount({ editorSelection: { stageId: current.stageId }, current, workItems: [current], stageStamp: 'same' });
   const button = ui.get('workshop-refresh');
   await ui.settle();
   // 点击和初始版本查询重合，不能因摘要已知而吞掉这次操作。
@@ -155,7 +155,7 @@ test('手动刷新即使收到相同阶段摘要也重新读取详情，完成�
 test('重置表单内点击刷新保留输入并说明延后，取消时执行一次', async () => {
   const current = { path: 'project.json', stageId: 'release', projectId: 'project',
     resetTargets: [{ id: 'release', label: '发布' }] };
-  const ui = mount({ current, workItems: [current] });
+  const ui = mount({ editorSelection: { stageId: current.stageId }, current, workItems: [current] });
   await ui.settle();
   ui.get('workshop-stage-reset').emit('click');
   ui.get('workshop-reset-reason').value = '未提交的原因';
@@ -191,7 +191,7 @@ test('刷新返回前开始填写重置原因，迟到的结果不能关闭表�
   const current = { path: 'project.json', stageId: 'release', projectId: 'project',
     resetTargets: [{ id: 'release', label: '发布' }] };
   let finish;
-  const ui = mount({ current, workItems: [current] }, {}, {
+  const ui = mount({ editorSelection: { stageId: current.stageId }, current, workItems: [current] }, {}, {
     /** 由测试控制读取完成时机，保留用户开始填写后的响应。 */
     read_app_workshop() { return new Promise(resolve => { finish = resolve; }); },
   });
@@ -406,7 +406,7 @@ test('原卡刷新须精确命中已经渲染的平台结果才发送回执，�
   assert.deepEqual(ui.receipts.map((entry) => entry.platformRequestId), ['retry', 'done']);
 });
 
-test('阶段变化跟随正在查看的当前阶段，不重开审阅，手动回看时保留所选阶段', async () => {
+test('阶段变化只更新进度，手动回看时保留所选阶段', async () => {
   const stages = ['commercial-initiation', 'requirements-scope', 'global-baseline'].map((id) => ({ id, label: id }));
   const current = { projectId: 'product', stageId: stages[0].id, path: 'project.json' };
   const ui = mount({ stages, current, stageStamp: 'start', selection: 'selected' });
@@ -415,7 +415,7 @@ test('阶段变化跟随正在查看的当前阶段，不重开审阅，手动�
   ui.latest.stageStamp = 'second';
   ui.reads[0].resolve({ revision: 1, stageStamp: 'second' });
   await ui.settle();
-  assert.deepEqual(ui.stageReads, [stages[0].id, stages[1].id]);
+  assert.deepEqual(ui.stageReads, []);
   assert.deepEqual(ui.refreshes, [current.path]);
   ui.get('workshop-stages').children[0].children[0].emit('click');
   await ui.settle();
@@ -430,7 +430,7 @@ test('阶段变化跟随正在查看的当前阶段，不重开审阅，手动�
   assert.equal(ui.opens.length, 0);
 });
 
-test('原工坊绑定已完成的基础工程时跟随新模块，手动回看后不反复跳转', async () => {
+test('基础工程完成后不提前加载新模块，手动回看后不跳转', async () => {
   const stages = ['foundation-engineering', 'scene-production'].map((id) => ({ id, label: id }));
   const current = { projectId: 'project', path: 'base.json', stageId: stages[0].id, state: 'COMPLETE' };
   const ui = mount({ stages, current, selection: 'selected', stageStamp: 'before' });
@@ -440,7 +440,7 @@ test('原工坊绑定已完成的基础工程时跟随新模块，手动回看�
   ui.latest.stageStamp = 'created';
   ui.reads[0].resolve({ revision: 1, stageStamp: 'created' });
   await ui.settle();
-  assert.deepEqual(ui.stageReads, [stages[0].id, stages[1].id]);
+  assert.deepEqual(ui.stageReads, []);
   ui.get('workshop-stages').children[0].children[0].emit('click');
   await ui.settle();
   ui.latest.stageStamp = 'updated';
@@ -474,7 +474,7 @@ test('手动读取已覆盖的阶段通知不会重复刷新，审阅中连续�
   assert.equal(ui.opens.length, 0);
 });
 
-test('模块详情跟随当前视觉阶段，主动切回旧稿后不再跳转', async () => {
+test('模块详情保留当前视觉阶段，显式点击后才加载新稿', async () => {
   const stageId = 'scene-production';
   const current = { path: 'module.json', stageId, visualStage: 'V1', projectId: 'project' };
   const ui = mount({ stages: [{ id: stageId, label: '模块' }], current, workItems: [current],
@@ -483,15 +483,15 @@ test('模块详情跟随当前视觉阶段，主动切回旧稿后不再跳转',
   ui.latest.workItems = [{ ...current, visualStage: 'V2' }];
   ui.reads[0].resolve({ revision: 1, stageStamp: 'second' });
   await ui.settle();
-  assert.deepEqual(ui.stageReads, ['V1', 'V2']);
-  ui.get('workshop-visual-tabs').children[1].emit('click');
+  assert.deepEqual(ui.stageReads, ['V1', 'V1']);
+  ui.get('workshop-visual-tabs').children[2].emit('click');
   await ui.settle();
   assert.equal(ui.timers.size, 0);
   ui.latest.workItems = [{ ...current, visualStage: 'V2' }];
   ui.window.emit('focus');
   ui.reads[1].resolve({ revision: 2, stageStamp: 'third' });
   await ui.settle();
-  assert.deepEqual(ui.stageReads, ['V1', 'V2', 'V1', 'V1']);
+  assert.deepEqual(ui.stageReads, ['V1', 'V1', 'V2', 'V2']);
 });
 
 /** 用同名的兄弟批次检验回退按工作项、记录和当前代次打开，不依赖列表顺序。 */
@@ -813,7 +813,7 @@ test('项目级卡片清空草稿只通知一次，登记或发送失败仍重�
 test('重置表单打开时不覆盖输入，取消后无需定时检查即可消费通知', async () => {
   const current = { path: 'project.json', projectId: 'project', stageId: 'release',
     resetTargets: [{ id: 'release', label: '发布' }] };
-  const ui = mount({ current, workItems: [current] });
+  const ui = mount({ editorSelection: { stageId: current.stageId }, current, workItems: [current] });
   await ui.settle();
   ui.get('workshop-stage-reset').emit('click');
   assert.equal(ui.get('workshop-reset-panel').hidden, false);

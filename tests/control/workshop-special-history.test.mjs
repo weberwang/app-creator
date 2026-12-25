@@ -56,7 +56,9 @@ test('独立实体的链接和整卡共享原稿，修改、撤销、封存和�
   assert.equal(card.historyId, row.id);
   assert.equal(Object.hasOwn(edited, 'historyId'), false);
   assert.equal(row.status, 'REJECTED');
-  assert.match(row.feedback, /报名记录.*状态.*显示最近一次提交结果/u);
+  // 列表只传状态摘要，点开同一轮次后才返回当时的完整修改意见。
+  assert.equal(Object.hasOwn(row, 'feedback'), false);
+  assert.match((await history(row.id)).record.feedback, /报名记录.*状态.*显示最近一次提交结果/u);
   assert.equal((await callEntityPanelTool(repo, 'show_v1_entity', { linkToken: link.token })).historyId, row.id);
   await callEntityPanelTool(repo, 'submit_v1_entity_panel',
     { ...common, action: 'cancel_request', requestId: edited.entity.pendingFieldChanges[0].requestId });

@@ -1,3 +1,39 @@
+/** 主项与附项共用整批材料约束，缺图、编号重复或对象说明缺失时都只能退修。 */
+window.validStage5Design = function validStage5Design(panel) {
+  if (panel.mode !== 'all' || !panel.items.length) return false;
+  if (panel.reviewId === 'content-design') return new Set(panel.items.map(item => item.id)).size === panel.items.length
+    && panel.items.every(item => item.hasImage && item.description?.trim());
+  return panel.items.every((item, index) => item.hasImage && item.id === (index ? 'variant-' + index : 'master'));
+};
+
+/** 已展示记录独立于图片缓存。淘汰大图不会丢失进度，预览字节也不代表条目已经显示。 */
+window.createStage5Design = function createStage5Design(panel) {
+  const { items } = panel;
+  const valid = window.validStage5Design(panel);
+  const seen = new Set();
+  const failed = new Set();
+
+  /** 优先按当前顺序继续，末尾回绕到跳过或读取失败的稿件。 */
+  function next(id) {
+    if (!valid || seen.size === items.length) return;
+    const start = items.findIndex(item => item.id === id);
+    for (let step = 1; step < items.length; step++) {
+      const item = items[(start + step) % items.length];
+      if (!seen.has(item.id)) return item;
+    }
+  }
+
+  /** 失败和未打开的稿件都必须经过当前页展示，不能靠等待自动解除限制。 */
+  function status() {
+    if (!valid) return '设计稿不完整，请提交修改意见。';
+    if (failed.size) return failed.size + ' 张设计稿加载失败，请切到失败页重试或提交修改意见。';
+    if (seen.size !== items.length) return '已显示设计稿 ' + seen.size + '/' + items.length + '，请逐张核对。';
+    if (panel.reviewId === 'content-design') return '共 ' + items.length + ' 张内容设计稿，请核对新增或调整的对象。';
+    return items.length === 1 ? '请确认主稿，确认后开始拆解。' : '主稿和差异稿共 ' + items.length + ' 张，一次确认后开始拆解。';
+  }
+  return { valid, seen, failed, next, status };
+};
+
 /** 只展示后端按原文件计算的尺寸，缩略图的解码尺寸不参与比例或清晰度判断。 */
 function stage5DesignControls(root, mapping, make, onChange) {
   const { sourceSize, viewport, aspectError, status, lowResolution } = mapping;
@@ -85,7 +121,7 @@ window.stage5DesignImage = function stage5DesignImage(root, mapping, make, frame
 };
 
 /** 三个视图共用设计坐标，只移动浏览器视口，不取样、分析或判定运行截图。 */
-window.createStage5Comparison = function createStage5Comparison(data, { make, load, appendReviewMark, renderStatus }) {
+window.createStage5Comparison = function createStage5Comparison(data, { make, images, appendReviewMark, renderStatus }) {
   const { stateId, viewport: { width, height }, views, components, designMapping } = data;
   /** 控件与其他卡片导航隔离，切换条目时不重载三张图片。 */
   const get = (id) => document.getElementById('comparison-' + id);
@@ -93,6 +129,14 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, lo
   const selector = get('component');
   const retry = get('retry');
   const design = get('design');
+  const defaults = [...selector.children], captions = [...get('repairs').children];
+  const listeners = [];
+  let disposed = false;
+  /** 固定节点跨稿件复用，卸载时须同时移除旧一轮的缩放、选择与重试监听。 */
+  function listen(node, event, action) {
+    node.addEventListener(event, action);
+    listeners.push(() => node.removeEventListener(event, action));
+  }
   // 各列的可见范围都用目标视口坐标表示，原稿模式仅去掉主稿的留白。
   const viewport = { x: 0, y: 0, width, height };
   const maxScale = 32;
@@ -198,9 +242,9 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, lo
     option.value = id;
     selector.append(option);
   }
-  selector.addEventListener('change', focusComponent);
-  get('minus').addEventListener('click', () => { scale = Math.max(1, scale / 2); render(); });
-  get('plus').addEventListener('click', () => { scale = Math.min(maxScale, scale * 2); render(); });
+  listen(selector, 'change', focusComponent);
+  listen(get('minus'), 'click', () => { scale = Math.max(1, scale / 2); render(); });
+  listen(get('plus'), 'click', () => { scale = Math.min(maxScale, scale * 2); render(); });
   const master = panes.find(pane => pane.id === 'master');
   /** 原稿模式下把组件框和滚动中心从目标视口换算到去掉留白后的区域。 */
   function changeMaster(inViewport) {
@@ -212,7 +256,7 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, lo
     render();
   }
   const showDesign = designMapping && stage5DesignControls(design, designMapping, make, changeMaster);
-  get('reset').addEventListener('click', () => {
+  listen(get('reset'), 'click', () => {
     mode = 'all';
     selector.value = '';
     showDesign?.(true);
@@ -231,7 +275,9 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, lo
 
   /** 失败视图可用同代新令牌重试，保留已加载图片、当前组件和草稿。 */
   function update(pane, status) {
+    if (disposed) return;
     pane.status = status;
+    if (status === 'failed') images.discard({ id: pane.id }, undefined, 'comparison');
     pane.image.hidden = status !== 'ready';
     const failed = panes.filter((entry) => entry.status === 'failed');
     retry.hidden = !failed.length;
@@ -244,17 +290,30 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, lo
   /** 图像只能来自卡片的只读工具；在图片解码成功前保持等待状态。 */
   async function read(pane) {
     update(pane, 'loading');
-    try { pane.image.src = await load(pane.id); }
+    try {
+      const data = await images.read({ id: pane.id }, undefined, 'comparison');
+      if (!disposed) pane.image.src = data;
+    }
     catch { update(pane, 'failed'); }
   }
 
-  retry.addEventListener('click', () => {
+  listen(retry, 'click', () => {
     for (const pane of panes) if (pane.status === 'failed') void read(pane);
   });
   if (!showDesign) render();
   for (const pane of panes) void read(pane);
   return {
     ready,
+    /** 编辑器换稿时清空旧对照节点，迟到事件不能改动新一轮的提示和缓存。 */
+    clear() {
+      disposed = true;
+      root.hidden = true;
+      for (const remove of listeners) remove();
+      for (const node of [get('panes'), get('modes'), design]) node.replaceChildren();
+      selector.replaceChildren(...defaults);
+      selector.value = '';
+      get('repairs').replaceChildren(...captions);
+    },
     /** 已提交或正在提交时保留查看能力，禁止修改原反馈。 */
     setReadOnly(value) { for (const node of repairs) node.disabled = value; },
   };

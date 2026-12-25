@@ -30,9 +30,35 @@ function findWorkItems(repo, warnings) {
   }
 }
 
+// 仅缓存只读目录投影的输入。执行、重置和审批仍使用各自的原件校验。
+const directoryFiles = new Map();
+const directoryBudget = 32 * 1024 * 1024;
+let directoryBytes = 0;
+
+/** 工作项换版或原子替换即淘汰，仅供只读目录使用。 */
+function directoryWork(repo, path, file) {
+  const key = JSON.stringify([repo, path]);
+  const stamp = [file.dev, file.ino, file.size, file.mtimeMs, file.ctimeMs].join('/');
+  const entry = directoryFiles.get(key);
+  if (entry?.stamp === stamp) return entry.work;
+  const work = readJson(repo, path, '工作项');
+  if (entry) { directoryBytes -= entry.bytes; directoryFiles.delete(key); }
+  if (file.size <= directoryBudget) {
+    while (directoryFiles.size >= 2048 || directoryBytes + file.size > directoryBudget) {
+      const oldest = directoryFiles.keys().next().value;
+      directoryBytes -= directoryFiles.get(oldest).bytes;
+      directoryFiles.delete(oldest);
+    }
+    directoryFiles.set(key, { stamp, work, bytes: file.size });
+    directoryBytes += file.size;
+  }
+  return work;
+}
+
 /** 只允许通过总览身份检查的工作项提供审阅路径，单次总览复用同一份工作项。 */
-export function workshopStageFiles(repo, selectedPath, warnings = []) {
-  const paths = findWorkItems(repo, warnings);
+export function workshopStageFiles(repo, selectedPath, warnings = [], directory = false) {
+  // 直接打开已绑定模块时只需校验这一条路径，不必枚举整个工作项目录。
+  const paths = directory === 'selected' && selectedPath ? [] : findWorkItems(repo, warnings);
   if (selectedPath && !paths.includes(selectedPath)) paths.push(selectedPath);
   const files = new Map();
   for (const path of paths.sort()) {
@@ -41,7 +67,7 @@ export function workshopStageFiles(repo, selectedPath, warnings = []) {
     try {
       entry.file = lstatSync(repoPath(repo, path, '工作项路径').absolute);
       if (!entry.file.isFile() || !path.toLowerCase().endsWith('.json')) continue;
-      const work = readJson(repo, path, '工作项');
+      const work = directory ? directoryWork(repo, path, entry.file) : readJson(repo, path, '工作项');
       if (work?.schemaVersion !== VERSION || !WORK_ITEM_TYPES.includes(work.workItemType)
         || !WORK_STAGES.includes(work.stageId) || !Object.hasOwn(TRANSITIONS, work.globalState)
         || [work.workItemId, work.projectId, work.objective].some((field) => typeof field !== 'string' || !field.trim())
@@ -121,7 +147,19 @@ export function workshopReviewTargets(repo, files) {
 }
 
 /** 以文件身份识别原子替换，只取审阅记录元数据，不读取材料正文、历史快照或媒体。 */
-export function workshopStageStamp(repo, files) {
+export function workshopStageStamp(repo, files, versions) {
+  const hash = createHash('sha256');
+  // 总览与通知使用相同的摘要算法，每个工作项保留自己的失效范围。
+  for (const [path, entry] of files) {
+    const stamp = itemStamp(repo, new Map([[path, entry]]));
+    versions?.set(path, stamp);
+    hash.update(stamp);
+  }
+  return hash.digest('hex');
+}
+
+/** 只采集本工作项依赖的文件元数据，不读取图片、日志和历史正文。 */
+function itemStamp(repo, files) {
   const hash = createHash('sha256');
   /** 路径参与哈希以区分不同文件的增删，不向客户端公开候选路径。 */
   function record(path, file) {

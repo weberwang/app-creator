@@ -9,7 +9,7 @@ import { consumesReview } from './stage5-review-records.mjs';
 /** 同一人工决定在交互槽和冻结依据中只显示一次，回退时两处必须同时处理。 */
 export function reviewNodes(repo, path, work, scope) {
   // 工坊会单独解析活动依赖；普通单卡接口的全仓保守拦截不能用来判定本项是否要回退。
-  const rows = [...listProjectWorkshopReviewResults(repo, path, work),
+  const rows = [...listProjectWorkshopReviewResults(repo, path, work, scope?.phaseId),
     ...listGenericWorkshopReviewResults(repo, path, work, { ...scope, dependenciesOnly: true })];
   const decisions = new Map(rows.filter((row) => row.userMessageRef)
     .map((row) => [row.visualStage + ':' + row.userMessageRef, row]));

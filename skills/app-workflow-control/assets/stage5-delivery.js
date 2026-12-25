@@ -21,14 +21,14 @@ window.validStage5Delivery = function validStage5Delivery({ delivery, stage, kin
 
 /** 主项沿用原有标签、附件和草稿，附项各自持有反馈和图片状态。 */
 window.createStage5Delivery = function createStage5Delivery(panel, {
-  make, elements, appendReviewMark, renderStatus, readImage, imageQueue, pumpDesign, validDesign,
+  make, elements, appendReviewMark, renderStatus, images, validDesign,
 }) {
   const { delivery } = panel;
   const scope = document.getElementById('delivery-scope');
   const marks = document.getElementById('delivery-marks');
   const list = document.getElementById('delivery-peers');
   const controls = [];
-  let disposed = false;
+  let disposed = false, current;
 
   /** 普通批次用内容或对象标识，避免将应用页面等误标为关卡。 */
   function heading({ batchId, levelIds, contentIds }) {
@@ -53,8 +53,44 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
     }
   }
 
+  /** 同时只展开一处附项预览。三图对照作为整体开合，收起即释放图片节点上的大图。 */
+  function preview(root, label) {
+    const button = make('button', '', label);
+    button.type = 'button';
+    root.append(button);
+    const entries = [];
+
+    /** 之前已成功显示的图片收起后仍算已读，未显示的图片保留待核对状态。 */
+    function close() {
+      current = undefined;
+      for (const entry of entries) entry.close();
+      button.setAttribute('aria-expanded', 'false');
+      button.textContent = label;
+    }
+    /** 主动展开才读取，连续点击当前项只切换显示，不重复派发。 */
+    function open() {
+      if (disposed || current === group) return;
+      current?.close();
+      current = group;
+      button.setAttribute('aria-expanded', 'true');
+      button.textContent = '收起预览';
+      for (const entry of entries) void entry.load();
+      renderStatus();
+    }
+    const group = { button, entries, open, close };
+    button.setAttribute('aria-expanded', 'false');
+    button.addEventListener('click', () => {
+      if (current === group) { close(); renderStatus(); }
+      else open();
+    });
+    return group;
+  }
+
   /** 同名图由成员键、原始图源和条目标识共同定位，只有成功解码才解除该项限制。 */
-  function addImage(root, row, item, source) {
+  function addImage(root, row, item, comparison) {
+    const group = comparison || preview(root, '查看图片');
+    const source = comparison && 'comparison';
+    let version = 0;
     const frame = make('div', 'image-frame');
     const image = make('img');
     image.alt = item.label || item.title;
@@ -77,20 +113,21 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
     }
     root.append(frame, status, retry, zoom);
 
-    /** 等待与失败均保留在未就绪集合中，重试不重复计算图片数量。 */
-    function enqueue() {
-      if (disposed || retry.hidden) return;
-      row.pending.add(image);
+    /** 移除原图时同时撤销在途解码，防止切换后把未展示的内容计入审批。 */
+    function close() {
+      version++;
       retry.hidden = frame.hidden = zoom.hidden = true;
       if (design) design.hidden = true;
-      status.textContent = '正在读取图片…';
-      imageQueue.queue.push(load);
+      image.removeAttribute('src');
+      status.textContent = row.pending.has(image) ? '待核对' : '已显示';
     }
 
-    /** 解码后若浏览器又报告显示失败，仍需重新加载或退修。 */
+    /** 读取失败只影响该成员，可重试或单独写意见退修。 */
     function fail() {
-      if (disposed) return;
-      row.pending.add(image);
+      if (disposed || current !== group) return;
+      version++;
+      images.discard(item, row.peer.key, source);
+      row.pending.set(image, group);
       frame.hidden = zoom.hidden = true;
       if (design) design.hidden = true;
       status.textContent = '图片无法显示，请重试或填写该项修改意见。';
@@ -98,25 +135,31 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
       renderStatus();
     }
 
-    /** 读取失败只影响该成员，可单独写意见退修。 */
+    /** 不把已收起的图片标为就绪，也不因重试影响同组其他对照图。 */
     async function load() {
+      const request = ++version;
+      row.pending.set(image, group);
+      retry.hidden = true;
+      status.textContent = '正在读取图片…';
       try {
-        const data = await readImage(item, row.peer.key, source);
-        if (disposed) return;
+        const data = await images.read(item, row.peer.key, source, () => current === group && !disposed);
+        if (disposed || request !== version) return;
         image.src = data;
+        frame.hidden = false;
         await image.decode();
-        if (disposed || !retry.hidden) return;
+        if (disposed || request !== version) return;
         row.pending.delete(image);
         status.textContent = '';
-        frame.hidden = false;
         if (design) design.hidden = false;
         zoom.hidden = frame.classList.contains('design-viewport');
-      } catch { return fail(); }
-      renderStatus();
+        renderStatus();
+      } catch { if (request === version) fail(); }
     }
-    image.addEventListener('error', fail);
-    retry.addEventListener('click', () => { enqueue(); pumpDesign(imageQueue); });
-    enqueue();
+    image.addEventListener('error', () => { if (!frame.hidden) fail(); });
+    retry.addEventListener('click', () => { if (!retry.hidden && current === group) void load(); });
+    row.pending.set(image, group);
+    group.entries.push({ close, load });
+    close();
   }
 
   /** 呈现与主项相同的说明、实体子项、试玩反馈和可读附件，路径不用于显示或取图。 */
@@ -151,7 +194,7 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
     const label = make('label', '', peer.batchId + ' 修改意见');
     label.htmlFor = field.id;
     const status = make('p', 'meta');
-    const row = { peer, field, status, pending: new Set(),
+    const row = { peer, field, status, pending: new Map(), jump: make('button', '', '查看下一处未读图片'),
       valid: (panel.stage !== 'V2' || validDesign(peer)) && (!peer.comparison || peer.comparison.views.length === 3) };
     const title = make('h2', '', peer.title);
     window.workshopReviewVisual?.moduleId?.(title, peer.workItemId);
@@ -164,15 +207,22 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
     }
     if (peer.comparison) {
       root.append(make('h3', '', '画面对照 · ' + peer.comparison.stateId));
+      const group = preview(root, '查看三图对照');
       for (const view of peer.comparison.views) {
         root.append(make('p', 'meta', view.label));
-        addImage(root, row, view, 'comparison');
+        addImage(root, row, view, group);
       }
     }
     for (const item of peer.items) addItem(root, row, item);
     const buttons = make('div');
     addMarks(buttons, peer, field);
-    root.append(label, buttons, field, status);
+    row.jump.type = 'button';
+    row.jump.addEventListener('click', () => {
+      const next = Array.from(row.pending.values()).find(group => group !== current);
+      next?.open();
+      next?.button.scrollIntoView?.({ block: 'nearest' });
+    });
+    root.append(row.jump, label, buttons, field, status);
     controls.push(field);
     list.append(root);
     return row;
@@ -194,10 +244,10 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
 
   return {
     blocked,
-    /** 换版后丢弃上一轮的排队任务，已发出的读取结果也不能影响新卡。 */
+    /** 换版后释放上一轮的预览，已发出的读取结果也不能影响新卡。 */
     clear() {
       disposed = true;
-      imageQueue.queue.length = 0;
+      current?.close();
       for (const node of [scope, marks, list]) { node.replaceChildren(); node.hidden = true; }
     },
     /** 单项继续使用普通提交，集中提交时明确传入每一项决定。 */
@@ -236,11 +286,13 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
       let rejected = Number(complete ? snapshot.decision === 'REJECTED' : needsRevision);
       for (const row of rows) {
         if (row.summary) row.summary.hidden = complete;
+        row.jump.hidden = !Array.from(row.pending.values()).some(group => group !== current);
+        row.jump.disabled = busy;
         if (complete) row.field.value = snapshot.deliveryResults.find(item => item.key === row.peer.key).feedback ?? '';
         const revise = Boolean(row.field.value.trim());
         if (revise) rejected++;
         row.status.textContent = complete ? (revise ? '已退修' : '已确认') : revise ? '将退修此项'
-          : !row.valid ? '材料不完整，请填写修改意见。' : row.pending.size ? '请核对未加载的图片。' : '将确认此项';
+          : !row.valid ? '材料不完整，请填写修改意见。' : row.pending.size ? '还有 ' + row.pending.size + ' 张图片待核对。' : '将确认此项';
       }
       if (busy) return;
       const total = rows.length + 1;

@@ -1,6 +1,6 @@
 import { projectRoundId } from './workshop-ui.mjs';
 import { v0ReviewRecord } from './v0-review.mjs';
-import { currentFoundation } from './app-workshop-state.mjs';
+import { currentFoundation, workshopDirectorySource } from './app-workshop-state.mjs';
 import { listWorkshopCardReviews } from './workshop-review-results.mjs';
 import { reviewNodes } from './workshop-review-dependencies.mjs';
 import { readJson } from './io.mjs';
@@ -106,13 +106,14 @@ export function createReviewIndex() {
       if (item.projectId !== dashboard.current?.projectId
         || item.staleStageIds?.length || ['COMPLETE', 'PASSED'].includes(item.state)) continue;
       try {
-        const work = readJson(dashboard.project.path, item.path, '工作项');
+        const work = workshopDirectorySource(item) ?? readJson(dashboard.project.path, item.path, '工作项');
         // V0 由真实讨论记录恢复，不依赖窗口中的子会话，也不占用模块当前阶段的审阅槽。
         if (module) {
           const review = v0ReviewRecord(dashboard.project.path, item, work);
           if (review) reviewEntries.push(review);
           if (!local.length && !item.pendingDesignReview) continue;
         }
+        // 附件可独立于工作项换稿。恢复可操作入口时必须核验对应批次，避免重连后显示旧稿。
         const records = listWorkshopCardReviews(dashboard.project.path, item.path, work, item.stageId, item.visualStage, item.staleStageIds);
         if (!graded.has(item.stageId)) graded.set(item.stageId, []);
         graded.get(item.stageId).push(...records);

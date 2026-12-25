@@ -73,7 +73,7 @@ function digest(bytes) {
 }
 
 /** 从单个证据轮次只读投影真实审阅槽。 */
-function projectReviewResultsAtRoot(repo, workItemPath, work) {
+function projectReviewResultsAtRoot(repo, workItemPath, work, phase) {
   if (!work?.evidenceRoot || !['PROJECT', 'FOUNDATION'].includes(work.workItemType)) return [];
   const root = projectRoot(repo);
   const source = repoPath(root, workItemPath, '工作项路径').relative;
@@ -84,6 +84,8 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
   const cache = new Map();
   const documents = new Map();
   for (const item of PROJECT_REVIEW_SLOTS) {
+    // 阶段内需要一起核对同一轮的前置决定，浏览时无需打开其他阶段的槽位。
+    if (phase && STAGES[item.stage - 1] !== phase) continue;
     if ((item.stage === 4) !== (work.workItemType === 'FOUNDATION')) continue;
     // 产品改为固定平面并明确豁免后，旧视角只保留历史，避免重新出现不可操作的待审项。
     if (item.kind === 'game-camera' && results.some(row => row.kind === 'gdd-positioning'
@@ -242,8 +244,8 @@ function projectReviewResultsAtRoot(repo, workItemPath, work) {
 }
 
 /** 工坊只读取当前有效轮次，数据返工时仍保留有效的原风格审阅。 */
-export function listProjectWorkshopReviewResults(repo, workItemPath, work) {
-  return projectReviewResultsAtRoot(repo, workItemPath, work);
+export function listProjectWorkshopReviewResults(repo, workItemPath, work, phase) {
+  return projectReviewResultsAtRoot(repo, workItemPath, work, phase);
 }
 
 /** 计划前仅接纳本工作项阶段 4 生成的普通审阅槽和决定文件。 */

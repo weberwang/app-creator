@@ -85,11 +85,12 @@
       : mustSelect ? '切换到想采用的方案，勾选「选择此项」后再确认。'
       : missingChoices ? jump && !jump.hidden && jump.textContent ? '点击「' + jump.textContent + '」，逐题选择答案。'
         : '请完成卡内尚未选择的必选项，再提交审阅。'
-      : !feedback && !ready ? designReview?.failed.size ? '点击「重试加载失败的设计稿」，或填写修改意见退修。'
+      : !feedback && !ready ? designReview?.failed.size ? '切回失败页，点击「重新加载图片」或填写修改意见退修。'
         : designReview && !designReview.valid ? '请在修改意见中说明缺失的设计稿，提交退修。'
-          : designReview ? '等待所有设计稿加载完成，再逐张核对。'
+          : designReview ? elements.imageNext?.hidden ? '等待当前设计稿显示后再核对。'
+            : '当前图显示后，点击「查看下一张未读设计稿」或切换标签逐张核对。'
           : retry && !retry.hidden ? '点击「重试读取对照图」，或填写修改意见退修。' : '等待对照图加载完成，再核对差异。'
-      : groupBlocked ? '请检查同组未就绪的图片，重试加载或在对应项填写修改意见。' : '';
+      : groupBlocked ? '请展开同组未就绪的图片逐一核对，或在对应项填写修改意见。' : '';
     const complete = snapshot.decision !== 'PENDING';
     const revise = complete ? snapshot.decision === 'REJECTED' || snapshot.feedbackOnly
       || snapshot.deliveryResults?.some(row => row.decision === 'REJECTED') : !grouped && feedback;

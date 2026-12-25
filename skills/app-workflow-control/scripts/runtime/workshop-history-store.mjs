@@ -31,8 +31,9 @@ export function historyScope(projectPath, workItemPath) {
 }
 
 /** 每个工作项单独维护索引，避免两个模块同时送审时覆盖对方的记录。 */
-function indexPath(scope) {
-  return scope.dir + '/indexes/' + historyDigest([scope.workItemPath, scope.work.workItemId]) + '.json';
+export function historyIndexPath(scope, item) {
+  const owner = item ? [item.path, item.id] : [scope.workItemPath, scope.work.workItemId];
+  return scope.dir + '/indexes/' + historyDigest(owner) + '.json';
 }
 
 /** 只读访问不创建目录。项目文件不可通过符号链接或硬链接替换历史正文。 */
@@ -46,42 +47,62 @@ function stored(scope, path, fallback) {
 }
 
 /** 读取索引时只返回本项目匹配的行，路径不采信客户端或索引内的输入。 */
-function indexRows(scope, path) {
+export function indexRows(scope, path) {
+  const prefix = scope.dir + '/indexes/';
+  if (!path.startsWith(prefix) || !/^[a-f0-9]{64}\.json$/.test(path.slice(prefix.length))) {
+    throw new WorkflowError('审阅历史索引无效');
+  }
   const index = stored(scope, path, null);
   if (!index) return [];
   if (index.project !== scope.key || !Array.isArray(index.rows)
     || index.rows.some((row) => !HASH.test(row?.id) || !HISTORY_STATES.includes(row.status))) {
     throw new WorkflowError('审阅历史索引无效');
   }
+  rememberHistoryOwner(scope, path, index.rows);
   return index.rows;
 }
 
-/** 查询整项目时同一索引只读一次，按工作项路径和身份取回，不依赖历史行自报的归属。 */
-export function historyRows(scope, indexes) {
-  const path = indexPath(scope);
-  return indexes ? indexes.get(path) ?? [] : indexRows(scope, path);
+// 路由只帮助定位所属索引，永远要重新核验该索引、记录及附件的归属。
+const owners = new Map();
+
+/** 仅记住近期记录的索引路径，不在跨请求目录中保留事件、正文与资源。 */
+export function rememberHistoryOwner(scope, path, rows) {
+  for (const row of rows) {
+    const key = JSON.stringify([scope.repo, scope.key, row.id]);
+    owners.delete(key);
+    owners.set(key, path);
+    if (owners.size > 32768) owners.delete(owners.keys().next().value);
+  }
 }
 
-/** 列表只读取轻量记录，详情和资源由用户点开时单独加载。 */
-export function historyIndexes(scope) {
-  const indexes = new Map();
-  if (!existsSync(scope.repo)) return indexes;
+/** 按项目及仓库同时隔离，相同项目 ID 的两个本地副本不会共用路由。 */
+export function historyOwner(scope, id) {
+  return owners.get(JSON.stringify([scope.repo, scope.key, id]));
+}
+
+/** 审批、重置和写入一律读取所属工作项的真实索引，不经过分页缓存。 */
+export function historyRows(scope) {
+  return indexRows(scope, historyIndexPath(scope));
+}
+
+/** 仅枚举受限目录中的文件名，由查询侧选定范围后再读具体索引。 */
+export function historyIndexFiles(scope) {
+  if (!existsSync(scope.repo)) return [];
   const dir = repoPath(scope.repo, scope.dir + '/indexes', '审阅历史').absolute;
-  if (!existsSync(dir)) return indexes;
-  for (const file of readdirSync(dir)) {
-    if (!/^[a-f0-9]{64}\.json$/.test(file)) continue;
-    const path = scope.dir + '/indexes/' + file;
-    indexes.set(path, indexRows(scope, path));
-  }
-  return indexes;
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter(file => /^[a-f0-9]{64}\.json$/.test(file))
+    .map(file => scope.dir + '/indexes/' + file);
 }
 
 /** 同一批次的重送、重置和最终决定在同一个索引事务内追加，保留当时的决定。 */
 export async function changeHistory(scope, apply) {
-  const path = indexPath(scope);
+  const path = historyIndexPath(scope);
   return withWorkLock(scope.repo, path, async () => {
     const rows = historyRows(scope);
-    if (await apply(rows)) await atomicWriteJson(scope.repo, path, { project: scope.key, rows });
+    if (await apply(rows)) {
+      await atomicWriteJson(scope.repo, path, { project: scope.key, rows });
+      rememberHistoryOwner(scope, path, rows);
+    }
   });
 }
 

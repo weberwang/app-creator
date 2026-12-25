@@ -7,8 +7,7 @@ import test from 'node:test';
 async function createView(callTool, snapshot, inlineFactory, clipboard, sendMessage) {
   const assetRoot = new URL('../../skills/app-workflow-control/assets/', import.meta.url);
   const [overview, workshop] = await Promise.all([
-    readFile(new URL('workshop-stage-overview.html', assetRoot), 'utf8'),
-    readFile(new URL('app-workshop.html', assetRoot), 'utf8'),
+    ...['workshop-stage-overview.html', 'app-workshop.html'].map(name => readFile(new URL(name, assetRoot), 'utf8')),
   ]);
   const nodes = new Map();
   /** 支持卡片显示及点击所需的最小浏览器节点。 */
@@ -36,6 +35,9 @@ async function createView(callTool, snapshot, inlineFactory, clipboard, sendMess
     for (const [, script] of source.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   }
   context.mountProjectWorkshop({ callTool, sendMessage, projectPath: 'D:/项目', snapshot, rawRequest: async () => ({}) });
+  // 模拟用户从进度栏进入目标阶段，显式送审仍由工坊定位。
+  const index = snapshot.stages.findIndex(stage => stage.id === snapshot.current?.stageId || stage.status === 'current');
+  if (!snapshot.editorSelection && !snapshot.focusReviewId) get('workshop-stages').children[Math.max(0, index)]?.children[0].dispatch('click');
   return { get, window, wait: () => new Promise((resolve) => setImmediate(resolve)) };
 }
 
@@ -76,7 +78,7 @@ const moduleOverview = [
     reviews: [{ id: 'layout', title: '布局审阅', decision: 'PENDING' }] },
 ];
 
-test('阶段 5 默认列出工作项并将待审和阻塞排在完成项之前', async () => {
+test('点击阶段 5 后列出工作项并将待审和阻塞排在完成项之前', async () => {
   const calls = [];
   const panel = await createView(async (name, args) => {
     calls.push({ name, args });
@@ -614,7 +616,7 @@ test('顶部立即处理进入正确的受阻模块和 V 阶段，换稿后不�
 });
 
 /** 通过子卡的真实回调驱动队列，仅定位新快照中可操作的下一项，不自动打开。 */
-test('提交后刷新并定位下一阶段待办，手动切换时丢弃迟到的定位', async () => {
+test('提交后提示下一阶段待办但不预取，手动切换时丢弃迟到的定位', async () => {
   for (const manual of [false, true]) {
     let reviewed, finish;
     const stages = ['立项', '方案', '工程'].map((label, i) => ({ id: 'stage' + i, label }));
@@ -633,8 +635,8 @@ test('提交后刷新并定位下一阶段待办，手动切换时丢弃迟到�
     if (manual) panel.get('workshop-stages').children[2].children[0].dispatch('click');
     finish({ stages, reviewEntries: [{ ...first, decision: 'APPROVED' }, next] });
     await panel.wait();
-    assert.equal(panel.get('workshop-preview-title').textContent, manual ? '工程' : '方案');
-    if (!manual) assert.match(textOf(panel.get('workshop-preview-content')), /待确认方案/);
+    assert.equal(panel.get('workshop-preview-title').textContent, manual ? '工程' : '立项');
+    if (!manual) assert.match(panel.get('workshop-next-step').textContent, /点击「方案」查看待审项/);
     assert.deepEqual(opened, ['first']);
   }
 });
@@ -774,7 +776,7 @@ test('历史按需查询，区分同名轮次、单项状态与原决定，重�
   history.dispatch('toggle');
   await panel.wait();
   assert.deepEqual(calls[0], { name: 'read_workshop_history', projectPath: 'D:/项目', workItemPath: 'work/pending.json',
-    offset: 0, limit: 10 });
+    stageId: 'scene-production', visualStage: 'V2', offset: 0, limit: 10 });
   assert.match(textOf(history), /首页设计.*已重置.*原决定 已确认.*V2.*送审.*#a0000001/);
   assert.match(textOf(history), /首页设计.*已失效.*原决定 已退回.*#a0000002/);
   assert.equal(buttonFor(history, '上一页').disabled, true);
@@ -784,6 +786,7 @@ test('历史按需查询，区分同名轮次、单项状态与原决定，重�
   assert.match(textOf(history), /首页设计.*已有新版.*#b0000001/);
   assert.equal(buttonFor(history, '下一页').disabled, true);
   const [scope, stage, status] = historyNodes(history, 'select');
+  scope.value = 'project'; scope.dispatch('change'); await panel.wait();
   stage.value = 'scene-production';
   stage.dispatch('change');
   await panel.wait();
@@ -794,8 +797,7 @@ test('历史按需查询，区分同名轮次、单项状态与原决定，重�
   assert.equal(calls.at(-1).stageId, 'scene-production');
   assert.equal(calls.at(-1).status, 'NOT_REQUIRED');
   assert.match(textOf(history), /没有符合筛选条件的记录/);
-  scope.value = '@project';
-  scope.dispatch('change');
+  scope.value = '@project'; scope.dispatch('change');
   await panel.wait();
   assert.equal(calls.at(-1).workItemPath, '@project');
   assert.equal(calls.at(-1).status, undefined);
@@ -806,8 +808,7 @@ test('历史按需查询，区分同名轮次、单项状态与原决定，重�
 async function historyChoiceText(content, selectedId) {
   const record = { ...historyRecord('choices', 'RESET', 'APPROVED'), content, selectedId };
   const snapshot = stageSnapshot(), { get, window } = await createView(async () => ({ moduleOverview: [] }), snapshot);
-  const history = get('history-test');
-  await window.mountWorkshopHistory({ root: history, snapshot, callTool: async () => ({ record }) }).open(record.id);
+  const history = get('history-test'); await window.mountWorkshopHistory({ root: history, snapshot, callTool: async () => ({ record }) }).open(record.id);
   for (const tag of ['input', 'script', 'img']) assert.equal(historyNodes(history, tag).length, 0);
   return textOf(history);
 }
@@ -827,7 +828,7 @@ test('视角回看区分多项推荐和实际确认的主次视角及参数', as
   assert.doesNotMatch(text, /已选(主|附加)视角 · 俯视/);
 });
 
-test('已完成模块可直达只读归档，首图按记录打开，原型只显示源码，其他媒体按需读取且拒绝外链', async () => {
+test('已完成模块可直达只读归档，首图按点击加载，原型只显示源码，其他媒体按需读取且拒绝外链', async () => {
   const calls = [];
   const record = { ...historyRecord('edition1', 'APPROVED'), selectedId: 'dark', feedback: '保留深色主题',
     content: { reviewText: '主题方案', prototypeHtml: '<script>throw 1</scr' + 'ipt>', unavailable: ['配图已丢失'] },
@@ -851,9 +852,8 @@ test('已完成模块可直达只读归档，首图按记录打开，原型只�
   const history = panel.get('workshop-history').children[0];
   assert.equal(history.open, true);
   assert.deepEqual(calls, [{ name: 'read_workshop_history', projectPath: 'D:/项目',
-    workItemPath: 'work/pending.json', recordId: 'edition1' },
-  { name: 'read_workshop_history', projectPath: 'D:/项目', workItemPath: 'work/pending.json', recordId: 'edition1', assetId: 'image' }]);
-  assert.equal(historyNodes(history, 'img')[0].src, dataUrls.image);
+    workItemPath: 'work/pending.json', recordId: 'edition1' }]);
+  assert.equal(historyNodes(history, 'img').length, 0);
   assert.match(textOf(history), /只读回看.*已选 dark.*保留深色主题.*主题方案.*配图已丢失.*状态变更.*调整对比度/);
   assert.equal(buttonFor(history, '重置此审阅'), null);
   for (const details of historyNodes(history, 'details').slice(1)) {

@@ -49,7 +49,7 @@ export function inspectStageHistory(repo, work) {
 export function readWorkshopStageStamp(dashboard) {
   const repo = dashboard.project.path;
   const selectedPath = dashboard.selection === 'selected' ? repoPath(repo, dashboard.current.path, '工作项路径').relative : null;
-  return workshopStageStamp(repo, workshopStageFiles(repo, selectedPath));
+  return workshopStageStamp(repo, workshopStageFiles(repo, selectedPath, [], true));
 }
 
 /** 只解析已交稿工作项的收据。总览不解码图片，提交仍须通过整批文件核验。 */
@@ -62,8 +62,16 @@ function designReviewState(repo, work) {
   }
 }
 
+// 工作项原文仅在同次总览生成入口时复用，不写入给浏览器的快照。
+const directorySources = new WeakMap();
+
+/** 限制原文复用在当前条目对象内，不能按客户端传回的 ID 查询目录缓存。 */
+export function workshopDirectorySource(item) {
+  return directorySources.get(item);
+}
+
 /** 显式路径也走控制器相同的项目边界检查。 */
-function itemSnapshot(repo, path, { file, work }) {
+function itemSnapshot(repo, path, { file, work }, directory) {
   const target = repoPath(repo, path, '工作项路径');
   if (!target.relative.toLowerCase().endsWith('.json')) throw new WorkflowError('工作项路径必须指向 JSON 文件');
   if (!file || file.isSymbolicLink() || !file.isFile()) throw new WorkflowError('工作项不是普通文件');
@@ -77,7 +85,7 @@ function itemSnapshot(repo, path, { file, work }) {
     return reset?.recheckStage && !reset.retainedReviewStages?.includes(stage);
   });
   const blockedReason = work.globalState === 'BLOCKED' ? work.blockedRecord?.reason : null;
-  const designState = designReviewState(repo, work);
+  const designState = !directory || directory === 'scene-production' ? designReviewState(repo, work) : undefined;
   const designLabel = { PENDING: '设计稿待确认', REJECTED: '设计稿待修改', INVALID: '设计稿依据待核对' }[designState];
   return {
     path: target.relative, id: work.workItemId, projectId: work.projectId, stack: work.stack,
@@ -89,7 +97,8 @@ function itemSnapshot(repo, path, { file, work }) {
       ? '自主推进' : workflowStateLabel(work.globalState)),
     ...(designState === 'PENDING' && { pendingDesignReview: true }),
     updatedAt: file.mtimeMs, reviewRound,
-    ...inspectStageHistory(repo, work), ...(waiting.length && { waitingRecheckStages: waiting }), resetTargets: resetTargets(work),
+    ...(work.moduleChanges?.length && { hasModuleChanges: true }),
+    ...(!directory || STAGES.slice(0, 3).includes(directory) ? inspectStageHistory(repo, work) : {}), ...(waiting.length && { waitingRecheckStages: waiting }), resetTargets: resetTargets(work),
     ...(typeof blockedReason === 'string' && blockedReason && { blocking: [blockedReason] }),
   };
 }
@@ -128,17 +137,45 @@ function stageStatus(stageId, current, items) {
 
 /** 读取指定项目的实际工作项和诊断，不修改任何工作流记录。 */
 export function readAppWorkshop(projectRoot, { workItemPath } = {}) {
+  return dashboardFor(projectRoot, workItemPath);
+}
+
+/** 阶段浏览只索引工作项，避免为读取某个模块打开其他阶段的设计、运行和验收依据。 */
+export function readStageDirectory(projectRoot, { workItemPath, stageId, moduleOverview, historyFilter } = {}) {
+  return dashboardFor(projectRoot, workItemPath, stageId === 'scene-production' && !moduleOverview ? 'module-detail' : stageId || 'index', historyFilter);
+}
+
+/** 共享选择、排序和边界检查，按工作项生成版本以支持局部刷新。 */
+function dashboardFor(projectRoot, workItemPath, directory, historyFilter) {
   const repo = realpathSync(projectRoot);
   const warnings = [];
   // 自定义路径必须显式选择，并由控制器校验边界和内容。
   const selectedPath = workItemPath === undefined ? null : repoPath(repo, workItemPath, '工作项路径').relative;
   if (selectedPath) assertActiveWorkPath(selectedPath);
-  const files = workshopStageFiles(repo, selectedPath, warnings);
-  const stageStamp = workshopStageStamp(repo, files);
+  const files = workshopStageFiles(repo, selectedPath, warnings, directory === 'module-detail' ? 'selected' : true);
+  const versions = new Map();
+  // 单阶段请求不扫描其余阶段的审阅槽。历史只核对命中条件的工作项，跨阶段的产品记录仍共用一个索引。
+  const stageStamp = !directory ? workshopStageStamp(repo, files, versions) : undefined;
+  if (historyFilter) {
+    const { workItemId, stageId, visualStage, status } = historyFilter;
+    const project = files.get(selectedPath)?.work?.projectId;
+    if (!['RESET', 'SUPERSEDED'].includes(status)) {
+      for (const [path, entry] of files) {
+        const work = entry.work;
+        if (!work || work.projectId !== project || (workItemId && work.workItemId !== workItemId)
+          || (visualStage && work.stageId !== 'scene-production')
+          || (stageId && work.stageId !== stageId && !(work.workItemType === 'PROJECT' && STAGES.slice(0, 3).includes(stageId)))) continue;
+        workshopStageStamp(repo, new Map([[path, entry]]), versions);
+      }
+    }
+  }
   const items = [];
   for (const [path, entry] of files) {
     try {
-      items.push(itemSnapshot(repo, path, entry));
+      const item = itemSnapshot(repo, path, entry, directory);
+      if (versions.has(path)) item.changeStamp = versions.get(path);
+      if (!directory) directorySources.set(item, entry.work);
+      items.push(item);
     } catch (error) {
       if (path === selectedPath) throw error;
       warnings.push(`无法读取工作项 ${path}：${error.message}`);
@@ -149,7 +186,7 @@ export function readAppWorkshop(projectRoot, { workItemPath } = {}) {
   if (selectedPath && !selected) throw new WorkflowError('指定工作项不存在或无法读取');
   const active = items.find((item) => item.state !== 'COMPLETE');
   const current = selected ?? active ?? items[0] ?? null;
-  if (current?.stack === 'unity') {
+  if (!directory && current?.stack === 'unity') {
     const { warning } = inspectUniTask(repo);
     if (warning) warnings.push(warning);
   }

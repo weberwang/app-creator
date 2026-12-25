@@ -106,6 +106,7 @@
         <section id="visual-finish" hidden></section>
         <div id="image-actions" class="image-actions" hidden>
           <button id="image-size" type="button">查看原始尺寸</button>
+          <button id="image-next" type="button" hidden>查看下一张未读设计稿</button>
           <button id="image-retry" type="button" hidden>重新加载图片</button>
         </div>
         <p id="visual-checks" class="meta" hidden>请对照目标画面检查图标是否易懂、是否存在重复或多余文字及伪文字、数值是否准确，以及操作条件和后果是否清楚。</p>
@@ -163,7 +164,7 @@
       imageFrame: document.getElementById('image-frame'), image: document.getElementById('image'),
       imageActions: document.getElementById('image-actions'), imageSize: document.getElementById('image-size'),
       imageRetry: document.getElementById('image-retry'), artifacts: document.getElementById('artifacts'),
-      imageDimensions: document.getElementById('image-dimensions'),
+      imageDimensions: document.getElementById('image-dimensions'), imageNext: document.getElementById('image-next'),
       designOverview: document.getElementById('design-overview'),
       loadingIdeas: document.getElementById('loading-ideas'),
       visualChecks: document.getElementById('visual-checks'),
@@ -180,7 +181,7 @@
       approve: document.getElementById('approve'),
     };
     const pending = new Map();
-    const images = new Map();
+    let images;
     let sequence = 0;
     let snapshot = null;
     let activeItemId = null;
@@ -194,7 +195,7 @@
     let player = null;
     let busy = false;
     let handoffSent = false, handoffFailed = false;
-    let comparison, designReview, deliveryReview, imageQueue;
+    let comparison, designReview, deliveryReview;
     /** 标签编辑结果由宿主持久化，整个审阅统一提交。 */
     async function callTool(name, args) {
       const result = await request('tools/call', { name, arguments: args });
@@ -338,25 +339,7 @@
     /** 按整卡核对可读性。按钮和提交入口必须共用条件，避免未就绪时直接提交。 */
     function visualsReady() {
       return comparison?.ready() !== false && (!designReview || (designReview.valid
-        && snapshot.items.every(({ id }) => images.has(id))));
-    }
-
-    /** 同组主项和附项都需要连续的图稿编号，缺项时只能退修。 */
-    function validDesign(panel) {
-      // 内容图集按对象命名，沿用主稿检查会错误要求所有条目改成差异状态编号。
-      if (panel.reviewId === 'content-design') return panel.mode === 'all' && panel.items.length > 0
-        && panel.items.every(item => item.hasImage && item.description?.trim());
-      return panel.mode === 'all' && panel.items.length > 0 && panel.items.every((item, index) =>
-        item.hasImage && item.id === (index ? `variant-${index}` : 'master'));
-    }
-
-    /** 即使失败的是后台预载的差异稿，也能从当前页发现并重试。 */
-    function designStatus() {
-      if (!designReview.valid) return '设计稿不完整，请提交修改意见。';
-      if (designReview.failed.size) return `${designReview.failed.size} 张设计稿加载失败，请重试或提交修改意见。`;
-      if (!visualsReady()) return `正在加载设计稿（${images.size}/${snapshot.items.length}）…`;
-      if (snapshot.reviewId === 'content-design') return `共 ${snapshot.items.length} 张内容设计稿，请核对新增或调整的对象。`;
-      return snapshot.items.length === 1 ? '请确认主稿，确认后开始拆解。' : `主稿和差异稿共 ${snapshot.items.length} 张，一次确认后开始拆解。`;
+        && designReview.seen.size === snapshot.items.length));
     }
 
     /** 对审阅者展示具体的当前状态和操作是否可用。 */
@@ -373,12 +356,10 @@
           : snapshot.feedbackOnly ? (handoffSent ? '修改意见已发送，等待重新送审。' : '修改意见尚未发送。')
             : snapshot.decision === 'REJECTED' ? '修改意见已保存，等待调整后重新审阅。'
               : mustSelect ? '选择一项后可确认。' : needsRevision ? '确认后提交修改意见。'
-              : designReview ? designStatus() : '等待审阅。';
-      if (designReview) {
-        elements.imageRetry.textContent = '重试加载失败的设计稿';
-        elements.imageRetry.hidden = !designReview.failed.size;
-        elements.imageRetry.disabled = busy;
-      }
+              : designReview ? designReview.status() : '等待审阅。';
+      elements.imageNext.hidden = !designReview?.next(activeItemId);
+      elements.imageNext.disabled = busy || !(designReview?.seen.has(activeItemId) || designReview?.failed.has(activeItemId));
+      elements.imageRetry.disabled = busy;
       elements.feedback.disabled = busy || complete;
       elements.mediaMark.disabled = busy || complete || !player || !player.readyState;
       elements.feedbackLabel.textContent = artPhase === 'sketches' ? '草图修改意见（可选）'
@@ -527,82 +508,120 @@
       return `data:${image.mimeType};base64,${image.data}`;
     }
 
-    /** 只用当前审阅凭据和条目标识读取图像，拒绝把附件路径当作图片地址。 */
-    async function readImage(item, deliveryKey, source) {
-      return imageData(await request('tools/call', {
-        name: 'read_stage5_review_image', arguments: { token: snapshot.token, itemId: item.id,
-          ...(deliveryKey && { deliveryKey }), ...(source && { source }) },
-      }));
-    }
-
-    /** 展示当前页已有的图稿，不因切换标签重复请求，也不重置用户正在查看的其他图片。 */
-    function showDesignImage(item) {
-      const source = images.get(item.id);
-      elements.imageStatus.textContent = !designReview.valid ? '设计稿或对象说明不完整。'
-        : designReview.failed.get(item.id) || (source ? '' : '正在读取设计稿…');
-      if (source) elements.image.src = source;
-      elements.imageFrame.hidden = !source;
-      elements.imageSize.disabled = !source;
-    }
-
-    /** 主稿先读，切换标签时优先取当前页。读取和解码共用三个名额，重试也走同一队列。 */
-    function pumpDesign(review) {
-      while (review === imageQueue && review.active < 3 && review.queue.length) {
-        const index = review.queue.findIndex(({ id }) => id === activeItemId);
-        const [item] = review.queue.splice(Math.max(0, index), 1);
-        review.active++;
-        // 同组图稿共享三个名额。附项由本地闭包读取，不与主稿共用条目标识或图片缓存。
-        void (typeof item === 'function' ? item() : preloadDesign(item, review)).finally(() => {
-          review.active--;
-          // 编辑器换稿后，旧请求的完成不能启动下一张旧稿。
-          if (review === imageQueue) pumpDesign(review);
-        });
+    /** 每轮稿件独占缓存，重连可复用，换稿后在途结果不会进入下一轮。 */
+    function createImages() {
+      const cache = new Map(), pending = new Map(), waiting = [];
+      let active = 0, length = 0;
+      /** 同批同源的相同内容可合并，缺少摘要时按本轮条目标识隔离。 */
+      function key(item, deliveryKey, source) {
+        return JSON.stringify([deliveryKey, source, item.imageSha256 ? 'sha:' + item.imageSha256 : 'id:' + item.id]);
       }
-    }
-
-    /** 解码成功的图稿才计入就绪数量，预载不代表用户已经审阅。 */
-    async function preloadDesign(item, review) {
-      try {
-        const source = await readImage(item);
-        if (review !== designReview) return;
-        const image = document.createElement('img');
-        image.src = source;
-        await image.decode();
-        if (review !== designReview) return;
-        images.set(item.id, source);
-      } catch {
-        if (review !== designReview) return;
-        review.failed.set(item.id, '设计稿读取或解码失败，请重新加载。');
+      /** 缓存按最近使用顺序淘汰，避免保留整批大图。 */
+      function remove(id) {
+        length -= cache.get(id)?.length ?? 0;
+        cache.delete(id);
       }
-      if (activeItemId === item.id) showDesignImage(item);
-      renderStatus();
+      /** 三个读取名额由主稿、附项和对照图共享，排队期间切走的主稿不再派发。 */
+      async function fetchImage(id, job, deliveryKey, source) {
+        if (active >= 3) await new Promise(resolve => waiting.push(resolve));
+        active++;
+        try {
+          const { item, visible } = job;
+          if (images !== api || visible?.() === false || (!deliveryKey && !source && activeItemId !== item.id)) {
+            throw new Error('已切换稿件。');
+          }
+          const data = imageData(await request('tools/call', {
+            name: 'read_stage5_review_image', arguments: { token: snapshot.token, itemId: item.id,
+              ...(deliveryKey && { deliveryKey }), ...(source && { source }) },
+          }));
+          if (images !== api) throw new Error('已切换稿件。');
+          cache.set(id, data);
+          length += data.length;
+          // 按 Base64 字符数限制总量，并限制小图片数量。显示中的 DOM 仍持有当前图。
+          while (cache.size > 12 || length > 24 * 1024 * 1024) remove(cache.keys().next().value);
+          return data;
+        } finally {
+          active--;
+          waiting.shift()?.();
+          pending.delete(id);
+        }
+      }
+      /** 精调只传条目标识，回到当前卡取摘要，避免与展示请求重复下载。 */
+      function resolveItem(id) {
+        return snapshot.items.find(item => item.id === id) || { id };
+      }
+      /** 缓存命中时同步恢复原图，保留切页时的缩放行为。 */
+      function cached(id) {
+        const data = cache.get(id);
+        if (data) { cache.delete(id); cache.set(id, data); }
+        return data;
+      }
+      const api = {
+        /** 供视觉精调与主图共同查询。 */
+        get(id) { return cached(key(resolveItem(id))); },
+        /** 显示或解码失败时丢弃内容，下一次手动重试须重新取图。 */
+        discard(item, deliveryKey, source) { remove(key(item, deliveryKey, source)); },
+        /** 在途请求按相同范围合并，失败后允许再次发起。 */
+        read(item, deliveryKey, source, visible) {
+          if (!deliveryKey && !source) item = resolveItem(item.id);
+          const id = key(item, deliveryKey, source);
+          const data = cached(id);
+          if (data) return data;
+          // 排队时切换到同内容的新条目，按最新可见节点决定是否派发。
+          const job = pending.get(id) || {};
+          Object.assign(job, { item, visible });
+          pending.set(id, job);
+          return job.promise ??= fetchImage(id, job, deliveryKey, source);
+        },
+      };
+      return api;
     }
 
-    /** 普通卡只请求当前图片，较早响应不能覆盖用户刚切换的条目。 */
+    /** 只有当前可见节点成功解码才能计入进度，切页后到达的字节仅可用于缓存。 */
     async function loadImage(item) {
       const version = ++imageRequest;
-      if (designReview) return showDesignImage(item);
+      if (designReview && !designReview.valid) {
+        elements.imageStatus.textContent = '设计稿或对象说明不完整。';
+        return;
+      }
       if (!item.hasImage) return;
+      elements.imageSize.disabled = true;
+      elements.imageRetry.hidden = true;
       elements.imageStatus.textContent = '正在读取图片…';
+      designReview?.failed.delete(item.id);
+      designReview?.seen.delete(item.id);
+      if (designReview) renderStatus();
       try {
-        let source = images.get(item.id);
-        if (!source) {
-          source = await readImage(item);
-          if (version !== imageRequest && designReview) return;
-          images.set(item.id, source);
-        }
-        if (version !== imageRequest || activeItemId !== item.id) return;
-        elements.image.src = source;
+        const data = images.get(item.id) ?? await images.read(item);
+        if (version !== imageRequest) return;
+        elements.image.src = data;
         elements.imageFrame.hidden = false;
+        if (designReview) {
+          await elements.image.decode();
+          if (version !== imageRequest) return;
+          designReview.seen.add(item.id);
+          renderStatus();
+        }
+        elements.imageSize.disabled = false;
         elements.itemVisual.hidden = true;
-        elements.imageRetry.hidden = true;
         elements.imageStatus.textContent = '';
       } catch (error) {
-        if (version !== imageRequest || activeItemId !== item.id) return;
-        elements.imageStatus.textContent = error.message;
-        elements.imageRetry.hidden = false;
-        renderItemVisual(item, true);
+        if (version === imageRequest) failImage(item, error.message);
       }
+    }
+
+    /** 解码异常和原生错误共用失效路径，防止迟到的成功信号解除审批限制。 */
+    function failImage(item, message) {
+      imageRequest++;
+      images.discard(item);
+      elements.imageFrame.hidden = elements.imageDimensions.hidden = true;
+      elements.imageStatus.textContent = designReview ? '设计稿读取或解码失败，请重新加载。' : message;
+      elements.imageRetry.hidden = false;
+      if (designReview) {
+        designReview.seen.delete(item.id);
+        designReview.failed.add(item.id);
+        renderStatus();
+      } else renderItemVisual(item, true);
     }
 
     /** 模型字节通过当前卡片令牌读取，切换条目后丢弃旧响应。 */
@@ -712,10 +731,10 @@
     /** 导航只切换查看对象，选中用于确认的对象需要用户明确操作。 */
     function activate(id) {
       const item = snapshot.items.find((entry) => entry.id === id);
-      if (!item) return;
+      if (!item || activeItemId === id) return;
       activeItemId = id;
       renderItem();
-      window.mountVisualFinish?.({ snapshot, item, readImage, callTool, appendReviewMark, make, viewer: () => modelViewer,
+      window.mountVisualFinish?.({ snapshot, item, readImage: images.read, callTool, appendReviewMark, make, viewer: () => modelViewer,
         editable: () => activeItemId === id && !busy && snapshot.decision === 'PENDING', images, elements, renderStatus });
       void loadImage(item);
       void loadModel(item);
@@ -735,12 +754,12 @@
         return;
       }
       snapshot = next;
-      images.clear();
+      images = createImages();
+      activeItemId = null;
       designReview = null;
       if (next.stage === 'V2' && next.kind === 'formal-design' && ['visual-target', 'content-design'].includes(next.reviewId)) {
         // 两类图集共用加载与失败重试，缺图时只能提交退修。
-        const valid = validDesign(next);
-        designReview = { valid, failed: new Map(), active: 0, queue: valid ? [...next.items] : [] };
+        designReview = window.createStage5Design(next);
       }
       window.workshopCardClient?.open(next, rawRequest);
       window.workshopReviewVisual?.moduleChanges?.(document.getElementById('module-changes'), next);
@@ -750,21 +769,19 @@
       elements.stage.textContent = next.stageLabel || (next.stage ? `阶段 5 › ${next.stage}` : '');
       elements.connection.hidden = true;
       elements.review.hidden = false;
-      imageQueue = designReview || { queue: [], active: 0 };
       deliveryReview?.clear();
       deliveryReview = next.delivery && window.createStage5Delivery(next, {
-        make, elements, appendReviewMark, renderStatus, readImage, imageQueue, pumpDesign, validDesign,
+        make, elements, appendReviewMark, renderStatus, images, validDesign: window.validStage5Design,
       });
+      comparison?.clear();
+      comparison = null;
       if (next.kind === 'runtime-acceptance' && next.stage === 'V4' && next.comparison) {
         comparison = window.createStage5Comparison(next.comparison, {
-          make, appendReviewMark, renderStatus,
-          load: async (itemId) => imageData(await request('tools/call', { name: 'read_stage5_review_image',
-            arguments: { token: snapshot.token, source: 'comparison', itemId } })),
+          make, appendReviewMark, renderStatus, images,
         });
       }
       buildDesignOverview();
       activate(next.items[0].id);
-      pumpDesign(imageQueue);
     }
 
     /** 只有当前卡片同一轮、同一选择和意见的结果才能触发交接。 */
@@ -910,20 +927,15 @@
       elements.imageFrame.classList.toggle('original', original);
       elements.imageSize.textContent = original ? '适应卡片' : imageZoomLabel;
     });
+    elements.imageNext.addEventListener('click', () => {
+      const item = designReview?.next(activeItemId);
+      if (!item || elements.imageNext.disabled) return;
+      activate(item.id);
+      elements.itemNav.querySelector?.('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    });
     elements.imageRetry.addEventListener('click', () => {
-      if (designReview) {
-        // 入队即移出失败集合，连续点击也不会重复读取还在等待名额的图稿。
-        const retry = snapshot.items.filter(({ id }) => designReview.failed.delete(id));
-        if (!retry.length) return;
-        designReview.queue.unshift(...retry);
-        const current = retry.find(({ id }) => id === activeItemId);
-        if (current) showDesignImage(current);
-        renderStatus();
-        pumpDesign(designReview);
-        return;
-      }
       const item = snapshot?.items.find((entry) => entry.id === activeItemId);
-      if (item) void loadImage(item);
+      if (item && !busy && !elements.imageRetry.hidden) void loadImage(item);
     });
     elements.image.addEventListener('load', () => {
       if (!elements.image.naturalWidth || !elements.image.naturalHeight || elements.imageFrame.hidden) return;
@@ -938,21 +950,7 @@
     });
     elements.image.addEventListener('error', () => {
       const item = snapshot?.items.find((entry) => entry.id === activeItemId);
-      if (!item?.hasImage || !elements.image.src) return;
-      if (designReview && images.get(item.id) !== elements.image.src) return;
-      images.delete(item.id);
-      if (designReview) {
-        designReview.failed.set(item.id, '设计稿无法解码，请重新加载。');
-        elements.imageDimensions.hidden = true;
-        showDesignImage(item);
-        renderStatus();
-        return;
-      }
-      elements.imageFrame.hidden = true;
-      renderItemVisual(item, true);
-      elements.imageDimensions.hidden = true;
-      elements.imageStatus.textContent = '图片无法解码，请重新加载。';
-      elements.imageRetry.hidden = false;
+      if (item?.hasImage && elements.image.src && !elements.imageFrame.hidden) failImage(item, '图片无法解码，请重新加载。');
     });
     elements.modelReset.addEventListener('click', () => modelViewer?.reset());
     elements.mediaLoop.addEventListener('change', () => { if (player) player.loop = elements.mediaLoop.checked; });
@@ -974,9 +972,9 @@
       snapshot = null;
       openResult({ structuredContent: detail });
     });
-    // 重置草稿会卸载旧窗口。保留进入浏览器往返缓存的页面，避免返回后无法继续预载。
+    // 重置卸载后忽略在途响应，浏览器往返缓存保留当前审阅。
     window.addEventListener('pagehide', ({ persisted }) => {
-      if (!persisted && imageQueue) imageQueue.queue.length = 0;
+      if (!persisted) { images = null; imageRequest++; }
     });
     window.addEventListener('message', receive);
     if (window.MutationObserver) window.addEventListener('workshop-attachments-changed', () => { if (snapshot) renderStatus(); });

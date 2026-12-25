@@ -57,12 +57,13 @@ function foundationDataReview(repo, workItemPath, work) {
 }
 
 /** 草图审阅和实体终审各有自己的登记合同，分别显示实际决定。 */
-export function listSpecialWorkshopReviewResults(repo, workItemPath, work, { includePendingSketch = false } = {}) {
+export function listSpecialWorkshopReviewResults(repo, workItemPath, work, { includePendingSketch = false, visualStage } = {}) {
   if (needsFoundationData(work)) return foundationDataReview(repo, workItemPath, work);
   if (work.stageId !== 'scene-production' || !work.visual) return [];
   const visual = work.visual;
   const rows = [];
-  const plan = boundRecord(repo, work, visual.modulePlanRef, '模块方案');
+  // 阶段详情只核对本标签的专项审阅；依赖检查未指定标签时仍恢复全部决定。
+  const plan = !visualStage || visualStage === 'V1' ? boundRecord(repo, work, visual.modulePlanRef, '模块方案') : undefined;
   // 普通实体随 V1 模块同卡批准和重置。只有独立审阅记录才拥有第二个决定。
   if (plan?.entityReview || (plan && hasPendingEntityRequests(repo, plan))) {
     let sealed = false;
@@ -81,6 +82,7 @@ export function listSpecialWorkshopReviewResults(repo, workItemPath, work, { inc
       summary: `数据实体 ${Array.isArray(plan.dataLayer?.records) ? plan.dataLayer.records.length : 0} 项`,
     }));
   }
+  if (visualStage && visualStage !== 'V2') return rows;
   const draft = boundRecord(repo, work, visual.displayPlanDraftRef, 'V2 草图');
   if (draft || visual.displayPlanReviewRef) {
     const record = boundRecord(repo, work, visual.displayPlanReviewRef, 'V2 草图审阅');

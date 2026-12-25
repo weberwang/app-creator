@@ -36,13 +36,31 @@ function renderWorkshopModuleProgress(card, item, stages, currentStage, makeElem
     const node = makeElement('li', done ? 'is-done' : needsAnalysis && !active ? 'is-incomplete' : '', step.id);
     if (active) node.setAttribute('aria-current', 'step');
     // 将原概览的评分和变化数量放在进度说明中，避免旧评分误导返修判断。
-    const score = info && (info.delta?.qualityStale ? '需重新评分' : globalThis.WorkshopQuality?.compact(info.quality) || '未评分');
+    const score = info && (info.partial ? '请在 V0 详情核对跨模块变更与评分'
+      : info.delta?.qualityStale ? '需重新评分' : globalThis.WorkshopQuality?.compact(info.quality) || '未评分');
     const state = pending ? '待确认' : active ? '当前' : done ? '已完成' : needsAnalysis ? '待补齐' : '待进行';
     node.title = [step.id, step.label, state, info && workshopAnalysisSummary(info), score && '专项评分 ' + score].filter(Boolean).join(' · ');
     node.setAttribute('aria-label', node.title);
     progress.append(node);
   }
   card.append(progress);
+}
+
+/** 翻页只提交新偏移量，保留阶段视图对请求代次和滚动位置的管理。 */
+function renderWorkshopModulePager(container, makeElement, page, count, onPage) {
+  if (!page || !onPage || (!page.offset && page.total <= count)) return;
+  const { offset, limit, total } = page;
+  // 短页按真实返回条数前进，末页后退仍按设定页长定位。
+  const end = offset + count;
+  const nav = makeElement('nav', 'workshop-history-nav');
+  nav.setAttribute('aria-label', '模块分页');
+  const previous = makeWorkshopModuleAction(makeElement, '上一页', '上一页模块', () => onPage(Math.max(0, offset - limit)));
+  const next = makeWorkshopModuleAction(makeElement, '下一页', '下一页模块', () => onPage(end));
+  previous.disabled = !offset;
+  next.disabled = !count || end >= total;
+  const range = count ? '第 ' + (offset + 1) + (count > 1 ? '–' + end : '') + ' 项，共 ' + total + ' 项' : '本页暂无模块';
+  nav.append(previous, makeElement('span', 'workshop-muted', range), next);
+  container.append(nav);
 }
 
 /** 当前阶段仍可能显示 current，真实阻断以工作项为准。 */
@@ -267,24 +285,9 @@ function workshopReviewHint(snapshot, stage, reviewed, reviews, { records = [], 
     : '「' + pending.title + '」尚未送审，请回到原对话等待 Codex 补齐材料并送审。';
   if (rows.some((row) => workshopReviewState(row) === 'ROUTES_SELECTED')) return '已选择路线，请等待 Codex 同步相关章节，再刷新工坊。';
   if (rows.some((row) => workshopReviewState(row) === 'REJECTED')) return '请等待 Codex 按修改意见调整并重新送审，可在原对话查看进度。';
+  // 其他阶段有待办时提供明确去向，不在后台预取或打开它的详情。
+  const upcoming = snapshot.stages.find(item => item.id !== stage.id
+    && snapshot.reviewEntries?.some(row => row.stageId === item.id && workshopActionable(row)));
+  if (upcoming) return '下一步请点击「' + upcoming.label + '」查看待审项。';
   return '当前阶段暂无待审项。请回到原 Codex 对话查看进度，有新送审时刷新工坊。';
-}
-
-/** 提交后只定位下一项，不把选中状态当作用户点击或新送审指令。 */
-function workshopNextReview(snapshot, stageId, reviewed, followStage) {
-  const owner = snapshot.workItems?.find((item) => item.path === reviewed.workItemPath && item.projectId === snapshot.current?.projectId);
-  const eligible = snapshot.reviewEntries.filter((row) => row.id !== reviewed.id && workshopActionable(row)
-    && snapshot.stages.some((stage) => stage.id === row.stageId));
-  // 概览里其他模块也会有待审项。先核对本次提交所属工作项的依赖、阻断和同批待审。
-  if (owner?.staleStageIds?.length) return { stageId: owner.staleStageIds[0] };
-  if (owner && workshopItemBlocked(owner)) return { stageId: owner.stageId, workItemPath: owner.path, visualStage: owner.visualStage };
-  const sibling = eligible.find((row) => row.stageId === stageId && row.workItemPath === reviewed.workItemPath);
-  if (sibling) return sibling;
-  const local = eligible.find((row) => row.stageId === stageId);
-  if (local) return local;
-  const stale = snapshot.stages.find((stage) => stage.status === 'stale');
-  if (stale) return { stageId: stale.id };
-  if (eligible.length) return eligible[0];
-  // 未打开过的模块可能只有概览登记的待审项，回到概览后由最新工作项排序定位。
-  if (followStage && (followStage !== stageId || stageId === 'scene-production')) return { stageId: followStage };
 }

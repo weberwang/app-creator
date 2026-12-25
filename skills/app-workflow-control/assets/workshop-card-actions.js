@@ -76,3 +76,250 @@ async function copyWorkshopText(value) {
     input.remove();
   }
 }
+
+/** 同一窗口内按作用范围合并读请求。未完成请求不能跨刷新复用，缓存不得作为提交依据。 */
+function createStageReader(callTool) {
+  const pages = new Map();
+  const pending = new Map();
+  const locations = new Map();
+  let size = 0, generation = 0, visible = '';
+  /** 目录变动时不重载其他阶段。阶段内联稿件仍需匹配原审阅版本。 */
+  function keyOf(data, args) {
+    const project = data.current?.projectId;
+    const items = (data.workItems || []).filter(item => item.projectId === project &&
+      (args.ownerPath ? item.path === args.ownerPath : args.stageId === 'scene-production' && !args.moduleOverview ? item.path === args.workItemPath
+        : item.stageId === args.stageId || (item.type === 'PROJECT' && ['commercial-initiation', 'requirements-scope', 'global-baseline'].includes(args.stageId))
+          || (item.hasModuleChanges && !['cross-module-integration', 'global-integration-validation', 'release'].includes(args.stageId))));
+    const revisions = items.map(row => [row.path, row.changeStamp || row.updatedAt, row.reviewRound, row.state, row.visualStage]);
+    const reviews = (data.reviewEntries || []).filter(row => row.stageId === args.stageId &&
+      (!args.ownerPath || row.workItemPath === args.ownerPath) && (!args.visualStage || row.workItemPath === args.workItemPath)).map(row => [row.id, row.decision, row.reviewVersion]);
+    return JSON.stringify([generation, project, args, revisions, reviews]);
+  }
+  /** 逐出最早的页面，给内嵌图片和长正文保留总量上限。 */
+  function retain(key, value) {
+    const bytes = JSON.stringify(value).length * 2;
+    if (bytes > 12 * 1024 * 1024) return;
+    while (pages.size >= 16 || size + bytes > 24 * 1024 * 1024) {
+      const oldest = pages.keys().next().value;
+      size -= pages.get(oldest).bytes;
+      pages.delete(oldest);
+    }
+    pages.set(key, { value, bytes });
+    size += bytes;
+  }
+  /** 每次展示返回独立对象，界面合并待审记录时不污染已缓存的服务端结果。 */
+  async function read(data, args, force = false) {
+    const key = keyOf(data, args);
+    const stored = pages.get(key);
+    const cacheable = data.stageStamp && args.stageId !== 'release' && args.view !== 'deletion';
+    if (!force && stored && cacheable) return JSON.parse(JSON.stringify(stored.value));
+    const revision = generation;
+    if (!pending.has(key)) {
+      const request = callTool('read_app_workshop_stage', args).then(result => {
+        if (cacheable && revision === generation && result?.stageId === args.stageId && !result.unavailableCount
+          && (!args.attachmentId || result.attachmentId === args.attachmentId && result.output)) {
+          const previous = pages.get(key);
+          if (pages.delete(key)) size -= previous.bytes;
+          retain(key, result);
+        }
+        return result;
+      }).finally(() => { if (pending.get(key) === request) pending.delete(key); });
+      pending.set(key, request);
+    }
+    return JSON.parse(JSON.stringify(await pending.get(key)));
+  }
+  /** 手动刷新、重置或提交后不得使用旧结果。普通目录更新由版本键隔离。 */
+  function reset() { generation++; size = 0; pages.clear(); pending.clear(); }
+  /** 保留每个已浏览范围的滚动位置，只在对应请求仍处于当前页面时恢复。 */
+  function remember(data, args, root) {
+    const key = JSON.stringify([data.current?.projectId, args]);
+    if (visible && visible !== key) {
+      locations.set(visible, [root.scrollTop || 0, window.scrollY || 0]);
+      if (locations.size > 64) locations.delete(locations.keys().next().value);
+    }
+    visible = key;
+    return () => {
+      const position = locations.get(key);
+      if (visible !== key || !position) return;
+      root.scrollTop = position[0];
+      window.scrollTo?.(0, position[1]);
+    };
+  }
+  return { read, reset, remember };
+}
+
+/** 集成批次、验收工作项和平台均从目录选择，不在列表中装载正文或触发构建。 */
+function renderStageDirectory(elements, page, make, change) {
+  const { total, offset, limit, items, platforms } = page;
+  const list = elements.previewContent;
+  elements.previewStatus.textContent = platforms ? platforms.length + ' 个平台' : total ? total + ' 项记录' : '本阶段暂无记录';
+  /** 使用固定字段发起下一层请求，避免客户端自行指定任意材料路径。 */
+  function row(title, note, selection, modes) {
+    const card = make('article', 'workshop-output workshop-module-card');
+    card.append(make('h4', 'workshop-preview-title', title), make('span', 'workshop-muted', note));
+    if (modes?.length) {
+      for (const mode of modes) card.append(makeWorkshopModuleAction(make, mode.label, '查看' + title + mode.label,
+        () => change({ ...selection, selectedMode: mode.id })));
+    } else card.append(makeWorkshopModuleAction(make, '查看详情', '查看' + title + '详情', () => change(selection)));
+    list.append(card);
+  }
+  for (const item of items) row(item.title, [item.id, item.stateLabel].filter(Boolean).join(' · '), { ownerPath: item.path });
+  if (total > limit) {
+    const nav = make('nav', 'workshop-module-actions');
+    const previous = makeWorkshopModuleAction(make, '上一页', '上一页记录', () => change({ offset: Math.max(0, offset - limit) }));
+    const next = makeWorkshopModuleAction(make, '下一页', '下一页记录', () => change({ offset: offset + limit }));
+    previous.disabled = offset === 0;
+    next.disabled = offset + limit >= total;
+    nav.append(previous, make('span', 'workshop-muted', (offset + 1) + '–' + (offset + items.length) + ' / ' + total), next);
+    list.append(nav);
+  }
+  for (const platform of platforms || []) row(platform.label,
+    [platform.supported ? '支持当前技术栈' : '当前技术栈暂不支持', platform.pending && '处理中', '配置版本 ' + platform.revision]
+      .filter(Boolean).join(' · '), { platformId: platform.id }, platform.modes);
+}
+
+/** 用户选择后才获取具体附件，旧页面只能更新自己仍挂载的节点。 */
+function deferredWorkshopOutput(output, make, load, render) {
+  const card = make('article', 'workshop-output');
+  const title = output.title || '输出';
+  const note = make('span', 'workshop-muted');
+  const button = makeWorkshopModuleAction(make, output.kind === 'image' ? '查看图片' : output.kind === 'media' ? '查看音视频' : '查看正文', '查看' + title, async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    note.textContent = '正在读取…';
+    try {
+      const result = await load(output.attachmentId);
+      if (card.isConnected === false) return;
+      const next = result?.attachmentId === output.attachmentId && result.output && render(result.output);
+      if (!next) throw new Error('附件已变化，请刷新重试');
+      card.replaceChildren(next);
+    } catch (error) {
+      note.textContent = error.message;
+      button.textContent = '重试';
+      button.disabled = false;
+    }
+  });
+  card.append(make('h3', '', title), button, note);
+  return card;
+}
+
+/** 输出预览不依赖导航状态，所有查看位置复用相同的内容检查。 */
+function workshopOutputRenderers(makeElement) {
+  /** 只渲染服务端净化的 Markdown 或经验证的项目图片。 */
+  function outputCard(output) {
+    const image = output?.kind === 'image' && /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(output.imageData || '');
+    const markdown = output?.kind === 'markdown' && typeof output.html === 'string';
+    const media = output?.kind === 'media' && /^data:(?:audio\/(?:wav|mpeg)|video\/(?:mp4|webm));base64,[a-z0-9+/=]+$/i.test(output.dataUrl);
+    if (!image && !markdown && !media) return null;
+    const card = makeElement('article', 'workshop-output');
+    const title = output.title || (image ? '设计稿' : '输出预览');
+    card.append(makeElement('h3', '', title));
+    if (media) {
+      const player = makeElement(output.dataUrl.startsWith('data:video/') ? 'video' : 'audio');
+      player.controls = true;
+      player.style.maxWidth = '100%';
+      player.src = output.dataUrl;
+      card.append(player);
+    } else if (image) {
+      const preview = makeElement('img');
+      preview.alt = title || '设计稿';
+      preview.loading = 'lazy';
+      preview.src = output.imageData;
+      card.append(preview);
+    } else {
+      const body = makeElement('div', 'workshop-output-body');
+      body.innerHTML = output.html;
+      if (window.workshopReviewVisual) {
+        const visual = makeElement('div', 'workshop-review-evidence');
+        window.workshopReviewVisual.render(visual, { title, text: window.workshopReviewVisual.sourceText(body) });
+        card.append(visual);
+        window.workshopReviewVisual.compact(body, '查看输出原文');
+      }
+      card.append(body);
+      if (output.truncated) card.append(makeElement('p', 'workshop-muted', '仅预览文件开头。'));
+    }
+    return card;
+  }
+
+  /** 把经核验的百分比位置转换为只读草图，所有文案都按纯文本显示。 */
+  function sketchCard(sketch) {
+    const regions = Array.isArray(sketch?.regions) ? sketch.regions.slice(0, 80) : [];
+    const validRegions = regions.filter((region) => {
+      const values = [region?.x, region?.y, region?.width, region?.height];
+      return values.every((value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100)
+        && region.width > 0 && region.height > 0 && region.x + region.width <= 100 && region.y + region.height <= 100;
+    });
+    if (!validRegions.length) return null;
+    const card = makeElement('section', 'workshop-sketch');
+    card.append(makeElement('h3', '', typeof sketch.title === 'string' ? sketch.title : '草图'));
+    if (typeof sketch.state === 'string' && sketch.state) card.append(makeElement('p', 'workshop-muted', sketch.state));
+    const canvas = makeElement('div', 'workshop-sketch-canvas');
+    const { width, height } = sketch.viewport || {};
+    if (Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0) {
+      // 容器最大高度为 480px，且极端比例不能放大布局或注入 CSS。
+      canvas.style.aspectRatio = `${width} / ${height}`;
+      canvas.style.maxWidth = `${Math.min(1200, 480 * width / height)}px`;
+    } else {
+      canvas.style.aspectRatio = '4 / 3';
+    }
+    for (const region of validRegions) {
+      const box = makeElement('div', 'workshop-sketch-region', typeof region.label === 'string' ? region.label : '');
+      box.style.left = `${region.x}%`;
+      box.style.top = `${region.y}%`;
+      box.style.width = `${region.width}%`;
+      box.style.height = `${region.height}%`;
+      canvas.append(box);
+    }
+    card.append(canvas);
+    if (window.workshopViewer) card.append(window.workshopViewer.trigger(canvas, sketch.title || '布局草图'));
+    return card;
+  }
+  return { outputCard, sketchCard };
+}
+
+/** 清理分析需要核对全项目的依赖关系，只有用户主动展开时才发起。 */
+function workshopCleanupAction(make, args, callTool, show) {
+  const button = makeWorkshopModuleAction(make, '查看清理建议', '查看工作项清理建议', async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const result = await callTool('read_app_workshop_stage', { ...args, view: 'deletion' });
+      if (result.deletionReview) show(result.deletionReview);
+      button.hidden = true;
+    } catch (error) {
+      button.textContent = '重试读取清理建议';
+      button.title = error.message;
+      button.disabled = false;
+    }
+  });
+  return button;
+}
+
+/** 独立挂载审阅或平台区，切换审阅标签不能清空同级目录或返回按钮。 */
+function workshopDetailPane(elements, make) {
+  const pane = make('section', 'workshop-preview-group');
+  elements.previewContent.append(pane);
+  return pane;
+}
+
+/** 用户展开出图任务后才读取候选稿和启动待办监听。离开阶段时令在途结果失效。 */
+function workshopImageAction(container, scope, make, callTool, projectPath, sendMessage) {
+  let closed = false, dispose;
+  container.hidden = false;
+  const note = make('span', 'workshop-muted');
+  const button = makeWorkshopModuleAction(make, '查看出图任务', '查看当前范围的出图任务', async () => {
+    if (button.disabled || closed) return;
+    button.disabled = true;
+    note.textContent = '正在读取…';
+    try {
+      const { imageGeneration } = await callTool('read_workshop_images', { projectPath, ...scope });
+      if (closed) return;
+      if (!imageGeneration?.targets?.length) { note.textContent = '当前没有出图任务。'; return; }
+      dispose = mountWorkshopImageGeneration({ container, data: imageGeneration, callTool, projectPath, sendMessage });
+    } catch (error) {
+      note.textContent = error.message || '读取失败，请重试。';
+    } finally { button.disabled = false; }
+  });
+  container.replaceChildren(button, note);
+  return () => { closed = true; dispose?.(); };
+}

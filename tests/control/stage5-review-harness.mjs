@@ -28,6 +28,8 @@ export async function panel(viewerFactory, codexPreview = false, decodeImage) {
       before(node) { this.previousElementSibling = node; },
       replaceChildren(...children) { this.children = children; },
       addEventListener(name, callback) { handlers.set(name, callback); },
+      /** 换稿时固定按钮会解绑旧处理器，模拟浏览器的按引用移除。 */
+      removeEventListener(name, callback) { if (handlers.get(name) === callback) handlers.delete(name); },
       dispatch(name) { handlers.get(name)?.({ preventDefault() {} }); },
     };
   }
@@ -35,7 +37,7 @@ export async function panel(viewerFactory, codexPreview = false, decodeImage) {
   /** 固定元素在同一页面中按标识复用。 */
   function getNode(id) {
     if (!nodes.has(id)) {
-      const node = element();
+      const node = element(id === 'image' ? 'img' : undefined);
       // 模拟 HTML 初始 hidden 属性，使消息来源验证覆盖真实挂载前状态。
       node.hidden = ['review', 'image-frame', 'image-actions', 'image-retry', 'selection-label', 'handoff', 'comparison'].includes(id);
       nodes.set(id, node);
@@ -55,9 +57,11 @@ export async function panel(viewerFactory, codexPreview = false, decodeImage) {
   });
   const source = await readFile(new URL('../../skills/app-workflow-control/assets/stage5-review.html', import.meta.url), 'utf8');
   const helper = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8');
+  const comparison = await readFile(new URL('../../skills/app-workflow-control/assets/stage5-comparison.js', import.meta.url), 'utf8');
   const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
   const progress = await readFile(new URL('../../skills/app-workflow-control/assets/stage4-art-progress.html', import.meta.url), 'utf8');
   const html = source.replace('<!-- WORKSHOP_REVIEW_TABS -->', `<script>${helper}</script>`)
+    .replace('<!-- WORKSHOP_STAGE5_COMPARISON -->', () => `<script>${comparison}</script>`)
     .replace('<!-- STAGE4_ART_PROGRESS -->', progress)
     .replace('<!-- WORKSHOP_REVIEW_MARKDOWN -->', markdown);
   const options = codexPreview === 'inline' ? { sharedCardClient: true } : { codexPreview };

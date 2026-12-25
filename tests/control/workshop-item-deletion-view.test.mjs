@@ -63,6 +63,7 @@ async function overview({ assessed = true, localHost = false, items = [duplicate
     }
     return node;
   };
+  ui.get('workshop-stages').children[0].children[0].emit('click');
   await ui.settle();
   const content = ui.get('workshop-preview-content');
   /** 精确区分手动入口、建议入口和二次确认。 */

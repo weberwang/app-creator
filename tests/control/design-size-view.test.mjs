@@ -47,12 +47,15 @@ test('V2.1 原稿与目标视口切换只影响主稿，尺寸和清晰度提示
   target.dispatch('click');
   assert.equal(target.getAttribute('aria-pressed'), 'true');
   assert.equal(frame.style.aspectRatio, '0.5');
+  assert.equal(ui.requests.length, count);
   get('item-nav').children[1].dispatch('click');
   assert.equal(preview.hidden, true);
   assert.equal(frame.style.aspectRatio, '');
   assert.equal(frame.classList.contains('design-viewport'), false);
   assert.equal(get('image-size').hidden, false);
-  assert.equal(ui.requests.length, count);
+  assert.equal(ui.requests.length, count + 1);
+  assert.equal(get('approve').disabled, true);
+  await supplyImages(ui);
   assert.equal(get('approve').disabled, false);
   get('approve').dispatch('click');
   assert.deepEqual({ ...ui.current().params.arguments }, { token: state.token, decision: 'APPROVED' });
@@ -95,6 +98,30 @@ test('V4 组件框与联动滚动都使用视口坐标，切换原稿只移除�
   assert.equal(get('approve').disabled, false);
 });
 
+test('V4 换稿后保留一套对照控件，旧稿迟到或解码失败不影响当前三图', async () => {
+  const ui = await panel(undefined, 'inline');
+  const state = sample({ stage: 'V4', kind: 'runtime-acceptance', mode: 'all', reviewVersion: 'old',
+    items: [{ id: 'play', title: '操作' }], comparison: { stateId: 'play', viewport: mapping.viewport,
+      views: ['master', 'assembled', 'runtime'].map(id => ({ id, label: id })), components: [] } });
+  await open(ui, state);
+  const oldImage = ui.getNode('comparison-panes').children[0].children[1].children[0].children[0];
+  const old = ui.current();
+  ui.dispatchWindow('workshop-editor-updated', { detail: { ...state, reviewVersion: 'new' } });
+  const panes = ui.getNode('comparison-panes').children;
+  assert.equal(panes.length, 3);
+  assert.equal(ui.getNode('comparison-modes').children.length, 4);
+  const requests = ui.requests.filter(entry => entry.params?.name === 'read_stage5_review_image');
+  assert.equal(requests.length, 6);
+  for (const request of requests.slice(3)) {
+    await ui.deliver({ id: request.id, result: { content: [{ type: 'image', mimeType: 'image/png', data: 'YQ==' }] } });
+  }
+  for (const pane of panes) pane.children[1].children[0].children[0].dispatch('load');
+  await ui.deliver({ id: old.id, error: { message: '旧稿读取失败' } });
+  oldImage.dispatch('error');
+  assert.equal(ui.getNode('comparison-retry').hidden, true);
+  assert.equal(ui.getNode('approve').disabled, false);
+});
+
 test('集中审阅按附项自身映射显示尺寸，比例刚好 0.5% 时只提示清晰度', async () => {
   const ui = await panel(undefined, 'inline', async () => {});
   const designMapping = { ...mapping, sourceSize: { width: 201, height: 400 }, aspectError: .005, status: 'pass',
@@ -109,6 +136,9 @@ test('集中审阅按附项自身映射显示尺寸，比例刚好 0.5% 时只�
   await supplyImages(ui);
   const entries = ui.getNode('delivery-peers').children[0].children;
   const design = entries.find(node => node.children.some(child => child.className === 'design-modes'));
+  assert.equal(design.hidden, true);
+  entries.find(node => node.textContent === '查看图片').dispatch('click');
+  await supplyImages(ui);
   assert.equal(design.hidden, false);
   assert.match(design.children[0].textContent, /201 × 400.*0\.50%/);
   assert.deepEqual(design.children.filter(node => node.className === 'design-warning').map(node => node.textContent),

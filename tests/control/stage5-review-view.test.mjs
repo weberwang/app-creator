@@ -363,6 +363,26 @@ test('按需加载图片，较早图片响应不会覆盖新条目', async () =>
   assert.equal(instance.getNode('image-frame').classList.contains('original'), true);
 });
 
+test('普通卡连续往返共用在途请求，换稿后同名条目不复用旧图', async () => {
+  const ui = await panel();
+  await open(ui);
+  const old = ui.current();
+  const tabs = ui.getNode('item-nav').children;
+  for (const index of [1, 0, 0, 1, 0]) tabs[index].dispatch('click');
+  /** 只统计图片读取，排除握手和其他消息。 */
+  const reads = () => ui.requests.filter(request => request.params?.name === 'read_stage5_review_image');
+  assert.equal(reads().length, 2);
+  ui.dispatchWindow('workshop-editor-updated', { detail: sample({ reviewVersion: 'round-2' }) });
+  const latest = ui.current();
+  assert.equal(reads().length, 3);
+  await ui.deliver({ id: latest.id, result: { content: [{ type: 'image', mimeType: 'image/png', data: 'AQID' }] } });
+  await ui.deliver({ id: old.id, result: { content: [{ type: 'image', mimeType: 'image/png', data: 'BAUG' }] } });
+  tabs[1].dispatch('click');
+  tabs[0].dispatch('click');
+  assert.equal(ui.getNode('image').src, 'data:image/png;base64,AQID');
+  assert.equal(reads().length, 4);
+});
+
 test('通用卡片渲染后端生成的 Markdown 方案和附件', async () => {
   const instance = await panel();
   await open(instance, sample({ mode: 'all', items: [{ id: 'one', title: '方案', description: '**说明**',

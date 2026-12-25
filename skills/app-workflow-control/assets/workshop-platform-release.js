@@ -1,7 +1,7 @@
 const workshopPlatformSelections = new WeakMap();
 
 /** 项目工坊的阶段 8 共用渲染器，写入与导出均交给已绑定项目的工坊工具。 */
-function mountPlatformRelease({ container, data, callTool, projectPath, sendMessage, reload, initialPlatformId, selectedRequestId }) {
+function mountPlatformRelease({ container, selectionKey = container, data, callTool, projectPath, sendMessage, reload, initialPlatformId, selectedRequestId }) {
   const statuses = { ready: '已准备', missing: '待准备', stale: '待重新核对', mismatch: '与当前选择不一致' };
   const requestLabels = { 'generate-icon': '生成图标', 'generate-startup': '生成并替换启动页', 'generate-image': '生成图片',
     'check-sdk': '检查 SDK', 'check-app-store-preflight': '运行提审预检',
@@ -9,8 +9,12 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
   const packagingLabels = { cleanup: '清理', compression: '压缩' };
   const packagingReasons = { cleanup: '项目清理缺少成功记录', compression: '资源压缩缺少成功记录' };
   const imageActions = { 'app-icon': 'generate-icon', 'startup-image': 'generate-startup' };
-  const selection = workshopPlatformSelections.get(container) || { platformId: initialPlatformId || '', mode: 'release', note: '', drafts: new Map(), handoffs: new Map() };
-  workshopPlatformSelections.set(container, selection);
+  // 新的详情节点仍复用同一工作项下的草稿，切换项目或工作项时不能带出未提交内容。
+  const previous = workshopPlatformSelections.get(selectionKey);
+  const selection = previous && previous.workItemPath === data.workItemPath && previous.projectPath === projectPath ? previous.selection : { platformId: initialPlatformId || '', mode: 'release', note: '', drafts: new Map(), handoffs: new Map() };
+  if (data.selectedPlatformId) selection.platformId = data.selectedPlatformId;
+  if (data.selectedMode) selection.mode = data.selectedMode;
+  workshopPlatformSelections.set(selectionKey, { projectPath, workItemPath: data.workItemPath, selection });
   let busy = false;
 
   /** 所有来自工作区的名称和路径用文本节点展示，避免文档内容进入 HTML。 */
@@ -79,8 +83,10 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     render();
     try {
       const result = await callTool(toolName, { projectPath, platformId: platform.id, revision: platform.revision,
-        ...(data.workItemPath && { workItemPath: data.workItemPath }), ...args });
-      if (result?.platformRelease) data = result.platformRelease;
+        ...(data.workItemPath && { workItemPath: data.workItemPath }), ...(data.selectedMode && { selectedMode: data.selectedMode }), ...args });
+      if (result?.platformRelease) data = data.selectedPlatformId ? { ...result.platformRelease,
+        selectedPlatformId: data.selectedPlatformId, platforms: result.platformRelease.platforms.filter(row => row.id === data.selectedPlatformId) }
+        : result.platformRelease;
       if (draftKey) selection.drafts.delete(draftKey);
       selection.note = '已保存。';
       if (typeof result?.message === 'string') await deliver(result.requestId, result.message);
@@ -201,12 +207,13 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     return active?.matches('input:not([type=checkbox]), select, textarea:not([readonly])') && root.contains(active);
   }
 
-  /** 返回前台时查询所有平台待办，切换标签后仍可收到原平台的回填。 */
+  /** 返回前台时只刷新当前已展开的平台和构建模式，不切换到其他待办。 */
   async function refreshPending() {
     if (!root.isConnected || busy || editing() || !data.platforms.some((platform) =>
       platform.requests?.some(({ status }) => status === 'pending'))) return;
     const before = data;
-    const response = await callTool('read_app_workshop_stage', { projectPath, stageId: 'release', workItemPath: before.workItemPath });
+    const response = await callTool('read_app_workshop_stage', { projectPath, stageId: 'release', workItemPath: before.workItemPath,
+      ...(before.selectedPlatformId && { view: 'detail', platformId: before.selectedPlatformId }), ...(before.selectedMode && { selectedMode: before.selectedMode }) });
     if (!root.isConnected || busy || data !== before || editing()) return;
     const updated = response?.platformRelease;
     if (response?.stageId !== 'release' || !updated || updated.workItemPath !== before.workItemPath) return;
@@ -386,7 +393,7 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     const build = node('section', 'platform-release-section');
     build.append(node('h4', '', '构建与导出'), packagingRow(platform, actionsDisabled));
     build.append(tabList('构建模式', modes.map(([id, spec]) => [id, spec.label]), mode,
-      (id) => { selection.mode = id; render(); }, 'platform-release-build'));
+      (id) => { if (data.selectedMode) return reload(id); selection.mode = id; render(); }, 'platform-release-build'));
     const buildPanel = node('div', 'platform-release-grid');
     buildPanel.id = 'platform-release-build';
     buildPanel.setAttribute('role', 'tabpanel');
@@ -434,7 +441,7 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     const pendingIds = new Set(platforms.flatMap((entry) => (entry.requests || [])
       .filter(({ status }) => status === 'pending').map(({ id }) => id)));
     for (const id of selection.handoffs.keys()) {
-      if (!pendingIds.has(id)) selection.handoffs.delete(id);
+      if (!data.selectedPlatformId && !pendingIds.has(id)) selection.handoffs.delete(id);
     }
     // 重开后无法从待办判断聊天是否收件，只恢复操作，不自动重发。
     const pending = requests.filter(({ id, status, message }) => {
@@ -463,7 +470,7 @@ function mountPlatformRelease({ container, data, callTool, projectPath, sendMess
     const refresh = node('button', '', '刷新状态');
     refresh.type = 'button';
     refresh.disabled = busy;
-    refresh.addEventListener('click', reload);
+    refresh.addEventListener('click', () => reload());
     feedback.append(refresh);
     root.append(tabList('接入平台', platforms.map(({ id, label }) => [id, label]), platform.id,
       (id) => { selection.platformId = id; selection.note = ''; render(); }, 'platform-release-tab'), feedback, panel);

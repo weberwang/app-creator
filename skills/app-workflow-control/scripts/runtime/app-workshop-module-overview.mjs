@@ -71,20 +71,48 @@ export function verifyModuleRepair(root, workItemPath, work, repairKey, batchId,
   return repair;
 }
 
-/** 汇总当前项目的工作项，审阅身份始终来自现有记录。 */
-export function readModuleOverview(root, dashboard) {
-  const current = dashboard.current;
-  if (!current) return [];
-  const modules = dashboard.workItems.filter((item) => item.stageId === 'scene-production' && item.projectId === current.projectId);
-  // 概览共用本次读取的来源，不能让每张卡都重新扫描项目目录。
+/** 先按摘要排定跨页顺序。V2、V3 的内部检查点没有待审依据时仍属自主推进。 */
+function modulePriority(item, pending) {
+  if (item.state === 'COMPLETE') return 4;
+  if (item.pendingDesignReview || pending.has(item.path)
+    || (item.state === 'REVIEW' && !['V2', 'V3'].includes(item.visualStage))) return 0;
+  if (item.state === 'BLOCKED' || item.diagnosticStatus === 'BLOCKED' || item.blocking?.length) return 1;
+  return item.state === 'RETURN' ? 2 : 3;
+}
+
+/** 聚焦只在本项目摘要中定位，不能把外部路径当作待打开的工作项。 */
+export function readModulePage(root, dashboard, { offset = 0, limit = 10, focusPath } = {}) {
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 30) {
+    throw new WorkflowError('模块偏移量须为非负整数，每页须为 1 至 30 项');
+  }
+  const pending = new Set((dashboard.reviewEntries ?? []).filter(row => row.stageId === 'scene-production'
+    && row.current !== false && !row.sourceChanged && (row.status ?? row.decision) === 'PENDING').map(row => row.workItemPath));
+  const modules = dashboard.current ? dashboard.workItems.filter(item => item.stageId === 'scene-production'
+    && item.projectId === dashboard.current.projectId) : [];
+  modules.sort((left, right) => modulePriority(left, pending) - modulePriority(right, pending)
+    || right.updatedAt - left.updatedAt || left.id.localeCompare(right.id, 'en') || left.path.localeCompare(right.path, 'en'));
+  const total = modules.length;
+  const focus = focusPath ? modules.findIndex(item => item.path === focusPath) : -1;
+  // 原末页随删除操作消失时回到最后一个有效页，避免只剩空列表而无法返回。
+  if (focus >= 0) offset = Math.floor(focus / limit) * limit;
+  else if (offset >= total) offset = Math.floor(Math.max(0, total - 1) / limit) * limit;
+  const page = modules.slice(offset, offset + limit);
+  // 仅当前页可以打开工作项、方案和审阅槽。缓存的摘要不能授权读取刚替换的其他模块。
   const loaded = new Map();
-  for (const item of modules) {
-    try { loaded.set(item.path, readJson(root, item.path, '工作项')); } catch { /* 下方按单项不可用处理。 */ }
+  for (const item of page) {
+    try {
+      const work = readJson(root, item.path, '工作项');
+      if (work.projectId === item.projectId && work.workItemId === item.id && work.stageId === item.stageId
+        && (work.visual?.stage ?? work.moduleStage ?? null) === (item.visualStage ?? null)) loaded.set(item.path, work);
+    } catch { /* 下方按单项不可用处理。 */ }
   }
   const sources = [...loaded.values()].filter(work => work?.moduleChanges?.length);
-  return modules.map((item) => {
+  // 归档决定变更实际影响了谁。页外同栈来源尚未核对时，不能把局部依据算出的分数当作当前评分。
+  const incompleteStacks = new Set(modules.filter(item => item.hasModuleChanges && !loaded.has(item.path)).map(item => item.stack));
+  const moduleOverview = page.map((item) => {
     try {
       const work = loaded.get(item.path);
+      if (!work) throw new WorkflowError('工作项已变化，请刷新工坊');
       const levelPlan = workshopLevelPlan(root, work);
       const stage = item.visualStage || undefined;
       // 与阶段详情共用本轮校验结果，避免再扫描一次所有模块清单和审阅槽。
@@ -105,9 +133,15 @@ export function readModuleOverview(root, dashboard) {
       if (v0) entries.unshift(v0);
       // 待审与阻断信息优先，仅在当前可执行步骤提示用法，不推断客户端已开启。
       const productionAnalysis = stage && productionAnalysisSummary(readProductionAnalysis(root, work, { sources, workItemPath: item.path }));
+      if (productionAnalysis && incompleteStacks.has(item.stack)) {
+        delete productionAnalysis.quality;
+        delete productionAnalysis.delta;
+        delete productionAnalysis.analysisBasis;
+        productionAnalysis.partial = true;
+      }
       const firstAnalysis = stage === 'V1' && productionAnalysis && productionAnalysis.status !== 'ready'
         && !entries.some(row => row.decision === 'PENDING');
-      const summary = dashboard.visualStages.find(({ id }) => id === (firstAnalysis ? 'V0' : stage))?.summary || '继续当前工作项';
+      const summary = dashboard.visualStages?.find(({ id }) => id === (firstAnalysis ? 'V0' : stage))?.summary || '继续当前工作项';
       const guidance = persistentModulePhase(work) ? '使用持续模式（/persistent）。' + summary : summary;
       const autonomous = stage === 'V2' || stage === 'V3';
       const nextStep = item.state === 'COMPLETE' ? '本工作项已完成'
@@ -130,4 +164,5 @@ export function readModuleOverview(root, dashboard) {
         ...(item.visualStage && { visualStage: item.visualStage }), unavailable: true, reviews: [] };
     }
   });
+  return { moduleOverview, modulePage: { offset, limit, total } };
 }

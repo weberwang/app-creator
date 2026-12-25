@@ -1,0 +1,238 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
+import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
+import { STAGES } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
+import { frozenReview, put, putJson } from './controller-fixture.mjs';
+import { mount } from './workshop-refresh-view-harness.mjs';
+
+/** 记录真实读取量。耗时用作观察值，不要求慢机器在固定时限内完成。 */
+function observe(t, title, read) {
+  const original = fs.readFileSync, paths = [];
+  let bytes = 0;
+  /** 文件内容只计字节数，不保留二进制数据。 */
+  fs.readFileSync = function track(path, ...args) {
+    const data = original.call(this, path, ...args);
+    paths.push(path);
+    bytes += Buffer.byteLength(data);
+    return data;
+  };
+  syncBuiltinESMExports();
+  const start = performance.now();
+  try { return { data: read(), paths }; }
+  finally {
+    fs.readFileSync = original;
+    syncBuiltinESMExports();
+    t.diagnostic([title, paths.length + ' 次', bytes + ' 字节', (performance.now() - start).toFixed(1) + ' ms'].join(' · '));
+  }
+}
+
+/** 集成和验收各有两项，使用相同标题验证必须以工作项身份隔离。 */
+async function fixture(t) {
+  const repo = await mkdtemp(join(tmpdir(), 'workshop-directory-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const rows = [];
+  for (const n of [6, 7, 8]) for (const suffix of ['a', 'b']) {
+    const id = n + suffix;
+    const document = await put(repo, 'reports/' + id + '.md', '测试正文 ' + id);
+    const path = '.workflow-control/work-items/' + id + '.json';
+    const work = { schemaVersion: '1.0', workItemType: n === 8 ? 'RELEASE' : 'INTEGRATION',
+      projectId: 'test', workItemId: id, stageId: STAGES[n - 1], objective: '工作项', globalState: 'INTAKE',
+      stack: 'flutter', evidenceRoot: 'audit/' + id, planningRef: await frozenReview(repo, document) };
+    await putJson(repo, path, work);
+    rows.push({ path, document, work });
+  }
+  return { repo, rows };
+}
+
+test('阶段 6–8 目录、单项和附件独立读取，跨项请求和过期附件不可用', async t => {
+  const { repo, rows } = await fixture(t);
+  const workItemPath = rows[0].path;
+  const cold = observe(t, '首次打开', () => readAppWorkshop(repo, { workItemPath }));
+  assert.equal(cold.data.workItems.length, rows.length);
+  assert.ok(!cold.paths.some(path => String(path).endsWith('.md')));
+  const warm = observe(t, '复用目录', () => readAppWorkshop(repo, { workItemPath }));
+  assert.equal(warm.data.stageStamp, cold.data.stageStamp);
+  assert.equal(warm.paths.length, 0);
+  const changed = rows.at(-1);
+  await putJson(repo, changed.path, { ...changed.work, objective: '修订后的发布工作项' });
+  const next = observe(t, '单项修改', () => readAppWorkshop(repo, { workItemPath }));
+  assert.deepEqual(next.paths, [join(repo, changed.path)]);
+  assert.notEqual(next.data.stageStamp, warm.data.stageStamp);
+  assert.equal(next.data.current.changeStamp, warm.data.current.changeStamp);
+  for (const stageId of STAGES.slice(5)) {
+    const args = { stageId, workItemPath, view: 'summary', limit: 1 };
+    const { data, paths } = observe(t, stageId, () => readAppWorkshopStage(repo, args));
+    assert.equal(paths.length, 0);
+    assert.equal(data.stagePage.total, 2);
+    assert.equal(data.stagePage.items.length, 1);
+    assert.equal(data.outputs.length, 0);
+    const ownerPath = data.stagePage.items[0].path;
+    const other = readAppWorkshopStage(repo, { ...args, offset: 1 }).stagePage.items[0].path;
+    assert.notEqual(other, ownerPath);
+    const detail = { ...args, view: 'detail', ownerPath };
+    assert.throws(() => readAppWorkshopStage(repo, { ...detail, ownerPath: rows.find(x => x.work.stageId !== stageId).path }), /不属于/);
+    if (stageId === 'release') {
+      const [first, second] = data.stagePage.platforms;
+      for (const { id, modes } of [first, second]) {
+        assert.ok(modes.length);
+        for (const mode of modes) {
+          const result = readAppWorkshopStage(repo, { ...args, view: 'detail', platformId: id, selectedMode: mode.id });
+          assert.deepEqual(result.platformRelease.platforms.map(x => x.id), [id]);
+          assert.deepEqual(Object.keys(result.platformRelease.platforms[0].values.modes), [mode.id]);
+        }
+      }
+      continue;
+    }
+    const result = observe(t, stageId + ' 单项', () => readAppWorkshopStage(repo, detail));
+    assert.ok(!result.paths.includes(join(repo, other)));
+    assert.ok(!result.paths.some(path => String(path).endsWith('.md')));
+    const [{ attachmentId, html }] = result.data.outputs;
+    assert.equal(html, undefined);
+    assert.match(attachmentId, /^[a-f0-9]{64}$/);
+    const attachment = { ...detail, view: 'attachment', attachmentId };
+    const row = rows.find(x => x.path === ownerPath);
+    const opened = observe(t, stageId + ' 附件', () => readAppWorkshopStage(repo, attachment));
+    assert.match(opened.data.output.html, new RegExp(row.work.workItemId));
+    assert.deepEqual(opened.paths.filter(path => String(path).endsWith('.md')), [join(repo, row.document)]);
+    assert.throws(() => readAppWorkshopStage(repo, { ...attachment, ownerPath: other }), /附件/);
+    await put(repo, row.document, '新版本');
+    assert.throws(() => readAppWorkshopStage(repo, attachment), /附件/);
+  }
+});
+
+/** 使用正式进度栏事件，不绕过异步请求和界面版本检查。 */
+function panel(read, initial = {}) {
+  const stages = STAGES.map((id, index) => ({ id, number: index + 1, label: id }));
+  const item = { path: 'a.json', id: 'a', projectId: 'test', stageId: STAGES[5], changeStamp: 'a' };
+  const ui = mount({ stages, current: item, workItems: [item], stageStamp: 'first', ...initial }, {}, {
+    read_app_workshop_stage: read,
+  });
+  /** 按阶段编号触发用户点击。 */
+  function click(number) { ui.get('workshop-stages').children[number - 1].children[0].emit('click'); }
+  return { ...ui, click };
+}
+
+/** 从真实渲染内容定位操作，不依赖卡片嵌套层级。 */
+function find(root, label) {
+  if (root.textContent === label) return root;
+  for (const child of root.children) {
+    const match = find(child, label);
+    if (match) return match;
+  }
+}
+
+test('首屏不请求详情，重复点击合并读取，迟到的响应不能覆盖新阶段', async () => {
+  const calls = [];
+  const ui = panel(args => new Promise(resolve => calls.push({ args, resolve })));
+  await ui.settle();
+  assert.equal(calls.length, 0);
+  ui.click(2); ui.click(2); ui.click(4); ui.click(3);
+  assert.deepEqual(calls.map(row => row.args.stageId), [STAGES[1], STAGES[3], STAGES[2]]);
+  for (const { args, resolve } of calls.reverse()) {
+    resolve({ stageId: args.stageId, outputs: [{ title: args.stageId, kind: 'markdown', html: '正文' }] });
+    await ui.settle();
+  }
+  assert.ok(find(ui.get('workshop-outputs'), STAGES[2]));
+  ui.click(4);
+  await ui.settle();
+  assert.equal(calls.length, 3);
+  assert.ok(find(ui.get('workshop-outputs'), STAGES[3]));
+});
+
+test('后续阶段从目录点击单项，证据失败后可重试，返回目录不加载其他项', async () => {
+  for (const n of [6, 7, 8]) {
+    const calls = [];
+    let retry = false;
+    const ui = panel(({ stageId, view, ownerPath, platformId, selectedMode, attachmentId }) => {
+      calls.push({ view, ownerPath, platformId, selectedMode, attachmentId });
+      if (view === 'summary') return { stageId, stagePage: { total: n === 8 ? 0 : 1, offset: 0, limit: 10,
+        items: n === 8 ? [] : [{ path: 'a.json', title: '本批次' }], ...(n === 8 && { platforms: [{ id: 'android', label: '安卓', modes: [{ id: 'debug', label: '调试版' }] }] }) } };
+      if (view === 'attachment') {
+        if (!retry) { retry = true; throw new Error('暂时无法读取'); }
+        return { stageId, attachmentId, output: { title: '验证正文', kind: 'markdown', html: '内容' } };
+      }
+      if (platformId) return { stageId, platformRelease: { platforms: [{ id: platformId, requests: [] }] } };
+      return { stageId, reviews: [], outputs: [{ title: '验收报告', kind: 'markdown', attachmentId: 'report' }] };
+    });
+    const list = ui.get('workshop-preview-content');
+    ui.click(n);
+    await ui.settle();
+    assert.equal(calls.length, 1);
+    find(list, n === 8 ? '调试版' : '查看详情').emit('click');
+    await ui.settle();
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].view, 'detail');
+    if (n === 8) assert.equal(calls[1].selectedMode, 'debug');
+    assert.equal(n === 8 ? calls[1].platformId : calls[1].ownerPath, n === 8 ? 'android' : 'a.json');
+    if (n !== 8) {
+      const outputs = ui.get('workshop-outputs');
+      find(outputs, '查看正文').emit('click');
+      await ui.settle();
+      find(outputs, '重试').emit('click');
+      await ui.settle();
+      assert.ok(find(outputs, '验证正文'));
+      assert.equal(calls.at(-1).attachmentId, 'report');
+    }
+    find(list, '返回列表').emit('click');
+    await ui.settle();
+    assert.ok(find(list, n === 8 ? '调试版' : '查看详情'));
+    assert.equal(calls.filter(call => call.view === 'detail').length, 1);
+  }
+});
+
+test('阶段 7 仅展开清单，选择验收记录、日志或录像后才读取对应文件', async t => {
+  const { repo, rows } = await fixture(t);
+  const { path, work } = rows[2];
+  const proof = await frozenReview(repo, await putJson(repo, 'results/pass.json', {
+    workItemId: work.workItemId, caseId: 'checkout', status: 'PASS',
+  }));
+  const log = await frozenReview(repo, await put(repo, 'results/test.log', '测试完成'));
+  const media = await frozenReview(repo, await put(repo, 'results/run.mp4', Buffer.from('000000106674797069736f6d00000000', 'hex')));
+  const integrationEvidenceRef = await frozenReview(repo, await putJson(repo, 'results/manifest.json', {
+    workItemId: work.workItemId, cases: [{ caseId: 'checkout', objectIds: ['store', 'cart'], evidenceRef: proof }], items: [log, media],
+  }));
+  await putJson(repo, path, { ...work, integrationEvidenceRef });
+  const args = { stageId: work.stageId, workItemPath: path, ownerPath: path, view: 'detail' };
+  const { data, paths } = observe(t, '证据目录', () => readAppWorkshopStage(repo, args));
+  assert.match(data.summaries[0].items[0], /checkout.*store.*cart/);
+  for (const ref of [proof, log, media]) assert.ok(!paths.includes(join(repo, ref.path)));
+  for (const [index, ref] of [proof, log, media].entries()) {
+    const { attachmentId } = data.outputs[index + 2];
+    const opened = observe(t, ref.path, () => readAppWorkshopStage(repo, { ...args, view: 'attachment', attachmentId }));
+    assert.equal(opened.data.output.path, ref.path);
+    if (ref === media) assert.match(opened.data.output.dataUrl, /^data:video\/mp4;base64,/);
+    for (const peer of [proof, log, media]) assert.equal(opened.paths.includes(join(repo, peer.path)), ref === peer);
+  }
+});
+
+test('其他批次换版后复用当前详情，当前批次换版时只重读当前项', async () => {
+  const calls = [];
+  const current = { id: 'first', path: 'a.json', projectId: 'p', stageId: STAGES[5], changeStamp: '1' };
+  const sibling = { ...current, id: 'second', path: 'b.json' };
+  const ui = panel(({ stageId, ownerPath }) => {
+    calls.push(ownerPath);
+    return ownerPath ? { stageId, reviews: [], outputs: [] }
+      : { stageId, stagePage: { total: 1, items: [{ title: '当前批次', path: current.path }], limit: 10, offset: 0 } };
+  }, { current, workItems: [current, sibling] });
+  ui.click(6);
+  await ui.settle();
+  find(ui.get('workshop-preview-content'), '查看详情').emit('click');
+  await ui.settle();
+  ui.latest.workItems = [current, { ...sibling, changeStamp: '2' }];
+  ui.latest.stageStamp = 'second';
+  ui.reads[0].resolve({ revision: 1, stageStamp: 'second' });
+  await ui.settle();
+  assert.deepEqual(calls, [undefined, current.path]);
+  ui.latest.workItems = [{ ...current, changeStamp: '3' }, sibling];
+  ui.latest.stageStamp = 'third';
+  ui.window.emit('focus');
+  ui.reads[1].resolve({ revision: 2, stageStamp: 'third' });
+  await ui.settle();
+  assert.deepEqual(calls, [undefined, current.path, current.path]);
+});

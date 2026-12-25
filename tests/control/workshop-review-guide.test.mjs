@@ -66,10 +66,10 @@ test('正式设计稿加载失败时可退修，同组既有通过也有退修�
   const state = { designReview: { failed: new Map(), valid: true }, ready: false };
   elements.approve.disabled = true;
   guide.stage5(elements, snapshot, state);
-  assert.match(hint(), /等待所有设计稿加载/u);
+  assert.match(hint(), /查看下一张未读设计稿/u);
   state.designReview.failed.set('master', '失败');
   guide.stage5(elements, snapshot, state);
-  assert.match(hint(), /重试加载失败的设计稿/u);
+  assert.match(hint(), /重新加载图片/u);
   elements.approve.disabled = false;
   elements.approve.textContent = '提交修改意见';
   state.feedback = true;

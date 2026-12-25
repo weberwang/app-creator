@@ -113,7 +113,12 @@ export const appWorkshopTools = [
       properties: {
         stageId: { type: 'string', enum: STAGES },
         visualStage: { type: 'string', enum: ['V0', ...VISUAL_STAGES], description: '第 5 阶段模块进度，按同级标签读取 V0–V4。V0 包含需求、盈利建议与生产分析。须与模块 workItemPath 一起提供。' },
-        moduleOverview: { type: 'boolean', description: '只读汇总当前项目阶段 5 工作项及其当前审阅。' },
+        moduleOverview: { type: 'boolean', description: '按页读取阶段 5 的工作项进度。' },
+        view: { type: 'string', enum: ['summary', 'detail', 'attachment', 'deletion'] },
+        offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 30 },
+        focusPath: workItemPathInput, ownerPath: workItemPathInput,
+        platformId: { type: 'string', minLength: 1, maxLength: 100 }, selectedMode: { type: 'string', enum: ['debug', 'release'] },
+        attachmentId: { type: 'string', pattern: '^[a-f0-9]{64}$' },
         designHistoryPage: { type: 'integer', minimum: 1, description: '仅阶段 4 使用，按页读取一张已确认的历史设计稿。' },
         projectPath: projectPathInput, workItemPath: workItemPathInput,
       },

@@ -164,7 +164,7 @@ function requiredFor(entry, item, mode) {
 }
 
 /** 导出条件按当前平台、模式及已核验的材料和 SDK 计算。 */
-function projectPlatform(repo, spec, item, context, budget, packaging, strict = false) {
+function projectPlatform(repo, spec, item, context, budget, packaging, strict = false, selectedMode) {
   const materials = Object.fromEntries(spec.materials.map((entry) => [entry.id, projectValue(repo, item.materials[entry.id], budget, strict)]));
   const sdks = Object.fromEntries(spec.sdks.map((entry) => {
     const stored = item.sdks[entry.id] ?? {};
@@ -177,7 +177,8 @@ function projectPlatform(repo, spec, item, context, budget, packaging, strict = 
   const modes = {};
   const readiness = {};
   const supported = Boolean(context.stack && spec.stacks.includes(context.stack));
-  for (const mode of ['debug', 'release']) {
+  // 单模式浏览只检查该版本的构建输入，正式导出检查继续读取完整依赖。
+  for (const mode of selectedMode ? [selectedMode] : ['debug', 'release']) {
     const config = spec.modes[mode];
     modes[mode] = {};
     const missing = [];
@@ -208,7 +209,8 @@ function projectPlatform(repo, spec, item, context, budget, packaging, strict = 
     readiness[mode] = { ready: missing.length === 0, missing };
   }
   // 平台材料在项目内共享，执行请求只显示在发起它的工作项中。
-  const requests = item.requests.filter(({ workItemPath }) => workItemPath === context.workItemPath);
+  const requests = item.requests.filter(({ workItemPath, mode }) => workItemPath === context.workItemPath
+    && (!selectedMode || !mode || mode === selectedMode));
   return { ...spec, supported, revision: item.revision, signedRelease: signedRelease(spec, item), values: { materials, sdks, modes }, readiness,
     requests: requests.map((request) => presentRequest(repo, item, request, context, spec.id, packaging)) };
 }
@@ -231,14 +233,28 @@ function presentRequest(repo, item, request, context, platformId, packaging) {
     ...(action === PREFLIGHT && evidence && { evidence: evidence.path }), ...(detail && { detail }) };
 }
 
-/** 读取所有平台的实际材料状态，不创建项目文件。 */
-export function readPlatformRelease(repo, context = {}) {
+/** 目录只取平台名与记录版本，不投影密钥、图片、签名和构建文件。 */
+export function platformDirectory(repo, context) {
+  const state = load(repo, context);
+  return PLATFORM_RELEASE_CATALOG.map(({ id, label, stacks, modes }) => ({
+    modes: Object.entries(modes).filter(([, mode]) => mode).map(([id, mode]) => ({ id, label: mode.label })),
+    id, label, supported: stacks.includes(context.stack), revision: state.platforms[id]?.revision ?? 0,
+    pending: state.platforms[id]?.requests?.some(row => row.workItemPath === context.workItemPath && row.status === 'pending') ?? false,
+  }));
+}
+
+/** 选择平台时仅验证该平台的材料，完整配置仍供正式交付检查使用。 */
+export function readPlatformRelease(repo, context = {}, platformId, selectedMode) {
+  if (selectedMode && (!platformId || !['debug', 'release'].includes(selectedMode) || !platform(platformId).modes[selectedMode])) {
+    throw new WorkflowError('所选平台不支持该构建模式');
+  }
   const state = load(repo, context);
   const packaging = packagingStatus(repo, state);
   const budget = { remaining: PREVIEW_LIMIT };
   return { ...(context.stack && { stack: context.stack }), ...(context.workItemPath && { workItemPath: context.workItemPath }),
     packaging: { ready: packaging.ready, cleanup: packaging.cleanup, compression: packaging.compression },
-    platforms: PLATFORM_RELEASE_CATALOG.map((entry) => projectPlatform(repo, entry, state.platforms[entry.id] ?? initial(), context, budget, packaging)) };
+    ...(platformId && { selectedPlatformId: platformId }), ...(selectedMode && { selectedMode }),
+    platforms: (platformId ? [platform(platformId)] : PLATFORM_RELEASE_CATALOG).map((entry) => projectPlatform(repo, entry, state.platforms[entry.id] ?? initial(), context, budget, packaging, false, selectedMode)) };
 }
 
 /** 平台候选审阅绑定已完成的真实导出，并重新核对输入、文件和证据。 */
@@ -281,6 +297,9 @@ async function mutate(repo, context, args, signal, callback) {
   if (!context.projectId || !context.workItemPath) throw new WorkflowError('请选择项目工作项');
   const path = statePath(context);
   const spec = platform(args.platformId);
+  if (args.selectedMode !== undefined && (!['debug', 'release'].includes(args.selectedMode) || !spec.modes[args.selectedMode])) {
+    throw new WorkflowError('所选平台不支持该构建模式');
+  }
   return withWorkLock(repo, path, async () => {
     signal?.throwIfAborted();
     const state = load(repo, context);
@@ -291,7 +310,7 @@ async function mutate(repo, context, args, signal, callback) {
     state.platforms[spec.id] = item;
     signal?.throwIfAborted();
     await atomicWriteJson(repo, path, state);
-    return { ...result, platformRelease: readPlatformRelease(repo, context) };
+    return { ...result, platformRelease: readPlatformRelease(repo, context, spec.id, args.selectedMode) };
   });
 }
 

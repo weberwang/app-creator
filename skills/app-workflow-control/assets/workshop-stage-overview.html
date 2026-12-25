@@ -424,29 +424,6 @@
     return { ...queue, ...listener, manual };
   }
 
-  /** 工程卡仍绑定原工作项时，只跟随控制器已识别的实际模块进度。 */
-  function workshopProgressStage(snapshot) {
-    const item = snapshot.current;
-    if (item?.stageId === 'foundation-engineering' && item.state === 'COMPLETE'
-      && snapshot.stages.some((stage) => stage.id === 'scene-production' && stage.status === 'current')) return 'scene-production';
-    return item?.stageId;
-  }
-
-  /** 正在查看当前阶段时跟随工作项推进，用户主动回看其他阶段时保留其位置。 */
-  function workshopUpdatedStage(before, after, selected, modulePath, visualStage) {
-    // 模块详情跟随自己的 V 阶段，不因其他工作项成为最新活动项而跳走。
-    if (selected === 'scene-production' && modulePath) {
-      const previous = before.workItems.find((item) => item.path === modulePath);
-      const latest = after.workItems.find((item) => item.path === modulePath);
-      const follow = previous && latest && previous.visualStage === visualStage;
-      return { stage: selected, visualStage: follow ? latest.visualStage : visualStage };
-    }
-    const next = after.current;
-    const follow = next && (!selected || selected === workshopProgressStage(before))
-      && (!before.current || before.current.projectId === next.projectId);
-    return { stage: follow ? workshopProgressStage(after) : selected, visualStage };
-  }
-
   /** 阶段变更不影响同阶段的其他记录，只有本项的依据变化才使原决定失效。 */
   function workshopReviewState(review) {
     if (review.recheck) return 'STALE';
@@ -910,7 +887,8 @@
   }
 
   /** 总览只消费当前节点的轻量结果，材料与交互由详情或原审阅卡按需打开。 */
-  function renderWorkshopModuleOverview({ container, items, stage, visualStages, makeElement, repairDelivery, deletion, openDetails, openReview, openHistory, reviewStatus, selectStage }) {
+  function renderWorkshopModuleOverview({ container, items, stage, visualStages, makeElement, repairDelivery, deletion,
+    openDetails, openReview, openHistory, reviewStatus, modulePage, onPage }) {
     const states = { BLOCKED: '受阻', RETURN: '待返修', REVIEW: '审阅中', VALIDATING: '验证中',
       PASSED: '已通过', COMPLETE: '已完成' };
     const ordered = [...items].sort((left, right) => workshopModulePriority(left) - workshopModulePriority(right));
@@ -994,5 +972,6 @@
       deletion?.(item, actions, card);
       container.append(card);
     }
+    renderWorkshopModulePager(container, makeElement, modulePage, items.length, onPage);
   }
 </script>

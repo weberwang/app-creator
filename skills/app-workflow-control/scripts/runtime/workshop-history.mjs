@@ -1,21 +1,24 @@
 import { isDeepStrictEqual } from 'node:util';
-import { STAGES } from './constants.mjs';
+import { STAGES, VISUAL_STAGES } from './constants.mjs';
 import { cameraHistorySelection } from './workshop-history-content.mjs';
 import { currentReviewDecisionSource } from './workshop-review-decision.mjs';
-import { WorkflowError, readJson } from './io.mjs';
-import { historyScope, historyIndexes, historyRows, historyDigest, changeHistory, freezeHistory, historyDetail, HISTORY_STATES,
-  readReviewQuality, writeReviewQuality } from './workshop-history-store.mjs';
+import { historyPage, historySources, locateHistory } from './workshop-history-index.mjs';
+import { WorkflowError, readJson, withInspectionPaths } from './io.mjs';
+import { historyScope, historyIndexPath, historyRows, indexRows, historyDigest, changeHistory, freezeHistory, historyDetail, HISTORY_STATES,
+  readReviewQuality, rememberHistoryOwner, writeReviewQuality } from './workshop-history-store.mjs';
 
 const READ = 'read_workshop_history';
+const visualStages = ['V0', ...VISUAL_STAGES];
 const key = { type: 'string', pattern: '^[a-f0-9]{64}$' };
 
 /** 历史界面只接受项目定位、列表过滤或不透明标识，不提供提交、重置和任意文件读取能力。 */
 export const historyTool = {
-  name: READ, title: '回看项目审阅记录', description: '按阶段、记录状态查阅历史版本和原始反馈。',
+  name: READ, title: '回看项目审阅记录', description: '按阶段、模块 ID、V 阶段和记录状态查阅历史版本和原始反馈。',
   annotations: { readOnlyHint: true }, _meta: { ui: { visibility: ['app'] } },
   inputSchema: { type: 'object', additionalProperties: false, required: ['projectPath', 'workItemPath'],
     properties: { projectPath: { type: 'string' }, workItemPath: { type: 'string' }, recordId: key, assetId: key,
       stageId: { type: 'string', enum: STAGES }, status: { type: 'string', enum: HISTORY_STATES },
+      workItemId: { type: 'string', minLength: 1 }, visualStage: { type: 'string', enum: visualStages },
       offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 100 } } },
 };
 
@@ -173,7 +176,10 @@ export function decisionHistory(rows, row) {
 export function linkHistory(repo, path, stage, records) {
   if (!records.length) return records;
   const scope = historyScope(repo, path);
-  return matchHistory(scope, stage, records, historyRows(scope));
+  const linked = matchHistory(scope, stage, records, historyRows(scope));
+  // 直达缺档决定时仍可精确定位，不必为一个只读标识查询其他模块。
+  rememberHistoryOwner(scope, historyIndexPath(scope), linked.map(({ historyId }) => ({ id: historyId })));
+  return linked;
 }
 
 /** 仅在同一工作项的索引中匹配当前记录，缺失时沿用稳定的只读标识。 */
@@ -188,72 +194,76 @@ function matchHistory(scope, stage, records, rows) {
   });
 }
 
-/** 补充工作流当前仍持有的真实审阅记录，不能根据阶段完成情况捏造任何决定。 */
-async function availableRecords(scope, archived, indexes, filter) {
-  if (!scope.work.workItemId) return archived;
-  // 按需加载，避免历史写入反向初始化各阶段审阅工具。
-  const { readAppWorkshop } = await import('./app-workshop-state.mjs');
-  const { historyReviewGroups } = await import('./workshop-review-results.mjs');
-  const dashboard = readAppWorkshop(scope.project, { workItemPath: scope.workItemPath });
-  const byId = new Map(archived.map((item) => [item.id, item]));
-  const items = dashboard.workItems.filter((item) => item.projectId === scope.work.projectId);
-  for (const item of items) {
-    const stages = (item.type === 'PROJECT' ? STAGES.slice(0, 3) : [item.stageId]).filter((stage) => !filter || stage === filter);
-    if (!stages.length) continue;
-    const work = readJson(scope.project, item.path);
-    if (work.projectId !== scope.work.projectId || work.workItemId !== item.id) throw new WorkflowError('审阅工作项已变化，请刷新工坊');
-    const owner = { ...scope, work, workItemPath: item.path };
-    const rows = historyRows(owner, indexes);
-    for (const [stageId, group] of historyReviewGroups(scope.project, item.path, work, stages, item.staleStageIds)) {
-      const records = matchHistory(owner, stageId, group, rows);
-      for (const record of records) {
-        const archivedRow = byId.get(record.historyId);
-        if (archivedRow) {
-          // 仅在当前决定仍一致时补足已有档案的展示信息，不能给历史轮次套用新来源。
-          if (archivedRow.current && archivedRow.decision === record.decision) archivedRow.decisionSource ??= record.decisionSource;
-          // 只标记本条审阅绑定的依据变化，不能从阶段整体失效推断兄弟审阅也已失效。
-          if (record.sourceChanged && archivedRow.current) archivedRow.status = 'STALE';
-          continue;
-        }
-        archived.push({ id: record.historyId, stageId, visualStage: record.visualStage, kind: record.kind,
-          ...(stageId === 'scene-production' && { workItemId: work.workItemId }),
-          workItemPath: item.path, workItemTitle: item.title, title: record.title, decision: record.decision,
-          decisionSource: record.decisionSource, approvalSource: record.approvalSource,
-          status: record.sourceChanged ? 'STALE' : record.decision, current: true, feedback: record.feedback, selectedId: record.selectedId,
-          incomplete: true, notice: '此记录没有独立快照，仅展示可核验的审阅信息。',
-          content: { summary: record.summary, reviewPath: record.reviewPath }, events: [], assets: [] });
-        byId.set(record.historyId, archived.at(-1));
+/** 只查询指定工作项的活动决定。缓存中的行不能被失效标记污染，材料恢复后须能再次核验。 */
+function activeRecords(scope, item, archived, historyReviewGroups, inspectStageHistory) {
+  const work = item.path === scope.workItemPath ? scope.work : readJson(scope.project, item.path);
+  if (work.projectId !== scope.work.projectId || work.workItemId !== item.id) throw new WorkflowError('审阅工作项已变化，请刷新工坊');
+  const owner = { ...scope, work, workItemPath: item.path };
+  const byId = new Map(archived.map(row => [row.id, row]));
+  const stale = item.type === 'PROJECT' ? inspectStageHistory(scope.project, work).staleStageIds : item.staleStageIds;
+  for (const [stageId, group] of historyReviewGroups(scope.project, item.path, work, item.stages, stale)) {
+    for (const record of matchHistory(owner, stageId, group, archived)) {
+      const saved = byId.get(record.historyId);
+      if (saved) {
+        // 仅在当前决定仍一致时补足已有档案的来源，不能从阶段整体失效推断兄弟审阅也已失效。
+        if (saved.current) byId.set(saved.id, { ...saved, ...(record.sourceChanged && { status: 'STALE' }),
+          ...(!saved.decisionSource && record.decisionSource && saved.decision === record.decision
+            && { decisionSource: record.decisionSource }) });
+        continue;
       }
+      byId.set(record.historyId, { id: record.historyId, stageId, visualStage: record.visualStage, kind: record.kind,
+        ...(stageId === 'scene-production' && { workItemId: work.workItemId }),
+        workItemPath: item.path, workItemTitle: item.title, title: record.title, decision: record.decision,
+        decisionSource: record.decisionSource, approvalSource: record.approvalSource,
+        status: record.sourceChanged ? 'STALE' : record.decision, current: true, feedback: record.feedback, selectedId: record.selectedId,
+        incomplete: true, notice: '此记录没有独立快照，仅展示可核验的审阅信息。',
+        content: { summary: record.summary, reviewPath: record.reviewPath }, events: [], assets: [] });
     }
   }
-  return archived;
+  return [...byId.values()];
+}
+
+/** 详情只复核所属工作项的当前轮，缺少快照的活动记录也须通过真实决定重新定位。 */
+function recordDetail(scope, items, saved, id, readActive) {
+  for (const item of items) {
+    const path = historyIndexPath(scope, item);
+    if (saved.path && path !== saved.path) continue;
+    const rows = saved.rows ?? indexRows(scope, path);
+    const row = readActive(item, rows.filter(row => row.current)).find(row => row.id === id);
+    if (row) return row.incomplete ? { record: row } : historyDetail(scope, row);
+  }
+  // 工作项被移除时仍保留已真实归档的版本，绝不从客户端传来的路径恢复原件。
+  if (saved.row) return historyDetail(scope, saved.row);
+  throw new WorkflowError('记录不属于当前项目');
 }
 
 /** 先限定项目和记录归属，再分页或读取指定资源。历史详情不签发任何业务令牌。 */
 export async function readWorkshopHistory(args) {
-  const { projectPath, workItemPath, stageId, status, offset = 0, limit = 20, recordId, assetId } = args;
+  const { projectPath, workItemPath, stageId, status, workItemId, visualStage, offset = 0, limit = 10, recordId, assetId } = args;
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100
-    || (status && !HISTORY_STATES.includes(status)) || (stageId && !STAGES.includes(stageId))
-    || (assetId && !recordId)) throw new WorkflowError('历史查询参数无效');
+    || (status !== undefined && !HISTORY_STATES.includes(status)) || (stageId !== undefined && !STAGES.includes(stageId))
+    || (workItemId !== undefined && (typeof workItemId !== 'string' || !workItemId.trim()))
+    || (visualStage !== undefined && !visualStages.includes(visualStage))
+    || (recordId !== undefined && (typeof recordId !== 'string' || !/^[a-f0-9]{64}$/.test(recordId)))
+    || (assetId !== undefined && (!recordId || typeof assetId !== 'string' || !/^[a-f0-9]{64}$/.test(assetId)))) {
+    throw new WorkflowError('历史查询参数无效');
+  }
   const scope = historyScope(projectPath, workItemPath);
-  const indexes = historyIndexes(scope);
-  const rows = [...indexes.values()].flat();
-  if (assetId) {
-    const row = rows.find((item) => item.id === recordId);
-    if (!row) throw new WorkflowError('记录不属于当前项目');
-    return historyDetail(scope, row, assetId);
-  }
-  // 已归档的旧轮次无需再核验活动材料，当前轮仍须检查依据是否发生变化。
-  const saved = recordId && rows.find((item) => item.id === recordId);
-  if (saved && !saved.current) return historyDetail(scope, saved);
-  const entries = await availableRecords(scope, rows, indexes, recordId ? saved?.stageId : stageId);
-  if (recordId) {
-    const row = entries.find((item) => item.id === recordId);
-    if (!row) throw new WorkflowError('记录不属于当前项目');
-    return row.incomplete ? { record: row } : historyDetail(scope, row);
-  }
-  const matches = entries.filter((row) => (!stageId || row.stageId === stageId) && (!status || row.status === status))
-    .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-  const records = matches.slice(offset, offset + limit).map(({ events, content, body, signature, family, revision, qualityRef, qualityBody, ...summary }) => summary);
-  return { total: matches.length, records };
+  const saved = recordId && locateHistory(scope, recordId);
+  if (assetId && !saved.row) throw new WorkflowError('记录不属于当前项目');
+  if (saved?.row && (assetId || !saved.row.current || !scope.work.workItemId)) return historyDetail(scope, saved.row, assetId);
+  // 仅在活动决定需要复核时加载审阅模块，不让写入、旧稿和附件请求反向初始化全部工具。
+  const { readStageDirectory, inspectStageHistory } = await import('./app-workshop-state.mjs');
+  const { historyReviewGroups } = await import('./workshop-review-results.mjs');
+  return withInspectionPaths(() => {
+    const filter = { stageId, status, workItemId, visualStage, offset, limit };
+    const dashboard = scope.work.workItemId && readStageDirectory(scope.project,
+      { workItemPath: scope.workItemPath, historyFilter: recordId ? undefined : filter });
+    const items = (dashboard?.workItems ?? []).filter(item => item.projectId === scope.work.projectId)
+      .map(item => ({ ...item, stages: item.type === 'PROJECT' ? STAGES.slice(0, 3) : [item.stageId] }));
+    /** 分页与详情共用活动决定核验，未归档记录不会被当成历史附件的读取凭证。 */
+    const readActive = (item, rows) => activeRecords(scope, item, rows, historyReviewGroups, inspectStageHistory);
+    if (recordId) return recordDetail(scope, items, saved, recordId, readActive);
+    return historyPage(scope, historySources(scope, items, filter), filter, readActive);
+  });
 }

@@ -56,6 +56,7 @@ async function mount({ reviews = [], recheckNotice, previous = [], entry, respon
       };
     } };
   const context = createContext({ window, document: { getElementById: get, createElement: element } });
+  runInContext(await readFile(new URL('workshop-card-actions.js', assets), 'utf8'), context);
   runInContext(await readFile(new URL('workshop-progress-actions.js', assets), 'utf8'), context);
   for (const file of ['workshop-stage-overview.html', 'app-workshop.html']) {
     const source = await readFile(new URL(file, assets), 'utf8');
@@ -71,6 +72,7 @@ async function mount({ reviews = [], recheckNotice, previous = [], entry, respon
     return args.stageId === stageId ? { stageId, reviews, recheckNotice } : { stageId: upstream, reviews: previous };
   }
   context.mountProjectWorkshop({ callTool, projectPath: 'D:/项目', snapshot });
+  if (!snapshot.focusReviewId) get('workshop-stages').children[1].children[0].click();
   await settle();
   return { calls, opened, draftIds, history, get, reviewed, hint: get('workshop-next-step'), card: get('workshop-preview-content'),
     summary: get('workshop-stage-summary'), status: get('workshop-preview-status') };

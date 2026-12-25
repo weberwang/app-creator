@@ -24,6 +24,7 @@ async function createProjectView(window, extraScript) {
   }
   const get = (id) => elements.get(id) ?? elements.set(id, element(id)).get(id);
   const context = createContext({ window, document: { getElementById: get, createElement: element } });
+  runInContext(await readFile(new URL('../../skills/app-workflow-control/assets/workshop-card-actions.js', import.meta.url), 'utf8'), context);
   runInContext(await readFile(new URL('../../skills/app-workflow-control/assets/workshop-progress-actions.js', import.meta.url), 'utf8'), context);
   // 与真实宿主一致，阶段总览提供两种卡片共用的刷新队列。
   const overview = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-stage-overview.html', import.meta.url), 'utf8');
@@ -42,6 +43,34 @@ function resetAction(element) {
   }
 }
 
+test('进度通知不自动展开阶段，工作项推进后仍停留在用户点开的阶段', async () => {
+  const { get, mount, wait } = await createProjectView({});
+  const first = 'commercial-initiation', second = 'requirements-scope';
+  const stages = [{ id: first, label: '立项' }, { id: second, label: '范围' }];
+  const current = { projectId: 'p', path: 'work.json', stageId: first };
+  const snapshot = { current, workItems: [current], stages };
+  const calls = [];
+  let latest = snapshot;
+  /** 仅改变进度通知回读的快照，阶段请求单独记录以检测错误跳转。 */
+  async function callTool(name, args) {
+    calls.push([name, args.stageId]);
+    return name === 'read_app_workshop' ? latest : { stageId: args.stageId, reviews: [] };
+  }
+  const updates = mount({ callTool, projectPath: 'project', snapshot });
+  await updates.notify({ stageChanged: true });
+  assert.deepEqual(calls, [['read_app_workshop', undefined]]);
+  const buttons = get('workshop-stages').children.map(row => row.children[0]);
+  buttons[0].listeners.get('click')();
+  await wait();
+  const next = { ...current, stageId: second };
+  latest = { current: next, workItems: [next], stages };
+  await updates.notify({ stageChanged: true });
+  assert.equal(calls.filter(([name]) => name === 'read_app_workshop').length, 2);
+  assert.equal(calls[1][1], first);
+  assert.ok(calls.every(([, id]) => id !== second));
+  assert.equal(buttons[0].attributes.get('aria-pressed'), 'true');
+});
+
 test('阶段 4 待审卡只显示阶段重置，已决定卡还可按权限重置当前审阅', async () => {
   const window = {};
   const { get, mount, wait } = await createProjectView(window);
@@ -59,6 +88,7 @@ test('阶段 4 待审卡只显示阶段重置，已决定卡还可按权限重�
   }
   mount({ callTool, projectPath: 'project', snapshot: { current: work, selection: 'selected',
     workItems: [work], stages: [{ id: work.stageId, number: 4, label: '基础工程' }] } });
+  get('workshop-stages').children[0].children[0].listeners.get('click')();
   await wait();
   assert.equal(get('workshop-preview-status').textContent, '2 项审阅');
   assert.equal(get('workshop-design-group').hidden, false);
@@ -106,6 +136,7 @@ test('阶段 4 从单卡切到阶段重置，取消或原因空白不提交，�
     return { reset: true, targetStage: work.stageId };
   }
   mount({ callTool, projectPath: 'project', snapshot });
+  get('workshop-stages').children[0].children[0].listeners.get('click')();
   await wait();
   const tabs = get('workshop-review-tabs');
   const card = get('workshop-preview-content');
@@ -181,6 +212,7 @@ test('单卡和整阶段重置一次确认即可执行，变更影响取自成�
       return { reset: true, targetStage: stageId, reviewId: review.id, impactPlan: { summary: '画风已重置。', rows: [], next: '等待新稿。' } };
     }
     mount({ callTool, projectPath: 'project', snapshot });
+    get('workshop-stages').children[0].children[0].listeners.get('click')();
     await wait();
     const stageButton = get('workshop-stage-reset');
     const impact = get('workshop-reset-impact');
@@ -217,6 +249,7 @@ test('阶段重置核对失败不执行，不自动切换工作项或丢失已�
     return reply;
   }
   mount({ callTool, projectPath: 'project', snapshot });
+  get('workshop-stages').children[0].children[0].listeners.get('click')();
   await wait();
   get('workshop-stage-reset').listeners.get('click')();
   const reason = get('workshop-reset-reason'), confirm = get('workshop-reset-confirm');
@@ -264,6 +297,7 @@ test('阶段重置确认后只交接一次当前工作项的消息，拒绝错�
       if (mode === 'failed') throw new Error('消息失败');
     }
     mount({ callTool, sendMessage, projectPath: 'project', snapshot });
+    get('workshop-stages').children[0].children[0].listeners.get('click')();
     await wait();
     get('workshop-stage-reset').listeners.get('click')();
     get('workshop-reset-reason').value = '重新规划';
@@ -358,6 +392,7 @@ async function explorationView({ localHost = false, project = {}, module = {}, a
     return { ...args, productionAnalysis, requirementExploration: structuredClone(fresh) };
   }
   mount({ callTool, snapshot, projectPath: 'D:/项目', rawRequest: async () => ({}) });
+  get('workshop-stages').children[0].children[0].listeners.get('click')();
   await wait();
   const content = get('workshop-preview-content');
   /** 读取真实渲染结果，避免依赖卡片内部的层级位置。 */
@@ -374,6 +409,8 @@ async function explorationView({ localHost = false, project = {}, module = {}, a
   button('查看详情').listeners.get('click')();
   await wait();
   assert.equal(reads[1].visualStage, 'V0');
+  assert.equal(reads[0].view, 'summary');
+  assert.equal(Object.hasOwn(reads[1], 'view'), false);
   assert.equal(get('workshop-visual-tabs').children[0].textContent, 'V0 · 生产分析');
   return { wait, reads, messages, fresh, text, button, client, overview, progressHint, elements: nodes(content) };
 }
@@ -394,6 +431,8 @@ test('V0 送审从 V1 模块概览自动打开独立子卡，普通刷新不借�
   async function callTool(name, args) {
     calls.push([name, args.reviewId]);
     if (name === 'open_workshop_inline_review') return { snapshot: { editorSession: 'child' } };
+    assert.equal(args.focusPath, work.path);
+    assert.equal(args.view, 'summary');
     return { ...args, moduleOverview: [{ ...work, workItemPath: work.path, reviews: [other, entry] }] };
   }
   mount({ callTool, snapshot, projectPath: 'D:/项目' });
@@ -843,6 +882,7 @@ test('阶段 4 展开历史时才请求已确认设计稿，分页不改变当�
     return result;
   }
   mount({ callTool, projectPath: 'project', snapshot });
+  get('workshop-stages').children[0].children[0].listeners.get('click')();
   await wait();
   const history = get('workshop-design-history');
   const historyStatus = get('workshop-design-history-status');

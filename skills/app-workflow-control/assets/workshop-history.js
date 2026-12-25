@@ -2,6 +2,9 @@
   'use strict';
 
   const PAGE_SIZE = 10;
+  const MEDIA_BUDGET = 16 * 1024 * 1024;
+  // 工坊局部刷新会重新挂载历史面板。只跨挂载保留已授权且有内容摘要的附件。
+  const mediaByRoot = new WeakMap();
   const stateLabels = {
     PENDING: '待审阅', ROUTES_SELECTED: '已选路线，待同步', APPROVED: '已确认', REJECTED: '已退回', NOT_REQUIRED: '无需审阅',
     STALE: '已失效', RESET: '已重置', SUPERSEDED: '已有新版',
@@ -237,10 +240,10 @@
   }
 
   /** 全局历史与活动阶段互相独立，只有用户展开或点名某次审阅时才加载归档。 */
-  window.mountWorkshopHistory = function mountWorkshopHistory({ root, callTool, projectPath, snapshot }) {
+  window.mountWorkshopHistory = function mountWorkshopHistory({ root, callTool, projectPath, snapshot, saved }) {
     const projectItem = snapshot.current?.path;
     const scope = projectItem && projectItem !== '@project'
-      ? selector('按审阅范围筛选', '项目审阅', [['@project', '独立实体']]) : null;
+      ? selector('按审阅范围筛选', '当前范围', [['project', '整个项目'], ['@project', '独立实体']]) : null;
     const stages = (snapshot.stages || []).map(({ id, number, label }) => [id, [number, label].filter(Boolean).join(' · ')]);
     const stageNames = new Map(stages);
     const panel = element('details', undefined, 'review-history');
@@ -248,14 +251,42 @@
     const filters = element('div', undefined, 'history-toolbar');
     const stage = selector('按阶段筛选', '全部阶段', stages);
     const status = selector('按记录状态筛选', '全部状态', Object.entries(stateLabels));
+    const modules = (snapshot.workItems || []).filter(item => item.id && item.stageId === 'scene-production'
+      && item.projectId === snapshot.current?.projectId).map(item => [item.id, [item.id, item.title].filter(Boolean).join(' · ')]);
+    const module = selector('按模块 ID 筛选', '全部模块', modules);
+    const visualStage = selector('按 V 阶段筛选', '全部 V 阶段',
+      (snapshot.visualStages || []).map(({ id, label }) => [id, [id, label].filter(Boolean).join(' · ')]));
     const notice = element('p', '', 'workshop-muted');
     notice.setAttribute('role', 'status');
     const body = element('div', undefined, 'history-body');
     let offset = 0;
+    let selected = snapshot.current;
     let version = 0;
     let active = false;
     let player;
     let viewer;
+    const pending = new Map();
+    const pages = new Map();
+    const media = mediaByRoot.get(root) ?? { entries: new Map(), bytes: 0 };
+    mediaByRoot.set(root, media);
+    let generation = 0;
+    /** 当前范围跟随真实工作项，切到项目或独立实体时不沿用上一范围的模块约束。 */
+    function resetFilters() {
+      const current = scope && !scope.value && selected;
+      stage.value = current?.stageId || '';
+      status.value = '';
+      module.value = stage.value === 'scene-production' ? current?.id || '' : '';
+      visualStage.value = stage.value === 'scene-production' ? current?.visualStage || '' : '';
+      syncFilters();
+    }
+    /** 仅阶段 5 的记录可按模块筛选，独立实体没有工作项身份。 */
+    function syncFilters() {
+      const otherStage = stage.value && stage.value !== 'scene-production';
+      module.disabled = Boolean(otherStage || !scope || scope.value === '@project' || !modules.length);
+      visualStage.disabled = Boolean(otherStage);
+      if (module.disabled) module.value = '';
+      if (visualStage.disabled) visualStage.value = '';
+    }
     /** 切换记录、筛选和关闭时释放 WebGL 上下文及播放资源。 */
     function stopPreview() {
       player?.pause?.();
@@ -264,14 +295,48 @@
       viewer = null;
     }
     if (scope) filters.append(scope);
-    filters.append(stage, status, action('刷新记录', () => list(offset)));
+    resetFilters();
+    filters.append(stage, status, module, visualStage, action('刷新记录', () => {
+      generation += 1;
+      pages.clear();
+      void list(offset);
+    }));
     panel.append(summary, filters, notice, body);
     root.replaceChildren(panel);
 
-    /** 未绑定的实体单独存档，不混入已选项目。其他工作项始终以项目选择器为准。 */
-    function read(args) {
+    /** 合并相同范围的在途请求。列表手动刷新后旧响应不能回填新页，正文仅在途复用。 */
+    async function read(args) {
       const workItemPath = scope?.value === '@project' || !projectItem ? '@project' : projectItem;
-      return callTool('read_workshop_history', { projectPath, workItemPath, ...args });
+      const epoch = generation;
+      const key = JSON.stringify([projectPath, workItemPath, snapshot.stageStamp, args.assetId ? 0 : epoch, args]);
+      if (pages.has(key)) return pages.get(key);
+      if (pending.has(key)) return pending.get(key);
+      const request = callTool('read_workshop_history', { projectPath, workItemPath, ...args });
+      pending.set(key, request);
+      try {
+        const result = await request;
+        if (!args.recordId && epoch === generation && Array.isArray(result?.records) && Number.isSafeInteger(result.total)) {
+          pages.set(key, result);
+          if (pages.size > 12) pages.delete(pages.keys().next().value);
+        }
+        return result;
+      } finally { pending.delete(key); }
+    }
+
+    /** 按字符串占用上界限制缓存，超大原件仅用于本次播放。解码失败时允许重新读取。 */
+    function cacheMedia(key, dataUrl) {
+      if (media.entries.has(key)) {
+        media.bytes -= media.entries.get(key).length * 2;
+        media.entries.delete(key);
+      }
+      if (!dataUrl || dataUrl.length * 2 > MEDIA_BUDGET) return;
+      media.entries.set(key, dataUrl);
+      media.bytes += dataUrl.length * 2;
+      while (media.bytes > MEDIA_BUDGET || media.entries.size > 24) {
+        const oldest = media.entries.keys().next().value;
+        media.bytes -= media.entries.get(oldest).length * 2;
+        media.entries.delete(oldest);
+      }
     }
 
     /** 切换记录或收起面板时主动停止播放，并令旧请求失效。 */
@@ -303,12 +368,13 @@
       notice.textContent = '正在读取审阅历史…';
       try {
         const { records, total } = await read({ offset, limit: PAGE_SIZE,
-          ...(stage.value && { stageId: stage.value }), ...(status.value && { status: status.value }) });
+          ...(stage.value && { stageId: stage.value }), ...(status.value && { status: status.value }),
+          ...(module.value && { workItemId: module.value }), ...(visualStage.value && { visualStage: visualStage.value }) });
         if (seq !== version) return;
         if (!Array.isArray(records) || !Number.isSafeInteger(total)) throw new Error('审阅历史列表无效。');
         if (!records.length && offset && total <= offset) return list(0);
         if (!records.length) {
-          notice.textContent = stage.value || status.value ? '没有符合筛选条件的记录。' : '暂无审阅历史。';
+          notice.textContent = stage.value || status.value || module.value || visualStage.value ? '没有符合筛选条件的记录。' : '暂无审阅历史。';
           return;
         }
         notice.textContent = '第 ' + (offset + 1) + '–' + (offset + records.length) + ' 条，共 ' + total + ' 条';
@@ -337,25 +403,28 @@
       }
     }
 
-    /** 点开记录后仅取首张归档图片；模型、音视频与其他图片仍由用户点选，切换后拒绝旧响应。 */
+    /** 记录只列出归档附件，图片、模型和音视频全部由用户点选，切换后拒绝旧响应。 */
     function renderAssets(container, record, seq, visual) {
       const choices = element('div', undefined, 'history-toolbar');
       const preview = element('div', undefined, 'history-media');
       let request = 0;
-      let firstImage;
 
       /** 图片解码失败或媒体格式不符时，保留同一份归档的结构图和重试入口。 */
       async function select(asset) {
         const pending = ++request;
+        const key = JSON.stringify([projectPath, snapshot.current?.projectId, scope?.value === '@project',
+          record.id, asset.id, asset.mimeType]);
         stopPreview();
         visual.hidden = false;
         preview.replaceChildren(element('p', '正在读取附件…', 'workshop-muted'));
         try {
-          const { dataUrl } = await read({ recordId: record.id, assetId: asset.id });
+          const dataUrl = media.entries.get(key) ?? (await read({ recordId: record.id, assetId: asset.id })).dataUrl;
           if (seq !== version || pending !== request) return;
           player = mediaNode(asset, dataUrl);
+          cacheMedia(key, dataUrl);
           player.addEventListener('error', () => {
             if (seq !== version || pending !== request) return;
+            cacheMedia(key);
             visual.hidden = false;
             preview.replaceChildren(element('p', '附件无法解码。'));
           });
@@ -368,6 +437,7 @@
           }
         } catch (error) {
           if (seq === version && pending === request) {
+            cacheMedia(key);
             stopPreview();
             visual.hidden = false;
             preview.replaceChildren(element('p', error.message || '读取附件失败。'));
@@ -379,19 +449,17 @@
           choices.append(element('span', asset.title + '（暂不支持预览）', 'workshop-muted'));
           continue;
         }
-        if (asset.mimeType.startsWith('image/')) firstImage ||= asset;
         choices.append(action(asset.title || '查看附件', () => select(asset)));
       }
       container.append(preview, element('h4', '归档附件'), choices);
-      if (firstImage) void select(firstImage);
     }
 
     /** 可从当前稿件直达该版本，关闭及返回列表都不改变送审状态。 */
     async function open(recordId, owner, origin) {
       // 从当前卡直接打开另一范围的记录时，返回列表也应看到该范围的记录。
       if (scope && owner && (owner === '@project') !== (scope.value === '@project')) {
-        scope.value = owner === '@project' ? '@project' : '';
-        stage.value = status.value = '';
+        scope.value = owner === '@project' ? '@project' : 'project';
+        resetFilters();
         offset = 0;
       }
       active = true;
@@ -456,18 +524,48 @@
 
     /** 项目刷新前释放播放资源和未完成的请求。 */
     function dispose() {
+      const state = { project: snapshot.current?.projectId, path: projectItem, open: panel.open, offset,
+        scope: scope?.value, stage: stage.value, module: module.value, visual: visualStage.value, status: status.value };
       active = false;
       clear();
+      return state;
     }
     scope?.addEventListener('change', () => {
-      stage.value = status.value = '';
+      resetFilters();
       void list(0);
     });
-    for (const filter of [stage, status]) filter.addEventListener('change', () => list(0));
+    for (const filter of [stage, status, module, visualStage]) filter.addEventListener('change', () => {
+      if (scope && !scope.value && filter !== status) scope.value = 'project';
+      syncFilters();
+      void list(0);
+    });
     panel.addEventListener('toggle', () => {
       if (!panel.open) dispose();
       else if (!active) void list(offset);
     });
-    return { open, dispose };
+    // 被动刷新保留同一工作项的历史筛选和页码。收起时不发起任何额外查询。
+    if (saved && saved.project === snapshot.current?.projectId && saved.path === projectItem) {
+      if (scope) scope.value = saved.scope || '';
+      stage.value = saved.stage;
+      status.value = saved.status;
+      module.value = saved.module;
+      visualStage.value = saved.visual;
+      syncFilters();
+      offset = saved.offset;
+      if (saved.open) { panel.open = true; void list(offset); }
+    }
+    /** 跟随用户实际浏览的阶段和模块。用户已指定全项目筛选或正查看记录时保留原位置。 */
+    function selectScope(args) {
+      if (!scope) return;
+      const path = args.ownerPath || args.workItemPath;
+      const owner = snapshot.workItems?.find(row => row.path === path && row.stageId === args.stageId);
+      const next = { stageId: args.stageId, id: owner?.id, visualStage: args.visualStage ?? owner?.visualStage };
+      if (next.stageId === selected?.stageId && next.id === selected?.id && next.visualStage === selected?.visualStage) return;
+      selected = next;
+      if (scope.value || active) return;
+      resetFilters();
+      offset = 0;
+    }
+    return { open, dispose, selectScope };
   };
 })();

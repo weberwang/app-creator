@@ -181,6 +181,7 @@ test('流程栏定位所选阶段，调整宽度保持可见且普通刷新不�
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
   const flow = panel.getNode('workshop-flow-scroll');
   const buttons = panel.getNode('workshop-stages').children.map(({ children }) => children[0]);
+  buttons[7].dispatch('click');
   assert.equal(buttons[7].attributes.get('aria-pressed'), 'true');
   assert.equal(flow.scrollLeft, 434);
   buttons[6].dispatch('click');
@@ -214,6 +215,7 @@ test('项目面板预览当前阶段审阅结果，较晚的旧响应不会覆�
   stageButtons[0].dispatch('click');
   const first = panel.current();
   assert.equal(first.params.name, 'read_app_workshop_stage');
+  assert.equal(first.params.arguments.view, 'summary');
   assert.equal(first.params.arguments.stageId, 'commercial-initiation');
   stageButtons[1].dispatch('click');
   const second = panel.current();
@@ -280,14 +282,12 @@ test('聊天面板隐藏当前工作项，刷新和阶段预览沿用项目路�
   };
   await panel.deliver({ id: panel.current().id, result: {} });
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
-  // 首次加载及历史结果重放只允许初始化和读取，不应发出打开链接或编辑器的请求。
+  // 首次加载及历史结果重放只允许初始化，点击阶段前不应读取阶段内容。
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: dashboard } });
   assert.deepEqual(panel.requests.map(({ method, params }) => method === 'tools/call' ? params.name : method),
-    ['ui/initialize', 'ui/notifications/initialized', 'read_app_workshop_stage']);
+    ['ui/initialize', 'ui/notifications/initialized']);
   assert.equal(panel.getNode('workshop-preview').next.hidden, true);
-  assert.doesNotMatch(panel.text, /id="workshop-current-(?:title|name|state|meta)"/);
-  assert.doesNotMatch(panel.text, /id="workshop-select"/);
-
+  assert.doesNotMatch(panel.text, /id="workshop-(?:current-(?:title|name|state|meta)|select)"/);
   panel.getNode('workshop-refresh').dispatch('click');
   let request = panel.current();
   assert.equal(request.params.name, 'read_app_workshop');

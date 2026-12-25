@@ -119,29 +119,39 @@ test('同组回执缺漏或意见不符时不交接，重连与重试保留双�
   }
 });
 
-test('V2 同名稿件共用并发上限，附项解码失败时主项退修不能绕过，重试只读取失败图', async () => {
+test('V2 同名附项展开才取图，解码失败时主项退修不能绕过，重试只读取失败图', async () => {
   const state = group({ stage: 'V2', kind: 'formal-design', reviewId: 'visual-target', items: [
     { id: 'master', title: '主稿', hasImage: true }, { id: 'variant-1', title: '差异稿', hasImage: true },
   ] });
   const ui = await card(state, async data => { if (data.endsWith('Yg==')) throw new Error('模拟解码失败'); });
   const key = state.delivery.peers[0].key;
-  assert.equal(calls(ui).length, 3);
+  assert.equal(calls(ui).length, 1);
   await image(ui, calls(ui)[0]);
+  ui.getNode('image-next').dispatch('click');
+  await image(ui, calls(ui)[1]);
+  assert.equal(calls(ui).length, 2);
+  assert.equal(ui.getNode('approve').disabled, true);
+  const entries = nodes(ui.getNode('delivery-peers'));
+  const jump = entries.find(node => node.textContent === '查看下一处未读图片');
+  jump.dispatch('click');
+  await image(ui, calls(ui)[2], 'Yg==');
+  jump.dispatch('click');
+  await image(ui, calls(ui)[3]);
   assert.equal(calls(ui).length, 4);
   assert.deepEqual(calls(ui).slice(2).map(item => ({ ...item.params.arguments })),
     state.items.map(item => ({ itemId: item.id, deliveryKey: key, token: state.token })));
-  await image(ui, calls(ui)[1]);
-  await image(ui, calls(ui)[2], 'Yg==');
-  await image(ui, calls(ui)[3]);
   ui.getNode('feedback').value = '入门关底栏需要调整';
   ui.getNode('feedback').dispatch('input');
   assert.equal(ui.getNode('approve').disabled, true);
   ui.getNode('approve').dispatch('click');
   assert.equal(calls(ui, 'submit_stage5_review').length, 0);
-  const retry = nodes(ui.getNode('delivery-peers')).find(node => node.textContent === '重试读取图片' && !node.hidden);
-  retry.dispatch('click');
-  retry.dispatch('click');
+  jump.dispatch('click');
   assert.equal(calls(ui).length, 5);
+  await image(ui, ui.current(), 'Yg==');
+  const retry = entries.find(node => node.textContent === '重试读取图片' && !node.hidden);
+  retry.dispatch('click');
+  retry.dispatch('click');
+  assert.equal(calls(ui).length, 6);
   assert.deepEqual(ui.current().params.arguments, calls(ui)[2].params.arguments);
   await image(ui, ui.current());
   assert.equal(ui.getNode('approve').disabled, false);
@@ -161,7 +171,14 @@ test('V4 附项分别读取三张对照图和其他图片，仅允许有意见�
   peer.comparison = { stateId: 'play', views: ['master', 'assembled', 'runtime'].map(id => ({ id, label: id })) };
   peer.items = [{ id: 'other', title: '其他状态', hasImage: true }];
   const ui = await card(state);
+  assert.equal(calls(ui).length, 0);
+  const entries = nodes(ui.getNode('delivery-peers'));
+  entries.find(node => node.textContent === '查看三图对照').dispatch('click');
+  assert.equal(calls(ui).length, 3);
   await image(ui, calls(ui)[0]);
+  entries.find(node => node.textContent === '查看图片').dispatch('click');
+  for (const request of calls(ui).slice(1)) await image(ui, request);
+  assert.ok(entries.filter(node => peer.comparison.views.some(view => view.label === node.alt)).every(node => !node.src));
   assert.deepEqual(calls(ui).map(item => ({ ...item.params.arguments })),
     ['master', 'assembled', 'runtime', 'other'].map(itemId => ({
       itemId, deliveryKey: peer.key, token: state.token, ...(itemId !== 'other' && { source: 'comparison' }),

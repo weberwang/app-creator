@@ -298,7 +298,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
     const children = item.children === undefined ? undefined : readReviewChildren(repo, item.children, seen, verifyFiles, reader);
     return { id, title: item.title, ...(item.description !== undefined
       ? { description: item.description, descriptionHtml: reader ? undefined : renderWorkshopMarkdown(item.description) } : {}),
-      hasImage: item.image !== undefined, ...(item.model !== undefined && { hasModel: true }),
+      hasImage: item.image !== undefined, ...(item.image?.sha256 && { imageSha256: item.image.sha256 }), ...(item.model !== undefined && { hasModel: true }),
       ...(item.tuningRef && { tuned: true }),
       ...(settings.length && { visualNotes: settings.map(visualNote) }),
       ...(item.tuningRecommendations !== undefined && { tuningRecommendations: tuningRecommendations(item.tuningRecommendations) }),
