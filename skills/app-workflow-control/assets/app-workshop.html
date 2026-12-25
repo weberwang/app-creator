@@ -92,10 +92,11 @@
   function mountProjectWorkshop({ callTool: invoke, rawRequest, projectPath, snapshot, sendMessage, onPlatformResultOpened }) {
     const root = document.getElementById('app-workshop');
     /** 总览和宿主消息入口共同核验断线期间的请求权限。 */
-    async function callTool(name, args) {
+    async function callTool(name, args, trigger) {
       if (updates?.allowsTool && !updates.allowsTool(name, args)) throw new Error('请先恢复工坊连接。');
+      const action = diagnosis?.capture(trigger);
       try { return await invoke(name, args); }
-      catch (error) { updates?.disconnect?.(error); throw error; }
+      catch (error) { diagnosis?.failed(action, name, args, error); updates?.disconnect?.(error); throw error; }
     }
     // 概览和详情共用正在投递的请求，切换视图不重复发消息。
     const stageReader = createStageReader(callTool);
@@ -106,7 +107,7 @@
     const inlineReview = window.mountWorkshopInlineReview?.({ root: document.getElementById('workshop-preview'),
       onImproving: scope => updates?.waitForScore?.(scope), onScored: card => updates?.reviewScored?.(card),
       onDraftReset: (target) => notifyWorkshopDraftReset(callTool, projectPath, target, sendMessage),
-      rawRequest, onPrevious: (target) => openReset({ ...target, previous: true }), onClose: async (origin) => {
+      projectPath, rawRequest, onPrevious: (target) => openReset({ ...target, previous: true }), onClose: async (origin) => {
         await refresh();
         if (!inlineReview?.active) window.workshopReviewShell?.restoreFocus(origin);
       }, onSettled: () => updates?.settled(), onFailure: error => updates?.disconnect?.(error),
@@ -138,6 +139,7 @@
       resetWorkflowFiles: resetField('workflow-files'), resetEngineeringFiles: resetField('engineering-files'),
       resetConfirm: resetField('confirm'), resetCancel: resetField('cancel'), resetImpact: resetField('impact'),
     };
+    const diagnosis = window.workshopReviewShell?.dashboardRepair(rawRequest, projectPath, root);
     const statusLabels = { current: '当前阶段', completed: '已完成', stale: '需重新确认', active: '进行中', blocked: '受阻', pending: '尚无记录' };
     const stageButtons = new Map();
     let currentData = null, currentModuleOverview = null;
@@ -149,9 +151,7 @@
     let resetVersion = 0, resetToken = '';
     let resetBusy = false, resetTarget = null, resetOrigin;
     let activeReviews = [];
-    let selectedReviewId = '', reviewOwner = '';
-    let openingVersion = -1;
-    let focusReviewId = snapshot.focusReviewId;
+    let selectedReviewId = '', reviewOwner = '', focusReviewId = snapshot.focusReviewId, openingVersion = -1;
     let platformResult = snapshot, openedResult;
     let reviewResetButton = null;
     let disposeImages, disposePlatform, reviewHistory, updates;
@@ -551,13 +551,13 @@
         const owner = !review.entryId && stage?.id === 'scene-production'
           && currentData.workItems?.find((row) => row.path === workItemPath && row.projectId === currentData.current?.projectId);
         inlineReview?.prepare?.({ ...workshopReviewContext(stage, module, review.visualStage || selectedVisualStage, overview, button),
-          workItemPath: workshopDraftWorkItem(currentData, projectPath, workItemPath) }, owner);
+          stage: selectedStageId, workItemPath: workshopDraftWorkItem(currentData, projectPath, workItemPath) }, owner);
         let target = recheck ? { reviewId: review.id, recheckKey: recheck.key } : { reviewId: review.entryId || review.id };
         if (!inlineReview) throw new Error('卡内审阅未就绪，请重新打开工坊。');
         const source = currentData.reviewEntries?.find((row) => row.id === target.reviewId)?.balanceSource;
         /** 只打开原审阅。断线时不自动重放开卡或重审请求。 */
-        const connect = () => callTool('open_workshop_inline_review', { projectPath, editorId: snapshot.editorSession, workItemPath, ...target, ...source });
-        const data = await connect();
+        const connect = trigger => callTool('open_workshop_inline_review', { projectPath, editorId: snapshot.editorSession, workItemPath, ...target, ...source }, trigger);
+        const data = await connect(button);
         if (version !== previewVersion) return;
         if (recheck && data.resumeReviewId !== review.id && data.resumeReviewId) target = { reviewId: data.resumeReviewId };
         elements.previewStatus.textContent = '';
@@ -676,6 +676,7 @@
       try {
         const args = { stageId, projectPath };
         const workItemPath = isModuleStage && !moduleOverview ? selectedModulePath : fixedItem || currentData.current?.path;
+        diagnosis?.select(stageId, workItemPath);
         if (workItemPath) args.workItemPath = workItemPath;
         if (moduleOverview) {
           args.moduleOverview = true;
@@ -860,6 +861,7 @@
       inlineReview?.prune?.(currentData.reviewEntries, currentData.workItems);
       currentModuleOverview = null;
       if (!data.stages?.some((stage) => stage.id === selectedStageId)) selectedStageId = '';
+      if (!selectedStageId) diagnosis?.select('', data.current?.path);
       renderStages();
       const saved = reviewHistory?.dispose();
       reviewHistory = window.mountWorkshopHistory?.({ root: elements.history, callTool, projectPath, snapshot: data, saved });

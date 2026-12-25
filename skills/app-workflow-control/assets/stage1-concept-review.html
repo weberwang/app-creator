@@ -273,6 +273,7 @@
           reject(new Error('操作超时，请重试。'));
         }, method === 'tools/call' ? 60000 : 30000);
         pendingCalls.set(id, { resolve, reject, timeout });
+        window.workshopCardClient?.trackAction?.(id, method, params);
         window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
       });
     }

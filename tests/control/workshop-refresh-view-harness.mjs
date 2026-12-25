@@ -24,10 +24,22 @@ export function mount(initial = {}, host = {}, tools = {}) {
       removeEventListener(type) { handlers.delete(type); },
       emit(type, event) { return handlers.get(type)?.(event); },
       contentWindow: { postMessage() {} },
+      /** 操作区只在存在可点击入口时挂载。 */
+      get childElementCount() { return this.children.length; },
       setAttribute() {}, querySelector() { return null; },
       append(...items) { this.children.push(...items); },
       replaceChildren(...items) { this.children = items; },
-      before(node) { this.previous = node; }, after(node) { this.next = node; }, remove() { this.isConnected = false; },
+      before(node) { this.previous = node; },
+      /** 原操作、修复按钮和说明区按实际插入顺序相邻。 */
+      after(...items) {
+        let anchor = this;
+        for (const node of items) {
+          node.isConnected = true;
+          anchor.next = node;
+          anchor = node;
+        }
+      },
+      remove() { this.isConnected = false; },
     };
   }
   /** 所有脚本共享同一组工坊控件。 */

@@ -140,6 +140,7 @@
           reject(new Error(checking ? '工坊连接暂不可用，检查超时。' : '操作超时，请刷新后重试。'));
         }, method === 'tools/call' ? 60000 : 30000);
         pendingCalls.set(id, { resolve, reject, timeout });
+        window.workshopCardClient?.trackAction?.(id, method, params);
         try { send({ id, method, params }); }
         catch (error) {
           pendingCalls.delete(id);

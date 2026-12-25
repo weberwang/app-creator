@@ -262,7 +262,7 @@
   };
 
   /** 在当前工坊中承载一张已绑定的审阅卡，保留宿主与工具通信边界。 */
-  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, rawRequest, onClose, onSettled, onReviewed, onFailure, onPrevious, onDraftReset, onImproving, onScored }) {
+  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, projectPath, rawRequest, onClose, onSettled, onReviewed, onFailure, onPrevious, onDraftReset, onImproving, onScored }) {
     const panel = document.createElement('section');
     panel.hidden = true;
     panel.className = 'workshop-review-panel';
@@ -277,7 +277,7 @@
     let initialized = false;
     const drafts = new Map();
     const archived = new Set();
-    const navigation = window.workshopReviewShell?.navigation(back, resetDraft, onPrevious && previousReview);
+    const navigation = window.workshopReviewShell?.navigation(back, resetDraft, onPrevious && previousReview, rawRequest);
     const renderShelf = window.workshopReviewShell?.draftShelf(panel, inspectDraft);
     let nextContext;
 
@@ -386,13 +386,16 @@
       frame.title = '工坊审阅卡';
       frame.allowFullscreen = true;
       frame.setAttribute('sandbox', 'allow-scripts allow-downloads');
-      active = { snapshot, initial: snapshot, frame, entryId, reopen, context };
+      // 修复只指向父工坊打开的原始入口。缓存键、子卡请求参数及会话令牌均不参与定位。
+      const repair = { projectPath: projectPath ?? snapshot.projectPath, workItemPath: snapshot.workItemPath ?? context.workItemPath,
+        reviewId: context.reviewId, stage: context.stage ?? snapshot.stage, operation: '审阅卡交互' };
+      active = { snapshot, initial: snapshot, frame, entryId, reopen, context, repair, failures: new Map() };
       initialized = false;
       frame.srcdoc = html;
       panel.append(frame);
       root.hidden = true;
       panel.hidden = false;
-      navigation?.show(context);
+      navigation?.show(context, repair);
       renderDrafts();
     }
 
@@ -579,6 +582,16 @@
           error: { code: -32603, message: '草稿仅供查看，请返回阶段详情核对当前审阅。' } }, '*');
         return;
       }
+      if (method === 'ui/notifications/workshop-repair') {
+        // 子卡只回传故障编号，不能指定修复范围、消息正文或代替用户发送。
+        const fault = current.failures.get(params?.id);
+        if (initialized && !panel.inert && !current.busy && fault && !current.repair.sending) {
+          if (current.repair.requestId !== params.id) navigation?.clearRepair();
+          Object.assign(current.repair, fault, { requestId: params.id });
+          navigation?.openRepair();
+        }
+        return;
+      }
       if (method === 'ui/notifications/workshop-editing') {
         if (!initialized || current.submitted || !window.workshopReviewShell?.editable(current.snapshot)) return;
         if (!current.wrote) navigation?.draft(true);
@@ -638,6 +651,16 @@
         current.delivered = false;
         current.editing = true;
       }
+      const operation = sending ? '交接审阅结果' : submitting ? '提交审阅' : writing ? '保存修改' : '读取审阅卡';
+      /** 只有原会话的真实失败才能在子卡提供入口，错误原文不进入修复表单。 */
+      function recordFailure(error) {
+        if (!initialized || active !== current || current.stale || current.inspecting || !navigation
+          || window.workshopCardClient?.localHost || !Number.isSafeInteger(id)) return;
+        // 并行读取可能在用户点修复之前失败。按回执隔离，不让后台错误替换按钮对应的原因。
+        if (current.failures.size >= 64) current.failures.delete(current.failures.keys().next().value);
+        current.failures.set(id, { operation, failure: window.workshopReviewShell.failureType(error) });
+        return true;
+      }
       try {
         let result;
         if (method === 'ui/initialize') {
@@ -656,6 +679,15 @@
         } else if (method === 'ui/message') {
           result = await rawRequest(method, params);
         } else throw new Error('当前操作不可用');
+        const failed = result?.isError || result?.error;
+        const workshopRepair = failed && recordFailure(result.error || result);
+        if (!failed && (submitting || sending)) {
+          // 成功提交或交接后，即使旧按钮的点击事件已排队，也不能再打开过期的故障说明。
+          for (const [key, fault] of current.failures) {
+            if (fault.operation === operation) current.failures.delete(key);
+          }
+          if (active === current && current.repair.operation === operation) navigation?.clearRepair();
+        }
         if (active === current && !result?.isError && !result?.error) {
           const value = result?.structuredContent;
           if (scoring && value?.message) {
@@ -671,7 +703,8 @@
             onImproving?.({ workItemPath: current.snapshot.workItemPath, historyId: current.snapshot.historyId, target: current.goal });
           }
         }
-        if (active === current) current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id, result }, '*');
+        if (active === current) current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id, result,
+          ...(workshopRepair && { workshopRepair }) }, '*');
         if (sending) {
           // 决定落盘常早于附件和消息送达。交接成功后才消费积压通知，发送失败仍允许原卡重试。
           const delivered = !result?.error && !result?.isError && (method !== 'workshop/deliver' || Boolean(result?.state));
@@ -708,9 +741,10 @@
           }
         }
       } catch (error) {
+        const workshopRepair = recordFailure(error);
         onFailure?.(error);
         if (submitting || sending) settle(current, false);
-        if (active === current) current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id,
+        if (active === current) current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id, ...(workshopRepair && { workshopRepair }),
           error: { code: -32603, message: error.message || '操作失败' } }, '*');
       } finally {
         if (writing) current.pendingWrites -= 1;
@@ -813,7 +847,7 @@
           initialized = true;
           draft.frame.hidden = panel.hidden = false;
           root.hidden = true;
-          navigation?.show(context);
+          navigation?.show(context, draft.repair);
           navigation?.draft(draft.editing && !draft.wrote);
           if (protectedDraft(draft)) void setEditing(draft, true);
           renderDrafts();

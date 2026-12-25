@@ -51,6 +51,7 @@
         reject(new Error('请求超时，请重试。'));
       }, method === 'tools/call' ? 60000 : 30000);
       pending.set(id, { resolve, reject, timeout });
+      window.workshopCardClient?.trackAction?.(id, method, params);
       window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
     });
   }

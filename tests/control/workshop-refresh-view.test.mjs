@@ -13,6 +13,30 @@ function announceReview(ui, id, revision) {
   ui.reads.at(-1).resolve({ revision, changed: true, focusReviewId: id });
 }
 
+test('开卡失败后只在手动开卡按钮旁请求修复，不重放开卡或发送错误原文', async () => {
+  let attempts = 0;
+  const ui = mount({}, {}, {
+    /** 模拟开卡尚未创建子会话就遭遇本机文件占用。 */
+    open_workshop_inline_review() { attempts++; throw new Error('EBUSY: 私密文件名'); },
+  });
+  const calls = [];
+  ui.bridge.request = async (method, params) => { calls.push({ method, ...params }); return {}; };
+  announceReview(ui, 'bound-review', 1);
+  await ui.settle();
+  const open = ui.get('workshop-preview-content').children.at(-1).children.at(-1).children[0];
+  assert.equal(ui.get('workshop-refresh').previous, undefined);
+  assert.equal(open.next, undefined);
+  await open.emit('click');
+  assert.equal(open.next.textContent, '请求 AI 修复');
+  open.next.emit('click');
+  await open.next.next.children.find(node => node.textContent === '发送给 Codex').emit('click');
+  assert.deepEqual(calls.map(call => call.method), ['ui/message']);
+  const text = calls[0].content[0].text;
+  assert.match(text, /D:\/project.*bound-review.*打开审阅卡.*占用/u);
+  assert.doesNotMatch(text, /私密文件名/);
+  assert.equal(attempts, 2);
+});
+
 test('新送审直接接替未操作的旧卡，有输入时保留原窗口和最新送审位置', async () => {
   const ui = mount();
   const editing = [];

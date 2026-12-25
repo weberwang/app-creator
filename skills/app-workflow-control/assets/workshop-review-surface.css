@@ -156,6 +156,22 @@ main.workshop-review-surface, main:has(> .workshop-review-surface) {
 }
 .workshop-review-bar .workshop-review-back::before { content: '‹'; margin-inline-end: 6px; font-weight: 700; }
 .workshop-review-location { flex: 1 1 10rem; font-size: .86rem; color: var(--review-muted); overflow-wrap: anywhere; }
+/* 仅失败的操作组允许增加一枚次要按钮，窄屏时随原操作换行。 */
+.workshop-review-surface :has(> .workshop-request-repair), #app-workshop :has(> .workshop-request-repair) {
+  flex-wrap: wrap;
+}
+.workshop-review-surface button.workshop-request-repair, #app-workshop button.workshop-request-repair {
+  margin-inline-start: 6px; background: Canvas; color: CanvasText; border: 1px solid var(--review-edge);
+  border-radius: 8px; min-height: 36px; padding: 7px 11px; cursor: pointer; font-weight: 500;
+}
+.workshop-repair-form, .workshop-repair-status { flex-basis: 100%; font-size: .86rem; overflow-wrap: anywhere; }
+.workshop-repair-form {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px;
+  background: var(--review-soft); border-radius: 9px; padding: 10px; margin-block-start: 8px;
+}
+.workshop-repair-summary, .workshop-repair-detail { flex-basis: 100%; min-width: 0; }
+.workshop-repair-detail { resize: vertical; }
+#app-workshop .workshop-repair-send { background: Highlight; color: HighlightText; }
 .workshop-draft-check { flex: 1 0 100%; padding: 10px; background: var(--review-soft); border-radius: 9px; box-sizing: border-box; }
 .workshop-draft-check > span { flex: 1 1 14rem; overflow-wrap: anywhere; }
 .workshop-review-actions { margin-top: 12px; }

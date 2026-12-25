@@ -50,7 +50,10 @@ async function createInlineView(rawRequest, onPrevious, onReviewed) {
     clearTimeout,
   };
   const document = { createElement: element };
-  const context = createContext({ window, document, URL });
+  const copied = [];
+  /** 复制只记录在当前视图的内存中，不接触系统剪贴板。 */
+  async function copyWorkshopText(text) { copied.push(text); }
+  const context = createContext({ window, document, URL, copyWorkshopText });
   const assets = new URL('../../skills/app-workflow-control/assets/', import.meta.url);
   runInContext(await readFile(new URL('workshop-review-shell.js', assets), 'utf8'), context);
   runInContext(clientScript, context);
@@ -77,7 +80,7 @@ async function createInlineView(rawRequest, onPrevious, onReviewed) {
     await events.get('message')({ source, data: { jsonrpc: '2.0', ...data } });
   }
   return { root, panel, back, window, editingCalls, draftResets, find: (name) => elements.find((node) => node.className === name),
-    get frame() { return currentFrame(); }, messages, view, send, closes: () => closes };
+    get frame() { return currentFrame(); }, messages, copied, view, send, closes: () => closes };
 }
 
 /** 普通提交和需交接的决定分别在落盘、完成投递后回传原始审阅身份。 */
@@ -706,4 +709,240 @@ test('已编辑的隐藏窗口不受三张预览上限影响，普通刷新后�
   await ui.find('workshop-confirm-draft').dispatch('click');
   assert.equal(frames[0].removed, true);
   assert.deepEqual(ui.editingCalls.at(-1), { ...ui.editingCalls[0], editing: false });
+});
+
+/** 模拟子卡点击失败按钮旁的修复入口，只回传失败请求的编号。 */
+async function requestRepair(ui, id = 1, source) {
+  await ui.send({ method: 'ui/notifications/workshop-repair', params: { id } }, source);
+  return !ui.find('workshop-repair-form').hidden;
+}
+
+/** 不同沙箱可使用相同请求编号，必须各自收到失败回执后才允许展开说明。 */
+async function failReview(ui, entry = 'original-entry', local = false) {
+  ui.view.open(sketch(entry), entry);
+  await ui.send({ method: 'ui/notifications/initialized' });
+  assert.equal(await requestRepair(ui), false);
+  await ui.send({ id: 1, method: 'tools/call', params: { name: 'submit_stage5_review',
+    arguments: { token: entry + '-token', feedback: '不能带出的意见' } } });
+  const reply = ui.messages.at(-1);
+  assert.ok(reply.error || reply.result?.isError);
+  assert.equal(Boolean(reply.workshopRepair), !local);
+}
+
+/** 只模拟业务失败，消息回执由各用例控制。 */
+async function openRepair(onMessage) {
+  const ui = await createInlineView((method, params) => method === 'tools/call'
+    ? { isError: true, content: [{ type: 'text', text: '提交失败' }] } : onMessage(method, params));
+  await failReview(ui);
+  assert.equal(await requestRepair(ui), true);
+  return ui;
+}
+
+/** 通过真实子卡提交桥制造占用错误，区分父卡入口、缓存键和不可信的子卡实参。 */
+test('提交失败后请求修复只发送脱敏定位，不重发决定或释放原草稿', async () => {
+  for (const reason of ['EBUSY: resource busy or locked', 'Work Item 正被其他控制器修改，请重试']) {
+    let finish;
+    const calls = [];
+    const reviewed = [];
+    const ui = await createInlineView((method, params) => {
+      calls.push(plain({ method, params }));
+      if (method === 'tools/call') return new Promise((resolve) => { finish = resolve; });
+      return {};
+    }, undefined, (id) => reviewed.push(id));
+    const owner = { stageId: 'scene-production', path: 'work.json', projectId: 'private-project',
+      reviewRound: 'private-round', visualStage: 'V4' };
+    ui.view.prepare({ workItemPath: owner.path }, owner);
+    ui.view.open(sketch('private-session'), 'original-entry');
+    const frame = ui.frame;
+    await ui.send({ method: 'ui/notifications/initialized' });
+    await ui.send({ method: 'ui/notifications/workshop-editing' });
+    assert.ok(!ui.find('workshop-review-bar').children.some(node => node.className === 'workshop-request-repair'));
+    const send = ui.find('workshop-repair-send');
+    assert.equal(send.textContent, '发送给 Codex');
+    const pending = ui.send({ id: 1, method: 'tools/call', params: { name: 'submit_stage5_review',
+      arguments: { token: 'private-session-token', workItemPath: 'forged.json', reviewId: 'forged-entry',
+        feedback: '私密草稿', files: ['内部附件.png'] } } });
+    assert.equal(await requestRepair(ui), false);
+    send.dispatch('click');
+    assert.equal(calls.length, 1);
+    finish({ isError: true, content: [{ type: 'text', text: reason + '：原始错误路径.log' }] });
+    await pending;
+    assert.equal(ui.messages.at(-1).result.isError, true);
+    assert.equal(ui.messages.at(-1).workshopRepair, true);
+    assert.equal(await requestRepair(ui, 2), false);
+    assert.equal(await requestRepair(ui, 1, {}), false);
+    assert.equal(await requestRepair(ui), true);
+    assert.equal(calls.length, 1);
+    await send.dispatch('click');
+    assert.deepEqual(calls.map(({ method }) => method), ['tools/call', 'ui/message']);
+    assert.equal(calls[0].params.arguments.name, 'submit_stage5_review');
+    const { params } = calls[1];
+    const text = params.content[0].text;
+    assert.deepEqual(params, { role: 'user', content: [{ type: 'text', text }] });
+    assert.match(text, /修复/);
+    // 固定提示也提及文件占用，须核对定位数据，避免分类丢失时仍然通过。
+    const scope = JSON.parse(text.slice(text.indexOf('{')));
+    assert.equal(scope.workItemPath, owner.path);
+    assert.equal(scope.reviewId, 'original-entry');
+    assert.match(scope.failure, /占用/);
+    assert.doesNotMatch(text, /private-|forged|私密草稿|内部附件|原始错误路径|peach/);
+    assert.match(ui.find('workshop-repair-status').textContent, /已发送/);
+    assert.deepEqual(reviewed, []);
+    assert.deepEqual(ui.draftResets, []);
+    assert.deepEqual(ui.editingCalls.map(({ editing }) => editing), [true]);
+    assert.equal(ui.view.blocksRefresh({ reviewed: { id: 'original-entry' } }), true);
+    assert.equal(ui.frame, frame);
+    assert.ok(!frame.removed && !frame.hidden);
+  }
+});
+
+/** 未识别的故障也可求助，用户单独填写的现象才可随定位发送。 */
+test('其他故障可补充描述，取消后不会发送或误触发旧确认', async () => {
+  const calls = [];
+  const ui = await createInlineView(async (method, params) => {
+    calls.push(plain({ method, params }));
+    if (method === 'tools/call') throw new Error('未知异常 private-error.log');
+    return {};
+  });
+  await failReview(ui, 'draft');
+  assert.ok(ui.messages.at(-1).error);
+  const detail = ui.find('workshop-repair-detail');
+  const send = ui.find('workshop-repair-send');
+  assert.equal(await requestRepair(ui), true);
+  detail.value = '尚未确认的说明';
+  ui.find('workshop-repair-cancel').dispatch('click');
+  await send.dispatch('click');
+  assert.deepEqual(calls.map(({ method }) => method), ['tools/call']);
+  assert.equal(await requestRepair(ui), true);
+  const description = '点击确认后一直转圈，返回再打开也一样。';
+  detail.value = description;
+  await send.dispatch('click');
+  assert.deepEqual(calls.map(({ method }) => method), ['tools/call', 'ui/message']);
+  const text = calls[1].params.content[0].text;
+  const scope = JSON.parse(text.slice(text.indexOf('{')));
+  assert.equal(scope.detail, description);
+  assert.ok(scope.failure);
+  assert.doesNotMatch(scope.failure, /占用/);
+  assert.doesNotMatch(text, /private-error|draft-token|不能带出的意见|尚未确认的说明/);
+});
+
+/** 手动控制消息回执，确保重复点击以及上一张卡的迟到答复都不会改变当前卡。 */
+test('请求修复发送中防重，切卡后忽略旧回执', async () => {
+  const receipts = [];
+  const ui = await openRepair(() => new Promise((resolve) => receipts.push(resolve)));
+  const first = ui.frame.contentWindow;
+  const status = ui.find('workshop-repair-status');
+  const send = ui.find('workshop-repair-send');
+  const detail = ui.find('workshop-repair-detail');
+  detail.value = '第一张卡的现象';
+  const pending = send.dispatch('click');
+  assert.equal(send.disabled, true);
+  await requestRepair(ui);
+  send.dispatch('click');
+  assert.equal(receipts.length, 1);
+  assert.equal(ui.view.leave(), true);
+  await failReview(ui, 'second');
+  assert.equal(await requestRepair(ui, 1, first), false);
+  assert.equal(await requestRepair(ui), true);
+  assert.ok(!detail.value);
+  detail.value = '第二张卡的现象';
+  const before = [status.hidden, status.textContent];
+  receipts[0]({});
+  await pending;
+  assert.deepEqual([status.hidden, status.textContent], before);
+  assert.equal(detail.value, '第二张卡的现象');
+  assert.equal(send.disabled, false);
+});
+
+/** 明确拒绝可由用户再次发起，连接超时不能直接推断未送达。 */
+test('请求修复遭拒可重试，回执未知时提示先核对对话', async () => {
+  const calls = [];
+  const ui = await openRepair(async (method) => {
+    calls.push(method);
+    if (calls.length === 1) return { isError: true };
+    throw new Error('连接超时');
+  });
+  const status = ui.find('workshop-repair-status');
+  const send = ui.find('workshop-repair-send');
+  const detail = ui.find('workshop-repair-detail');
+  detail.value = '预览无法打开';
+  await send.dispatch('click');
+  assert.equal(ui.find('workshop-repair-form').hidden, false);
+  assert.equal(send.disabled, false);
+  assert.equal(detail.value, '预览无法打开');
+  assert.doesNotMatch(status.textContent, /已发送/);
+  await send.dispatch('click');
+  assert.match(status.textContent, /核对/);
+  assert.equal(send.disabled, false);
+  assert.equal(detail.value, '预览无法打开');
+  assert.deepEqual(calls, ['ui/message', 'ui/message']);
+});
+
+/** 断连时允许用户自行复制最新说明，取消后旧按钮不能再读取表单。 */
+test('工坊断连后手动复制修复请求，不重发消息', async () => {
+  const calls = [];
+  const ui = await openRepair(async (method) => {
+    calls.push(method);
+    throw new Error('工坊连接已中断');
+  });
+  const copy = ui.find('workshop-repair-copy');
+  assert.equal(copy.textContent, '复制修复请求');
+  assert.equal(copy.hidden, true);
+  await ui.find('workshop-repair-send').dispatch('click');
+  assert.equal(copy.hidden, false);
+  assert.deepEqual(ui.copied, []);
+  ui.find('workshop-repair-detail').value = '切回页面后仍无法提交';
+  await copy.dispatch('click');
+  const [text] = ui.copied;
+  assert.match(text, /修复/);
+  const scope = JSON.parse(text.slice(text.indexOf('{')));
+  assert.equal(scope.reviewId, 'original-entry');
+  assert.equal(scope.detail, '切回页面后仍无法提交');
+  ui.find('workshop-repair-cancel').dispatch('click');
+  await copy.dispatch('click');
+  assert.equal(ui.copied.length, 1);
+  assert.deepEqual(calls, ['ui/message']);
+});
+
+test('后台读取失败不会替换先前操作按钮对应的故障', async () => {
+  const ui = await createInlineView((_, params) => ({ isError: true, content: [{ type: 'text',
+    text: params.arguments.name === 'submit_stage5_review' ? 'EBUSY' : 'ENOENT' }] }));
+  await failReview(ui);
+  await ui.send({ id: 2, method: 'tools/call', params: { name: 'read_stage5_review_image' } });
+  assert.equal(await requestRepair(ui, 1), true);
+  assert.match(ui.find('workshop-repair-summary').textContent, /提交审阅.*占用/);
+});
+
+/** 重试在途或已成功时，旧错误旁残留的入口不得再发起修复。 */
+test('提交重试中及成功后拒绝旧故障编号', async () => {
+  let finish;
+  let attempts = 0;
+  const ui = await createInlineView(() => ++attempts === 1 ? { isError: true }
+    : new Promise((resolve) => { finish = resolve; }));
+  await failReview(ui);
+  const pending = ui.send({ id: 2, method: 'tools/call', params: { name: 'submit_stage5_review' } });
+  assert.equal(await requestRepair(ui), false);
+  finish({ structuredContent: { decision: 'APPROVED' } });
+  await pending;
+  assert.equal(await requestRepair(ui), false);
+  assert.equal(attempts, 2);
+});
+
+/** 模拟直接派发点击事件，验证只读草稿和本机编辑器不会越过界面限制发消息。 */
+test('失效草稿与本机编辑器无法请求修复', async () => {
+  for (const local of [false, true]) {
+    const calls = [];
+    const ui = await createInlineView(async (method) => { calls.push(method); return { isError: true }; });
+    if (local) await ui.window.workshopCardClient.request(async () => ({ hostInfo: { name: 'App 制作工坊' } }), 'ui/initialize', {});
+    await failReview(ui, 'entry', local);
+    if (!local) {
+      ui.view.leave();
+      ui.view.prune([]);
+      ui.find('workshop-review-actions').children[1].dispatch('click');
+      assert.match(ui.find('workshop-review-location').textContent, /不能提交/);
+    }
+    assert.equal(await requestRepair(ui), false);
+    await ui.find('workshop-repair-send').dispatch('click');
+    assert.deepEqual(calls, ['tools/call']);
+  }
 });

@@ -106,11 +106,87 @@
   let editing = false;
   let inspecting = false;
 
+  // 父卡无法访问沙箱 DOM。子卡按请求编号保存按钮引用，不记录输入、附件或工具参数。
+  const actionOrigins = new Map();
+  const latestAction = new WeakMap();
+  let clicked, handoffOrigin, repairEntry;
+
+  /** 重试、换稿或进入只读查看时，旧故障不再提供操作入口。 */
+  function removeRepair() {
+    repairEntry?.button.remove();
+    repairEntry = undefined;
+  }
+
+  document.addEventListener?.('click', event => {
+    if (!parentDelivery || inspecting) return;
+    const origin = event.target?.closest?.('button');
+    if (!origin || origin === repairEntry?.button) return;
+    if (origin === repairEntry?.origin) removeRepair();
+    latestAction.delete(origin);
+    clicked = origin;
+    // 技术方案可能要先等草稿写完，提交请求不一定在点击当轮发出。
+    if (origin.id === 'approve') handoffOrigin = origin;
+    // 只覆盖本轮事件及其微任务，后台读取不沿用最近一次点击。
+    window.setTimeout(() => { if (clicked === origin) clicked = undefined; }, 0);
+  }, true);
+
+  /** 各卡在发出 RPC 前登记。保存成功后的交接可能跨越多轮异步回执，仍归属原提交按钮。 */
+  function trackAction(id, method, params) {
+    if (!parentDelivery || inspecting) return;
+    const name = params?.name;
+    const submit = typeof name === 'string' && name.startsWith('submit_');
+    const follow = method === 'ui/message' || method === 'workshop/deliver'
+      || ['prepare_workshop_continuation', 'read_project_review_submission', 'read_stage5_submission'].includes(name);
+    const origin = clicked || ((submit || follow) && handoffOrigin);
+    if (!origin) return;
+    if (submit || follow) handoffOrigin = origin;
+    // 失联的请求可能永远没有回执，限制对已移除节点的持有数量。
+    if (actionOrigins.size >= 64) actionOrigins.delete(actionOrigins.keys().next().value);
+    actionOrigins.set(id, origin);
+    latestAction.set(origin, id);
+  }
+
+  /** 只有父卡允许修复的失败回执才挂载入口，点击只请父卡展开独立说明区。 */
+  function resolveAction(message) {
+    const origin = actionOrigins.get(message.id);
+    if (!origin) return;
+    actionOrigins.delete(message.id);
+    if (inspecting || message.workshopRepair !== true) return;
+    const id = message.id;
+    // 先让原卡完成错误提示与按钮重绘，再按同一控件定位，不能落到后来聚焦的其他按钮上。
+    window.setTimeout(() => {
+      if (inspecting || latestAction.get(origin) !== id) return;
+      let anchor = origin.isConnected === false ? origin.id && document.getElementById(origin.id) : origin;
+      if (anchor?.closest?.('fieldset:disabled') || anchor?.hidden) {
+        const retry = document.getElementById('v0-retry');
+        if (retry && !retry.hidden) anchor = retry;
+      }
+      if (!anchor?.after || anchor.hidden || anchor.closest?.('[hidden]')) return;
+      removeRepair();
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'workshop-request-repair';
+      button.textContent = '请求 AI 修复';
+      repairEntry = { button, origin: anchor };
+      button.addEventListener('click', event => {
+        event.stopPropagation();
+        if (!inspecting && repairEntry?.button === button) window.parent.postMessage({
+          jsonrpc: '2.0', method: 'ui/notifications/workshop-repair', params: { id },
+        }, '*');
+      });
+      anchor.after(button);
+    }, 0);
+  }
+
   /** 只接受父工坊的查看和重连通知，其他窗口不能解除保护。 */
   window.addEventListener?.('message', (event) => {
     if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+    if (!event.data.method) resolveAction(event.data);
     if (event.data.method === 'ui/notifications/workshop-reconnected') setDisconnected(false);
-    if (event.data.method === 'ui/notifications/workshop-inspection') inspecting = !event.data.params?.ended;
+    if (event.data.method === 'ui/notifications/workshop-inspection') {
+      inspecting = !event.data.params?.ended;
+      if (inspecting) removeRepair();
+    }
   });
   window.addEventListener?.('message', reconcileLateDelivery);
 
@@ -659,6 +735,8 @@
     }
     if (sending) throw new Error('当前请求正在发送，请等待。');
     sending = true;
+    // 附件编码可能晚于点击事件结束，先记住本次发送的真实入口。
+    if (clicked) handoffOrigin = clicked;
     // 仅转发意见时复用发送锁和附件处理，不借用旧决定的续作身份。
     let current = !_workshopFeedbackOnly && pendingDelivery ? continuation : undefined;
     let target = identity(current);
@@ -717,6 +795,7 @@
       throw error;
     } finally {
       sending = false;
+      handoffOrigin = undefined;
       if (recovery) recovery.disabled = readingStatus;
     }
   }
@@ -724,7 +803,7 @@
   window.workshopCardClient = {
     /** 本地编辑器只能发送获准的交接，阶段概览据此关闭自由消息。 */
     get localHost() { return localHost; },
-    request, open, submitProjectReview, reconnectProjectReview, deliver, reviewHandoffText, markEditing, setDisconnected,
+    request, open, submitProjectReview, reconnectProjectReview, deliver, reviewHandoffText, markEditing, setDisconnected, trackAction,
     forward: (rawRequest, params) => request(rawRequest, 'ui/message', { ...params, _workshopForwarded: true }),
     hasAttachments: () => entries().length > 0,
     /** 无文字但提供附件时，审阅决定仍须进入修改处理。 */

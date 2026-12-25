@@ -47,7 +47,11 @@ async function client(extra = [], { cardStatus = false, setTimeout } = {}) {
   statusSlot?.setAttribute('data-workshop-status', 'card');
   const messages = [];
   const document = { body: root, createElement: element, querySelector() { return statusSlot; }, querySelectorAll() { return selectedTabs; },
-    addEventListener(name, handler) { listeners.set(name, handler); } };
+    /** 模拟多条捕获监听，点击既要识别来源，又要执行只读保护。 */
+    addEventListener(name, handler) {
+      const previous = listeners.get(name);
+      listeners.set(name, event => { previous?.(event); return handler(event); });
+    } };
   const window = {
     setTimeout,
     parent: { postMessage(message) { messages.push(message); } },
@@ -66,6 +70,40 @@ async function client(extra = [], { cardStatus = false, setTimeout } = {}) {
     selectedTabs = [{ id, textContent: label, closest() { return null; } }];
   } };
 }
+
+test('子卡只在原失败按钮后插入修复入口，点击只传请求编号，重试后移除', async () => {
+  const { api, root, listeners, window, messages, document } = await client([], { setTimeout: fn => setTimeout(fn, 0) });
+  await api.request(async () => ({ hostCapabilities: { workshopDelivery: true } }), 'ui/initialize', {});
+  const save = document.createElement('button'), other = document.createElement('button');
+  root.append(save, other);
+  /** 模拟点击按钮内的图标，随后另一个操作先收到成功回执。 */
+  function start(button, id) {
+    listeners.get('click')({ target: { closest: () => button } });
+    api.trackAction(id, 'tools/call', { name: 'save_workshop_review_tab' });
+  }
+  const fail = { jsonrpc: '2.0', id: 1, workshopRepair: true, result: { isError: true } };
+  start(save, 1);
+  start(other, 2);
+  listeners.get('message')({ source: {}, data: fail });
+  listeners.get('message')({ source: window.parent, data: { jsonrpc: '2.0', id: 2, result: {} } });
+  assert.equal(root.children.at(-2), save);
+  listeners.get('message')({ source: window.parent, data: fail });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const entry = root.children.at(-2);
+  assert.equal(root.children.at(-3), save);
+  assert.equal(root.children.at(-1), other);
+  assert.equal(entry.textContent, '请求 AI 修复');
+  entry.dispatch('click', { stopPropagation() {} });
+  assert.deepEqual(JSON.parse(JSON.stringify(messages)), [
+    { jsonrpc: '2.0', method: 'ui/notifications/workshop-repair', params: { id: 1 } },
+  ]);
+  entry.remove = () => root.children.splice(root.children.indexOf(entry), 1);
+  start(save, 3);
+  listeners.get('message')({ source: window.parent, data: { jsonrpc: '2.0', id: 3, result: {} } });
+  assert.equal(root.children.at(-2), save);
+  entry.dispatch('click', { stopPropagation() {} });
+  assert.equal(messages.length, 1);
+});
 
 /** 模拟浏览器粘贴，并检查客户端是否接管默认输入。 */
 function paste(field, clipboardData) {
