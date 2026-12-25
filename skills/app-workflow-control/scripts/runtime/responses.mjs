@@ -7,7 +7,7 @@ import { targetReviewProgress } from './target-review.mjs';
 import { APP_FRAME_RULE, APP_STYLE_STACKS, APP_TASK_RULE, ASSET_LAYERING_RULE, GAME_BACKGROUND_RULE, GAME_FRAME_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
 import { sceneOwner } from './v3-scene-routing.mjs';
 import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
-import { explorationInstruction, requirementExploration } from './requirement-exploration.mjs';
+import { explorationInstruction, pendingExploration, requirementExploration } from './requirement-exploration.mjs';
 import { getWorkChannels, getWorkGameCamera, getWorkMonetization, getWorkSource } from './work-source.mjs';
 import { hasModulePlanReview } from './stage5-review-records.mjs';
 import { loadingIdeation, loadingComponents } from './stage4-sketch-directions.mjs';
@@ -181,7 +181,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const contentOnly = levelTask?.plan?.kind === 'content';
   // 扩关等内容批次也必须完成本批 V0，已分析的范围不自动重开讨论。
   const exploration = requirementExploration(repo, work, metadata.workItemPath);
-  const explore = status === 'PASS' && !pendingBatch && !metadata.impact
+  // 待用户确认时只给一个明确的下一步，避免同时提示直接冻结或自动推进。
+  const waiting = status === 'PASS' && pendingExploration(exploration);
+  const explore = !waiting && status === 'PASS' && !pendingBatch && !metadata.impact
     && explorationInstruction(exploration, work);
   const draftingModule = needsModuleComposition(work);
   // 只有已登记变更归档的工作项才走增量路径，首次立项仍提示原阶段要求。
@@ -300,7 +302,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     stage: work ? `${work.stageId}/${work.globalState}` : null,
     changed,
     blocking,
-    next: content?.pending ? [content.instruction] : levelTask?.pending ? [levelTask.instruction] : [
+    next: waiting ? [waiting] : content?.pending ? [content.instruction] : levelTask?.pending ? [levelTask.instruction] : [
       ...(uniTask?.warning && !blocking.includes(uniTask.warning) ? [uniTask.warning] : []),
       ...(explore ? [explore] : []),
       ...(persistent ? [persistent] : []),

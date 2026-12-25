@@ -30,7 +30,10 @@ export async function prepareExploration(repo, workItem) {
     const recommendation = scope === 'project' ? '建议先验证主要操作，再接入依赖模块，便于隔离故障。'
       : '建议保留操作结果和重试入口，避免中断后丢失进度。';
     const spec = await putJson(repo, 'fixtures/v0-' + work.workItemId + '-' + scope + '.json',
-      { action: 'analyze', analysis, recommendation, assistantMessageRef: '夹具推荐记录 ' + work.workItemId, basisSha256: current.basisSha256 });
+      { action: 'analyze', analysis, recommendation, assistantMessageRef: '夹具推荐记录 ' + work.workItemId,
+        monetization: { recommendation: '沿用当前权益，不新增入口', reason: '核心任务应能按现有承诺完成' },
+        flow: scope === 'project' ? ['验证核心操作', '联调依赖模块', '验证数据恢复'] : ['进入模块', '执行操作', '核对结果', '失败重试'],
+        basisSha256: current.basisSha256 });
     await exploreRequirements({ ...args, spec });
   }
 }

@@ -32,7 +32,7 @@ async function createView(callTool, snapshot, inlineFactory, clipboard, sendMess
   runInContext(await readFile(new URL('workshop-card-actions.js', assetRoot), 'utf8'), context);
   runInContext(await readFile(new URL('workshop-progress-actions.js', assetRoot), 'utf8'), context);
   runInContext(await readFile(new URL('workshop-quality.js', assetRoot), 'utf8'), context);
-  for (const source of [overview, workshop]) {
+  for (const source of [overview, await readFile(new URL('workshop-requirement-exploration.html', assetRoot), 'utf8'), workshop]) {
     for (const [, script] of source.matchAll(/<script>([\s\S]*?)<\/script>/g)) runInContext(script, context);
   }
   context.mountProjectWorkshop({ callTool, sendMessage, projectPath: 'D:/项目', snapshot, rawRequest: async () => ({}) });

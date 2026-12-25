@@ -132,7 +132,7 @@ export async function rateProductionAnalysis(repo, work, spec) {
   await atomicWriteJson(repo, ratingPath(card.analysisBasis), spec, { maxBytes: 256 * 1024 });
 }
 
-/** V0 无需人工审批，只有分析缺口或无效输入会阻止 V1 送审。 */
+/** 生产分析自动检查，建议确认由两级需求拓展入口单独核对。 */
 export function assertProductionAnalysis(plan, repo, work) {
   const { issues } = repo && work?.moduleChanges?.length
     ? currentProductionAnalysis(repo, work, plan, { working: true, localOnly: true }) : inspectProductionAnalysis(plan);

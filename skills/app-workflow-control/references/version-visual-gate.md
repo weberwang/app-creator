@@ -40,7 +40,7 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 ## V1 确认方案
 
-正式模块在 V1 送审和冻结前，须核对同版项目与本批模块的[两级需求拓展分析记录](requirement-exploration.md)并完成[V0 生产分析](content-production.md#v0-生产分析卡)。视觉和无视觉方案都在 JSON 顶层记录 `productionAnalysis`，专项评分使用 `productionAnalysisQuality`。V0 单独展示和自动检查，无需人工审批，不改变 V1–V4 的推进顺序。
+正式模块在 V1 送审和冻结前，须核对同版项目与本批模块的[两级需求拓展分析记录](requirement-exploration.md)，确认两级均无未决建议并完成[V0 生产分析](content-production.md#v0-生产分析卡)。视觉和无视觉方案都在 JSON 顶层记录 `productionAnalysis`，专项评分使用 `productionAnalysisQuality`。生产分析自动检查，无需另行审批。
 
 草案完成后、首次送审前，结合六轮反查做一次[内部自检](../../app-domain-toolkit/references/module-design/design-completeness.md#送审前自检)。将必要修正和验收结果写回原方案，再去重送审。可选优化与本批承诺分开，不增加用户确认步骤。
 

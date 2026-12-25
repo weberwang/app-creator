@@ -12,7 +12,8 @@ import { reuseVisualReviews } from './runtime/visual-reuse.mjs';
 import { workflowMode } from './runtime/task-policy.mjs';
 import { transitionGates, visualHandoff } from './runtime/workflow-steps.mjs';
 import { rebindUpstream } from './runtime/upstream-rebinding.mjs';
-import { advanceGameStage, gameArchitectureTemplate } from './runtime/game-project.mjs';
+import { advanceGameStage, assertGameProjectBinding, gameArchitectureTemplate } from './runtime/game-project.mjs';
+import { assertProductProjectReady } from './runtime/product-stage-gates.mjs';
 import { checkStage4StyleDraft } from './runtime/stage4-style-review-tools.mjs';
 import { visualTarget } from './runtime/target-command.mjs';
 import { currentRequirements } from './runtime/current-requirements.mjs';
@@ -129,7 +130,14 @@ export async function main(argv = process.argv.slice(2)) {
   }
   if (command === 'explore-requirements') {
     if (args.spec !== undefined) requireText(args.spec, '--spec');
-    return output(await exploreRequirements({ repo, workItem: args['work-item'], scope: args.scope, spec: args.spec, loadWork }));
+    /** 直接执行探索命令时没有经过 status 的基线核验。加锁重读后也要给新对象绑定已签署的盈利模式。 */
+    function loadExplorationSource(root, path) {
+      const source = loadWork(root, path);
+      if (source.gameProjectRef) assertGameProjectBinding(root, source);
+      else if (source.productProjectRef) assertProductProjectReady(root, source);
+      return source;
+    }
+    return output(await exploreRequirements({ repo, workItem: args['work-item'], scope: args.scope, spec: args.spec, loadWork: loadExplorationSource }));
   }
   if (command === 'current-requirements') {
     if (args.write !== undefined && args.write !== true) throw new WorkflowError('--write 不接受参数值');

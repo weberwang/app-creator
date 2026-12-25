@@ -138,7 +138,8 @@ test('没有工程卡时基础工程完成直接交给阶段 5，重读不重复
   assert.equal(readAppWorkshop(repo, { workItemPath: workItem }).stages[4].status, 'pending');
   // 基础工程移交时先完成全局分析，首个真实页面只补模块专项。
   const spec = await putJson(repo, 'analyze-project.json', { action: 'analyze', analysis: '先实现首页入口，再联调详情和返回路径',
-    recommendation: '优先打通首页到详情，便于尽早发现导航断点。', assistantMessageRef: '助手交接时推荐首页优先',
+    monetization: { recommendation: '首页不增加付费入口', reason: '先让用户完整体验现有导航' },
+    flow: ['首页', '详情', '返回首页'], recommendation: '优先打通首页到详情，便于尽早发现导航断点。', assistantMessageRef: '助手交接时推荐首页优先',
     basisSha256: done.metadata.requirementExploration.project.basisSha256 });
   await exploreRequirements({ repo, workItem, loadWork, scope: 'project', spec });
   const home = await initializeWork({ repo, args: { id: 'home', stack: 'flutter', type: 'PAGE', objective: '首页' } });

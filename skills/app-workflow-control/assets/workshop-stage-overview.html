@@ -543,7 +543,7 @@
       } : { readOnly: true });
       card.append(panel);
     }
-    const table = delta ? renderWorkshopAnalysisDelta(card, delta, rows.length, makeElement) : card;
+    const table = renderWorkshopAnalysisDelta(card, delta, rows.length, makeElement);
     const fields = { operation: '用户操作', shared: '共用能力与模板', changes: '独有变化', sources: '内容来源和集合',
       samples: '代表样本与边界', dependencies: '生产依赖', review: '本次要确认的差异', verification: '验证范围' };
     for (const row of rows) {
@@ -986,8 +986,8 @@
           : globalThis.WorkshopQuality?.compact(item.productionAnalysis.quality) || '未评分';
         card.append(makeElement('p', 'workshop-muted', '生产分析 · ' + workshopAnalysisSummary(item.productionAnalysis) + ' · 专项评分 ' + score));
         if (item.canExploreRequirements) {
-          card.append(makeElement('p', 'workshop-muted', 'V1 送审或冻结前须完成 V0 项目需求分析、模块需求分析和生产分析。'
-            + (canSendWorkshopFeedback() ? '进入 V0 补齐缺项。' : '本地仅展示分析记录。')));
+          const guide = canSendWorkshopFeedback() ? '进入 V0 查看流程、修改并确认建议。' : '本地仅展示分析记录，请在对话中确认。';
+          card.append(makeElement('p', 'workshop-muted', guide));
         }
         actions.append(makeWorkshopModuleAction(makeElement, 'V0 · 生产分析', `查看${item.title}的 V0 生产分析`, () => openDetails(item, 'V0')));
       }

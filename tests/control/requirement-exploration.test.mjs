@@ -25,7 +25,17 @@ function suggestion(id) {
 function presentation(scope) {
   const recommendation = scope === 'project' ? '先打通开采和回营出售，便于尽早验证收益循环。'
     : '建议满包即停并保留余矿，避免玩家丢失产出。';
-  return { recommendation, assistantMessageRef: '助手展示采矿顺序和满包设计' };
+  const flow = scope === 'project' ? ['采矿', '回营出售'] : ['按住开采', '矿石入包', '满包即停'];
+  const monetization = { recommendation: '保留免费采矿', reason: '首轮应能靠卖矿完成升级' };
+  return { flow, monetization, recommendation, assistantMessageRef: '助手展示采矿顺序和满包设计' };
+}
+
+/** 广告只作为待确认的候选，不预设渠道已经允许真实接入。 */
+function adSuggestion() {
+  return { ...suggestion('reward'), decisionType: 'monetization', title: '临时扩容',
+    design: '自愿观看广告临时加一格', question: '是否增加自愿观看广告的扩容选项？',
+    offer: { mode: 'ads', channel: '首版 Web', flow: ['背包满', '自愿观看', '确认完成', '临时加一格'],
+      limits: '每次下矿一次，已购免广告用户不展示', fallback: '关闭或失败可直接回营', verification: '重复回调只扩容一次' } };
 }
 
 /** 隔离对话和实际 V1 决定目录，每次修改前从公共读取入口取得当前依据。 */
@@ -86,12 +96,14 @@ test('首次启动主动推荐两级 V0，讨论和部分采纳不改工作项�
   const proposals = ['stop', 'auto', 'drop'].map(suggestion);
   const first = await run('module', { action: 'propose', analysis: '满包时保留矿脉', proposals });
   assert.deepEqual(first.metadata.requirementExploration.handoff, []);
+  assert.match(first.next[0], /等待用户勾选、修改并确认/);
   await run('module', { action: 'propose', analysis: '更新推荐', proposals: [{ ...suggestion('stop'), design: '满包停手并标记营地' }] });
   const selection = { action: 'decide', userMessageRef: '用户选择 2',
     choices: [{ id: 'stop', decision: 'accepted', adjustment: '只停手，保留余矿' }, { id: 'auto', decision: 'declined' }] };
   const partial = await run('module', selection);
   const view = partial.metadata.requirementExploration;
   assert.equal(view.module.state, 'discussing');
+  assert.match(partial.next[0], /模块建议待确认/);
   assert.equal(view.module.recommendation, presentation('module').recommendation);
   assert.equal(view.project.recommendation, presentation('project').recommendation);
   assert.ok(!JSON.stringify(view).includes('助手展示采矿顺序和满包设计'));
@@ -104,11 +116,24 @@ test('首次启动主动推荐两级 V0，讨论和部分采纳不改工作项�
   assert.doesNotMatch(check.next.join(''), /主动分析当前模块/);
   const card = readAppWorkshopStage(repo, { stageId: 'scene-production', workItemPath: workItem, visualStage: 'V0' });
   assert.deepEqual(card.requirementExploration, check.metadata.requirementExploration);
+  assert.deepEqual(card.requirementExploration.module.flow, presentation('module').flow);
   assert.deepEqual(card.reviews, []);
   assert.equal(card.productionAnalysis.status, 'missing');
   const formal = currentRequirements(repo, workItem, loadWork, verifyFoundation);
   assert.doesNotMatch(JSON.stringify(formal.metadata.markdown), /只停手|自动返航|满包处理/);
   assert.deepEqual(await readFile(join(repo, workItem)), original);
+});
+
+test('流程节点须为两到七条短语，禁止缺项、占位、换行及超长内容', async t => {
+  const { run } = await setup(t);
+  const analysis = '核对矿石入包和返回营地';
+  for (const flow of [undefined, '采矿→回营', ['采矿'], ['采矿', '待定'], ['采矿', '回\n营'],
+    ['采矿', '矿'.repeat(25)], Array(8).fill('采矿')]) {
+    await assert.rejects(run('module', { action: 'analyze', analysis, flow }), /flow/);
+  }
+  const flow = ['采矿', '回营', '💎'.repeat(24)];
+  const saved = await run('module', { action: 'analyze', analysis, flow });
+  assert.deepEqual(saved.metadata.requirementExploration.module.flow, flow);
 });
 
 test('只有内部结论、缺展示出处或使用占位内容均不满足两级 V0，失败不落盘', async t => {
@@ -132,8 +157,7 @@ test('核心取舍和新盈利需要具体问题，助手推荐不能当作答�
   const analysis = '原版满包后停手，自动返航与广告扩容都需要用户取舍';
   await run('project', { action: 'analyze', analysis });
   const core = { ...suggestion('return'), decisionType: 'core', question: '满包后留在原地还是自动返航？' };
-  const ad = { ...suggestion('reward'), decisionType: 'monetization', title: '临时扩容',
-    design: '自愿观看广告临时加一格', question: '是否增加自愿观看广告的扩容选项？' };
+  const ad = adSuggestion();
   const propose = { action: 'propose', analysis, proposals: [core, ad] };
   for (const row of propose.proposals) {
     await assert.rejects(run('module', { ...propose, proposals: [{ ...row, question: undefined }] }), /question/);
@@ -237,7 +261,7 @@ test('完成后同工作项新批次沿用采纳，当前要求优先展示待�
   assert.deepEqual(other.handoff, []);
 });
 
-test('独立机制只推荐专项，全局未决项不追问且未采纳项不交接', async t => {
+test('独立机制复用全局选择，未决时只提示等待且未采纳项不交接', async t => {
   const { repo, workItem, register, run } = await setup(t);
   await run('project', { action: 'analyze', analysis: '先跑通采矿，再补充任务进度' });
   const created = await register({ ...capacity('quests', '尚无任务', '追踪任务进度'), object: '任务/进度', kind: 'new-module' },
@@ -255,8 +279,9 @@ test('独立机制只推荐专项，全局未决项不追问且未采纳项不�
   assert.equal(view.project.state, 'discussing');
   assert.deepEqual(view.handoff.map(row => row.id), ['bag']);
   assert.deepEqual(view.explicitChanges.map(row => row.id), ['quests']);
-  assert.match(next.next.join(''), /主动分析当前模块/);
-  assert.doesNotMatch(next.next.join(''), /继续项目全局对话/);
+  assert.equal(next.next.length, 1);
+  assert.match(next.next[0], /项目建议待确认/);
+  assert.doesNotMatch(next.next[0], /继续项目全局对话|主动分析当前模块/);
   assert.match((await run('project', undefined, path)).next[0], /继续项目全局对话/);
   assert.deepEqual(inspect({ repo, workItem }).metadata.requirementExploration.explicitChanges, []);
 });
@@ -272,15 +297,68 @@ test('明确要求保留功能、实体与复验关联，不夹带历史快照�
   assert.deepEqual(view.handoff, []);
 });
 
+test('V0 两级都必须有盈利推荐，策略缺少流程、边界、验收或夹带授权一律不登记', async t => {
+  const { run } = await setup(t);
+  const analysis = '采矿中不打断，满包后再提供选择';
+  for (const scope of ['project', 'module']) {
+    for (const monetization of [undefined, { recommendation: '免费' }, { recommendation: '免费', reason: '免费' }]) {
+      await assert.rejects(run(scope, { action: 'analyze', analysis, monetization }), /monetization|单独说明理由/);
+    }
+  }
+  const row = adSuggestion();
+  for (const patch of [{ mode: 'other' }, { channel: '' }, { flow: ['看广告'] }, { limits: '待定' },
+    { fallback: undefined }, { verification: '' }, { live: true }]) {
+    await assert.rejects(run('module', { action: 'propose', analysis,
+      proposals: [{ ...row, offer: { ...row.offer, ...patch } }] }), /offer|flow|未知字段/);
+  }
+  await assert.rejects(run('module', { action: 'propose', analysis, proposals: [{ ...row, offer: undefined }] }), /offer/);
+  await assert.rejects(run('module', { action: 'propose', analysis, proposals: [{ ...suggestion('tip'), offer: row.offer }] }), /未知字段/);
+  assert.equal((await run('module')).metadata.requirementExploration.module.revision, 0);
+});
+
+test('V0 盈利候选在确认前只展示，采纳后只交接设计，改写后不复用旧流程和权益', async t => {
+  const { repo, workItem, run } = await setup(t);
+  const original = await readFile(join(repo, workItem));
+  const row = adSuggestion();
+  const monetization = { recommendation: '只在满包时提供自愿扩容', reason: '玩家可少跑一次', alternative: '插页会打断回营' };
+  await run('project', { action: 'analyze', analysis: '先验证采矿回营', monetization });
+  await run('module', { action: 'propose', analysis: '开采中不打断', monetization, proposals: [row] });
+  const card = readAppWorkshopStage(repo, { stageId: 'scene-production', workItemPath: workItem, visualStage: 'V0' });
+  const view = card.requirementExploration;
+  assert.deepEqual(view.project.monetization, monetization);
+  assert.deepEqual(view.module.proposals[0].offer, row.offer);
+  assert.equal(view.module.proposals[0].modeLabel, '广告');
+  assert.deepEqual(view.handoff, []);
+  const choice = { id: row.id, decision: 'accepted' };
+  const accepted = await run('module', { action: 'decide', choices: [choice], userMessageRef: '用户选择自愿扩容' });
+  assert.deepEqual(accepted.metadata.requirementExploration.handoff[0].offer, row.offer);
+  assert.match(accepted.next[0], /monetizationAssessment.*不自动改变授权/);
+  const adjustment = '改成消耗游戏金币临时扩容';
+  const revised = await run('module', { action: 'decide', choices: [{ ...choice, adjustment }], userMessageRef: '用户修改扩容条件' });
+  const [selected] = revised.metadata.requirementExploration.handoff;
+  assert.equal(selected.design, adjustment);
+  assert.equal(selected.redesign, true);
+  assert.equal(selected.offer, undefined);
+  assert.deepEqual(await readFile(join(repo, workItem)), original);
+});
+
 test('探索按已核验的商业模式保护免费承诺，未知时不推断，专项列出实体、依赖与验收', async t => {
   const { repo, workItem, result } = await setup(t);
   assert.match(result.next[0], /未知时不推断盈利机会/);
+  assert.match(result.next[0], /比较适合的盈利模式.*推荐一个方向.*monetization.*offer/);
   const work = { ...loadWork(repo, workItem), productProjectRef: { path: 'project.json', sha256: 'b'.repeat(64) } };
   const view = requirementExploration(repo, work, workItem);
   bindMonetizationSource(work.productProjectRef, 'none');
   assert.match(explorationInstruction(view, work, 'module'), /本版暂无商业化.*不新增收费或广告/);
   bindMonetizationSource(work.productProjectRef, 'iap');
   assert.match(explorationInstruction(view, work, 'module'), /实体、依赖和验收条件.*已允许的商业模式.*盈利机会.*免费或已购承诺/);
+  for (const [mode, pattern] of [['iap', /一次购买与订阅/], ['ads', /自愿激励与自然间隙/],
+    ['hybrid', /互斥、已购免广告/], ['paid-download', /商店购买.*不重复收费/]]) {
+    bindMonetizationSource(work.productProjectRef, mode);
+    const next = explorationInstruction(view, work, 'module');
+    assert.match(next, pattern);
+    assert.match(next, /盈利点位.*触发时机.*用户所得/);
+  }
 });
 
 test('拒绝未授权状态、陈旧决定及改写已选项，讨论文件损坏不阻断业务工作项', async t => {
@@ -323,12 +401,26 @@ test('两级分析均不可跳过，明确需求直接记录分析，V3 可按�
   const proposal = await run('module', { action: 'propose', analysis: '实测发现新机会', proposals: [suggestion('tip')] });
   assert.doesNotMatch(proposal.next[0], /继续当前模块对话/);
   assert.match((await run('module')).next[0], /继续当前模块对话/);
-  await run('module', { action: 'defer', reason: '下轮再考虑' });
+  await assert.rejects(run('module', { action: 'defer', reason: '下轮再考虑' }), /userMessageRef/);
+  await run('module', { action: 'defer', reason: '下轮再考虑', userMessageRef: '用户要求暂缓' });
   assert.deepEqual(loadWork(repo, workItem), actual);
   assert.equal(inspect({ repo, workItem }).metadata.requirementExploration.module.state, 'deferred');
 });
 
-test('已绑定完整方案也要补齐两级分析，送审后丢失记录不能批准，未决建议不新增审批', async t => {
+test('无界面模块不能通过直接冻结绕过 V0 建议确认', async t => {
+  const { repo, workItem, run } = await setup(t);
+  // 使用无界面模块隔离视觉基线，先满足推进到 V2 所需的独立质量门。
+  const work = loadWork(repo, workItem);
+  work.globalState = 'PROPOSAL';
+  work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
+  await putJson(repo, workItem, work);
+  await run('project', { action: 'analyze', analysis: '先打通采矿路径' });
+  await run('module', { action: 'propose', analysis: '达到容量后停止采集', proposals: [suggestion('stop')] });
+  await assert.rejects(advanceVisual({ repo, workItem, to: 'V2' }), /V0 当前模块建议待确认/);
+  assert.deepEqual(loadWork(repo, workItem), work);
+});
+
+test('两级建议未确认时阻止送审，送审后出现新建议或丢失记录不能批准', async t => {
   const { repo, workPath: workItem, call, save } = await reviewFixture(t, { explore: false });
   const original = await readFile(join(repo, workItem));
   /** 直接走当前记录的摘要，避免夹具自动补齐掩盖缺失的前置。 */
@@ -336,7 +428,7 @@ test('已绑定完整方案也要补齐两级分析，送审后丢失记录不�
     const args = { repo, workItem, scope, loadWork };
     const { metadata } = await exploreRequirements(args);
     const spec = await putJson(repo, 'analysis.json', { basisSha256: metadata.requirementExploration[scope].basisSha256,
-      ...presentation(scope), ...round });
+      ...(['analyze', 'propose'].includes(round.action) && presentation(scope)), ...round });
     return exploreRequirements({ ...args, spec });
   }
   await assert.rejects(call('show_stage5_review'), /V0 项目全局.*scope project/);
@@ -344,9 +436,16 @@ test('已绑定完整方案也要补齐两级分析，送审后丢失记录不�
   const display = await save({ kind: 'display-requirements', reviewId: 'display' }, 'approval/requirements.json');
   await assert.rejects(call('show_stage5_review', { workItemPath: workItem, manifestPath: display }), /V0 项目全局/);
   await record('project', { action: 'propose', analysis: '优先采矿，联动背包', proposals: [suggestion('bag')] });
+  await assert.rejects(call('show_stage5_review'), /V0 项目全局建议待确认/);
+  await record('project', { action: 'defer', reason: '留待后续', userMessageRef: '用户暂缓项目建议' });
   await assert.rejects(call('show_stage5_review'), /V0 当前模块.*scope module/);
-  await record('module', { action: 'analyze', analysis: '达到容量后停止采集，保留余矿' });
+  await record('module', { action: 'propose', analysis: '达到容量后停止采集', proposals: [suggestion('stop')] });
+  await assert.rejects(call('show_stage5_review'), /V0 当前模块建议待确认/);
+  await record('module', { action: 'decide', userMessageRef: '用户调整范围',
+    choices: [{ id: 'stop', decision: 'accepted', adjustment: '只停手' }] });
   const card = await call('show_stage5_review');
+  await record('module', { action: 'propose', analysis: '新增提示', proposals: [suggestion('tip')] });
+  await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /V0 当前模块建议待确认/);
   const directory = join(repo, '.workflow-control/requirement-exploration');
   const file = (await readdir(directory)).find(name => name.startsWith('module-'));
   const recordFile = JSON.parse(await readFile(join(directory, file), 'utf8'));
