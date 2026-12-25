@@ -104,6 +104,7 @@
     const repairDelivery = { projectPath, callTool, sendMessage, pending: new Map() };
     // 只替换阶段详情，审阅时仍可查看阶段进度并切换待办。
     const inlineReview = window.mountWorkshopInlineReview?.({ root: document.getElementById('workshop-preview'),
+      onImproving: scope => updates?.waitForScore?.(scope), onScored: card => updates?.reviewScored?.(card),
       onDraftReset: (target) => notifyWorkshopDraftReset(callTool, projectPath, target, sendMessage),
       rawRequest, onPrevious: (target) => openReset({ ...target, previous: true }), onClose: async (origin) => {
         await refresh();
@@ -724,7 +725,7 @@
         }
         if (analysisView) {
           if (data.reviews?.length) renderReviews({ reviews: joinWorkshopReviews(data.reviews, visible, expired) });
-          renderWorkshopProductionAnalysis(elements, data, args, rawRequest, makeElement, callTool);
+          renderWorkshopProductionAnalysis(elements, data, args, rawRequest, makeElement, callTool, updates);
           return true;
         }
         // 只有整阶段回读才能替换节点摘要，单个模块不能覆盖其他模块的得分。
@@ -783,7 +784,7 @@
           modulePath: selectedModulePath, records, reviews: data.reviews, notice: data.recheckNotice, makeElement,
           selectStage, openReview: openPendingReview, history: reviewHistory, upstream });
         renderWorkshopOutputQuality(elements.outputQuality, data, projectPath, rawRequest, makeElement,
-          snapshot.editorSession, callTool);
+          snapshot.editorSession, callTool, updates);
         if (data.imageScope) disposeImages = workshopImageAction(elements.imageGeneration, data.imageScope,
           makeElement, callTool, projectPath, sendMessage);
         if (stageId === 'release' && data.platformRelease) {
@@ -870,7 +871,8 @@
     async function refresh(workItemPath = fixedItem, afterReset = false) {
       if (updates?.blocked?.() || (elements.refresh.disabled && !afterReset)) return;
       const update = !afterReset && updates?.take();
-      workItemPath = update?.workItemPath ?? workItemPath;
+      // 单独复评的工作项只用于校验归属，不把正在查看的模块或阶段切走。
+      if (!update?.qualityChange || update.focusReviewId) workItemPath = update?.workItemPath ?? workItemPath;
       const pendingId = update?.focusReviewId;
       const version = ++requestVersion;
       elements.refresh.disabled = true;
@@ -970,7 +972,10 @@
       || ((inlineReview?.blocksRefresh?.(update) ?? inlineReview?.active) && '已保留当前审阅，返回阶段详情后自动刷新。')
       || ((openingVersion !== -1 || elements.refresh.disabled) && '当前操作完成后自动刷新。');
     updates = createWorkshopUpdates({ root, snapshot, projectPath, callTool, refresh, busy, elements, current: () => currentData,
+      syncScore: change => updates?.receiveScore(change, inlineReview),
       reconnect: (focus) => inlineReview?.reconnect?.(focus, openPendingReview, busy) });
+    Object.assign(updates, workshopScoreSync({ callTool, projectPath, stageReader, stageButtons, makeElement,
+      current: () => currentData, selected: () => selectedStageId, history: () => reviewHistory }));
     // 浏览器编辑器按已选层级重新读取真实状态，不信任卡片传来的审阅内容。
     const initialSelection = snapshot.editorSelection;
     const focused = currentData.reviewEntries.find((entry) => entry.id === focusReviewId);
@@ -983,15 +988,7 @@
       selectedReviewId = initialSelection?.reviewId || focused?.id || '';
       // 用编辑器回读后的真实状态确认重置入口仍对应用户选择的工作项。
       void selectStage(initialStage).then(() => {
-        const { resetMode, resetWorkItemPath, reviewId } = initialSelection || {};
-        if (!resetMode || selectedStageId !== initialStage) return;
-        const target = resetMode === 'stage' ? stageResetTarget()
-          : activeReviews.find((review) => review.id === reviewId && review.resettable === true);
-        if (target && target.workItemPath === resetWorkItemPath) {
-          openReset(target);
-        } else {
-          elements.notice.textContent = '所选重置目标已变化，请核对当前阶段后重新选择。';
-        }
+        if (selectedStageId === initialStage) restoreWorkshopReset(initialSelection, stageResetTarget, activeReviews, openReset, elements.notice);
       });
     }
     window.refreshWorkshopEditorPreview = () => { void updates.manual(); };

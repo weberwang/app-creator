@@ -261,6 +261,7 @@
     const body = element('div', undefined, 'history-body');
     let offset = 0;
     let selected = snapshot.current;
+    const scoreViews = new Map();
     let version = 0;
     let active = false;
     let player;
@@ -341,6 +342,7 @@
 
     /** 切换记录或收起面板时主动停止播放，并令旧请求失效。 */
     function clear() {
+      scoreViews.clear();
       stopPreview();
       body.replaceChildren();
       notice.textContent = '';
@@ -383,8 +385,16 @@
           const view = action('回看', () => open(record.id));
           view.setAttribute('aria-label', '回看' + record.title + '，' + timestamp(record.createdAt));
           const title = heading(record);
-          const score = globalThis.WorkshopQuality?.compact(record.quality);
-          if (score) title.append(element('p', '质量评分 · ' + score, 'workshop-muted'));
+          const label = element('p', '', 'workshop-muted');
+          title.append(label);
+          /** 列表只用本条轻量摘要，不因复评读取整页历史正文。 */
+          const showScore = quality => {
+            const score = globalThis.WorkshopQuality?.compact(quality);
+            label.hidden = !score;
+            label.textContent = score ? '质量评分 · ' + score : '';
+          };
+          showScore(record.quality);
+          if (record.current) scoreViews.set(record.id, showScore);
           row.append(title, view);
           body.append(row);
         }
@@ -496,6 +506,14 @@
           const rating = element('div');
           globalThis.WorkshopQuality.render(rating, record.quality, { readOnly: true });
           detail.append(rating);
+          // 已经在回看时仅重读这一条的评分，不重新装载播放中的附件。
+          if (record.current) scoreViews.set(recordId, async () => {
+            const epoch = generation;
+            const { record: latest } = await read({ recordId });
+            if (seq === version && epoch === generation && latest?.current && latest.id === recordId && latest.quality) {
+              globalThis.WorkshopQuality.render(rating, latest.quality, { readOnly: true });
+            }
+          });
         }
         detail.append(visual);
         if (Array.isArray(record.assets) && record.assets.length) renderAssets(detail, record, seq, visual);
@@ -566,6 +584,13 @@
       resetFilters();
       offset = 0;
     }
-    return { open, dispose, selectScope };
+    /** 已打开的档案保留阅读位置，下次查询不得命中补分前的列表。 */
+    async function invalidateScores(change) {
+      generation += 1;
+      pages.clear();
+      try { await scoreViews.get(change?.historyId)?.(change); }
+      catch { notice.textContent = '评分读取失败，请刷新记录。'; }
+    }
+    return { open, dispose, selectScope, invalidateScores };
   };
 })();

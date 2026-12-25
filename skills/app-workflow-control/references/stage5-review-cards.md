@@ -26,7 +26,7 @@
 
 ## 各阶段的审阅内容和操作
 
-每次展示或刷新实际产出，按[工坊评分规则](../../app-score-to-target/references/workshop.md)逐项评估，在同一次调用附上 `quality`。不为打分开新卡。评分不代替通过条件或人工决定。用户点击「按评分改进」才按所选范围和目标执行改进、复验和复评。
+每次展示或刷新实际产出，按[工坊评分规则](../../app-score-to-target/references/workshop.md)逐项评估，在同一次调用附上 `quality`。不为打分开新卡。评分不代替通过条件或人工决定。用户点击「按评分改进」才按所选范围和目标执行改进、复验和复评。每轮复验后立即[写回实际分数](../../app-score-to-target/references/workshop.md#每轮复评写回)，同稿复评保留原卡与人工评价，换稿重新取证。
 
 <a id="review-choices"></a>
 

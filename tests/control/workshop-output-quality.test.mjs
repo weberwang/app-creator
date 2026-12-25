@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { readWorkshopStageStamp } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
 import { historyRows, historyScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-history-store.mjs';
-import { readOutputQuality, saveOutputQuality } from '../../skills/app-workflow-control/scripts/runtime/workshop-output-quality.mjs';
+import { rateOutputQuality, readOutputQuality, saveOutputQuality } from '../../skills/app-workflow-control/scripts/runtime/workshop-output-quality.mjs';
 import { createFixture, put, putJson, readWork } from './controller-fixture.mjs';
 
 /** 使用真实工作项和两份临时产出，避免依赖本机工坊与审批记录。 */
@@ -44,6 +44,7 @@ test('产出评分只读不建档，写入不改工作项与审批，换稿后�
   await put(repo, sources[1], '说明与交互步骤');
   assert.notEqual(readWorkshopStageStamp(dashboard), saved);
   assert.equal(read(), undefined);
+  await assert.rejects(saveOutputQuality(repo, workPath, sources, { ...input(2), reassessKey: first.qualityKey }), /已变化/);
   const updated = await saveOutputQuality(repo, workPath, sources, input(2));
   assert.equal(updated.score, 10);
   assert.notEqual(updated.sourceVersion, first.sourceVersion);
@@ -52,14 +53,47 @@ test('产出评分只读不建档，写入不改工作项与审批，换稿后�
   assert.equal(updated.items[0].previousScore, 5);
   assert.deepEqual(read(), updated);
   assert.deepEqual(await saveOutputQuality(repo, workPath, [...sources].reverse(), input(2)), updated);
-  const amended = await saveOutputQuality(repo, workPath, sources, input(1.8));
+  assert.deepEqual(await saveOutputQuality(repo, workPath, sources, input(1.8)), updated);
+  const reassessment = { ...input(1.8), reassessKey: updated.qualityKey };
+  const amended = await saveOutputQuality(repo, workPath, sources, reassessment);
   assert.equal(amended.sourceVersion, updated.sourceVersion);
   assert.notEqual(amended.qualityKey, updated.qualityKey);
+  assert.equal(amended.score, 9);
   assert.equal(amended.previousScore, 5);
+  assert.equal(amended.items[0].previousScore, 5);
+  await assert.rejects(saveOutputQuality(repo, workPath, sources, reassessment), /已变化/);
+  assert.deepEqual(read(), amended);
+  const dir = scope.dir + '/outputs';
+  const [name] = await readdir(join(repo, dir));
+  assert.equal('reassessKey' in (await readWork(repo, dir + '/' + name)).record.input, false);
   await rm(join(repo, sources[0]));
   assert.equal(read(), undefined);
   assert.deepEqual(await readWork(repo, workPath), work);
   assert.deepEqual(historyRows(scope), []);
+});
+
+test('产出复评绑定最新人工分，重发不能删项，换稿不得搬用人工分', async t => {
+  const { repo, workPath, work, sources } = await fixture(t);
+  const draft = input(1);
+  draft.items[0].criteria[0] = { method: 'human', score: null, reason: '待用户核对' };
+  const saved = await saveOutputQuality(repo, workPath, sources, draft);
+  const session = { scope: { projectPath: repo, view: 'project-workshop.html' },
+    snapshot: { current: { projectId: work.projectId }, workItems: [{ path: workPath, id: work.workItemId, projectId: work.projectId }] } };
+  const rated = await rateOutputQuality(session, { workItemPath: workPath, key: saved.qualityKey, id: 'main',
+    ratings: [{ index: 0, score: 1.5, reason: '本轮入口仍不够醒目' }] });
+  assert.equal(rated.score, 5.5);
+  const improved = input(2);
+  improved.items[0].criteria[0] = draft.items[0].criteria[0];
+  await assert.rejects(saveOutputQuality(repo, workPath, sources, { ...improved, reassessKey: saved.qualityKey }), /已变化/);
+  const updated = await saveOutputQuality(repo, workPath, sources, { ...improved, reassessKey: rated.qualityKey });
+  assert.deepEqual(updated.items[0].criteria[0], rated.items[0].criteria[0]);
+  assert.equal(updated.score, 9.5);
+  assert.equal(updated.previousScore, undefined);
+  assert.deepEqual(await saveOutputQuality(repo, workPath, sources, draft), updated);
+  await put(repo, sources[0], '下一稿');
+  const next = await saveOutputQuality(repo, workPath, sources, draft);
+  assert.equal(next.score, null);
+  assert.equal(next.items[0].criteria[0].score, null);
 });
 
 test('视觉阶段独立存放，证据轮次重置后不可借用原候选', async (t) => {

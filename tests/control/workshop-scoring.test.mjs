@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { WorkflowError } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { takeWorkshopQuality } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-quality.mjs';
-import { inputWithRatings, normalizeQuality, qualitySchema, supplementQuality } from '../../skills/app-workflow-control/scripts/runtime/workshop-scoring.mjs';
+import { inputWithRatings, normalizeQuality, qualitySchema, supplementQuality, workshopQualityInput } from '../../skills/app-workflow-control/scripts/runtime/workshop-scoring.mjs';
 
 /** 构造独立候选，便于测试中只改变某个维度、版本或评分对象。 */
 function item(id = '主页', scores = [2, 2, 2, 1, 1]) {
@@ -31,6 +31,57 @@ test('刷新同稿只补实测缺口，人工分和原权重保持不变', () =>
   assert.equal(filled.items[0].criteria[1].weight, 3);
   assert.equal(filled.items[0].criteria[1].score, 2);
   assert.equal(filled.items[0].criteria[2].score, 1);
+});
+
+test('同稿审阅复评独立于送审，允许既有视角量表，拒绝错误键和 V0 评分', () => {
+  const quality = { reassessKey: 'a'.repeat(64), items: [{ ...item(), rubric: 'gameCamera' }] };
+  const args = { projectPath: 'project', workItemPath: 'work.json' };
+  assert.deepEqual(takeWorkshopQuality({ ...args, quality }), { args, input: quality, sources: undefined, reviewReassessment: true });
+  for (const patch of [{ review: 'stage2_review' }, { workItemPath: '@project' }, { workItemPath: '' }, { conceptText: '另送审' }]) {
+    assert.throws(() => takeWorkshopQuality({ ...args, ...patch, quality }), /同稿审阅复评/);
+  }
+  assert.throws(() => takeWorkshopQuality({ ...args, quality, qualitySources: ['source'] }), /gameCamera/);
+  assert.throws(() => takeWorkshopQuality({ ...args, quality: { ...quality, items: [{ ...item(), rubric: 'productionAnalysis' }] } }), /V0/);
+  for (const reassessKey of ['', 'A'.repeat(64), 'a'.repeat(63), 'a'.repeat(65), null]) {
+    assert.throws(() => takeWorkshopQuality({ ...args, quality: { ...quality, reassessKey } }), /reassessKey/);
+  }
+});
+
+test('完整复评只更新有依据的分项，按原权重复算，缺项或更换对象均拒绝', () => {
+  const draft = item('home', [1, 1, null, 1, 1]);
+  draft.criteria[0].weight = 2;
+  Object.assign(draft.criteria[1], { method: 'measured', evidence: '首测尺寸记录' });
+  draft.criteria[2].method = 'human';
+  const current = normalizeQuality({ items: [draft, item('other')], target: 9 });
+  const next = item('home', [2, 2, null, null, 2]);
+  Object.assign(next.criteria[1], { method: 'measured', evidence: '复测尺寸记录' });
+  next.criteria[2].method = 'human';
+  const input = { reassessKey: '1'.repeat(64), items: [item('other'), next] };
+  const written = workshopQualityInput(current, input);
+  assert.equal('reassessKey' in written, false);
+  const updated = normalizeQuality(written);
+  assert.equal(updated.target, 9);
+  assert.equal(updated.score, null);
+  assert.deepEqual(updated.items.map(entry => entry.id), ['home', 'other']);
+  assert.deepEqual(updated.items[0].criteria.map(c => c.score), [2, 2, null, 1, 2]);
+  assert.equal(updated.items[0].criteria[0].weight, 2);
+  assert.equal(updated.items[0].criteria[1].evidence, '复测尺寸记录');
+  assert.deepEqual(updated.items[0].criteria[2], current.items[0].criteria[2]);
+  for (const change of [
+    items => items.shift(),
+    items => { items[1].id = 'replacement'; },
+    items => { items[1].label = '别的页面'; },
+    items => { items[1].rubric = 'art'; },
+    items => { items[1].criteria[0].weight = 1; },
+    items => { delete items[1].criteria[1].evidence; },
+    items => { items[1].criteria[1].method = 'ai'; },
+    items => { items[1].criteria[2].method = 'ai'; },
+    items => { Object.assign(items[1].criteria[2], { score: 2, evidence: '代填' }); },
+  ]) {
+    const invalid = structuredClone(input);
+    change(invalid.items);
+    assert.throws(() => workshopQualityInput(current, invalid), WorkflowError);
+  }
 });
 
 test('工坊声明与技能共用 19 张五维量表和一张七维环境量表，各维度均提供 0、1、2 分描述', () => {

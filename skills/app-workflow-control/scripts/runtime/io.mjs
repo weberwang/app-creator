@@ -105,6 +105,9 @@ function ensureNoSymlinkEscape(repo, target, label) {
       const real = cursor === base ? realBase : inspectionRealPath(cursor, stat, resolveRealPath);
       const rel = relative(realBase, real);
       if (rel === '..' || rel.startsWith('..\\') || rel.startsWith('../') || isAbsolute(rel)) {
+        // Windows 并发释放锁时，已打开的句柄可能指向卷内的 $Extend\$Deleted。
+        // 原路径确已消失时让 lstat 报 ENOENT，交给取锁方重新校验；仍存在的链接一律拒绝。
+        if (process.platform === 'win32' && cursor === target && target.endsWith('.lock')) lstatSync(cursor);
         throw new WorkflowError(`${label}经符号链接越出项目：${cursor}`);
       }
       if (cursor !== target && !(stat ?? lstatSync(cursor)).isDirectory()) {

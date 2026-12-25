@@ -29,6 +29,8 @@ export const qualitySchema = {
   type: 'object', additionalProperties: false, required: ['items'],
   description: '展示或刷新实际产出时按 app-score-to-target/references/rubrics.json 顺序评分。普通量表五维，world3dEnvironment 七维，前六项 human 留空分数填 null，末项 measured 缺实测证据填 null。仅选择或授权时省略。整卡最多 128 KiB。仅在指定目标时传 target。',
   properties: {
+    reassessKey: { type: 'string', pattern: '^[a-f0-9]{64}$',
+      description: '仅同稿完整复评时传最新 qualityKey。保留全部对象、量表与权重，人工维度传 human 和 null。新稿不传。' },
     target: { type: 'number', minimum: 0, maximum: 10 },
     items: {
       type: 'array', minItems: 1, maxItems: 64,
@@ -155,6 +157,15 @@ export function normalizeQuality(input, previous) {
   return result;
 }
 
+/** 工坊提交不能代替用户打分；存档复算和卡内人工补分仍使用原始计分函数。 */
+export function normalizeWorkshopQuality(input) {
+  const normalized = normalizeQuality(input);
+  if (normalized.items.some(item => item.criteria.some(c => c.method === 'human' && c.score !== null))) {
+    throw new WorkflowError('人工评分只能由用户在本轮卡片中填写');
+  }
+  return normalized;
+}
+
 /** 还原原始输入，避免把展示字段作为新一轮评分依据。 */
 function scoringInput(quality) {
   const items = quality.items.map(({ id, label, rubric, suggestions, criteria }) => ({
@@ -178,6 +189,41 @@ export function supplementQuality(current, input) {
     }
   }
   return changed ? saved : undefined;
+}
+
+/** 调用方在锁内核实稿件和评分键。写回只取评分输入，避免把复评键或同稿旧分带入下轮比较。 */
+export function workshopQualityInput(current, input) {
+  const next = normalizeWorkshopQuality(input);
+  if (!current) return input;
+  if (input.reassessKey === undefined) return supplementQuality(current, input);
+
+  const saved = scoringInput(current);
+  if (input.target !== undefined) saved.target = input.target;
+  const byId = new Map(next.items.map((item, index) => [item.id, index]));
+  if (saved.items.length !== byId.size) throw new WorkflowError('同稿复评须保留全部评分对象');
+  for (const [index, item] of saved.items.entries()) {
+    const position = byId.get(item.id);
+    const replacement = next.items[position];
+    if (!replacement || replacement.label !== item.label || replacement.rubric !== item.rubric
+      || replacement.rubricVersion !== current.items[index].rubricVersion) {
+      throw new WorkflowError('同稿复评须保留原对象的 id、名称和量表');
+    }
+    if (replacement.suggestions) item.suggestions = replacement.suggestions;
+    for (const [i, old] of item.criteria.entries()) {
+      const candidate = input.items[position].criteria[i];
+      const method = candidate.method ?? 'ai';
+      if (candidate.weight !== undefined && candidate.weight !== old.weight) {
+        throw new WorkflowError('同稿复评不能更改维度权重');
+      }
+      if ((old.method === 'human') !== (method === 'human') || (old.method === 'measured' && method !== 'measured')) {
+        throw new WorkflowError('同稿复评须保留人工和实测维度的评分方式');
+      }
+      // 人工结论完整沿用。缺少本次证据也不能清空同一稿件已有的有效评分。
+      if (old.method === 'human' || (candidate.score === null && old.score !== null)) continue;
+      item.criteria[i] = { ...candidate, weight: old.weight };
+    }
+  }
+  return saved;
 }
 
 /** 重新从量表输入计算，不接受前端提供的合计、历史分或人工身份。 */

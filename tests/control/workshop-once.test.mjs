@@ -99,6 +99,21 @@ test('独立产出可在工坊补人工分，重放、换稿或重复刷新都�
   assert.equal((await call('rate_workshop_output', request)).isError, true);
   reused(await call('refresh_app_workshop', args));
   assert.equal((await read()).outputQuality.score, 6);
+  const improved = structuredClone(args);
+  improved.quality.reassessKey = rated.structuredContent.qualityKey;
+  for (const c of improved.quality.items[0].criteria.slice(0, 4)) {
+    c.score = 1.8;
+    c.reason = '复核本轮场景覆盖和操作依据';
+  }
+  const result = await call('refresh_app_workshop', improved);
+  reused(result);
+  const score = result.structuredContent.qualityChange;
+  assert.equal(score.score, 9.2);
+  assert.notEqual(score.qualityKey, improved.quality.reassessKey);
+  const detail = await read();
+  assert.equal(detail.outputQuality.score, score.score);
+  assert.equal(detail.outputQualities[0].quality.items[0].criteria[4].score, 2);
+  assert.equal((await call('refresh_app_workshop', improved)).isError, true);
   await writeFile(file, '修改后的产出');
   assert.equal((await read()).outputQuality, undefined);
   assert.equal((await call('rate_workshop_output', { ...request, key: rated.structuredContent.qualityKey })).isError, true);
@@ -484,4 +499,50 @@ test('无凭据重连可更换对话和连接编号，按项目区分同名工�
   const noId = await last.call('open_workshop_inline_review', { projectPath: other.repo, workItemPath: other.workPath, reviewId: b.focusReviewId });
   assert.equal(noId.structuredContent?.snapshot.conceptText, '另一项目。', noId.content[0].text);
   await last.close();
+});
+
+test('同稿复评原子写回，刷新回执、原卡、阶段和历史同步，过期键不能改分或新建审阅', async t => {
+  const { target, call } = await workshop(t);
+  const stageId = 'commercial-initiation';
+  const args = { ...target, review: 'stage1_concept_review', conceptText: '夜行路线与沿途的灯光。' };
+  /** 五维同一量表重评，只改有证据的四个维度，保留用户在原卡的判断。 */
+  const grade = score => ({ target: 9, items: [{ id: 'path', label: '路线', rubric: 'concept',
+    criteria: [{ method: 'human', score: null, reason: '由用户判断' },
+      ...Array.from({ length: 4 }, () => ({ score, reason: '已逐项复验路线说明' }))] }] });
+  const card = opened(await call(SHOW, { ...args, quality: grade(1) }));
+  const locate = { editorId: card.editorSession, workItemPath: target.workItemPath, reviewId: card.focusReviewId };
+  const before = (await call('open_workshop_inline_review', locate)).structuredContent.snapshot;
+  const rated = await call('call_workshop_inline_review', { editorId: before.editorSession,
+    name: 'workshop_quality_action', arguments: { token: before.token, action: 'rate', key: before.qualityKey,
+      id: 'path', ratings: [{ index: 0, score: 1.5, reason: '路线明确' }] } });
+  assert.equal(rated.structuredContent.quality.score, 5.5);
+  const quality = { ...grade(2), reassessKey: rated.structuredContent.qualityKey };
+  const updated = await call('refresh_app_workshop', { ...target, quality });
+  reused(updated);
+  const change = updated.structuredContent.qualityChange;
+  assert.equal(change.score, 9.5);
+  assert.equal(change.historyId, before.historyId);
+  assert.notEqual(change.qualityKey, quality.reassessKey);
+  assert.equal(change.items, undefined);
+  const notice = (await call('read_workshop_refresh', { ...target, editorId: card.editorSession,
+    revision: 0, noticeOnly: true })).structuredContent;
+  assert.deepEqual(notice.qualityChange, change);
+  assert.equal(notice.focusReviewId, undefined);
+  assert.equal((await call('refresh_app_workshop', { ...target, quality })).isError, true);
+  assert.equal((await call('refresh_app_workshop', { ...args, conceptText: '不得创建新稿', quality })).isError, true);
+  const next = (await call('open_workshop_inline_review', locate)).structuredContent.snapshot;
+  assert.equal(next.historyId, before.historyId);
+  assert.equal(next.qualityKey, change.qualityKey);
+  assert.equal(next.quality.score, 9.5);
+  assert.equal(next.quality.items[0].criteria[0].reason, '路线明确');
+  assert.equal(next.decision, 'PENDING');
+  const dashboard = (await call('read_app_workshop', target)).structuredContent;
+  assert.equal(dashboard.stages.find(stage => stage.id === stageId).quality.score, 9.5);
+  assert.equal(dashboard.reviewEntries[0].quality.score, 9.5);
+  const history = (await call('read_workshop_history', target)).structuredContent;
+  assert.equal(history.total, 1);
+  assert.equal(history.records[0].quality.score, 9.5);
+  const archived = (await call('read_workshop_history', { ...target, recordId: before.historyId })).structuredContent;
+  assert.equal(archived.record.qualityKey, change.qualityKey);
+  assert.equal(archived.record.quality.score, 9.5);
 });

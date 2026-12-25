@@ -154,6 +154,7 @@
   /** 多对象默认只展开对象名和分数，选择框与折叠开关分开以免误选。 */
   function itemView(item, multiple, onRate, optimize) {
     const row = element('div', undefined, 'quality-item');
+    row.setAttribute('data-object-id', item.id);
     let checkbox;
     if (multiple && optimize && Number.isFinite(item.score)) {
       checkbox = element('input');
@@ -243,6 +244,13 @@
   /** 每次替换专属容器，历史卡允许展开和筛选，但不创建写操作控件。 */
   function render(container, quality, options = {}) {
     if (!container) return;
+    // 同稿复评时保留尚未提交的人工分、理由和展开位置，按对象及量表维度匹配。
+    const drafts = new Map();
+    for (const row of container.querySelectorAll?.('.quality-item') ?? []) {
+      const inputs = new Map([...row.querySelectorAll('.quality-criterion input')].map(input => [input.getAttribute('aria-label'), input.value]));
+      drafts.set(row.getAttribute('data-object-id'), { inputs, open: row.querySelector('details')?.open });
+    }
+    const expanded = container.querySelector?.('.workshop-quality > details')?.open;
     container.replaceChildren();
     container.hidden = !quality;
     if (!quality) return;
@@ -271,7 +279,18 @@
       }
       details.append(controls);
     }
-    for (const { row } of rows) details.append(row);
+    if (expanded) details.open = true;
+    for (const { row, item } of rows) {
+      const draft = drafts.get(item.id);
+      if (draft) {
+        const section = row.querySelector('details');
+        if (section && draft.open) section.open = true;
+        for (const input of row.querySelectorAll('.quality-criterion input')) {
+          input.value = draft.inputs.get(input.getAttribute('aria-label')) ?? '';
+        }
+      }
+      details.append(row);
+    }
     if (rows.length) panel.append(details);
     container.append(panel);
   }

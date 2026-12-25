@@ -5,7 +5,8 @@ export const refreshReader = {
   name: 'read_workshop_refresh', title: '检查工坊更新', description: '原卡只读查询当前刷新序号和变化。',
   annotations: { readOnlyHint: true }, _meta: { ui: { visibility: ['app'] } },
   inputSchema: { type: 'object', additionalProperties: false, required: ['revision'],
-    properties: { editorId: { type: 'string', minLength: 1 }, revision: { type: 'integer', minimum: 0 },
+    properties: { noticeOnly: { type: 'boolean', description: '等待已发送的改进请求时只核对已登记的刷新序号。' },
+      editorId: { type: 'string', minLength: 1 }, revision: { type: 'integer', minimum: 0 },
       projectPath: { type: 'string' }, workItemPath: { type: 'string' } } },
 };
 
@@ -67,7 +68,7 @@ export function createWorkshopRefresh() {
   }
 
   /** 只按原卡身份查询，已消费的通知不再携带焦点或交接回执。 */
-  async function read({ editorId, revision }, signal) {
+  async function read({ editorId, revision, noticeOnly }, signal) {
     if (!Number.isSafeInteger(revision) || revision < 0) throw new Error('刷新序号无效');
     signal.throwIfAborted();
     const state = editors.get(editorId);
@@ -78,7 +79,8 @@ export function createWorkshopRefresh() {
       state.notice.revision = Math.max(state.notice.revision, revision + 1);
     }
     // 先交付已登记的送审或聊天决定，避免同一次查询的文件变化覆盖焦点和回执。
-    if (revision === state.notice.revision && !stageChanged(state)) return { revision, changed: false };
+    // 改进期间的短时查询只看内存序号，不能反复扫描项目文件或触发阶段详情加载。
+    if (revision === state.notice.revision && (noticeOnly || !stageChanged(state))) return { revision, changed: false };
     return { ...state.notice, changed: true };
   }
 

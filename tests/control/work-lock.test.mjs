@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { recoverWorkLock, withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
@@ -56,6 +56,26 @@ test('外部锁释放后再取锁，业务 BUSY 和 ENOENT 均原样返回且只
   }
   await release;
   assert.equal(count, 2);
+});
+
+test('Windows 核验期间消失的锁允许重试，仍存在的越界锁不得放行', { skip: process.platform !== 'win32' }, async t => {
+  const { repo, path } = fixture(t);
+  const native = realpathSync.native;
+  const outside = join(dirname(repo), '$Extend', '$Deleted', 'old-lock');
+  let remove = false, calls = 0;
+  // 固定在存在性检查与路径解析之间释放锁，避免靠两个进程的执行速度制造竞争。
+  t.mock.method(realpathSync, 'native', function resolveDuringRelease(file, ...args) {
+    if (file !== path) return native(file, ...args);
+    if (remove) unlinkSync(path);
+    return outside;
+  });
+  writeFileSync(path, 'external');
+  await assert.rejects(withWorkLock(repo, 'item.json', assert.fail), /经符号链接越出项目/);
+  assert.equal(readFileSync(path, 'utf8'), 'external');
+  remove = true;
+  await withWorkLock(repo, 'item.json', () => { calls++; });
+  assert.equal(calls, 1);
+  assert.equal(existsSync(path), false);
 });
 
 test('持续占用、取消、锁被替换均不能删除别人的锁', async (t) => {

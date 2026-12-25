@@ -248,3 +248,33 @@ test('人工评分检查范围及理由，允许零分且不在回执前后自�
   assert.equal(data.items[2].criteria[1].score, null);
   assert.match(root.textContent, /待人工评价.*请求已发出/u);
 });
+
+test('复评消息只更新父窗口同一条历史，连接凭据单独更新后继续使用新评分键', async () => {
+  const actions = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-quality-actions.js', import.meta.url), 'utf8');
+  const container = element('section'), parent = {};
+  let receive, used;
+  const context = { document: { createElement: element, getElementById: () => container }, window: {
+    parent, addEventListener(name, callback) { if (name === 'message') receive = callback; }, removeEventListener() {},
+  } };
+  runInNewContext(source + '\n' + actions, context);
+  const snapshot = { historyId: 'h', token: 't', qualityKey: 'q', decision: 'PENDING', quality: sample() };
+  context.workshopQualityActions(snapshot, async (method, { arguments: args }) => {
+    if (args) used = args.key;
+    return { structuredContent: { message: '重新改进' } };
+  });
+  context.workshopQualityActions({ editorSession: 'renewed' });
+  /** 其他窗口、其他记录或夹带的决定均不能修改本次待审状态。 */
+  function send(from, historyId) {
+    const quality = sample();
+    quality.items[0].score = 8.9;
+    receive({ source: from, data: { jsonrpc: '2.0', method: 'ui/notifications/workshop-score',
+      params: { historyId, qualityKey: 'new', quality, decision: 'APPROVED' } } });
+  }
+  send({}, 'h'); send(parent, 'another');
+  assert.equal(snapshot.qualityKey, 'q');
+  send(parent, 'h');
+  assert.equal(snapshot.quality.items[0].score, 8.9);
+  assert.equal(snapshot.decision, 'PENDING');
+  await control(container, '改进未达标项').dispatch();
+  assert.equal(used, 'new');
+});

@@ -1,6 +1,20 @@
 /** 将评分挂在原审阅标题附近。独立容器避免参与原表单提交或修改审阅选择。 */
 globalThis.workshopQualityActions = function showQuality(snapshot, rawRequest) {
   const existing = document.getElementById('workshop-review-quality');
+  // 只接收父工坊已在同一稿件上重新核对的评分，不能通过消息替换审阅身份或决定。
+  // 重连可能只转交 editorSession。此时继续绑定当前表单，不能用空快照覆盖正在监听的稿件。
+  if (typeof window !== 'undefined' && snapshot?.historyId) {
+    if (showQuality.receive) window.removeEventListener?.('message', showQuality.receive);
+    showQuality.receive = event => {
+      const { method, params, jsonrpc } = event.data ?? {};
+      if (event.source !== window.parent || window.parent === window || jsonrpc !== '2.0' || method !== 'ui/notifications/workshop-score'
+        || !snapshot?.historyId || snapshot.historyId !== params?.historyId || !params.quality?.items?.length
+        || !params.qualityKey || params.qualityKey === snapshot.qualityKey) return;
+      Object.assign(snapshot, { quality: params.quality, qualityKey: params.qualityKey });
+      showQuality(snapshot, rawRequest);
+    };
+    window.addEventListener?.('message', showQuality.receive);
+  }
   if (!snapshot?.quality?.items?.length) {
     if (snapshot?.decision || snapshot?.finalizedAt) existing?.remove();
     return;
@@ -25,7 +39,10 @@ globalThis.workshopQualityActions = function showQuality(snapshot, rawRequest) {
       || Boolean(snapshot.decision && snapshot.decision !== 'PENDING'),
     /** 收到真实写入结果后替换评分，不修改同页尚未提交的审阅表单。 */
     async onRate(data) {
-      Object.assign(snapshot, await request('rate', data));
+      const key = snapshot.qualityKey;
+      const saved = await request('rate', data);
+      if (key !== snapshot.qualityKey) return;
+      Object.assign(snapshot, saved);
       showQuality(snapshot, rawRequest);
     },
     /** 仅在用户点击后发送改进请求，等待改稿重新送审。 */

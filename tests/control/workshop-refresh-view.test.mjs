@@ -935,3 +935,42 @@ test('无效快照和非布尔复用标记仍报错，后续完整项目可正�
   assert.deepEqual(panel.mounts, [snapshot]);
   assert.equal(panel.connection.hidden, true);
 });
+
+test('评分改进只在等待期间查询序号，复评后原地更新子卡并保留用户填写', async () => {
+  const ui = mount();
+  ui.reads[0].resolve({ revision: 0, changed: false });
+  await ui.settle();
+  const snapshot = { editorSession: 'child', token: 'token', reconnectKey: 'same', historyId: 'record',
+    workItemPath: 'home.json', qualityKey: 'before', quality: { score: 6 }, decision: 'PENDING' };
+  let fresh;
+  ui.view.open({ html: '审阅', snapshot }, 'draft', async () => ({ snapshot: fresh }));
+  const frame = ui.get('workshop-preview').next.children.at(-1);
+  const messages = [];
+  frame.contentWindow.postMessage = message => messages.push(message);
+  await ui.send('ui/notifications/initialized');
+  const message = '请按原量表改进';
+  ui.bridge.request = async method => method === 'tools/call' ? { structuredContent: { message } } : {};
+  await ui.send('ui/notifications/workshop-editing');
+  await ui.send('tools/call', { name: 'workshop_quality_action', arguments: { action: 'optimize', target: 9 } });
+  assert.equal(ui.timers.size, 0);
+  await ui.send('ui/message', { content: [{ type: 'text', text: message }] });
+  assert.equal(ui.timers.size, 1);
+  for (const [revision, minimum] of [[1, 8], [2, 9.5]]) {
+    const check = ui.timers.keys().next().value;
+    fresh = { ...snapshot, qualityKey: 'after-' + revision, quality: { score: minimum } };
+    const done = check();
+    assert.equal(ui.reads.at(-1).noticeOnly, true);
+    assert.equal(ui.reads.at(-1).revision, revision - 1);
+    ui.reads.at(-1).resolve({ revision, changed: true, qualityChange: {
+      workItemPath: snapshot.workItemPath, historyId: 'record', qualityKey: fresh.qualityKey, minimum } });
+    await done;
+    await ui.settle();
+    assert.equal(ui.timers.size, minimum < 9 ? 1 : 0);
+  }
+  assert.equal(ui.view.active, true);
+  assert.equal(ui.view.blocksRefresh({ stageChanged: true }), true);
+  assert.equal(ui.get('workshop-preview').next.children.at(-1), frame);
+  assert.equal(messages.filter(row => row.method === 'ui/notifications/tool-result').length, 1);
+  assert.deepEqual(messages.filter(row => row.method === 'ui/notifications/workshop-score').map(row => row.params.quality.score), [8, 9.5]);
+  assert.equal(ui.stageReads.length, 0);
+});

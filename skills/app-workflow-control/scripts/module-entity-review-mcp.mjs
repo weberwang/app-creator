@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createWorkshopRefresh, refreshReader, workshopTurn } from './runtime/workshop-refresh.mjs';
-import { takeWorkshopQuality, bindReviewQuality } from './runtime/workshop-review-quality.mjs';
+import { workshopScoreNotice } from './runtime/workshop-quality-overview.mjs';
+import { takeWorkshopQuality, bindReviewQuality, reassessReviewQuality } from './runtime/workshop-review-quality.mjs';
 import { saveOutputQuality, rateOutputQuality } from './runtime/workshop-output-quality.mjs';
 import { markReviewPhase, withReviewSubmission } from './runtime/review-submission.mjs';
 import { createHash, randomUUID } from 'node:crypto';
@@ -850,12 +851,19 @@ async function callChatTool(name, inputArgs, signal, meta) {
   if (grading && !unified) {
     // 先按原入口确认项目归属，不能在展示失败前向进程默认目录写入评分。
     const owner = callAppWorkshopTool('read_app_workshop', args);
-    await saveOutputQuality(owner.project.path, args.workItemPath, grading.sources, grading.input);
+    // 同稿复评只重写评分附件，不能再次执行送审、重签或切换审批状态。
+    const saved = grading.reviewReassessment
+      ? await reassessReviewQuality(owner.project.path, args.workItemPath, grading.input)
+      : await saveOutputQuality(owner.project.path, args.workItemPath, grading.sources, grading.input);
+    options.qualityChange = workshopScoreNotice(saved, args.workItemPath);
   }
   const value = await runTool(name, args, signal);
   signal.throwIfAborted();
   const panel = value.structuredContent;
-  if (unified && !value.isError && panel?.historyId) await bindReviewQuality(panel, grading?.input);
+  if (unified && !value.isError && panel?.historyId) {
+    await bindReviewQuality(panel, grading?.input);
+    if (grading) options.qualityChange = workshopScoreNotice(panel, panel.workItemPath ?? args.workItemPath);
+  }
   // 只沿用各送审入口核验过的当前决定。联动确认和路线同步单独验证领取来源，普通交接仍须真实待审卡。
   const inherited = [SHOW_STAGE1_CONCEPT_REVIEW, SHOW_STAGE2_REVIEW, SHOW_STAGE3_REVIEW].includes(name) && panel?.inheritedFrom;
   const synced = name === SHOW_STAGE3_REVIEW && panel?.routeSelectionRef;
@@ -913,12 +921,13 @@ function displayWorkshop(response, target, meta, options) {
       ...response, structuredContent: { ...card, refreshRevision: 0 },
     });
     return opened.structuredContent.editorSession;
-  }, { workItemPath: target.workItemPath, focusReviewId, continuationReceipt, editorSelection });
+  }, { workItemPath: target.workItemPath, focusReviewId, continuationReceipt, editorSelection,
+    ...(options.qualityChange && { qualityChange: options.qualityChange }) });
   if (!reused) return opened;
   // 静默工具没有挂载资源，宿主未必会将结果转发给原卡。登记成功与本人已看到新稿分开表述。
   const { editorId, revision } = refreshRegistry.current(turn);
   const chatNotice = (focusReviewId ? '工坊有新审阅。' : '工坊内容已更新。') + '请切回原卡查看，若未显示请点击「刷新」。';
-  return result({ reused, focusReviewId, entityLinkToken, refreshEditorId: editorId, refreshRevision: revision, chatNotice },
+  return result({ reused, focusReviewId, entityLinkToken, refreshEditorId: editorId, refreshRevision: revision, chatNotice, ...(options.qualityChange && { qualityChange: options.qualityChange }) },
     '请在聊天中告知用户「' + chatNotice + '」');
 }
 

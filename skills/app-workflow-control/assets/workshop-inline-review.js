@@ -35,7 +35,24 @@
     const restart = command.textContent || '';
     const terminal = restart.startsWith('& ') ? 'PowerShell' : '终端';
     let stopped = false, offline = false, manual = false;
-    let reading, announced = 0;
+    let reading, announced = 0, waiting, timer;
+
+    /** 仅在用户成功发出改进请求后等待回写。无新消息时只检查内存序号，不读取项目或任何媒体。 */
+    function scheduleScoreCheck() {
+      window.clearTimeout?.(timer);
+      if (!waiting || stopped || offline || document.hidden || !root.isConnected) return;
+      if (Date.now() >= waiting.until) { waiting = undefined; return; }
+      timer = window.setTimeout?.(async () => {
+        await request(false, false, true);
+        scheduleScoreCheck();
+      }, 2000);
+    }
+
+    /** 重新发起时替换等待范围；超过十五分钟后仍可通过原有的前台事件或手动刷新收取。 */
+    function waitForScore({ workItemPath, historyId, visualStage, target }) {
+      waiting = { workItemPath, historyId, visualStage, target, until: Date.now() + 15 * 60 * 1000 };
+      scheduleScoreCheck();
+    }
     let interrupted, restartArgs, attempt = 0;
 
     /** 两层调用入口都核对本次点击创建的空对象，外部请求即便同名同参也无法借用。 */
@@ -90,6 +107,7 @@
     function stop() {
       if (stopped) return;
       stopped = true;
+      window.clearTimeout?.(timer);
       queue.take();
       document.removeEventListener('visibilitychange', activate);
       window.removeEventListener('focus', activate);
@@ -101,11 +119,11 @@
     }
 
     /** 一次查询只消费当前版本。重新连接后按原工作项和代次恢复，绝不代交决定。 */
-    async function check(probe) {
+    async function check(probe, noticeOnly) {
       try {
         const workItemPath = current().current?.path;
         const update = await callTool('read_workshop_refresh', { editorId, revision, projectPath,
-          ...(workItemPath && { workItemPath }) });
+          ...(noticeOnly && { noticeOnly: true }), ...(workItemPath && { workItemPath }) });
         if (stopped || !root.isConnected) return stop();
         if (update.retired) {
           // 旧卡已经解除绑定，再点刷新也无法恢复，避免留下可点但无响应的按钮。
@@ -123,6 +141,24 @@
         const changed = update.revision > revision;
         // 宿主重启会重建序号，单纯的恢复标记不能挤掉尚未成功打开的送审位置。
         const next = changed && !(update.reconnected && interrupted && !update.focusReviewId) ? update : interrupted;
+        if (changed && waiting) {
+          const score = update.qualityChange;
+          // 同一工作项可连续复评或存在多批待办。一次中间分数或其他批次的结果不能结束等待。
+          const matching = score && score.workItemPath === waiting.workItemPath
+            && (score.historyId === waiting.historyId || (waiting.historyId && update.focusReviewId));
+          const reached = matching && (!Number.isFinite(waiting.target)
+            || (Number.isFinite(score.minimum) && score.minimum >= waiting.target));
+          if (reached || (waiting.visualStage === 'V0' && update.workItemPath === waiting.workItemPath)) {
+            waiting = undefined;
+            window.clearTimeout?.(timer);
+          } else if (matching) waiting.historyId = score.historyId;
+        }
+        // 仅评分回写可透过审阅表单刷新，重置、换稿和新送审仍按原有队列处理。
+        if (changed && !manual && !interrupted && update.qualityChange && !update.focusReviewId
+          && await queue.syncScore?.(update.qualityChange)) {
+          revision = update.revision;
+          return;
+        }
         if (update.reconnected && !next?.focusReviewId && !interrupted) {
           const focus = current().reviewEntries.find(entry => entry.id === current().focusReviewId && entry.openable);
           if (await reconnect?.(focus && { reviewId: focus.id, workItemPath: focus.workItemPath })) {
@@ -150,13 +186,13 @@
     }
 
     /** 同时到达的焦点、可见性和点击共用一次读取。只为读取期间新到的、更高版本的送审补读一次。 */
-    function request(force = false, probe = false) {
+    function request(force = false, probe = false, noticeOnly = false) {
       if (stopped || (!probe && (document.hidden || offline))) return;
       if (!root.isConnected) return stop();
       manual ||= force;
       if (reading) return reading;
       announced = 0;
-      reading = check(probe).finally(() => {
+      reading = check(probe, noticeOnly).finally(() => {
         reading = undefined;
         manual = false;
       });
@@ -176,7 +212,7 @@
     }
 
     /** 断线期间切到终端或返回卡片都不自动访问断开的通道。 */
-    function activate() { void request(); }
+    function activate() { void request(); if (waiting) scheduleScoreCheck(); }
 
     /** 两个按钮共用同一把锁。守护进程就绪只代表可以探测，不能据此恢复业务操作。 */
     async function recover(restartFirst) {
@@ -222,11 +258,11 @@
     button.addEventListener('click', checkConnection);
     copy.addEventListener('click', copyCommand);
     activate();
-    return { request, notice, disconnect, allowsTool, blocked: () => stopped || offline };
+    return { request, notice, waitForScore, disconnect, allowsTool, blocked: () => stopped || offline };
   };
 
   /** 在当前工坊中承载一张已绑定的审阅卡，保留宿主与工具通信边界。 */
-  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, rawRequest, onClose, onSettled, onReviewed, onFailure, onPrevious, onDraftReset }) {
+  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, rawRequest, onClose, onSettled, onReviewed, onFailure, onPrevious, onDraftReset, onImproving, onScored }) {
     const panel = document.createElement('section');
     panel.hidden = true;
     panel.className = 'workshop-review-panel';
@@ -372,7 +408,16 @@
       // 保留子窗口及其表单，只通知它切换至服务端刚核对的凭据。
       current.frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-reconnected',
         params: { editorSession: next.editorSession, token: next.token, reviewVersion: next.reviewVersion } }, '*');
+      updateScore(current, previous, next);
       return true;
+    }
+
+    /** 同稿的评分可独立换版，恢复草稿时不重新挂载表单，也不把新稿分数套到旧稿。 */
+    function updateScore(current, previous, next) {
+      if (!next.historyId || previous.historyId !== next.historyId || next.qualityKey === previous.qualityKey || !next.quality) return;
+      current.snapshot = next;
+      current.frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-score',
+        params: { historyId: next.historyId, qualityKey: next.qualityKey, quality: next.quality } }, '*');
     }
 
     /** 同一编辑器也可能已发布新稿，不能只凭会话编号沿用草稿或已失效的按钮。 */
@@ -380,7 +425,10 @@
       if (!window.workshopReviewShell?.editable(snapshot) || (protectedDraft(draft) && !snapshot.reconnectKey)
         || draft.snapshot.reviewVersion !== snapshot.reviewVersion
         || draft.snapshot.reconnectKey !== snapshot.reconnectKey) return false;
-      if (draft.snapshot.editorSession === snapshot.editorSession && draft.snapshot.token === snapshot.token) return true;
+      if (draft.snapshot.editorSession === snapshot.editorSession && draft.snapshot.token === snapshot.token) {
+        updateScore(draft, draft.snapshot, snapshot);
+        return true;
+      }
       return restoreReview(draft, snapshot);
     }
 
@@ -561,18 +609,23 @@
       const submitting = method === 'tools/call' && typeof params?.name === 'string' && (params.name.startsWith('submit_')
         || params.name === 'read_project_review_submission' || params.name === 'read_stage5_submission'
         || params.name === 'prepare_workshop_continuation');
-      const sending = method === 'workshop/deliver' || method === 'ui/message';
+      // 评分交接不是审阅提交。只接受本次服务端生成的改进正文，不清除表单或已附加材料。
+      const improving = method === 'ui/message' && current.improvement && current.improvement === params?.content?.[0]?.text;
+      const scoring = method === 'tools/call' && params?.name === 'workshop_quality_action';
+      const sending = method === 'workshop/deliver' || (method === 'ui/message' && !improving);
       const writing = method === 'tools/call' && !window.workshopReviewShell?.readOnly(params?.name);
       // 等待确认期间保留原窗口及附件，同时拒绝已排队的写入，防止与回退确认交错。
-      if (panel.inert && (writing || submitting || sending)) {
+      if (panel.inert && (writing || submitting || sending || improving)) {
         current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id,
           error: { code: -32603, message: '请先完成或取消回退。' } }, '*');
         return;
       }
       if (writing) {
         current.pendingWrites = (current.pendingWrites || 0) + 1;
-        current.wrote = true;
-        navigation?.draft(false);
+        if (!scoring) {
+          current.wrote = true;
+          navigation?.draft(false);
+        }
       }
       if (submitting || sending) {
         window.clearTimeout?.(current.timer);
@@ -603,6 +656,21 @@
         } else if (method === 'ui/message') {
           result = await rawRequest(method, params);
         } else throw new Error('当前操作不可用');
+        if (active === current && !result?.isError && !result?.error) {
+          const value = result?.structuredContent;
+          if (scoring && value?.message) {
+            current.improvement = value.message;
+            current.goal = params.arguments?.target;
+          }
+          if (scoring && value?.quality && value.qualityKey) {
+            Object.assign(current.snapshot, { quality: value.quality, qualityKey: value.qualityKey });
+            onScored?.(current.snapshot);
+          }
+          if (improving) {
+            current.improvement = undefined;
+            onImproving?.({ workItemPath: current.snapshot.workItemPath, historyId: current.snapshot.historyId, target: current.goal });
+          }
+        }
         if (active === current) current.frame.contentWindow.postMessage({ jsonrpc: '2.0', id, result }, '*');
         if (sending) {
           // 决定落盘常早于附件和消息送达。交接成功后才消费积压通知，发送失败仍允许原卡重试。
@@ -677,6 +745,17 @@
             } else throw error;
           }
         }
+        return true;
+      },
+      /** 只对同一待审稿重新核对评分和凭据，保留已打开的 iframe 与其中的草稿。 */
+      async syncScore(change) {
+        const current = active;
+        if (!initialized || !current?.reopen || current.busy || current.submitted || current.stale || current.inspecting
+          || current.pendingWrites || !change.historyId || change.historyId !== current.snapshot.historyId
+          || change.workItemPath !== current.snapshot.workItemPath) return false;
+        if (change.qualityKey !== current.snapshot.qualityKey) await reconnectReview(current);
+        if (current !== active) return false;
+        onScored?.(current.snapshot);
         return true;
       },
       /** 正在编辑时保留原卡；新送审可接替尚未操作的卡片，普通文件变更只在交接成功后切换。 */

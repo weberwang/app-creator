@@ -10,6 +10,13 @@ export function qualitySummary(quality) {
   return { ...summary, score, minimum, ...(Number.isFinite(previousScore) && { previousScore }) };
 }
 
+/** 只广播已落盘的评分摘要和版本，不随刷新消息复制用户评价、证据或卡片凭据。 */
+export function workshopScoreNotice(saved, workItemPath) {
+  const { historyId, qualityKey } = saved;
+  const summary = qualitySummary(saved.quality ?? saved);
+  if (qualityKey && summary) return { workItemPath, qualityKey, ...(historyId && { historyId }), ...summary };
+}
+
 /** 仅汇总已核验的本轮卡片。同稿可能同时来自审阅入口和阶段记录，按归档身份去重。 */
 export function summarizeReviewQuality(reviews) {
   const cards = new Map();

@@ -4,7 +4,7 @@ import { projectReviewRevision } from './project-review-revision.mjs';
 import { validateWork } from './validation.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { historyDigest, historyScope } from './workshop-history-store.mjs';
-import { normalizeQuality, inputWithRatings, supplementQuality } from './workshop-scoring.mjs';
+import { normalizeQuality, inputWithRatings, workshopQualityInput } from './workshop-scoring.mjs';
 
 /** 限制同步核验的文件总量，记录只保留本次和上一候选的原始评分输入。 */
 const limits = { count: 64, path: 1024, sources: 64 * 1024 * 1024, record: 1024 * 1024 };
@@ -158,13 +158,13 @@ export async function saveOutputQuality(root, workItemPath, qualitySources, inpu
     if (sources.includes(slot.path)) throw new WorkflowError('qualitySources 不能包含自身的评分记录');
     const version = sourceVersion(slot.repo, sources);
     const old = scoredRecord(slot);
-    // 同一候选重发或补齐证据时保持原比较基线，不能把自身当作上一个版本。
-    const previous = old?.version === version ? old.previous : old?.input;
-    // 同稿刷新不得以模型输入覆盖已经采集的人工评价。
-    if (old?.version === version && old.quality.items.some(item => item.criteria.some(c => c.method === 'human' && c.score !== null))) {
-      const updated = supplementQuality(old.quality, input);
-      return updated ? writeOutput(slot, sources, version, updated, previous) : outputQuality(old, old.quality);
+    const current = old?.version === version ? outputQuality(old, old.quality) : undefined;
+    // 评分键与本轮来源字节必须同时匹配，换稿或人工补分后旧请求一律失效。
+    if (input?.reassessKey !== undefined && input.reassessKey !== current?.qualityKey) {
+      throw new WorkflowError('产出或评分已变化，请刷新工坊');
     }
-    return writeOutput(slot, sources, version, input, previous);
+    const updated = workshopQualityInput(current, input);
+    // 同稿重发、补证或复评都保持原比较基线，不能把自身当作上一个版本。
+    return updated ? writeOutput(slot, sources, version, updated, current ? old.previous : old?.input) : current;
   }, { name: 'saveOutputQuality' });
 }

@@ -138,6 +138,9 @@
   for (const event of ['input', 'change']) {
     document.addEventListener?.(event, (event) => {
       // 文件选择与粘贴统一在附件校验成功后登记，避免将超限或空选择算作编辑。
+      // 评分筛选和目标分不属于稿件内容，修改它们不应让复评更新被草稿保护拦住。
+      if (event?.target?.closest?.('.workshop-quality') && (event.target.tagName === 'SELECT'
+        || event.target.type === 'checkbox' || event.target.max === '10')) return;
       if (event?.target?.type !== 'file') markEditing();
     }, true);
   }

@@ -82,6 +82,7 @@ function createStageReader(callTool) {
   const pages = new Map();
   const pending = new Map();
   const locations = new Map();
+  const scoreVersions = new Map();
   let size = 0, generation = 0, visible = '';
   /** 目录变动时不重载其他阶段。阶段内联稿件仍需匹配原审阅版本。 */
   function keyOf(data, args) {
@@ -90,7 +91,7 @@ function createStageReader(callTool) {
       (args.ownerPath ? item.path === args.ownerPath : args.stageId === 'scene-production' && !args.moduleOverview ? item.path === args.workItemPath
         : item.stageId === args.stageId || (item.type === 'PROJECT' && ['commercial-initiation', 'requirements-scope', 'global-baseline'].includes(args.stageId))
           || (item.hasModuleChanges && !['cross-module-integration', 'global-integration-validation', 'release'].includes(args.stageId))));
-    const revisions = items.map(row => [row.path, row.changeStamp || row.updatedAt, row.reviewRound, row.state, row.visualStage]);
+    const revisions = items.map(row => [row.path, scoreVersions.get(row.path), row.changeStamp || row.updatedAt, row.reviewRound, row.state, row.visualStage]);
     const reviews = (data.reviewEntries || []).filter(row => row.stageId === args.stageId &&
       (!args.ownerPath || row.workItemPath === args.ownerPath) && (!args.visualStage || row.workItemPath === args.workItemPath)).map(row => [row.id, row.decision, row.reviewVersion]);
     return JSON.stringify([generation, project, args, revisions, reviews]);
@@ -129,7 +130,9 @@ function createStageReader(callTool) {
     return JSON.parse(JSON.stringify(await pending.get(key)));
   }
   /** 手动刷新、重置或提交后不得使用旧结果。普通目录更新由版本键隔离。 */
-  function reset() { generation++; size = 0; pages.clear(); pending.clear(); }
+  function reset() { generation++; size = 0; pages.clear(); pending.clear(); scoreVersions.clear(); }
+  /** 本页完成补评后即刻失效本项与其汇总；旧请求即使迟到也只会留在旧版本。 */
+  function scored(path) { scoreVersions.set(path, (scoreVersions.get(path) || 0) + 1); }
   /** 保留每个已浏览范围的滚动位置，只在对应请求仍处于当前页面时恢复。 */
   function remember(data, args, root) {
     const key = JSON.stringify([data.current?.projectId, args]);
@@ -145,7 +148,7 @@ function createStageReader(callTool) {
       window.scrollTo?.(0, position[1]);
     };
   }
-  return { read, reset, remember };
+  return { read, reset, remember, scored };
 }
 
 /** 集成批次、验收工作项和平台均从目录选择，不在列表中装载正文或触发构建。 */
@@ -322,4 +325,64 @@ function workshopImageAction(container, scope, make, callTool, projectPath, send
   });
   container.replaceChildren(button, note);
   return () => { closed = true; dispose?.(); };
+}
+
+/** 编辑器恢复时仍只允许打开当前已核实的重置对象。 */
+function restoreWorkshopReset(selection, stageResetTarget, reviews, openReset, notice) {
+  const { resetMode, resetWorkItemPath, reviewId } = selection || {};
+  if (!resetMode) return;
+  const target = resetMode === 'stage' ? stageResetTarget()
+    : reviews.find(review => review.id === reviewId && review.resettable === true);
+  if (target && target.workItemPath === resetWorkItemPath) openReset(target);
+  else notice.textContent = '所选重置目标已变化，请核对当前阶段后重新选择。';
+}
+
+/** 补分结果只更新目标阶段的进度提示。子卡与外层各有自己的输入，不重建整个页面。 */
+function workshopScoreSync({ callTool, projectPath, stageReader, stageButtons, makeElement, current, selected, history }) {
+  const versions = new Map();
+  /** 单项不能充当多模块均分。需要重新汇总时以服务端最新记录为准。 */
+  async function update(path, field, data, saved) {
+    stageReader.scored(path);
+    const snapshot = current();
+    const stageId = selected();
+    const stage = snapshot?.stages?.find(row => row.id === stageId);
+    const button = stageButtons.get(stageId);
+    if (!stage || !button || (data && data.stageId !== stageId)) return;
+    const version = (versions.get(field) || 0) + 1;
+    versions.set(field, version);
+    const args = { projectPath, ...(snapshot.current?.path && { workItemPath: snapshot.current.path }) };
+    let summary;
+    try {
+      if (field === 'quality') {
+        if (saved?.historyId) void history()?.invalidateScores?.({ ...saved.quality, historyId: saved.historyId });
+        const next = await callTool('read_app_workshop', args);
+        summary = next.stages?.find(row => row.id === stageId)?.quality;
+      } else {
+        const items = snapshot.workItems?.filter(row => row.stageId === stageId && row.projectId === snapshot.current?.projectId);
+        // 概览未汇总全部工作项时，不把当前详情的分数当成阶段平均值。
+        if (items?.length > 1 && (stageId === 'scene-production' || data.outputQualities?.length === 1)) {
+          summary = undefined;
+        } else if (data.outputQualities?.length === 1 && !data.outputQualityTruncated) {
+          const { score, minimum, scored, total, target, met, previousScore } = saved;
+          summary = { score, minimum, scored, total, target, met, previousScore };
+        } else {
+          summary = (await callTool('read_app_workshop_stage', { ...args, stageId, view: 'summary' })).outputQuality;
+        }
+      }
+    } catch { return; } // 记录已落盘。读取提示失败不能让用户重复提交。
+    if (current() !== snapshot || selected() !== stageId || stageButtons.get(stageId) !== button || versions.get(field) !== version) return;
+    stage[field] = summary;
+    workshopStageQuality(button, undefined, stage, makeElement);
+  }
+  return {
+    /** 同稿子卡成功更新时由子卡通知进度，其余情况交给原有刷新队列。 */
+    async receiveScore(change, inlineReview) {
+      if (await inlineReview?.syncScore?.(change)) return true;
+      stageReader.scored(change.workItemPath);
+      if (change.historyId) void history()?.invalidateScores?.(change);
+      return false;
+    },
+    reviewScored: card => update(card.workItemPath, 'quality', undefined, card),
+    outputScored: (path, saved, data) => update(path, 'outputQuality', data, saved),
+  };
 }
