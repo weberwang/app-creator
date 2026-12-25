@@ -563,8 +563,7 @@
     /** 只列出当前项目实际进入模块实现的工作项。 */
     function moduleItems() {
       // 概览是本阶段最新回读，新的工作项可直接打开，无需先刷新全局快照。
-      if (currentModuleOverview) return currentModuleOverview.map(({ workItemPath, title, visualStage }) =>
-        ({ path: workItemPath, title, visualStage }));
+      if (currentModuleOverview) return currentModuleOverview.map(item => ({ ...item, path: item.workItemPath }));
       const projectId = currentData?.current?.projectId;
       return (currentData?.workItems || []).filter((item) =>
         item.stageId === 'scene-production' && item.projectId === projectId);
@@ -578,7 +577,7 @@
       void selectStage('scene-production');
     }
     /** 概览和标签共用详情导航。选择分析视图时保留工作项实际所在的 V 阶段。 */
-    function openModuleDetails(item, visualStage = item.visualStage) {
+    function openModuleDetails(item, visualStage = workshopModuleFocus(item)) {
       if (resetBusy || selectedStageId !== 'scene-production') return;
       closeReset();
       selectedModulePath = item.workItemPath ?? item.path;
@@ -605,7 +604,7 @@
         // 按需读取的模块记录没有会话入口，草稿只在同一项目、工作项和制作轮次内有效。
         const owner = !review.entryId && stage?.id === 'scene-production'
           && currentData.workItems?.find((row) => row.path === workItemPath && row.projectId === currentData.current?.projectId);
-        inlineReview?.prepare?.({ ...workshopReviewContext(stage, module, selectedVisualStage, overview, button),
+        inlineReview?.prepare?.({ ...workshopReviewContext(stage, module, review.visualStage || selectedVisualStage, overview, button),
           workItemPath: workshopDraftWorkItem(currentData, projectPath, workItemPath) }, owner);
         let target = recheck ? { reviewId: review.id, recheckKey: recheck.key } : { reviewId: review.entryId || review.id };
         if (!inlineReview) throw new Error('卡内审阅未就绪，请重新打开工坊。');
@@ -651,13 +650,13 @@
       elements.visualTabs.hidden = !current?.visualStage;
       if (!current?.visualStage) selectedVisualStage = '';
       if (current?.visualStage) {
-        const stages = ['V0', 'V1', 'V2', 'V3', 'V4'];
+        const steps = workshopModuleStages(current, currentData.visualStages);
+        const stages = steps.map(step => step.id);
         if (!stages.includes(selectedVisualStage) || stages.indexOf(selectedVisualStage) > stages.indexOf(current.visualStage)) {
           selectedVisualStage = current.visualStage;
           selectedReviewId = '';
         }
-        for (const id of stages.slice(0, stages.indexOf(current.visualStage) + 1)) {
-          const label = id === 'V0' ? '生产分析' : currentData.visualStages?.find((entry) => entry.id === id)?.label;
+        for (const { id, label } of steps.slice(0, stages.indexOf(current.visualStage) + 1)) {
           const button = makeElement('button', '', label ? `${id} · ${label}` : id);
           button.type = 'button';
           selectWorkshopTab(button, id === selectedVisualStage);
@@ -774,7 +773,7 @@
             makeElement, projectPath, rawRequest, callTool, busy, setBusy: setResetBusy,
             current: () => version === previewVersion && root.isConnected !== false && !inlineReview?.active && !updates?.blocked?.(),
             reload: (path) => { fixedItem = path; return refresh(path, true); } });
-          renderWorkshopModuleOverview({ container: elements.previewContent, items, stage, makeElement, repairDelivery, deletion,
+          renderWorkshopModuleOverview({ container: elements.previewContent, items, stage, visualStages: currentData.visualStages, makeElement, repairDelivery, deletion,
             openDetails: openModuleDetails, openReview: openPendingReview, openHistory: reviewHistory?.open, reviewStatus, selectStage });
           if (reviewed) elements.nextStep.textContent = workshopReviewHint(currentData, stage, reviewed, activeReviews, { items });
           return true;

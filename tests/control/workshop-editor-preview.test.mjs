@@ -331,7 +331,8 @@ async function explorationView({ localHost = false, project = {}, module = {}, a
   const quality = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-quality.js', import.meta.url), 'utf8');
   const { get, mount, wait } = await createProjectView({ workshopCardClient: client }, script[1] + '\n' + quality);
   const work = { projectId: 'project', path: 'work/a.json', stageId: 'scene-production', title: '导入', visualStage: 'V2' };
-  const snapshot = { current: work, workItems: [work], stages: [{ id: work.stageId, number: 5, label: '模块实现' }] };
+  const snapshot = { current: work, workItems: [work], visualStages: [{ id: 'V0', label: '生产分析' }],
+    stages: [{ id: work.stageId, number: 5, label: '模块实现' }] };
   const productionAnalysis = { status: 'missing', coveredCount: 0, functionCount: 1, issues: ['尚未分析'], rows: [], ...analysis };
   // 模拟讨论内容含有指令和标签，确保其只以文本展示，不能混入投递消息。
   const fresh = {
@@ -352,7 +353,7 @@ async function explorationView({ localHost = false, project = {}, module = {}, a
   async function callTool(name, args) {
     reads.push({ name, ...args });
     if (args.moduleOverview) return { ...args, moduleOverview: [
-      { ...work, workItemPath: work.path, productionAnalysis, canExploreRequirements: true, reviews: [] },
+      { ...work, workItemPath: work.path, productionAnalysis, reviews: [{ id: 'pending', visualStage: 'V0', decision: 'PENDING', title: '需求与盈利建议' }] },
     ] };
     return { ...args, productionAnalysis, requirementExploration: structuredClone(fresh) };
   }
@@ -366,10 +367,15 @@ async function explorationView({ localHost = false, project = {}, module = {}, a
   /** 按页面顺序读取卡片和可展开的建议。 */
   const text = (root = content) => nodes(root).map(node => node.textContent).join(' ');
   const overview = text();
-  assert.match(overview, localHost ? /本地仅展示分析记录/ : /进入 V0 查看流程、修改并确认建议/);
-  button('V0 · 生产分析').listeners.get('click')();
+  assert.doesNotMatch(overview, /V0 · 生产分析|进入 V0/);
+  assert.match(overview, /导入 V2 · 待审阅/);
+  const progressHint = nodes(content).find(node => node.tag === 'li' && node.textContent === 'V0').title;
+  assert.match(progressHint, /待确认/);
+  button('查看详情').listeners.get('click')();
   await wait();
-  return { wait, reads, messages, fresh, text, button, client, overview, elements: nodes(content) };
+  assert.equal(reads[1].visualStage, 'V0');
+  assert.equal(get('workshop-visual-tabs').children[0].textContent, 'V0 · 生产分析');
+  return { wait, reads, messages, fresh, text, button, client, overview, progressHint, elements: nodes(content) };
 }
 
 test('V0 送审从 V1 模块概览自动打开独立子卡，普通刷新不借用 V1 的审阅入口', async () => {
@@ -414,9 +420,9 @@ test('V0 只在详情按功能和模块列出增量，折叠完整分析，概�
   const analysis = incrementalAnalysis();
   // 同一项已登记规则还可以从功能方案推导出复验点，正文和已有复验点仅出现一次。
   analysis.delta.items.push({ ...analysis.delta.items[0], verification: ['坏行重试', '空表导入'] });
-  const { overview, text, elements, button, messages } = await explorationView({ analysis });
-  assert.match(overview, /登记变化 2 项.*专项评分 需重新评分/);
-  assert.doesNotMatch(overview, /保留失败行|存储策略|8\.0 分/);
+  const { overview, progressHint, text, elements, button, messages } = await explorationView({ analysis });
+  assert.match(progressHint, /登记变化 2 项.*专项评分 需重新评分/);
+  assert.doesNotMatch(overview + progressHint, /保留失败行|存储策略|8\.0 分/);
   assert.match(text(), /需重新评分.*变化摘要.*待验证 1 项.*已生效 1 项.*影响 1 项功能.*模块级 1 项.*已移除功能 · legacy/);
   assert.match(text(), /待验证 · 功能 import · 导入.*<b>保留失败行<\/b>.*依赖 · 校验器.*复验 · 坏行重试、空表导入/);
   assert.match(text(), /已生效 · 模块级 · 存储策略.*分批提交.*复验 · 中断恢复/);
@@ -433,8 +439,9 @@ test('V0 只在详情按功能和模块列出增量，折叠完整分析，概�
 test('V0 空增量折叠明细，点击改进时如仅增量依据失效也停止投递', async () => {
   const analysis = incrementalAnalysis();
   analysis.delta = { pendingCount: 0, effectiveCount: 0, affectedCount: 0, removedIds: [], unmappedCount: 0, qualityStale: false, items: [] };
-  const { overview, text, button, messages } = await explorationView({ analysis });
-  assert.match(overview, /专项评分 8\.0 分/);
+  const { overview, progressHint, text, button, messages } = await explorationView({ analysis });
+  assert.match(progressHint, /专项评分 8\.0 分/);
+  assert.doesNotMatch(overview, /专项评分/);
   assert.match(text(), /8\.0 分.*读取整表/);
   assert.match(text(), /完整生产分析.*读取整表/);
   assert.doesNotMatch(text(), /变化摘要|需重新评分/);

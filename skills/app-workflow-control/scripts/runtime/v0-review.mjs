@@ -29,7 +29,7 @@ export function v0ReviewSnapshot(dashboard, expectedId) {
   const view = requirementExploration(repo, work, item.path);
   const record = v0ReviewRecord(repo, item, work, view);
   if (!record || (expectedId && record.id !== expectedId)) throw new WorkflowError('V0 审阅已变化或暂无待确认建议，请刷新工坊');
-  return { token: randomUUID(), stage: 'V0', projectPath: repo, workItemPath: item.path,
+  return { token: randomUUID(), stage: 'V0', projectPath: repo, workItemPath: item.path, workItemId: work.workItemId,
     title: record.title, decision: record.decision, kind: record.kind, reviewVersion: record.reviewVersion,
     requirementExploration: { project: view.project, module: view.module } };
 }

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { basename } from 'node:path';
-import { STAGES, STAGE_LABELS, VISUAL_STAGES } from './constants.mjs';
+import { STAGES, STAGE_LABELS } from './constants.mjs';
 import { workshopStageFiles, workshopStageStamp } from './workshop-stage-files.mjs';
 import { assertActiveWorkPath } from './work-source.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
@@ -26,8 +26,9 @@ const STAGE_SUMMARIES = Object.freeze([
   '逐平台准备发布材料、核对 SDK 和导出候选。',
 ]);
 
-/** 阶段 5 对显示对象和标准非视觉模块使用相同的进度语义。 */
+/** 阶段 5 的展示顺序。V0 是前置分析视图，不改变控制器 V1 至 V4 的推进与重置规则。 */
 const VISUAL_DETAILS = Object.freeze({
+  V0: ['生产分析', '查看需求流程，确认盈利建议并核对功能覆盖。'],
   V1: ['模块方案', '确认功能、流程、交互和验收目标。'],
   V2: ['设计与生产', '新增或修改显示物体时，先确认设计稿，再按组件组制作。'],
   V3: ['实现与验证', 'AI 集成功能、运行检查并修复失败项。'],
@@ -82,6 +83,7 @@ function itemSnapshot(repo, path, { file, work }) {
     path: target.relative, id: work.workItemId, projectId: work.projectId, stack: work.stack,
     title: work.objective, type: work.workItemType, stageId: work.stageId, stageLabel: STAGE_LABELS[work.stageId],
     visualStage: work.visual?.stage ?? work.moduleStage ?? null, state: work.globalState,
+    ...(work.workflowMode === 'light' && { skipAnalysis: true }),
     // V2.1 是真实的整批确认节点，其他生产步骤的 REVIEW 仍为内部检查点。
     stateLabel: designLabel ?? (work.globalState === 'REVIEW' && ['V2', 'V3'].includes(work.visual?.stage ?? work.moduleStage)
       ? '自主推进' : workflowStateLabel(work.globalState)),
@@ -164,7 +166,7 @@ export function readAppWorkshop(projectRoot, { workItemPath } = {}) {
     id, number: index + 1, label: STAGE_LABELS[id], summary: STAGE_SUMMARIES[index],
     status: stageStatus(id, progressItem, sameProject),
   }));
-  const visualStages = VISUAL_STAGES.map((id) => ({ id, label: VISUAL_DETAILS[id][0], summary: VISUAL_DETAILS[id][1] }));
+  const visualStages = Object.entries(VISUAL_DETAILS).map(([id, [label, summary]]) => ({ id, label, summary }));
   return {
     project: { name: basename(repo), path: repo }, stages, visualStages, workItems: items, current, selection, warnings, stageStamp,
   };

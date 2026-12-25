@@ -252,6 +252,7 @@
       elements.connection.hidden = true;
       elements.review.hidden = false;
       elements.title.textContent = snapshot.title || 'V2 草图审阅';
+      window.workshopReviewVisual?.moduleId?.(elements.title, snapshot.workItemId);
       const groups = stateGroups();
       if (!groups.some(({ id }) => id === selectedId)) selectedId = groups[0]?.id || null;
       const active = groups.find(({ id }) => id === selectedId);

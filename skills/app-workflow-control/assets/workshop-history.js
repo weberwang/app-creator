@@ -287,6 +287,7 @@
       const container = element('div', undefined, 'history-heading');
       const title = element('div', undefined, 'history-title');
       title.append(element('h4', record.title || '未命名审阅'), badge(record));
+      if (record.stageId === 'scene-production') window.workshopReviewVisual?.moduleId?.(title, record.workItemId);
       const scope = [stageNames.get(record.stageId) || record.stageId, record.visualStage, record.workItemTitle].filter(Boolean);
       container.append(title, element('p', scope.join(' · '), 'workshop-muted'),
         element('p', '送审 ' + timestamp(record.createdAt) + ' · #' + record.id.slice(0, 8), 'workshop-muted'));

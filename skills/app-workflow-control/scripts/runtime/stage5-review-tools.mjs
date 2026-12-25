@@ -47,9 +47,7 @@ import { readTargetSteps, targetPng } from './target-records.mjs';
 import { targetContext } from './target-gate.mjs';
 import { assertFrozenModulePlan } from './module-stages.mjs';
 import { appendCombinedEntityItems, assertCombinedEntityReceipt, combinedEntityPlan, combinedEntityReceipt, rememberCombinedReview, withModuleEntityLock } from './module-entity-combined.mjs';
-import {
-  animationCardState, exportV4Animation, loadV4Animation, readV4AnimationFrame, verifyV4AnimationExport,
-} from './v4-frame-animation.mjs';
+import { animationCardState, exportV4Animation, loadV4Animation, readV4AnimationFrame, verifyV4AnimationExport } from './v4-frame-animation.mjs';
 /** 阶段 5 的通用入口和 V2 两个独立送审入口。 */
 export const STAGE5_REVIEW_SHOW = 'show_stage5_review';
 const SHOW_ART = 'show_art_review';
@@ -228,6 +226,8 @@ function panelState(binding, content, slot, token) {
   })) } : content.designSource ? { ...content.v3, design: content.designSource.preview } : content.v3;
   return { ...(token ? { token } : {}), title: content.manifest.title, stage: binding.stage, kind: binding.kind, reviewId: binding.reviewId,
     projectPath: binding.repo, workItemPath: binding.workItemPath,
+    // 集中审阅的每个成员单独绑定，阶段 4 等共用卡不把工程工作项标作模块。
+    ...(/^V[1-4]$/.test(binding.stage) && { workItemId: binding.workItemId }),
     ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
     ...(!decision && content.moduleChangeSummary && { moduleChangeSummary: content.moduleChangeSummary }),

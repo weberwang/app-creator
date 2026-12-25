@@ -301,6 +301,9 @@ test('模块令牌保留所有实体的待回写请求，单实体令牌不能�
   await writeFile(join(repo, target.planPath), JSON.stringify(plan));
   const module = success(request(repo, [tool('show_v1_entity', target)])[0]);
   const single = success(request(repo, [tool('show_v1_entity', { ...target, key: 'record:registration' })])[0]);
+  assert.equal(module.workItemId, 'registration');
+  assert.equal(single.workItemId, module.workItemId);
+  assert.equal(single.scopeName, 'form');
   const payment = module.entities[1];
   const forbidden = request(repo, [tool('submit_v1_entity_panel', {
     token: single.token, planSha256: module.planSha256, key: payment.key, sha256: payment.sha256,
@@ -631,7 +634,8 @@ test('工坊切换已登记工作项并显示阻断', { timeout: 15000 }, async 
   assert.equal(empty.project.path, await realpath(repo));
   assert.equal(empty.current, null);
   assert.ok(empty.stages.every(({ status }) => status === 'pending'));
-  assert.deepEqual(empty.visualStages.map(({ id }) => id), ['V1', 'V2', 'V3', 'V4']);
+  assert.deepEqual(empty.visualStages.map(({ id }) => id), ['V0', 'V1', 'V2', 'V3', 'V4']);
+  assert.equal(empty.visualStages[0].label, '生产分析');
 
   // 先登记独立页面并显式冻结图片路线，后续项目继承同一选择。
   const page = await initializeWork({ repo, args: {

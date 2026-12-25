@@ -153,7 +153,9 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
     const status = make('p', 'meta');
     const row = { peer, field, status, pending: new Set(),
       valid: (panel.stage !== 'V2' || validDesign(peer)) && (!peer.comparison || peer.comparison.views.length === 3) };
-    root.append(make('h2', '', peer.title), make('p', 'meta', heading(peer)));
+    const title = make('h2', '', peer.title);
+    window.workshopReviewVisual?.moduleId?.(title, peer.workItemId);
+    root.append(title, make('p', 'meta', heading(peer)));
     // 同批成员拥有各自的意见和变更范围，不能把附项的差异并入主项。
     if (peer.moduleChangeSummary && window.workshopReviewVisual?.moduleChanges) {
       row.summary = make('section', 'workshop-module-changes');

@@ -88,6 +88,7 @@ test('视觉规范只从选中的草图和 UI 继承，重置后不再发布，�
     item.visualSettings = [{ kind: 'structure', scope: 'project', description: '方向 ' + index }];
   }
   const card = await show(sketch);
+  assert.equal(card.workItemId, undefined);
   assert.equal(visualStandardsFor(repo, work), undefined);
   const choice = await submit(card, { selectedId: 'sketch-2' });
   assert.deepEqual(visualStandardsFor(repo, work).map(row => row.itemId), ['sketch-2']);

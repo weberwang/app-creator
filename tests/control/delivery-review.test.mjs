@@ -66,6 +66,8 @@ async function openDelivery(t, together = false) {
     lead.card = await show([peer.args]);
   } else assert.equal(peer.card.delivery.peers.length, 0);
   assert.deepEqual(lead.card.delivery.peers.map(item => item.levelIds), [['L04']]);
+  assert.equal(lead.card.workItemId, 'south');
+  assert.equal(lead.card.delivery.peers[0].workItemId, 'north');
   const { key } = lead.card.delivery.peers[0];
   for (const { args, card } of cards) {
     if (card) await attachWorkshopReviewTabs(card, [repo, 'show_stage5_review', args.workItemPath]);

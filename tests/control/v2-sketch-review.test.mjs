@@ -194,6 +194,7 @@ test('V2 卡片登记真实决定，可选草图编辑不阻断生产', { timeou
   const gate = () => checkVisualDraft({ repo, workItem: workItemPath });
   assert.deepEqual(v2SketchReviewTools.find(({ name }) => name === 'submit_production_sketch_review')._meta.ui.visibility, ['app']);
   const first = await show();
+  assert.equal(first.workItemId, work.workItemId);
   assert.deepEqual(first.sketches, plan.sketches);
   assert.deepEqual(first.referenceResearch.entries.map(({ summaryHtml, ...entry }) => entry), plan.referenceNotes);
   assert.match(first.referenceResearch.entries[0].summaryHtml, /<p>输入与提交反馈在同一区域<\/p>/);

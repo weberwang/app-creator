@@ -17,6 +17,22 @@ main.workshop-review-surface, main:has(> .workshop-review-surface) {
   overflow-wrap: anywhere;
 }
 .workshop-review-surface :is(h1, h2, h3) { text-wrap: pretty; }
+/* 模块名可能重复。长标识完整折行，只选中编号即可复制。 */
+.workshop-module-id {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-inline-start: .5em;
+  padding: .15em .5em;
+  border: 1px solid var(--review-edge);
+  border-radius: 6px;
+  color: var(--review-muted);
+  background: var(--review-soft);
+  font: 500 .82rem/1.5 system-ui, sans-serif;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.workshop-module-id code { color: CanvasText; font-size: inherit; white-space: normal; user-select: all; }
 .workshop-review-surface h1 {
   font-size: 1.2rem;
   line-height: 1.35;

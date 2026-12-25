@@ -721,7 +721,6 @@
       void loadModel(item);
       void loadMedia(item);
     }
-
     /** 每个卡片绑定第一份有效结果，后续消息不能覆盖审阅草稿。 */
     function openResult(result) {
       if (snapshot) return;
@@ -747,6 +746,7 @@
       window.workshopReviewVisual?.moduleChanges?.(document.getElementById('module-changes'), next);
       selectedItemId = next.selectedId || null;
       elements.title.textContent = next.title || '工作流审阅';
+      window.workshopReviewVisual?.moduleId?.(elements.title, next.workItemId);
       elements.stage.textContent = next.stageLabel || (next.stage ? `阶段 5 › ${next.stage}` : '');
       elements.connection.hidden = true;
       elements.review.hidden = false;

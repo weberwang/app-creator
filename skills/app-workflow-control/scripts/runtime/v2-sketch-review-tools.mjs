@@ -137,7 +137,7 @@ function panelState(token, work, plan, review, binding) {
   const needsReview = needsSketchReview(plan);
   return {
     token, title: work.objective, designSummary: plan.designSummary, designSummaryHtml: renderWorkshopMarkdown(plan.designSummary),
-    projectPath: binding.repo, workItemPath: binding.workItemPath,
+    projectPath: binding.repo, workItemPath: binding.workItemPath, workItemId: work.workItemId,
     sketches: plan.sketches, sketchLabels: buildSketchLabels(plan.sketches), reviewVersion: work.visual.displayPlanDraftRevision,
     referenceResearch: { entries: (plan.referenceNotes ?? []).map((entry) => ({
       ...entry, summaryHtml: renderWorkshopMarkdown(entry.summary),

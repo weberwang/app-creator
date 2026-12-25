@@ -82,12 +82,54 @@
     if (dialog.open) void expandHost(true);
   }
 
+  /** 不接管浏览器缩放、输入法及可编辑控件的操作。 */
+  function ignoresZoom(event) {
+    return event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey
+      || event.target.isContentEditable || event.target.closest('input, textarea, select, [role="textbox"]');
+  }
+
+  /** 只在图片副本上捕获鼠标，触屏继续使用浏览器原生滚动和惯性。 */
+  function enablePan(dialog, viewport, content) {
+    let drag;
+
+    /** 失去捕获、关闭或缩放时丢弃旧坐标，避免下次移动跳回原处。 */
+    function stopDrag(event) {
+      if (!drag || (event && drag.id !== event.pointerId)) return;
+      const { id } = drag;
+      drag = undefined;
+      content.classList.toggle('workshop-view-dragging', false);
+      if (content.hasPointerCapture(id)) content.releasePointerCapture(id);
+    }
+
+    /** 在图片上捕获，避免拖到留白松开时触发视口的点击关闭。 */
+    content.addEventListener('pointerdown', (event) => {
+      if (!dialog.open || event.pointerType !== 'mouse' || event.button !== 0 || ignoresZoom(event)
+        || (viewport.scrollWidth <= viewport.clientWidth && viewport.scrollHeight <= viewport.clientHeight)) return;
+      drag = { id: event.pointerId, x: event.clientX + viewport.scrollLeft, y: event.clientY + viewport.scrollTop };
+      content.setPointerCapture(drag.id);
+      content.classList.add('workshop-view-dragging');
+      event.preventDefault();
+    });
+    /** 滚动容器自动把每个方向的位移限制在图片边缘。 */
+    content.addEventListener('pointermove', (event) => {
+      if (!drag || drag.id !== event.pointerId) return;
+      viewport.scrollLeft = drag.x - event.clientX;
+      viewport.scrollTop = drag.y - event.clientY;
+    });
+    content.addEventListener('pointerup', stopDrag);
+    content.addEventListener('pointercancel', stopDrag);
+    content.addEventListener('lostpointercapture', stopDrag);
+    return stopDrag;
+  }
+
   /** 只复制已渲染的只读内容，保留原卡缩放、滚动、选项和未提交输入。 */
   function open(source, origin, title) {
     if (active || source.hidden) return;
     const image = source.localName === 'img';
     if (image && (!source.complete || !source.naturalWidth)) return;
     const diagram = source.classList.contains('workshop-visual');
+    // 风格参考图是图集中的单格，布局草图和正文图解仍保留原有滚动行为。
+    const interactive = image || source.classList.contains('style-image');
     const dialog = document.createElement('dialog');
     dialog.className = 'workshop-viewer';
     const surface = document.createElement('div');
@@ -117,6 +159,8 @@
       content.classList.add('workshop-view-picture');
     }
     let scale = 1;
+    const stopDrag = interactive && enablePan(dialog, viewport, content);
+    const status = interactive && document.createElement('span');
     const minus = button('−', () => resize(scale / 1.5));
     const plus = button('＋', () => resize(scale * 1.5));
     const fit = button('适应窗口', () => resize(1));
@@ -125,17 +169,33 @@
     plus.setAttribute('aria-label', '放大');
     close.autofocus = true;
 
-    /** 以当前可见区域的中心为基准缩放，超出部分可用触摸、滚轮和方向键平移。 */
-    function resize(next) {
-      const x = (viewport.scrollLeft + viewport.clientWidth / 2) / viewport.scrollWidth;
-      const y = (viewport.scrollTop + viewport.clientHeight / 2) / viewport.scrollHeight;
+    /** 按图片内的相对位置锚定鼠标，按钮和键盘则锚定视口中心。 */
+    function resize(next, pointer) {
+      if (interactive) stopDrag();
+      const bounds = pointer && viewport.getBoundingClientRect();
+      const x = pointer ? pointer.clientX - bounds.left : viewport.clientWidth / 2;
+      const y = pointer ? pointer.clientY - bounds.top : viewport.clientHeight / 2;
+      const width = interactive ? content.clientWidth : viewport.scrollWidth;
+      const height = interactive ? content.clientHeight : viewport.scrollHeight;
+      // 窄图或横图会在一侧留白，必须扣除居中边距，否则放大越过留白时锚点会漂移。
+      const u = width && (viewport.scrollLeft + x - Math.max(0, (viewport.clientWidth - width) / 2)) / width;
+      const v = height && (viewport.scrollTop + y - Math.max(0, (viewport.clientHeight - height) / 2)) / height;
       scale = Math.min(12, Math.max(0.5, next));
       if (diagram) content.style.zoom = String(scale);
       else content.style.setProperty('--view-scale', String(scale));
+      if (interactive) {
+        status.textContent = Math.round(scale * 100) + '%';
+        content.classList.toggle('workshop-view-pannable', scale > 1);
+        // 到达边界时按钮会被禁用，保留对话框内的键盘焦点以便反向缩放。
+        if ((scale <= 0.5 && document.activeElement === minus) || (scale >= 12 && document.activeElement === plus)) {
+          viewport.focus({ preventScroll: true });
+        }
+      }
       minus.disabled = scale <= 0.5;
       plus.disabled = scale >= 12;
-      viewport.scrollLeft = x * viewport.scrollWidth - viewport.clientWidth / 2;
-      viewport.scrollTop = y * viewport.scrollHeight - viewport.clientHeight / 2;
+      if (!width || !height) return;
+      viewport.scrollLeft = u * (interactive ? content.clientWidth : viewport.scrollWidth) - x;
+      viewport.scrollTop = v * (interactive ? content.clientHeight : viewport.scrollHeight) - y;
     }
 
     /** 系统退出全屏时同步收起对话框，避免还要再按一次 Esc。 */
@@ -143,11 +203,52 @@
       if (document.fullscreenElement !== surface && dialog.open) dialog.close();
     }
 
-    bar.append(name, minus, plus, fit, close);
+    bar.append(name);
+    if (interactive) {
+      content.classList.add('workshop-view-zoomable');
+      const help = document.createElement('small');
+      help.className = 'workshop-view-help';
+      help.textContent = '滚轮或 + / = / − 缩放 · 双击放大或复位 · 放大后拖动平移 · 0 适应窗口';
+      viewport.setAttribute('aria-label', help.textContent);
+      status.className = 'workshop-view-scale';
+      status.setAttribute('role', 'status');
+      status.title = '相对适应窗口的缩放比例';
+      status.textContent = '100%';
+      bar.append(help, status);
+
+      /** 只处理对话框内未被占用的按键，不覆盖浏览器快捷键。 */
+      dialog.addEventListener('keydown', (event) => {
+        if (!dialog.open || ignoresZoom(event)) return;
+        if (event.key === '+' || event.key === '=' || event.code === 'NumpadAdd') resize(scale * 1.5);
+        else if (event.key === '-' || event.code === 'NumpadSubtract') resize(scale / 1.5);
+        else if (event.key === '0') resize(1);
+        else return;
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      /** 统一行、页和像素滚动量，限制单次跳幅，保留触控板细粒度输入。 */
+      viewport.addEventListener('wheel', (event) => {
+        if (!dialog.open || ignoresZoom(event) || event.shiftKey || !event.deltaY) return;
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
+        const delta = Math.max(-200, Math.min(200, event.deltaY * unit));
+        event.preventDefault();
+        event.stopPropagation();
+        resize(scale * Math.pow(1.25, -delta / 100), event);
+      }, { passive: false });
+      /** 双击同一图片在细节和完整构图间切换。 */
+      content.addEventListener('dblclick', (event) => {
+        if (!dialog.open || ignoresZoom(event) || event.button !== 0) return;
+        event.preventDefault();
+        resize(scale > 1 ? 1 : 2, event);
+      });
+    }
+    bar.append(minus, plus, fit, close);
     viewport.append(content);
     surface.append(bar, viewport);
     dialog.append(surface);
+    /** 事件只挂在对话框及其后代上，移除节点前主动释放拖动与全屏状态。 */
     dialog.addEventListener('close', () => {
+      if (interactive) stopDrag();
       document.removeEventListener('fullscreenchange', onFullscreenChange);
       if (document.fullscreenElement === surface) void document.exitFullscreen().catch(() => {});
       if (expanded) void expandHost(false);

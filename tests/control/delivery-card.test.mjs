@@ -35,6 +35,16 @@ async function image(ui, read, data = 'YQ==') {
   await ui.deliver({ id: read.id, result: { content: [{ type: 'image', mimeType: 'image/png', data }] } });
 }
 
+test('集中审阅分开展示同名主项与附项的模块 ID，不能用批次或条目编号代替', async () => {
+  const state = group({ workItemId: 'module-home' });
+  Object.assign(state.delivery.peers[0], { title: state.title, workItemId: 'module-detail' });
+  const ui = await card(state);
+  const main = nodes(ui.getNode('title')).filter(row => row.className === 'workshop-module-id');
+  const peers = nodes(ui.getNode('delivery-peers')).filter(row => row.className === 'workshop-module-id');
+  assert.deepEqual(main.map(node => node.children[0].textContent), ['module-home']);
+  assert.deepEqual(peers.map(node => node.children[0].textContent), ['module-detail']);
+});
+
 test('普通审阅组显示内容标记，意见只写入当前成员', async () => {
   const state = group();
   state.delivery.contentIds = ['warm'];

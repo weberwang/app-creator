@@ -134,10 +134,12 @@ function panelState(state, binding) {
   }
   const reviewScope = state.reviewScope;
   const workItemPath = entityWorkItemPath(binding);
+  // 单实体和整份方案都取链接核验过的模块 ID。全局数据属于阶段 4，不展示基础工程编号。
+  const identity = reviewScope === 'global' ? {} : { workItemId: state.workItemId };
   const frozen = reviewScope === 'global' && Boolean(loadWork(binding.repo, binding.target.workItemPath).globalDataRef);
   if (!binding.key) {
     return {
-      entities: state.entities, planSha256: state.planSha256, finalizedAt: state.finalizedAt,
+      ...identity, entities: state.entities, planSha256: state.planSha256, finalizedAt: state.finalizedAt,
       scopeName: reviewScope === 'global' ? '阶段 4 全局数据' : state.objectId,
       ...(reviewScope && { reviewScope, noDataReason: state.noDataReason, checkedFlows: state.checkedFlows, frozen }),
       projectPath: binding.repo, workItemPath, pendingCount: state.pendingRequests.length,
@@ -150,7 +152,7 @@ function panelState(state, binding) {
   return {
     ...(entity ? { entity } : { entities: [], entityRemoved: true }),
     planSha256: state.planSha256, finalizedAt: state.finalizedAt, scopeName: state.objectId, projectPath: binding.repo,
-    workItemPath,
+    ...identity, workItemPath,
     pendingCount: state.pendingRequests.filter(({ key }) => key === binding.key).length,
     canFinalize: !state.finalizedAt && !state.pendingRequests.length && canConfirmScope,
   };

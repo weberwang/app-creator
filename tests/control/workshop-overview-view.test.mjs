@@ -61,7 +61,8 @@ function stageSnapshot() {
     { path: 'work/pending.json', title: '首页', projectId: 'p', stack: 'flutter', stageId: 'scene-production', state: 'REVIEW', visualStage: 'V2' },
     { path: 'work/blocked.json', title: '登录服务', projectId: 'p', stack: 'flutter', stageId: 'scene-production', state: 'BLOCKED' },
   ];
-  return { current: workItems[1], workItems, visualStages: [], warnings: [],
+  return { current: workItems[1], workItems, visualStages: ['生产分析', '模块方案', '设计与生产', '实现与验证', '审阅与定稿']
+    .map((label, index) => ({ id: 'V' + index, label })), warnings: [],
     stages: [
       { id: 'commercial-initiation', number: 1, label: '立项', status: 'completed', summary: '确认产品方向' },
       { id: 'scene-production', number: 5, label: '模块制作', status: 'current', summary: '完成模块实现' },
@@ -95,7 +96,37 @@ test('阶段 5 默认列出工作项并将待审和阻塞排在完成项之前',
   assert.match(textOf(cards[2]), /完成页.*V4.*已完成/);
   assert.equal(buttonFor(cards[1], '打开审阅卡'), null);
   assert.equal(buttonFor(cards[0], 'V0 · 生产分析'), null);
+  const progress = cards[0].children.find(row => row.tag === 'ol');
+  assert.deepEqual(progress.children.map(row => row.textContent), ['V0', 'V1', 'V2', 'V3', 'V4']);
+  assert.equal(progress.children[2].attributes.get('aria-current'), 'step');
+  assert.equal(cards[1].children.some(row => row.tag === 'ol'), false);
   assert.equal(panel.get('workshop-module-overview-back').hidden, true);
+});
+
+test('首次进入 V1 且分析未完成时详情定位 V0，轻量模块不提供分析标签', async () => {
+  for (const skipAnalysis of [false, true]) {
+    const item = { ...moduleOverview[2], visualStage: 'V1', state: 'PROPOSAL', reviews: [], skipAnalysis };
+    const analysis = { status: 'missing', coveredCount: 0, functionCount: 1, issues: [], rows: [] };
+    if (!skipAnalysis) item.productionAnalysis = analysis;
+    const stages = [];
+    const panel = await createView(async (_, args) => {
+      if (args.moduleOverview) return { stageId: args.stageId, moduleOverview: [item] };
+      stages.push(args.visualStage);
+      return { ...args, reviews: [], productionAnalysis: analysis };
+    }, stageSnapshot());
+    await panel.wait();
+    const content = panel.get('workshop-preview-content');
+    const progress = content.children[0].children.find(row => row.tag === 'ol');
+    assert.equal(progress.children[0].textContent, skipAnalysis ? 'V1' : 'V0');
+    assert.equal(progress.children[0].attributes.get('aria-current'), 'step');
+    buttonFor(content, '查看详情').dispatch('click');
+    await panel.wait();
+    const tabs = panel.get('workshop-visual-tabs');
+    assert.deepEqual(stages, [skipAnalysis ? 'V1' : 'V0']);
+    assert.equal(tabs.children.length, skipAnalysis ? 1 : 2);
+    assert.equal(tabs.children[0].attributes.get('aria-selected'), 'true');
+    assert.equal(item.visualStage, 'V1');
+  }
 });
 
 /** 用独立的回读结果模拟分析变更，投递只进入内存，不调用真实宿主。 */
@@ -128,18 +159,23 @@ async function createAnalysisView({ editable = true, localHost = false, status =
   await panel.wait();
   const content = panel.get('workshop-preview-content');
   const overview = textOf(content);
-  buttonFor(content, 'V0 · 生产分析').dispatch('click');
+  assert.equal(buttonFor(content, 'V0 · 生产分析'), null);
+  buttonFor(content, '查看详情').dispatch('click');
+  await panel.wait();
+  buttonFor(panel.get('workshop-visual-tabs'), 'V0 · 生产分析').dispatch('click');
   await panel.wait();
   return { panel, content, calls, messages, fresh, overview };
 }
 
-test('V0 从概览直达独立分析，保留实际进度，V1 不重复展示分析和专项评分', async () => {
+test('V0 与其他阶段同级，统一从查看详情进入，V1 不重复展示分析和专项评分', async () => {
   const { panel, content, calls, overview } = await createAnalysisView();
-  assert.match(overview, /首页.*V2.*待审阅.*生产分析 · 待补全.*已覆盖 1\/2 项功能.*专项评分 8.0 分/);
-  assert.deepEqual(calls[1], { name: 'read_app_workshop_stage', stageId: 'scene-production', projectPath: 'D:/项目',
+  assert.match(overview, /首页.*V2.*待审阅.*V0 V1 V2 V3 V4/);
+  assert.doesNotMatch(overview, /生产分析|专项评分/);
+  assert.equal(calls[1].visualStage, 'V2');
+  assert.deepEqual(calls[2], { name: 'read_app_workshop_stage', stageId: 'scene-production', projectPath: 'D:/项目',
     workItemPath: 'work/pending.json', visualStage: 'V0' });
   const tabs = panel.get('workshop-visual-tabs');
-  assert.deepEqual(tabs.children.map(node => node.textContent), ['V0 · 生产分析', 'V1', 'V2']);
+  assert.deepEqual(tabs.children.map(node => node.textContent), ['V0 · 生产分析', 'V1 · 模块方案', 'V2 · 设计与生产']);
   assert.equal(tabs.children[0].attributes.get('aria-selected'), 'true');
   assert.match(textOf(content), /分析缺口.*缺少功能 B <script>.*生产分析专项评分.*8.0 分.*功能 · A/);
   assert.match(textOf(content), /选择主题.*预览模板.*两套配色.*主题集合.*长标题.*切换能力.*两张外观图.*恢复与对比度/);
@@ -147,7 +183,7 @@ test('V0 从概览直达独立分析，保留实际进度，V1 不重复展示�
   assert.equal(panel.get('workshop-stage-reset').hidden, true);
   assert.equal(panel.get('workshop-review-tabs').hidden, true);
   assert.equal(buttonFor(content, '打开审阅卡'), null);
-  buttonFor(tabs, 'V1').dispatch('click');
+  buttonFor(tabs, 'V1 · 模块方案').dispatch('click');
   await panel.wait();
   assert.match(textOf(content), /正式方案/);
   assert.doesNotMatch(textOf(content), /生产分析|选择主题|按评分改进/);
@@ -159,9 +195,9 @@ test('V0 从概览直达独立分析，保留实际进度，V1 不重复展示�
   assert.doesNotMatch(textOf(content), /正式方案/);
 });
 
-test('缺失的 V0 仍可从概览查看缺口，不生成空评分和操作', async () => {
+test('缺失的 V0 仍可从同级标签查看缺口，不在概览生成空评分和操作', async () => {
   const { panel, overview, content } = await createAnalysisView({ status: 'missing' });
-  assert.match(overview, /生产分析 · 未填写 · 已覆盖 0\/2 项功能 · 专项评分 未评分/);
+  assert.doesNotMatch(overview, /生产分析|专项评分/);
   assert.match(textOf(panel.get('workshop-preview-status')), /未填写 · 已覆盖 0\/2 项功能/);
   assert.match(textOf(content), /分析缺口.*尚未分析功能 A 和 B.*未评分/);
   assert.equal(buttonFor(content, '按评分改进'), null);
@@ -172,8 +208,8 @@ test('V0 按评分改进只投递一次，绑定分析稿和专项评分，不�
   assert.equal(messages.length, 0);
   buttonFor(content, '按评分改进').dispatch('click');
   await panel.wait();
-  assert.equal(calls.length, 3);
-  assert.deepEqual(calls[2], calls[1]);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls[3], calls[2]);
   assert.equal(messages.length, 1);
   assert.equal(messages[0]._workshopFeedbackOnly, true);
   assert.match(messages[0].content[0].text, /V0 生产分析卡/);

@@ -780,6 +780,7 @@ function openResult(result) {
   }
   selected = next.kind === 'layout' ? draft[0]?.id ?? null : null;
   el.title.textContent = next.title || 'V2 审阅';
+  window.workshopReviewVisual?.moduleId?.(el.title, next.workItemId);
   el.subtitle.textContent = next.kind === 'decomposition' ? 'V2 · 拆解' : 'V2 · 布局';
   el['item-nav'].hidden = next.kind === 'decomposition';
   el['node-editor'].hidden = next.kind !== 'layout';

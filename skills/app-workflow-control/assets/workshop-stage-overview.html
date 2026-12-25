@@ -136,6 +136,11 @@
   #app-workshop .workshop-module-review-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
   #app-workshop .workshop-module-review-list li { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; }
   #app-workshop .workshop-module-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  #app-workshop .workshop-module-progress { display: flex; list-style: none; gap: 5px; margin: 0; padding: 0; }
+  #app-workshop .workshop-module-progress li { flex: 1; text-align: center; font-size: .8rem; border-top: 3px solid var(--workshop-line); padding-top: 3px; color: var(--workshop-muted); }
+  #app-workshop .workshop-module-progress .is-done { border-color: #27835e; }
+  #app-workshop .workshop-module-progress .is-incomplete { border-top-style: dashed; border-color: #ba791c; }
+  #app-workshop .workshop-module-progress [aria-current] { border-color: var(--workshop-accent); color: CanvasText; font-weight: 700; }
   #app-workshop .workshop-repair textarea { box-sizing: border-box; width: 100%; min-height: 6em; margin-top: 8px; }
   #app-workshop #workshop-module-overview-back { margin: 10px 0 6px; }
   #app-workshop .workshop-preview-content { display: grid; gap: 12px; margin-top: 14px; min-width: 0; }
@@ -708,7 +713,7 @@
   function workshopReviewContext(stage, item, visualStage, overview, button) {
     return {
       back: overview ? '返回工作项概览' : '返回阶段详情',
-      location: [stage?.label, item?.title, item?.visualStage || visualStage].filter(Boolean).join(' · '),
+      location: [stage?.label, item?.title, visualStage || item?.visualStage].filter(Boolean).join(' · '),
       origin: button?.getAttribute?.('aria-label'),
     };
   }
@@ -905,7 +910,7 @@
   }
 
   /** 总览只消费当前节点的轻量结果，材料与交互由详情或原审阅卡按需打开。 */
-  function renderWorkshopModuleOverview({ container, items, stage, makeElement, repairDelivery, deletion, openDetails, openReview, openHistory, reviewStatus, selectStage }) {
+  function renderWorkshopModuleOverview({ container, items, stage, visualStages, makeElement, repairDelivery, deletion, openDetails, openReview, openHistory, reviewStatus, selectStage }) {
     const states = { BLOCKED: '受阻', RETURN: '待返修', REVIEW: '审阅中', VALIDATING: '验证中',
       PASSED: '已通过', COMPLETE: '已完成' };
     const ordered = [...items].sort((left, right) => workshopModulePriority(left) - workshopModulePriority(right));
@@ -923,10 +928,13 @@
       const card = makeElement('article', `workshop-output workshop-module-card${completed ? ' is-complete' : ''}`);
       const heading = makeElement('div', 'workshop-preview-head');
       const title = makeElement('div', 'workshop-preview-heading');
+      const currentStage = item.visualStage === 'V1' ? workshopModuleFocus(item) : item.visualStage;
       title.append(makeElement('h4', 'workshop-preview-title', item.title),
-        makeElement('span', 'workshop-muted', [item.visualStage, status].filter(Boolean).join(' · ')));
+        makeElement('span', 'workshop-muted', [currentStage, status].filter(Boolean).join(' · ')));
+      window.workshopReviewVisual?.moduleId?.(title, item.workItemId);
       heading.append(title);
       card.append(heading);
+      renderWorkshopModuleProgress(card, item, visualStages, currentStage, makeElement);
       const reviewScore = globalThis.WorkshopQuality?.compact(item.quality);
       const outputScore = globalThis.WorkshopQuality?.compact(item.outputQuality);
       if (reviewScore) card.append(makeElement('p', 'workshop-muted', '审阅评分 · ' + reviewScore));
@@ -981,16 +989,6 @@
         card.append(list);
       }
       const actions = completed ? heading : makeElement('div', 'workshop-module-actions');
-      if (item.productionAnalysis && /^V[1-4]$/.test(item.visualStage)) {
-        const score = item.productionAnalysis.delta?.qualityStale ? '需重新评分'
-          : globalThis.WorkshopQuality?.compact(item.productionAnalysis.quality) || '未评分';
-        card.append(makeElement('p', 'workshop-muted', '生产分析 · ' + workshopAnalysisSummary(item.productionAnalysis) + ' · 专项评分 ' + score));
-        if (item.canExploreRequirements) {
-          const guide = canSendWorkshopFeedback() ? '进入 V0 查看流程、修改并确认建议。' : '本地仅展示分析记录，请在对话中确认。';
-          card.append(makeElement('p', 'workshop-muted', guide));
-        }
-        actions.append(makeWorkshopModuleAction(makeElement, 'V0 · 生产分析', `查看${item.title}的 V0 生产分析`, () => openDetails(item, 'V0')));
-      }
       actions.append(makeWorkshopModuleAction(makeElement, '查看详情', `查看${item.title}详情`, () => openDetails(item)));
       if (!completed) card.append(actions);
       deletion?.(item, actions, card);

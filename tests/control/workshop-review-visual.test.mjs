@@ -24,10 +24,14 @@ function element(tagName, text = '') {
     append(...nodes) { this.childNodes.push(...nodes); },
     /** 重新绘制一个独占区域。 */
     replaceChildren(...nodes) { text = ''; this.childNodes = nodes; },
-    /** 只模拟控件保护和长表格强制折叠需要的标签选择器。 */
+    /** 按文档顺序返回匹配节点本身，不能将包含编号的父标签当成编号。 */
     querySelector(selectors) {
       const tags = selectors.split(', ');
-      return this.childNodes.find((child) => tags.includes(child.tagName) || child.querySelector(selectors));
+      for (const child of this.childNodes) {
+        const match = tags.includes(child.tagName) ? child : child.querySelector(selectors);
+        if (match) return match;
+      }
+      return null;
     },
   };
 }
@@ -38,6 +42,16 @@ function panel(workshopViewer) {
   runInNewContext(source, { window, document: { createElement: element } });
   return { ...window.workshopReviewVisual, root: element('div') };
 }
+
+test('模块标签保留完整编号并以纯文本显示，无归属时不留空标签', () => {
+  const { root, moduleId } = panel();
+  for (const value of [undefined, null, '  ']) moduleId(root, value);
+  assert.equal(root.childNodes.length, 0);
+  const id = 'cart-<item>-' + 'a'.repeat(100);
+  moduleId(root, id);
+  assert.equal(root.textContent, '模块 ID ' + id);
+  assert.equal(root.querySelector('code').textContent, id);
+});
 
 test('流程图与结构图的全屏入口始终绑定当前图，清空时随图移除', () => {
   const { root, render } = panel({

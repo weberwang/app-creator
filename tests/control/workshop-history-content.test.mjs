@@ -232,7 +232,9 @@ test('V2 仅冻结持有令牌的当轮预览，锁内读取不重入，来源�
   assert.ok(!JSON.stringify(frozen).includes(card.token));
   await put(repo, image.path, syntheticDesignPng('第二稿', 56, 56));
   const query = { projectPath: repo, workItemPath: workPath, recordId: card.historyId };
-  assert.deepEqual((await readWorkshopHistory(query)).record.assets, frozen.assets);
+  const archived = (await readWorkshopHistory(query)).record;
+  assert.deepEqual(archived.assets, frozen.assets);
+  assert.equal(archived.workItemId, work.workItemId);
   for (const bytes of [png, model, wave]) {
     const { dataUrl } = await readWorkshopHistory({ ...query, assetId: digest(bytes) });
     assert.equal(dataUrl.split(',')[1], bytes.toString('base64'));

@@ -469,6 +469,7 @@ function openResult(result) {
   }
   activeId = frames[0].id;
   el.title.textContent = next.title || animation.name;
+  window.workshopReviewVisual?.moduleId?.(el.title, next.workItemId);
   el.meta.textContent = `${animation.name} · ${animation.canvas.width} × ${animation.canvas.height} · ${animation.fps} FPS · ${animation.target}`;
   renderMaterials(next.items);
   el.preview.style.aspectRatio = `${animation.canvas.width} / ${animation.canvas.height}`;

@@ -501,11 +501,13 @@ test('工坊从模块概览及 V0 详情打开待审卡，按范围保存，重�
     const overview = await invoke('read_app_workshop_stage', { ...stage, moduleOverview: true });
     const item = overview.moduleOverview.find(row => row.workItemPath === workItem);
     assert.equal(item.visualStage, 'V1');
+    assert.equal(item.workItemId, current.work.workItemId);
     assert.equal(item.reviews[0].id, entry.id);
     const detail = await invoke('read_app_workshop_stage', { ...stage, visualStage: 'V0' });
     assert.deepEqual(detail.reviews, [entry]);
     const open = { editorId: dashboard.editorSession, workItemPath: workItem, reviewId: entry.id };
     const { snapshot: card, html } = await invoke('open_workshop_inline_review', open);
+    assert.equal(card.workItemId, current.work.workItemId);
     assert.match(html, /submit_v0_review/);
     assert.match(html, /function renderWorkshopRequirementExploration/);
     assert.doesNotMatch(html, /<!-- V0_EXPLORATION -->|<!-- V0_STYLES -->/);

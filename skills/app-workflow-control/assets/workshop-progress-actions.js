@@ -1,3 +1,50 @@
+/** 概览与详情使用同一套阶段标签。轻量任务没有可读取的分析，不展示空入口。 */
+function workshopModuleStages(item, stages = []) {
+  if (!item?.visualStage) return [];
+  // 进度可以先于阶段说明到达。只允许访问模块的五个固定视图，名称由工坊提供。
+  const ids = ['V0', 'V1', 'V2', 'V3', 'V4'];
+  return ids.slice(item.skipAnalysis ? 1 : 0).map(id => stages.find(step => step.id === id) ?? { id });
+}
+
+/** 返修时可以重开需求讨论，不把已进入 V2 至 V4 的模块标成尚未开始。 */
+function workshopAnalysisPending(item) {
+  return !item.skipAnalysis && item.state !== 'COMPLETE'
+    && item.reviews?.some(row => row.visualStage === 'V0' && workshopReviewState(row) === 'PENDING');
+}
+
+/** 只改变详情的初始落点，避免用工程阶段代替用户正在确认的 V0 建议。 */
+function workshopModuleFocus(item) {
+  if (item.skipAnalysis || !item.visualStage || item.state === 'COMPLETE') return item.visualStage;
+  if (workshopAnalysisPending(item) || (item.visualStage === 'V1' && item.productionAnalysis && item.productionAnalysis.status !== 'ready'
+    && !item.reviews?.some(row => workshopReviewState(row) === 'PENDING'))) return 'V0';
+  return item.visualStage;
+}
+
+/** 概览只指示进度，统一从“查看详情”进入对应模块的同级标签。 */
+function renderWorkshopModuleProgress(card, item, stages, currentStage, makeElement) {
+  const steps = workshopModuleStages(item, stages);
+  const current = steps.findIndex(row => row.id === currentStage);
+  if (current < 0) return;
+  const progress = makeElement('ol', 'workshop-module-progress');
+  progress.setAttribute('aria-label', item.title + '的模块进度');
+  for (const [index, step] of steps.entries()) {
+    const info = step.id === 'V0' && item.productionAnalysis;
+    const pending = step.id === 'V0' && workshopAnalysisPending(item);
+    const needsAnalysis = pending || (info && info.status !== 'ready');
+    const done = item.state === 'COMPLETE' || (index < current && !needsAnalysis);
+    const active = !done && index === current;
+    const node = makeElement('li', done ? 'is-done' : needsAnalysis && !active ? 'is-incomplete' : '', step.id);
+    if (active) node.setAttribute('aria-current', 'step');
+    // 将原概览的评分和变化数量放在进度说明中，避免旧评分误导返修判断。
+    const score = info && (info.delta?.qualityStale ? '需重新评分' : globalThis.WorkshopQuality?.compact(info.quality) || '未评分');
+    const state = pending ? '待确认' : active ? '当前' : done ? '已完成' : needsAnalysis ? '待补齐' : '待进行';
+    node.title = [step.id, step.label, state, info && workshopAnalysisSummary(info), score && '专项评分 ' + score].filter(Boolean).join(' · ');
+    node.setAttribute('aria-label', node.title);
+    progress.append(node);
+  }
+  card.append(progress);
+}
+
 /** 当前阶段仍可能显示 current，真实阻断以工作项为准。 */
 function workshopItemBlocked(item) {
   return item.state === 'BLOCKED' || item.diagnosticStatus === 'BLOCKED' || Boolean(item.blocking?.length);
@@ -65,6 +112,7 @@ function renderWorkshopHeading(elements, snapshot, stage, modulePath, labels) {
     && item.projectId === current?.projectId && (!module || item.path === modulePath));
   const blocked = workshopBlockedItems(snapshot, stage.id, modulePath);
   elements.previewTitle.textContent = stage.label;
+  if (module && modulePath) window.workshopReviewVisual?.moduleId?.(elements.previewTitle, items[0]?.id);
   elements.stageState.textContent = (blocked.length && stage.status !== 'stale' && labels.blocked)
     || (stage.status === 'current' && current?.stateLabel) || labels[stage.status] || stage.statusLabel || '';
   elements.stageState.hidden = !elements.stageState.textContent;

@@ -5,7 +5,6 @@ import { listWorkshopCardReviews } from './workshop-review-results.mjs';
 import { qualitySummary, summarizeReviewQuality } from './workshop-quality-overview.mjs';
 import { readOutputQuality } from './workshop-output-quality.mjs';
 import { productionAnalysisSummary, readProductionAnalysis } from './production-analysis.mjs';
-import { canExploreRequirements } from './requirement-exploration.mjs';
 import { v0ReviewRecord } from './v0-review.mjs';
 import { findEntityPanelToken } from './module-entity-panel-links.mjs';
 import { persistentModulePhase } from './task-policy.mjs';
@@ -105,7 +104,10 @@ export function readModuleOverview(root, dashboard) {
       const v0 = v0ReviewRecord(root, item, work);
       if (v0) entries.unshift(v0);
       // 待审与阻断信息优先，仅在当前可执行步骤提示用法，不推断客户端已开启。
-      const summary = dashboard.visualStages.find(({ id }) => id === stage)?.summary || '继续当前工作项';
+      const productionAnalysis = stage && productionAnalysisSummary(readProductionAnalysis(root, work, { sources, workItemPath: item.path }));
+      const firstAnalysis = stage === 'V1' && productionAnalysis && productionAnalysis.status !== 'ready'
+        && !entries.some(row => row.decision === 'PENDING');
+      const summary = dashboard.visualStages.find(({ id }) => id === (firstAnalysis ? 'V0' : stage))?.summary || '继续当前工作项';
       const guidance = persistentModulePhase(work) ? '使用持续模式（/persistent）。' + summary : summary;
       const autonomous = stage === 'V2' || stage === 'V3';
       const nextStep = item.state === 'COMPLETE' ? '本工作项已完成'
@@ -116,15 +118,15 @@ export function readModuleOverview(root, dashboard) {
       // 生产产出可独立于审阅交付，不能与审阅卡重复计入均分。
       const quality = summarizeReviewQuality(reviews);
       const outputQuality = qualitySummary(readOutputQuality(root, item.path, item.stageId, stage));
-      const productionAnalysis = stage && productionAnalysisSummary(readProductionAnalysis(root, work, { sources, workItemPath: item.path }));
-      return { workItemPath: item.path, title: item.title, state: item.state, stateLabel: item.stateLabel,
+      return { workItemPath: item.path, workItemId: item.id, title: item.title, state: item.state, stateLabel: item.stateLabel,
         ...(productionAnalysis && { productionAnalysis }),
-        ...(productionAnalysis && canExploreRequirements(work) && { canExploreRequirements: true }),
+        ...(item.skipAnalysis && { skipAnalysis: true }),
         ...(quality && { quality }), ...(outputQuality && { outputQuality }),
         ...(levelPlan && { levelPlan }), ...(repair && { repair }),
         ...(stage && { visualStage: stage }), ...(item.blocking?.length && { blockedReason: item.blocking[0] }), nextStep, reviews: entries };
     } catch {
-      return { workItemPath: item.path, title: item.title, state: item.state, stateLabel: item.stateLabel,
+      return { workItemPath: item.path, workItemId: item.id, title: item.title, state: item.state, stateLabel: item.stateLabel,
+        ...(item.skipAnalysis && { skipAnalysis: true }),
         ...(item.visualStage && { visualStage: item.visualStage }), unavailable: true, reviews: [] };
     }
   });

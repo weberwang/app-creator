@@ -204,7 +204,9 @@
   function renderWorkshopRequirementExploration(container, exploration, args, rawRequest, makeElement, callTool, submitScope) {
     const states = { suggest: '待分析', inactive: '待分析', discussing: '建议待确认', settled: '已分析', deferred: '已分析 · 建议已暂缓' };
     const card = makeElement('article', 'workshop-output workshop-module-card');
-    card.append(makeElement(submitScope ? 'h1' : 'h4', 'workshop-preview-title', (submitScope && args.title) || 'V0 · 需求拓展'));
+    const title = makeElement(submitScope ? 'h1' : 'h4', 'workshop-preview-title', (submitScope && args.title) || 'V0 · 需求拓展');
+    if (submitScope) window.workshopReviewVisual?.moduleId?.(title, args.workItemId);
+    card.append(title);
     for (const [scope, label] of [['project', '项目'], ['module', '模块']]) {
       const view = exploration[scope];
       // 进入后续阶段后不主动发起对话，仍允许从工坊补齐缺少的分析。

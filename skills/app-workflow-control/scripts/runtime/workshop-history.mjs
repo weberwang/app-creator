@@ -112,6 +112,7 @@ export async function recordWorkshopHistory(repo, input) {
         if (other.status === 'PENDING') append(other, 'SUPERSEDED', at);
       }
       row = { id, family, revision, body, stageId, visualStage, kind, batchId, workItemPath: scope.workItemPath,
+        ...(stageId === 'scene-production' && work.workItemId && { workItemId: work.workItemId }),
         workItemTitle: work.objective, title: title || snapshot.title || work.objective,
         createdAt: at, current: true, events: [] };
       // 仅从服务端刚核验的同稿、同一选择继承分数，不跨过退回或换稿查找更早的高分。
@@ -215,6 +216,7 @@ async function availableRecords(scope, archived, indexes, filter) {
           continue;
         }
         archived.push({ id: record.historyId, stageId, visualStage: record.visualStage, kind: record.kind,
+          ...(stageId === 'scene-production' && { workItemId: work.workItemId }),
           workItemPath: item.path, workItemTitle: item.title, title: record.title, decision: record.decision,
           decisionSource: record.decisionSource, approvalSource: record.approvalSource,
           status: record.sourceChanged ? 'STALE' : record.decision, current: true, feedback: record.feedback, selectedId: record.selectedId,

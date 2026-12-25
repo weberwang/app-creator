@@ -33,6 +33,7 @@ test('V1 模块方案须在首项呈现完整设计图并冻结可编辑源', as
   await save();
   const card = await call('show_stage5_review');
   assert.equal(card.items[0].id, 'module-design-diagram');
+  assert.equal(card.workItemId, manifest.workItemId);
   assert.deepEqual(call('read_stage5_review_image', { token: card.token, itemId: diagram.id }), {
     mimeType: 'image/png', data: image.toString('base64'),
   });

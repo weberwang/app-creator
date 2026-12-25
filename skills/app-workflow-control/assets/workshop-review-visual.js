@@ -355,5 +355,13 @@
     }
   }
 
-  window.workshopReviewVisual = { render, compact, sourceText, feedback, impactPlan, moduleChanges };
+  /** 只显示审阅所属工作项的真实 ID，不从路径、批次或素材名称推断。调用方每轮先重建标题。 */
+  function moduleId(heading, id) {
+    if (typeof id !== 'string' || !id.trim()) return;
+    const label = node('span', 'workshop-module-id', '模块 ID ');
+    label.append(node('code', '', id));
+    heading.append(label);
+  }
+
+  window.workshopReviewVisual = { render, compact, sourceText, feedback, impactPlan, moduleChanges, moduleId };
 })();

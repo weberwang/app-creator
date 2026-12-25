@@ -466,6 +466,7 @@
       elements.name.textContent = modulePanel
         ? (currentState.reviewScope === 'global' ? '全局数据实体审阅' : '数据实体审阅')
         : entity?.name || entity?.key || '数据实体审阅';
+      if (currentState.reviewScope !== 'global') window.workshopReviewVisual?.moduleId?.(elements.name, currentState.workItemId);
       elements.summary.textContent = `${scopeName} · ${currentState.frozen ? '已冻结' : finalized ? '已封存' : status}`;
       // 共享实体的验收引用可在同一张卡里对照真实流程，无实体时也可核对依据。
       elements.globalFlows.hidden = !Array.isArray(currentState.checkedFlows) || !currentState.checkedFlows.length;
