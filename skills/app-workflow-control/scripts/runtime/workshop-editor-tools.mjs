@@ -28,6 +28,7 @@ const deletePreview = 'preview_workshop_item_deletion';
 const deleteApply = 'apply_workshop_item_deletion';
 const previewActions = new Map([[resetPreview, resetApply], [stageResetPreview, stageResetApply], [deletePreview, deleteApply]]);
 const reviewActions = {
+  'v0-review.html': ['submit_v0_review'],
   [ENTITY]: ['read_v1_entity_panel', 'submit_v1_entity_panel'],
   'stage1-concept-review.html': ['submit_stage1_concept_review'],
   'stage2-review.html': ['submit_stage2_review'],
@@ -35,9 +36,9 @@ const reviewActions = {
   'stage4-style-review.html': ['submit_stage4_style_review'],
   'stage4-app-recommendation.html': ['submit_stage4_app_style_review'],
   [SKETCH]: ['submit_production_sketch_review'],
-  'stage5-review.html': ['submit_stage5_review', 'read_stage5_review_image'],
+  'stage5-review.html': ['submit_stage5_review', 'read_stage5_review_image', 'save_stage5_visual_tuning'],
   'v3-review.html': ['submit_stage5_review', 'read_stage5_review_image'],
-  'v4-asset-review.html': ['submit_stage5_review', 'read_stage5_review_image', 'read_stage5_review_model', 'read_stage5_review_media'],
+  'v4-asset-review.html': ['submit_stage5_review', 'read_stage5_review_image', 'read_stage5_review_model', 'read_stage5_review_media', 'save_stage5_visual_tuning'],
   'v4-frame-animation.html': ['submit_stage5_review', 'read_production_animation_frame', 'export_production_animation_atlas'],
 };
 /** 项目总览允许的确认动作仅从预览与确认的对应表生成。 */

@@ -1,6 +1,7 @@
 import { recheckTool } from './workshop-recheck.mjs';
 import { STAGES } from './constants.mjs';
 import { localPendingReview } from './workshop-entry.mjs';
+import { v0ReviewRecord, v0ReviewSnapshot, V0_REVIEW_UI } from './v0-review.mjs';
 import { listProjectWorkshopReviewResults } from './project-review-card.mjs';
 import { readJson, WorkflowError } from './io.mjs';
 import { readAppWorkshop } from './app-workshop-state.mjs';
@@ -66,6 +67,10 @@ export async function pendingReviewSnapshot(session, args, signal, dispatch) {
   }
   if (item.staleStageIds?.length) throw new WorkflowError('上游审阅已变化，请先重新确认上游阶段');
   const work = readJson(projectPath, item.path, '工作项');
+  // V0 没有 V1 清单槽，重启后也只能按两级建议的原始代次重开。
+  if (reviewId.startsWith('round:') && v0ReviewRecord(projectPath, item, work)?.id === reviewId) {
+    return { uri: V0_REVIEW_UI.resourceUri, snapshot: v0ReviewSnapshot(dashboard, reviewId) };
+  }
   const entry = localPendingReview(projectPath, item, work, reviewId);
   if (!entry) throw new WorkflowError('审阅已变化或尚未送审，请刷新工坊');
   if (item.stageId !== 'scene-production') {

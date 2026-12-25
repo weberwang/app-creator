@@ -303,6 +303,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     { id: 17, method: 'resources/read', params: { uri: 'ui://app-workshop/v5/project-workshop.html' } },
     { id: 18, method: 'resources/read', params: { uri: 'ui://app-workshop/v5/workshop.html' } },
     { id: 19, method: 'tools/call', params: { name: 'open_app_workshop', arguments: {} } },
+    { id: 20, method: 'resources/read', params: { uri: 'ui://app-workshop/v5/v0-review.html' } },
     { id: 21, method: 'tools/call', params: { name: 'show_app_workshop', arguments: {
       projectPath: project, unknownSession: 'test-id',
     } } },
@@ -386,6 +387,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     assert.ok(view.uri.startsWith('ui://app-workshop/v5/'), view.uri);
     assert.equal(view.mimeType, 'text/html;profile=mcp-app');
     assert.equal(view.text.includes(viewer), /\/(?:project-workshop|v4-asset-review)\.html$/u.test(view.uri), view.uri);
+    // 精调脚本只下发到可以展示设计图或独立资产的卡片，避免其他卡片携带像素运算代码。
+    assert.equal(view.text.includes('window.WorkshopVisualTuner ='), /\/(?:stage5-review|v4-asset-review)\.html$/u.test(view.uri), view.uri);
     // 在实际 MCP 返回的资源上核对内联图解、共用外观和父卡专属导航，包含构建后的三维资产卡。
     assert.match(view.text, /class="workshop-review-surface"/u, view.uri);
     assert.equal((view.text.match(/window\.workshopReviewVisual = /gu) || []).length, 1, view.uri);
@@ -401,7 +404,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.deepEqual(fileEntry._meta['openai/ui'].entrypoints, [{ type: 'file', extensions: ['.appentity'] }]);
   const routes = projectWorkshop.inputSchema.properties.review.enum;
   assert.deepEqual(routes.slice().sort(), [
-    'v1_entity', 'stage4_global_entities', 'stage1_concept_review', 'stage2_review', 'stage3_review',
+    'v0_review', 'v1_entity', 'stage4_global_entities', 'stage1_concept_review', 'stage2_review', 'stage3_review',
     'stage4_style_review', 'stage4_app_style_review', 'production_sketch_review', 'stage5_review', 'art_review',
     'production_asset_review', 'production_frame_animation_review', 'production_decomposition_review', 'production_layout_review',
     'workflow_evidence_review', 'game_balance',
@@ -417,7 +420,7 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   assert.ok(tools.some(tool => tool.name === 'review_workshop_cleanup' && !tool._meta?.ui));
   for (const name of ['submit_v1_entity_panel', 'submit_production_sketch_review', 'submit_stage5_review', 'read_stage5_review_image',
     'preview_workshop_item_deletion', 'apply_workshop_item_deletion',
-    'read_stage5_review_model', 'read_production_animation_frame', 'export_production_animation_atlas', 'submit_stage2_review',
+    'save_stage5_visual_tuning', 'read_stage5_review_model', 'read_production_animation_frame', 'export_production_animation_atlas', 'submit_stage2_review',
     'read_workshop_tracking', 'save_workshop_tracking']) {
     assert.deepEqual(tools.find((item) => item.name === name)._meta.ui.visibility, ['app']);
   }

@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { checkedReviewChoices } from './project-review-choices.mjs';
 import { WorkflowError } from './io.mjs';
+import { verifyTuningReference } from './visual-tuning.mjs';
 import { listProjectWorkshopReviewResults } from './project-review-card.mjs';
 import { bindingFor, currentDecision, currentSlot, imageType, readReferenced } from './stage5-review-records.mjs';
 import { checkStage4StyleDraft } from './stage4-style-review-tools.mjs';
@@ -13,7 +15,7 @@ function sameRef(first, second) {
 /** 仅接受当前工作项实际确认的风格方案作为草图依据。 */
 function requireStyleDecision(repo, workItemPath, work, ref) {
   const approved = listProjectWorkshopReviewResults(repo, workItemPath, work)
-    .find(({ phaseId, decision }) => phaseId === 'foundation-engineering' && decision === 'APPROVED');
+    .find(({ phaseId, kind, decision }) => phaseId === 'foundation-engineering' && kind === 'global-style' && decision === 'APPROVED');
   if (!approved?.reviewRef || !sameRef(ref, approved.reviewRef)) throw new WorkflowError('风格草图须绑定当前已确认的全局风格方案');
   const { bytes } = readReferenced(repo, ref, '全局风格决定', 1024 * 1024);
   const decision = JSON.parse(bytes);
@@ -21,48 +23,90 @@ function requireStyleDecision(repo, workItemPath, work, ref) {
   if (!sameRef(ref, checked.metadata.decisionRef)) throw new WorkflowError('全局风格决定已变化');
 }
 
-/** 角色卡继承选稿，独立基线继承最后一张适用卡。只沿上游读取，避免遍历下游审阅时递归。 */
-function requireArtDecision(repo, workItemPath, work, ref, forCharacters) {
-  const { bytes } = readReferenced(repo, ref, '风格草图决定', 1024 * 1024);
+/** 固定候选和选项的对应关系，清单中的图页排序不改变用户选择的含义。 */
+const UI_IDS = ['ui-a', 'ui-b', 'ui-c'];
+/** 每种专项按项目需要独立启用，角色示范只表达设计语言。 */
+const BOARD_IDS = new Set(['environment', 'materials', 'character-style', ...UI_IDS, 'controls-icons', 'effects']);
+
+/** 从已展示图页的标题直接生成三选一控件，不能另传与图片无关的选项。 */
+export function stage4ArtChoices(manifest) {
+  if (manifest.kind !== 'global-art-boards') return;
+  const candidates = UI_IDS.map(id => manifest.items.find(item => item.id === id));
+  if (!candidates.some(Boolean)) return;
+  if (!candidates.every(item => item?.title?.trim()) || new Set(candidates.map(item => item.title.trim())).size !== 3) {
+    throw new WorkflowError('UI 方案须同时提供 ui-a、ui-b、ui-c 三张独立图片和各不相同的标题');
+  }
+  const options = candidates.map(({ title }, index) => ({ id: 'o' + (index + 1), label: title.trim() }));
+  return { groups: [{ id: 'q1', title: '选择 UI 方案', multiple: false, options }] };
+}
+
+/** 沿已确认的上游卡逐级复核，供定稿、加载和阶段 5 复用提前制作的角色时共同调用。 */
+export function requireArtDecision(repo, workItemPath, work, ref, expectedKind) {
+  const label = expectedKind === 'global-visual-baseline' ? '全局视觉' : '上游美术';
+  const kinds = [expectedKind].flat();
+  const { bytes } = readReferenced(repo, ref, label + '决定', 1024 * 1024);
   let decision;
   let manifest;
   try {
     decision = JSON.parse(bytes);
-    manifest = JSON.parse(readReferenced(repo, decision.manifestRef, '风格草图清单', 1024 * 1024).bytes);
+    manifest = JSON.parse(readReferenced(repo, decision.manifestRef, label + '清单', 1024 * 1024).bytes);
   } catch {
-    throw new WorkflowError('风格草图决定或清单无效');
+    throw new WorkflowError(label + '决定或清单已变化，请重新核对');
   }
-  const sketches = manifest.kind === 'global-style-sketches';
-  if (decision.stage !== '4' || decision.kind !== manifest.kind || decision.decision !== 'APPROVED'
+  if (decision.stage !== '4' || manifest?.stage !== '4' || decision.kind !== manifest.kind || decision.decision !== 'APPROVED'
     || decision.workItemId !== work.workItemId || manifest.workItemId !== work.workItemId
-    || manifest.stage !== '4' || (!sketches && manifest.kind !== 'global-character-design')) {
-    throw new WorkflowError('须绑定同工作项当前已确认的风格草图或角色设定');
-  }
-  if (forCharacters && (!sketches || manifest.hasCharacters !== true)) {
-    throw new WorkflowError('角色设定须绑定包含角色的风格草图');
-  }
-  if (!forCharacters && !canConfirmBaseline(manifest)) {
-    throw new WorkflowError('首批含角色时，全局视觉基线须引用已确认的角色设定');
+    || decision.reviewId !== manifest.reviewId || !kinds.includes(manifest.kind)) {
+    throw new WorkflowError('须绑定同工作项已确认的上游美术决定：' + kinds.join(' 或 '));
   }
   const binding = bindingFor(repo, workItemPath, work, decision.manifestRef, manifest);
   const slot = currentSlot(binding);
   if (!slot || !sameRef(ref, slot.decisionRef) || currentDecision(binding, slot)?.decision !== 'APPROVED') {
-    throw new WorkflowError('风格草图或角色设定决定已变化，请重新确认');
+    throw new WorkflowError('上游美术决定已失效，请重新确认');
   }
-  validateStage4ArtReview(repo, workItemPath, work, manifest);
-  // 选稿只消费选中原图，角色卡整批确认，任一图页被替换都须重新确认。
-  const selected = sketches ? manifest.items.filter(({ id }) => id === decision.selectedId) : manifest.items;
-  if (!selected.length) throw new WorkflowError('风格草图选中图片缺失');
+  const sourceImages = validateStage4ArtReview(repo, workItemPath, work, manifest) ?? new Set();
+  // 复用专项决定时连同 UI 选项核验，避免将整卡批准误当成默认选择第一张。
+  if (manifest.kind === 'global-art-boards') {
+    const { summary } = checkedReviewChoices(stage4ArtChoices(manifest), decision.decision, decision.choiceAnswers);
+    if (decision.userText !== summary) throw new WorkflowError('专项设定中的 UI 选稿与确认记录不一致');
+  }
+  const selected = manifest.mode === 'select-one' ? manifest.items.filter(({ id }) => id === decision.selectedId) : manifest.items;
+  if (!selected.length) throw new WorkflowError('全局美术选中图片缺失');
   for (const item of selected) {
-    imageType(readReferenced(repo, item.image, '已确认美术原图', 15 * 1024 * 1024).bytes);
-    for (const file of item.artifacts ?? []) readReferenced(repo, file, '已确认美术依据');
+    if (item.tuningRef) verifyTuningReference(repo, work, item);
+    if (item.image) imageType(readReferenced(repo, item.image, '已确认美术原图', 15 * 1024 * 1024).bytes);
+    for (const entry of [item, ...(item.children ?? [])]) {
+      for (const file of entry.artifacts ?? []) readReferenced(repo, file, '已确认美术依据');
+    }
   }
+  // 未选草图不作为正式依据，但也不能改名后冒充新制的专项图或合成稿。
+  for (const item of manifest.items) if (item.image) sourceImages.add(item.image.sha256);
+  return { decision, manifest, sourceImages };
 }
 
-/** 合并确认只适用于本轮所有视觉取舍都已展示的最后一张美术卡。 */
-function canConfirmBaseline(manifest) {
-  return manifest.kind === 'global-character-design'
-    || (manifest.kind === 'global-style-sketches' && manifest.hasCharacters === false);
+/** 可选项目说明会原样投影到审阅卡，拒绝空白、非文本或过长的说明。 */
+function hasExplanation(value) {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 4000;
+}
+
+/** 无 UI 的项目只说明原因，不能用一两张局部示意图代替独立的 UI 比选。 */
+function validateArtBoards(manifest, sketch) {
+  if (manifest.mode !== 'all' || manifest.items.some(item => !BOARD_IDS.has(item.id) || !hasExplanation(item.description))
+    || new Set(manifest.items.map(({ image }) => image.sha256)).size !== manifest.items.length) {
+    throw new WorkflowError('专项设定须整卡审阅，每个适用专项须使用指定标识，提供独立图片和说明');
+  }
+  if (stage4ArtChoices(manifest)) {
+    if (!hasExplanation(manifest.uiContext) || manifest.uiOmittedReason !== undefined) {
+      throw new WorkflowError('UI 三选一须用 uiContext 说明三图共同的场景或核心任务，不得同时声明省略原因');
+    }
+  } else if (!hasExplanation(manifest.uiOmittedReason) || manifest.uiContext !== undefined) {
+    throw new WorkflowError('无 UI 比选时须用 uiOmittedReason 说明不适用原因');
+  }
+  if (manifest.earlyCharacterReason !== undefined && !hasExplanation(manifest.earlyCharacterReason)) {
+    throw new WorkflowError('确需提前设计核心角色时须用 earlyCharacterReason 说明具体用途');
+  }
+  if (!sketch.hasCharacters && (manifest.earlyCharacterReason || manifest.items.some(item => item.id === 'character-style'))) {
+    throw new WorkflowError('角色风格示范和提前角色设定须绑定包含角色的风格草图');
+  }
 }
 
 /** 核对每个构思的项目来源与适用画面，语义差异和视觉效果仍交由审阅者判断。 */
@@ -111,36 +155,7 @@ function validateLoadingDesign(repo, workItemPath, work, manifest) {
   if (work.stack === 'nodejs' || work.workflowMode === 'light') throw new WorkflowError('加载设计仅适用于标准客户端基础工程');
   const ref = manifest.baselineDecisionRef;
   if (!ref?.path) throw new WorkflowError('加载设计须绑定已确认的全局视觉决定 baselineDecisionRef');
-  let decision;
-  let baseline;
-  try {
-    decision = JSON.parse(readReferenced(repo, ref, '全局视觉决定', 1024 * 1024).bytes);
-    baseline = JSON.parse(readReferenced(repo, decision.manifestRef, '全局视觉清单', 1024 * 1024).bytes);
-  } catch {
-    throw new WorkflowError('加载设计引用的全局视觉决定或清单已变化，请重新核对');
-  }
-  const merged = baseline?.confirmVisualBaseline === true && decision.confirmVisualBaseline === true && canConfirmBaseline(baseline);
-  if (baseline?.stage !== '4' || (!merged && baseline.kind !== 'global-visual-baseline') || baseline.workItemId !== work.workItemId) {
-    throw new WorkflowError('加载设计须引用同一基础工程的全局视觉基线');
-  }
-  const binding = bindingFor(repo, workItemPath, work, decision.manifestRef, baseline);
-  const slot = currentSlot(binding);
-  if (!slot || !sameRef(slot.decisionRef, ref) || currentDecision(binding, slot)?.decision !== 'APPROVED') {
-    throw new WorkflowError('加载设计引用的全局视觉决定未通过或已失效');
-  }
-  // 两种基线都要复验风格与选稿，避免草图重置后继续沿用角色稿。
-  validateStage4ArtReview(repo, workItemPath, work, baseline);
-  if (merged) {
-    if (baseline.mode === 'select-one' && !baseline.items.some(item => item.id === decision.selectedId)) {
-      throw new WorkflowError('合并确认的全局视觉基线缺少有效选稿');
-    }
-  }
-  // 清单本身未改时也要复查已选稿件，防止原路径换图后仍按旧基线继续制作。
-  for (const item of baseline.items) {
-    if (decision.selectedId && item.id !== decision.selectedId) continue;
-    if (item.image) imageType(readReferenced(repo, item.image, '已确认全局视觉稿', 15 * 1024 * 1024).bytes);
-    for (const file of item.artifacts ?? []) readReferenced(repo, file, '全局视觉依据');
-  }
+  requireArtDecision(repo, workItemPath, work, ref, 'global-visual-baseline');
   const items = manifest.items;
   if (manifest.mode !== 'all' || !items.every(({ id, image, description }) =>
     ['scene-wait', 'navigation-progress'].includes(id) && image && description?.trim())
@@ -153,34 +168,45 @@ function validateLoadingDesign(repo, workItemPath, work, manifest) {
   if (navigation) validateNavigationImage(repo, navigation.image);
 }
 
-/** 阶段 4 将整批实际图片和当前上游人工决定绑定到同一工作项。 */
+/** 标准图片路线逐级绑定同一工作项的决定，向下游传递原图摘要以防占位图充当定稿。 */
 export function validateStage4ArtReview(repo, workItemPath, work, manifest) {
-  if (manifest.confirmVisualBaseline !== undefined
-    && (manifest.confirmVisualBaseline !== true || manifest.stage !== '4' || !canConfirmBaseline(manifest))) {
-    throw new WorkflowError('仅无首批角色的草图选稿或首批角色设定整卡可声明 confirmVisualBaseline 为 true');
+  if (manifest.confirmVisualBaseline !== undefined) {
+    throw new WorkflowError('不得用 confirmVisualBaseline 合并确认，请在专项设定通过后单独送审完整画面合成稿');
   }
   if (manifest.kind === 'loading-design') return validateLoadingDesign(repo, workItemPath, work, manifest);
-  if (manifest.kind === 'global-visual-baseline') {
-    // 没有风格首卡的独立来源可直接送审。进入图片选稿流程后，直接开卡也须核对前置决定。
-    if (!manifest.artDecisionRef) {
-      const hasStyle = listProjectWorkshopReviewResults(repo, workItemPath, work)
-        .some(({ phaseId, kind }) => phaseId === 'foundation-engineering' && kind === 'global-style');
-      if (!hasStyle) return;
-      throw new WorkflowError('独立视觉基线须用 artDecisionRef 绑定已确认的无角色草图选稿或首批角色设定');
-    }
-    return requireArtDecision(repo, workItemPath, work, manifest.artDecisionRef, false);
+  if (!['global-style-sketches', 'global-art-boards', 'global-character-design', 'global-visual-baseline'].includes(manifest.kind)) return;
+  if (manifest.kind === 'global-visual-baseline' && !manifest.artDecisionRef) {
+    // 直接在 Figma 设计等独立来源没有风格卡，保留其既有的送审方式。
+    const hasStyle = listProjectWorkshopReviewResults(repo, workItemPath, work)
+      .some(({ phaseId, kind }) => phaseId === 'foundation-engineering' && kind === 'global-style');
+    if (!hasStyle) return;
+    throw new WorkflowError('完整画面合成稿须用 artDecisionRef 绑定已确认的专项设定或提前角色设定');
   }
-  if (!['global-style-sketches', 'global-character-design'].includes(manifest.kind)) return;
-  if (work.stack === 'nodejs' || work.workflowMode === 'light') throw new WorkflowError('全局美术草图与角色设定仅适用于标准客户端基础工程');
-  if (!manifest.items.every((item) => item.image)) throw new WorkflowError('全局美术审阅每项均须提供实际图片');
+  if (work.stack === 'nodejs' || work.workflowMode === 'light') throw new WorkflowError('全局美术设定仅适用于标准客户端基础工程');
+  if (!manifest.items.every(item => item.image)) throw new WorkflowError('全局美术审阅每项均须提供实际图片');
   if (manifest.kind === 'global-style-sketches') {
     if (manifest.mode !== 'select-one' || manifest.items.length !== 3 || typeof manifest.hasCharacters !== 'boolean'
       || new Set(manifest.items.map(({ image }) => image.sha256)).size !== 3) {
       throw new WorkflowError('风格草图须包含三张独立图片、角色适用性及单项选择');
     }
-    requireStyleDecision(repo, workItemPath, work, manifest.styleDecisionRef);
-  } else {
-    if (manifest.mode !== 'all') throw new WorkflowError('角色设定须整批审阅');
-    requireArtDecision(repo, workItemPath, work, manifest.sketchDecisionRef, true);
+    return requireStyleDecision(repo, workItemPath, work, manifest.styleDecisionRef);
   }
+  const boards = manifest.kind === 'global-art-boards';
+  const characters = manifest.kind === 'global-character-design';
+  const expected = boards ? 'global-style-sketches' : characters ? 'global-art-boards' : ['global-art-boards', 'global-character-design'];
+  const { manifest: parent, sourceImages } = requireArtDecision(repo, workItemPath, work,
+    boards ? manifest.sketchDecisionRef : manifest.artDecisionRef, expected);
+  if (boards) {
+    validateArtBoards(manifest, parent);
+  } else {
+    if (manifest.mode !== 'all') throw new WorkflowError('提前角色设定和完整画面合成稿须整批审阅');
+    if (characters && !parent.earlyCharacterReason) throw new WorkflowError('专项设定未确认提前制作理由，正式角色请在阶段 5 V2.0 设计');
+    if (!characters && parent.kind === 'global-art-boards' && parent.earlyCharacterReason) {
+      throw new WorkflowError('专项设定已声明提前角色需求，合成稿须绑定已确认的提前角色设定');
+    }
+  }
+  if (manifest.items.some(item => sourceImages.has(item.image.sha256))) {
+    throw new WorkflowError('专项、提前角色和完整画面合成稿须提供独立新稿，不能复用上游原图');
+  }
+  return sourceImages;
 }

@@ -717,7 +717,7 @@
       // 分析视图不恢复快照里的待审入口，读取失败也不能回退到模块审阅。
       const analysisView = isModuleStage && !moduleOverview && selectedVisualStage === 'V0';
       if (analysisView) elements.previewStatus.textContent = '正在读取生产分析…';
-      const entries = analysisView ? [] : workshopStageEntries(currentData, stageId);
+      const entries = workshopStageEntries(currentData, stageId).filter(row => !analysisView || row.visualStage === 'V0');
       const expired = new Set();
       const focus = entries.find((row) => row.id === focusReviewId && workshopReviewState(row) === 'PENDING' && row.openable);
       // 每次显式送审只跳转一次，关闭、刷新或切换阶段不会把用户再次带回审阅区。
@@ -740,8 +740,8 @@
         if (isModuleStage && !moduleOverview && (data.workItemPath !== workItemPath || (args.visualStage && data.visualStage !== args.visualStage))) {
           throw new Error('模块输出与所选范围不一致。');
         }
-        // V0 展示需求拓展和生产分析，不合并模块待审项、阶段说明和产出评分。
         if (analysisView) {
+          if (data.reviews?.length) renderReviews({ reviews: joinWorkshopReviews(data.reviews, visible, expired) });
           renderWorkshopProductionAnalysis(elements, data, args, rawRequest, makeElement, callTool);
           return true;
         }

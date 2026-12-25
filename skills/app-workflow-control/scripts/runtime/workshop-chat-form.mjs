@@ -15,7 +15,7 @@ const textReviews = new Set([
 /** 这些审阅允许提交文字返工，批准必须回到能查看原件或完成实际操作的入口。 */
 const materialReviews = new Set([
   'game-camera',
-  'global-visual-baseline', 'global-style-sketches', 'global-character-design', 'loading-design', 'blockout',
+  'global-visual-baseline', 'global-style-sketches', 'global-art-boards', 'global-character-design', 'loading-design', 'blockout',
   'display-plan', 'formal-design', 'decomposition', 'layout', 'model-breakdown', 'asset-review',
 ]);
 
@@ -43,7 +43,7 @@ function cardReason(snapshot, kind, revise) {
   if (kind === 'frame-animation' || snapshot.exported) {
     return revise ? undefined : '帧动画须在原卡导出图集并核对本次导出。';
   }
-  if (materialReviews.has(kind) || snapshot.confirmVisualBaseline || snapshot.sketches || snapshot.v3
+  if (materialReviews.has(kind) || snapshot.sketches || snapshot.v3
     || requiresMedia(snapshot.items, kind)) {
     return revise ? undefined : '请在原卡查看本轮视觉稿、模型或音视频原件后确认。';
   }

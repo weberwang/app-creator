@@ -37,6 +37,9 @@ import { assertProductionAnalysis } from './production-analysis.mjs';
 import { assertRequirementExploration, canExploreRequirements } from './requirement-exploration.mjs';
 import { GAME_STACKS } from './constants.mjs';
 import { assertUIPlan } from './module-ui.mjs';
+import { assertModuleArtPlan } from './module-art-direction.mjs';
+import { attachVisualStandards } from './visual-standards.mjs';
+import { saveVisualTuning, visualTuningTool, artPanelFields } from './visual-tuning.mjs';
 import { assertPlacementPeers, assertPlacementPlan } from './module-placements.mjs';
 import { productionIdentity, validateProductionScope } from './production-scope.mjs';
 import { comparisonPng, readTargetComparison } from './target-comparison.mjs';
@@ -87,9 +90,10 @@ export function stage5ReviewResource(name) {
 
 /** 工具权限按模型查看和用户实际提交划分。 */
 export const stage5ReviewTools = [
+  visualTuningTool,
   {
     name: STAGE5_REVIEW_SHOW, title: '展示阶段 5 审阅卡片',
-    description: 'V1 module-plan 合并审阅模块设计、适用实体字段和本批范围，首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。内容批次绑定 productionBatchId 和范围附件。首批 V4 归档后滚动追加。跨模块增量用 content-plan 统一确认，纯扩关用 level-content，同一前置 V4 覆盖全部行为的内容增量可用 content-delta。仅新增对象图用 formal-design 的 content-design 图集集中确认。V2.1 界面主稿用交稿返回的 reviewManifestRef.path 作 manifestPath，formal-design 整批人工确认后自主拆解、生产与冻结。V3 自主验证。V4 runtime-acceptance 用 evidenceRef、productionGroupsRef 整卡验收。可附 productionScopeRef 和 closeVersion 一并收尾，事后可用 version-scope 确认。',
+    description: 'V1 module-plan 合并审阅模块设计、适用实体字段和本批范围，首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。内容批次绑定 productionBatchId 和范围附件。首批 V4 归档后滚动追加。跨模块增量用 content-plan 统一确认，纯扩关用 level-content，同一前置 V4 覆盖全部行为的内容增量可用 content-delta。仅新增对象图用 formal-design 的 content-design 图集集中确认。按需先用 module-art-design 整卡确认 V2.0 专项设定，再将 artReferences 交给 V2.1。V2.1 界面主稿用交稿返回的 reviewManifestRef.path 作 manifestPath，formal-design 整批人工确认后自主拆解、生产与冻结。V3 自主验证。V4 runtime-acceptance 用 evidenceRef、productionGroupsRef 整卡验收。可附 productionScopeRef 和 closeVersion 一并收尾，事后可用 version-scope 确认。',
     inputSchema: { type: 'object', properties: { ...common,
       deliveryManifests: { type: 'array', minItems: 1, description: '同一冻结范围、同一 reviewGroup 或关卡交付计划内的其他同阶段工作项。逐项保留确认或退修，不重复主项。',
         items: { type: 'object', required: ['workItemPath', 'manifestPath'], additionalProperties: false,
@@ -99,7 +103,7 @@ export const stage5ReviewTools = [
   },
   {
     name: SHOW_ART, title: '审阅当前图稿',
-    description: '阶段 4 审阅风格草图、角色设定、全局视觉或加载显示。全局视觉确认后，loading-design 用 baselineDecisionRef 绑定该决定，在 loadingIdeas 比较至少两种项目创意，用 recommendationReason 说明取舍，整批审阅首项的场景内等待层与跳转加载进度页。scene-wait 展示宿主中的紧凑等待组件，navigation-progress 提交含独立背景的不透明完整画面稿，说明主体和进度的适配。两类稿件均不为本地加载设计重试，仅远程数据或资源加载失败且可安全重试时按需提供。修订沿用原审阅标识。',
+    description: '阶段 4 先 global-style-sketches 三选一，再 global-art-boards 专项设定（UI 三选一），仅确需提前制作的核心形象用 global-character-design，最后 global-visual-baseline 合成定稿。全局视觉确认后，loading-design 用 baselineDecisionRef 绑定该决定，在 loadingIdeas 比较至少两种项目创意，用 recommendationReason 说明取舍，整批审阅首项的场景内等待层与跳转加载进度页。scene-wait 展示宿主中的紧凑等待组件，navigation-progress 提交含独立背景的不透明完整画面稿，说明主体和进度的适配。两类稿件均不为本地加载设计重试，仅远程数据或资源加载失败且可安全重试时按需提供。修订沿用原审阅标识。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },
@@ -229,9 +233,7 @@ function panelState(binding, content, slot, token) {
     ...(!decision && content.moduleChangeSummary && { moduleChangeSummary: content.moduleChangeSummary }),
     ...(content.choices && { choiceGroups: content.choices.groups }), ...(choiceAnswers && { choiceAnswers }),
     ...(content.appArt && { appArt: true }),
-    ...(content.manifest.kind === 'global-style-sketches' && { hasCharacters: content.manifest.hasCharacters }),
-    ...(content.manifest.kind === 'global-character-design' && { hasCharacters: true }),
-    ...(content.manifest.confirmVisualBaseline && { confirmVisualBaseline: true }),
+    ...artPanelFields(content.manifest, slot, decision),
     ...(content.manifest.closeVersion && { closeVersion: true }),
     ...(content.manifest.kind === 'loading-design' && {
       loadingIdeas: content.manifest.loadingIdeas, recommendationReason: content.manifest.recommendationReason,
@@ -336,7 +338,7 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
   const content = loadManifest(root, work, args.manifestPath, kind, verifyFiles);
   validateStage4ArtReview(root, workItemPath, work, content.manifest);
   // 展示用语取自工作项，清单不能自行切换应用和游戏的审阅提示。
-  if (['global-style-sketches', 'global-character-design'].includes(content.manifest.kind)) {
+  if (['global-style-sketches', 'global-art-boards', 'global-character-design', 'global-visual-baseline'].includes(content.manifest.kind)) {
     content.appArt = !GAME_STACKS.includes(work.stack);
   }
   const binding = bindingFor(root, workItemPath, work, content.ref, content.manifest);
@@ -413,6 +415,7 @@ function assertSubmissionReady(repo, work, manifest) {
   plan ??= ref && readJson(repo, productionIdentity(repo, ref, 'V1 模块方案'));
   if (moduleCard && ref) {
     assertUIPlan(plan, Boolean(work.visual));
+    assertModuleArtPlan(repo, work, plan);
     assertPlacementPlan(work, plan, repo);
     assertFeedbackPlan(work, plan, { repo });
     if (plan.placements?.length || plan.controls?.some(row => row.semantic?.sharedKey)) {
@@ -820,7 +823,6 @@ async function prepareSubmission(binding, args, signal, state) {
     ...(choiceAnswers && { choiceAnswers, userText: summary }),
     submittedAt: new Date().toISOString(),
     ...(args.decision === 'APPROVED' && canReuseManifest(current) && { reviewInputHash: reviewInputHash(work) }),
-    ...(content.manifest.confirmVisualBaseline && args.decision === 'APPROVED' && { confirmVisualBaseline: true }),
     ...(current.moduleRunRef && { moduleRunRef: current.moduleRunRef }),
     ...(current.versionAcceptanceRef && { versionAcceptanceRef: current.versionAcceptanceRef }),
     ...(current.kind === 'model-breakdown' && { workItemPath: current.workItemPath }),
@@ -829,9 +831,9 @@ async function prepareSubmission(binding, args, signal, state) {
     ...(exportRef && { exportRef }),
     ...(feedback ? { feedback } : {}), ...(selectedId ? { selectedId } : {}) };
   const path = `${current.evidenceRoot}/stage5-card-reviews/${slot.slotKey}-${randomUUID()}.json`;
-  if (current.kind === 'module-plan' && record.decision === 'APPROVED') {
+  if (current.kind === 'module-plan' && record.decision === 'APPROVED')
     record.entityReview = combinedEntityReceipt(current.repo, content.entityData, record);
-  }
+  await attachVisualStandards(state, record);
   markReviewPhase('validateMs');
   return { path, record };
 }
@@ -977,6 +979,7 @@ async function exportAnimation(args, signal) {
 
 /** 统一分派模型展示、只读查询和卡片实际操作。 */
 export function callStage5ReviewTool(repo, name, args, signal) {
+  if (name === visualTuningTool.name) return saveVisualTuning(readBinding(args.token), args, boundState, signal);
   if (name === STAGE5_REVIEW_SHOW) return show(repo, args, signal);
   // 局部入口只接受阶段 4 图稿，复用原审阅槽、人工决定和版本校验。
   if (name === SHOW_ART) return show(repo, args, signal, [...EVIDENCE_SELECTIONS]);

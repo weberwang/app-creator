@@ -1,7 +1,8 @@
 import { statSync } from 'node:fs';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
-import { targetPng } from './target-records.mjs';
+import { requireEqual, targetPng } from './target-records.mjs';
+import { assertModuleArtReady } from './module-art-direction.mjs';
 import { moduleDesignTargets } from './module-design-targets.mjs';
 import { assertIndependentModuleDrafts } from './visual-baseline-identity.mjs';
 import { isFigmaApp } from './figma-app-contract.mjs';
@@ -128,6 +129,7 @@ function assertWorldDesigns(repo, work, contract, design) {
   const pendingScopes = new Set(contract.scopeIds);
   // 同一 HUD 或方向稿另存为新文件仍然不能代替世界稿。
   const reservedHashes = new Set([...controlRefs, ...scene2dDesignRefs, hudSourceRef,
+    ...(design.artReferences ?? []).map(row => row.imageRef),
     ...hudTargets.map((target) => target.referenceTarget)].map((ref) => ref?.sha256).filter(Boolean));
   for (const view of worldViews) {
     const { viewId, camera, scopeIds, stateId, viewport, designRef, hudTargetId } = view ?? {};
@@ -201,7 +203,11 @@ export function assertModuleVisualDesign(repo, work, plan) {
   const plannedItems = [...plan.entries, ...plan.rules.flows.map(({ id }) => ({ kind: 'flow', id }))];
   const pending = new Map(plannedItems.map(({ kind, id }) => [JSON.stringify([kind, id]), `${kind}:${id}`]));
   const worldContract = visual.designRoute === 'world-3d' ? frozenJson(repo, visual.domainEvidenceRef, '三维场景合同') : null;
-  if (visual.designRoute === 'world-3d') assertWorldDesigns(repo, work, worldContract, design);
+  if (visual.designRoute === 'world-3d') {
+    // 世界路线没有二维目标简报，直接在已确认机位清单绑定同一组专项原件。
+    requireEqual(design.artReferences, assertModuleArtReady(repo, work, plan), '三维设计稿 V2.0 专项设定 artReferences');
+    assertWorldDesigns(repo, work, worldContract, design);
+  }
   const designs = approvedDesigns(repo, work, worldContract, design);
   if (!designs.length) throw new WorkflowError('V2 尚无已确认的设计目标');
   const usedDesigns = new Set();

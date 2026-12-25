@@ -9,7 +9,7 @@ description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项�
 
 ## 状态和边界
 
-阶段 5 必做 V0。用[流程图和清单](references/requirement-exploration.md)推荐功能及盈利设计，等用户勾选、修改确认，未决不送审或冻结 V1。自动[生产分析](references/content-production.md)，复用有效记录。[评估影响](references/change-impact.md)后直做，[沿用确认](references/review-reuse.md)。显示变化先确认设计稿。清理或疑似重复时[先建议，逐项确认](references/stage5-review-cards.md)。
+阶段 5 必做 V0。[流程图与盈利建议](references/requirement-exploration.md)有待选项用 `v0_review` 送审，未确认不送审或冻结 V1。自动[生产分析](references/content-production.md)，复用有效记录。[评估影响](references/change-impact.md)后直做，[沿用确认](references/review-reuse.md)。显示变化先确认设计稿。清理或疑似重复时[先建议，逐项确认](references/stage5-review-cards.md)。
 
 阶段 5 V1–V3 用持续模式。首次 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 核验交付。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
 

@@ -262,8 +262,9 @@ export function pendingExploration(view) {
   const waiting = [];
   if (view?.project?.state === 'discussing') waiting.push('项目');
   if (view?.module?.state === 'discussing') waiting.push('模块');
-  if (waiting.length) return 'V0 ' + waiting.join('、') + '建议待确认。展示或刷新工坊 V0，等待用户勾选、修改并确认，暂停 V1 送审和冻结。'
-    + '只按真实答复核对范围、revision、basisSha256 和建议 ID，用 decide 登记选择。未答复不代选、不自动暂缓。';
+  if (waiting.length) return 'V0 ' + waiting.join('、') + '建议待确认。用 show_app_workshop（已有卡用 refresh_app_workshop）送审 review=v0_review，'
+    + '传 projectPath、阶段 5 正式模块 workItemPath。等待用户勾选、修改并确认，暂停 V1 送审和冻结。'
+    + '卡内确认自动保存，不重复登记。仅聊天答复时核对范围、revision、basisSha256 和建议 ID，用 decide 登记选择。未答复不代选、不自动暂缓。';
 }
 
 /** 给执行者的下一步以真实用户选择为准，不能从建议优先级推断采纳。 */
@@ -290,15 +291,16 @@ export function explorationInstruction(view, work, explicitScope) {
     + (scope === 'project' ? '首次在聊天中主动交流一次，说明现状、缺口和推荐开发顺序，区分必要、推荐、可选。'
       : '新模块必须主动展示推荐设计及理由，说明操作反馈、异常恢复和跨模块联动。')
     + '沿用适用的全局结论，列明实体、依赖和验收条件。' + businessGuidance(work, scope)
+    + (work.visual ? '按操作路径核对角色、场景与 UI 的复用或新增需求，正式专项设定留到 V2.0。' : '')
     + '先向用户展示简短流程图和带编号的勾选清单，每项只写建议和简短理由，详细分析留在工坊折叠区。'
     + '再用 explore-requirements --scope ' + scope + ' 记录 flow（2–7 个单行短节点，每项不超过 24 字）、monetization、analysis、recommendation 和 assistantMessageRef。'
-    + '无新增建议用 analyze 继续。有建议用 propose 记录收益、成本及影响，刷新工坊 V0，等待用户勾选、修改并确认。'
+    + '无新增建议用 analyze 继续。有建议用 propose 记录收益、成本及影响，送审 review=v0_review，等待用户勾选、修改并确认。'
     + 'decisionType 按普通建议 suggestion、核心分歧 core、新增或改变盈利策略 monetization 区分，后两类须当轮询问并记录 question。'
     + (scope === 'project' && view.module?.state === 'suggest' ? '同轮可一并展示当前模块专项设计，分别记录两个范围。' : '');
 }
 
 /** 显式命令支持在开发中重开探索，讨论只写独立记录，永不调用生产、回退或审批入口。 */
-export async function exploreRequirements({ repo, workItem, scope, spec, loadWork }) {
+export async function exploreRequirements({ repo, workItem, scope, spec, loadWork, cardDecision }) {
   if (!['project', 'module'].includes(scope)) throw new WorkflowError('--scope 须为 project 或 module');
   const work = loadWork(repo, workItem);
   if (!canExploreRequirements(work) || (scope === 'module' && work.workItemType === 'FOUNDATION')) {
@@ -310,19 +312,28 @@ export async function exploreRequirements({ repo, workItem, scope, spec, loadWor
     const latest = loadWork(repo, workItem);
     if (!canExploreRequirements(latest) || location(repo, latest, scope, workItem) !== path) throw new WorkflowError('需求拓展来源已变化，请重新读取');
     const { data, view, assistantMessages } = readScope(repo, latest, scope, workItem);
-    const { basisSha256, ...round } = readJson(repo, spec, '需求拓展输入') ?? {};
+    // 工坊只接受当前范围的整组选项。CLI 的部分答复仍可逐次登记，两个入口共用锁和过期检查。
+    const { basisSha256, ...round } = cardDecision ?? readJson(repo, spec, '需求拓展输入') ?? {};
     if (basisSha256 !== view.basisSha256) throw new WorkflowError('需求拓展依据已变化，请重新读取当前讨论');
+    if (cardDecision) {
+      const pending = view.proposals.filter(row => row.decision === 'pending');
+      if (round.action !== 'decide' || !Array.isArray(round.choices) || !pending.length || round.choices.length !== pending.length
+        || round.choices.some((choice, i) => choice?.id !== pending[i].id || !['accepted', 'deferred'].includes(choice.decision))) {
+        throw new WorkflowError('V0 审阅须逐项确认当前范围的全部待决建议');
+      }
+    }
     applyRound(view, round, assistantMessages);
     data.rounds.push(round);
     await atomicWriteJson(repo, path, data);
     return latest;
   }
-  const source = spec ? await withWorkLock(repo, workItem, () => withWorkLock(repo, path, save)) : work;
+  const writing = Boolean(spec || cardDecision);
+  const source = writing ? await withWorkLock(repo, workItem, () => withWorkLock(repo, path, save)) : work;
   const view = requirementExploration(repo, source, workItem);
   if (view[scope].error) throw new WorkflowError(view[scope].error);
   // 普通写入后只提示未决范围，不把每次保存误作新一轮提问。
-  const next = explorationInstruction(view, source, spec ? undefined : scope)
+  const next = explorationInstruction(view, source, writing ? undefined : scope)
     ?? '保留当前进度，不重复询问。沿用 explicitChanges 和 handoff 中适用的已采纳项，已有模块的改动先 assess-change，原有生产分析和验收照常执行。';
-  return { status: 'PASS', stage: source.stageId + '/' + source.globalState, changed: Boolean(spec), blocking: [],
+  return { status: 'PASS', stage: source.stageId + '/' + source.globalState, changed: writing, blocking: [],
     next: [next], metadata: { requirementExploration: view, scope, workItemPath: workItem } };
 }

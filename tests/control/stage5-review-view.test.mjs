@@ -170,28 +170,28 @@ test('视觉方案图片提供人工检查提示，其他审阅与无图条目�
   assert.match(source, /图标是否易懂.*重复或多余文字及伪文字.*数值是否准确.*操作条件和后果是否清楚/u);
 });
 
-test('应用的选稿与角色卡沿用三步进度，并按产品需求提示核对内容', async () => {
+test('应用的选稿与提前角色卡显示专项设定及合成定稿顺序', async () => {
   for (const kind of ['global-style-sketches', 'global-character-design']) {
     const instance = await panel();
     await open(instance, sample({ stage: '4', kind, appArt: true, hasCharacters: true }));
     const steps = instance.getNode('stage4-art-progress').children[1].children;
-    assert.deepEqual(steps.map((item) => item.children[0].textContent), ['确认视觉方向', '比较三张代表页草图', '确认角色设定']);
+    assert.deepEqual(steps.map((item) => item.children[0].textContent), ['确认视觉方向', '比较三张代表页草图', '专项美术设定', ...(kind === 'global-character-design' ? ['提前确认核心角色'] : []), '合成画面定稿']);
     const hint = instance.getNode('visual-checks').textContent;
-    assert.match(hint, kind === 'global-style-sketches' ? /核心任务.*信息层级.*主操作.*角色/ : /产品需求.*成长阶段/);
+    assert.match(hint, kind === 'global-style-sketches' ? /核心任务.*信息层级.*主操作.*角色/ : /核心形象.*阶段 5/);
     assert.doesNotMatch(hint, /游戏|镜头/);
   }
 });
 
-test('阶段 4 草图卡显示完整步骤并在无角色时标明不适用', async () => {
+test('阶段 4 草图卡显示完整步骤且不强制制作正式角色', async () => {
   const instance = await panel();
   await open(instance, sample({ stage: '4', kind: 'global-style-sketches', hasCharacters: false }));
   const progress = instance.getNode('stage4-art-progress');
   assert.equal(progress.hidden, false);
   const steps = progress.children[1].children;
   assert.deepEqual(steps.map((item) => item.children[0].textContent),
-    ['确认画法', '探索三种配色与光影', '塑造游戏角色']);
+    ['确认画法', '比较三种美术方向', '专项美术设定', '合成画面定稿']);
   assert.deepEqual(steps.map((item) => item.children[1].textContent),
-    ['已完成', '进行中', '不适用']);
+    ['已完成', '进行中', '待进行', '待进行']);
   assert.equal(instance.getNode('visual-checks').hidden, false);
   assert.match(instance.getNode('visual-checks').textContent, /比较配色、光影和氛围/u);
   assert.doesNotMatch(instance.getNode('visual-checks').textContent, /角色|图标|数值/u);
@@ -224,13 +224,11 @@ test('阶段 4 草图卡显示完整步骤并在无角色时标明不适用', as
   assert.equal(retry.current().params.arguments.selectedId, undefined);
 });
 
-test('阶段 4 合并基线的原卡明确提示确认范围，修改意见不代表批准', async () => {
-  for (const hasCharacters of [false, true]) {
+test('阶段 4 的专项与合成定稿分别确认，修改意见不代表批准', async () => {
+  for (const kind of ['global-art-boards', 'global-visual-baseline']) {
     const instance = await panel();
-    await open(instance, sample({ stage: '4', kind: hasCharacters ? 'global-character-design' : 'global-style-sketches',
-      mode: hasCharacters ? 'all' : 'select-one', hasCharacters, confirmVisualBaseline: true }));
-    assert.match(instance.getNode('visual-checks').textContent, /同时确认.*全局视觉基线/u);
-    assert.equal(instance.getNode('approve').textContent, '确认图稿与全局视觉基线');
+    await open(instance, sample({ stage: '4', kind, mode: 'all', uiContext: '同一场景' }));
+    assert.equal(instance.getNode('approve').textContent, kind === 'global-art-boards' ? '确认专项设定' : '确认合成稿与全局视觉规范');
     instance.getNode('feedback').value = '需要调整';
     instance.getNode('feedback').dispatch('input');
     assert.equal(instance.getNode('approve').textContent, '提交修改意见');
@@ -245,11 +243,11 @@ test('阶段 4 角色卡可整组确认或在原卡修改', async () => {
   await open(instance, state);
   const steps = instance.getNode('stage4-art-progress').children[1].children;
   assert.deepEqual(steps.map((item) => item.children[1].textContent),
-    ['已完成', '已完成', '进行中']);
+    ['已完成', '已完成', '已完成', '进行中', '待进行']);
   assert.equal(instance.getNode('visual-checks').hidden, false);
   assert.equal(instance.getNode('selection-label').hidden, true);
   assert.equal(instance.getNode('approve').textContent, '确认审阅');
-  assert.match(instance.getNode('visual-checks').textContent, /游戏文档.*角色是否齐全.*全身.*画风.*草图一致.*修改意见/u);
+  assert.match(instance.getNode('visual-checks').textContent, /提前使用.*核心形象.*选中画风.*阶段 5/u);
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.current().params.arguments.decision, 'APPROVED');
   assert.equal(instance.current().params.arguments.selectedId, undefined);

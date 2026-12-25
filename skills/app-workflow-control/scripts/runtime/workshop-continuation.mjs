@@ -175,7 +175,13 @@ export function continuationInstruction(entry, work, record) {
   // 真实选择已写进本轮确认原文，后续设计不能退回到送审前的推荐选项。
   const choices = record?.choiceAnswers?.length && record.decision === 'APPROVED'
     ? '先读取 source 的 userText 与 choiceAnswers，按已确认的各项选择继续，不再重复提问。' : '';
-  return guidance + choices + continuationAction(entry, work, record);
+  // 退修只回填明确的参数或稿件，不把用户提出修改当成批准。
+  const visual = record?.visualStandard
+    ? '读取 source.visualStandard 的 artRef、technicalRef 和 settingsRef。按适用范围继承，已精调原图直接沿用，不重复调色。工程参数在 V3 落实并复验。'
+    : entry.intent === 'revise' && /visual-tuning[\\/]|visualSettings/.test(record?.feedback ?? '')
+      ? '先按 art-direction.md 核对精调意见。可直接采用的精调稿用 imageRef 和 tuningRef 重新送审，保留原始生图记录，无需重新生图。控件、动效和三维参数回填对应项 visualSettings 并展示更新结果。运行预览只能作为修改意见，需回工程复验。'
+      : '';
+  return guidance + choices + visual + continuationAction(entry, work, record);
 }
 
 /** 领取时根据真实来源和请求类别恢复操作，不读取历史聊天副本。 */
@@ -185,7 +191,7 @@ function continuationAction(entry, work, record) {
   if (advanceFoundation && work.globalState === 'COMPLETE') return foundationContinuation(work);
   if (entry.source) {
     const [, , kind] = entry.node.split('/');
-    // 选稿和合并确认都要交接同一套项目特征，避免无首批角色时跳过风格归纳。
+    // 草图只确定整体方向，后续专项与合成稿继续沿用项目的核心视觉特征。
     const game = GAME_STACKS.includes(work.stack);
     const artBaseline = game
       ? '将已有依据的标志轮廓、功能色、材质光源和图标字形写入风格规格，区分跨页不变特征与随镜头简化的细节，草图占位不定稿。'
@@ -228,8 +234,11 @@ function continuationAction(entry, work, record) {
         : '核对 source 引用的 V2.1 整批人工确认，按当前进度继续 V2.2 布局拆解、素材生产、组合预览、冻结和 V3 验证，进入 V4 后集中送审。'
           + EDITOR_DISPLAY_RULE + ASSET_LAYERING_RULE + (GAME_STACKS.includes(work.stack) ? GAME_BACKGROUND_RULE : '');
     }
+    if (kind === 'module-art-design') return entry.intent === 'advance'
+      ? '读取 V2.0 专项美术设定决定及已确认原图，随 artReferences 交接 V2.1 主稿。独立确认设计完成之前不要生产。'
+      : '按本轮意见与精调记录更新受影响的专项图页，用原 module-art-design 批次重新送审。';
     if (kind === 'module-plan' && entry.intent === 'advance' && needsVisualTarget(work)) {
-      return '核对 source 的 V1 方案确认。先核对同一对象可复用的界面和模板。仅内容变化时沿用有效母稿，只将新增对象设计图用 content-design 集中送审。新界面或布局风格变化按视觉合同准备 V2.1 完整设计稿和必要差异图，使用 master 返回的 reviewManifestRef.path 整批送审，确认前停止拆解。原样复用有效确认稿时直接继续。';
+      return '核对 source 的 V1 方案确认。先核对同一对象可复用的界面和模板。若 metadata.moduleArt.pending，先完成 V2.0 专项设定并在原工坊送审 module-art-design。仅内容变化时沿用有效母稿，只将新增对象设计图用 content-design 集中送审。新界面或布局风格变化按视觉合同准备 V2.1 完整设计稿和必要差异图，使用 master 返回的 reviewManifestRef.path 整批送审，确认前停止拆解。原样复用有效确认稿时直接继续。';
     }
     if (kind === 'module-plan' && entry.intent === 'advance' && work.productionScopeRef) {
       return '读取 V1 决定，按职责复用已确认的模板和机制。仅有对象变化时将同类对象用 content-design 集中送审，纯配置按清单验证。新增行为及独立视觉仍须完成对应设计和验收。';
@@ -256,11 +265,8 @@ function continuationAction(entry, work, record) {
       return '核对 source 对应的 foundation-review 决定、当前清单和附件。' + foundationContinuation(work);
     }
     // 游戏和应用在全局方向确认后均先交付公共加载显示，再接入基础工程。
-    const mergedBaseline = record?.confirmVisualBaseline === true && ['global-style-sketches', 'global-character-design'].includes(kind);
-    if (entry.intent === 'advance' && (kind === 'global-visual-baseline' || mergedBaseline)) {
-      return (mergedBaseline ? '本卡已同时确认全局视觉基线。复核选中的草图和适用的首批角色设定，直接沿用原决定，无需另发基线卡。' : '')
-        + (kind === 'global-style-sketches' ? artBaseline : '')
-        + '核对 source 引用的全局方向确认并冻结基线。按项目分析场景内资源、前台远程请求和页面跳转，无适用入口时说明依据并继续基础工程。'
+    if (entry.intent === 'advance' && kind === 'global-visual-baseline') {
+      return '核对 source 引用的全局方向确认并冻结基线。按项目分析场景内资源、前台远程请求和页面跳转，无适用入口时说明依据并继续基础工程。'
         + loadingIdeation + '分别设计共用等待层和独立跳转加载进度页。按 skills/app-workflow-control/references/stage5-review-cards.md#loading-design 记录 loadingIdeas 和 recommendationReason，以 baselineDecisionRef 引用 source，用 show_app_workshop（review 为 art_review）同批确认。'
         + (GAME_STACKS.includes(work.stack) ? '阶段 4 全局稿仅作美术参考。阶段 5 依据 V1 全部适用要素与程序化规则独立设计、送审正式玩法稿。' : '')
         + (advanceFoundation ? '仅在两类加载均不适用时，' + foundationContinuation(work) : '');
@@ -278,19 +284,21 @@ function continuationAction(entry, work, record) {
           ? '核对 source 引用的画法确认，直接沿用已选画法，不再送审画法。' + sketchComparison + '分别生成三张低细节草图。'
           : '核对 source 的 selectedId、selectionDetails 和原方案，沿用已确认的视觉风格与界面策略，不重复送审。' + appSketchComparison;
         return '先通过 check-global-visual-draft。' + direction
-          + '逐张说明配色、光影和氛围的差异，有角色时对照角色第一印象。以 styleDecisionRef 引用 source，使用 mode: select-one。hasCharacters 只核对首批角色。首批无角色且无其他视觉取舍时，在清单中声明 confirmVisualBaseline: true 让用户同时确认全局视觉基线。使用 show_app_workshop（review 为 art_review）提交 global-style-sketches，等待选稿或修改意见。';
+          + '逐张说明配色、光影和氛围的差异，有角色时对照角色第一印象。以 styleDecisionRef 引用 source，使用 mode: select-one。hasCharacters 标明项目是否涉及角色。使用 show_app_workshop（review 为 art_review）提交 global-style-sketches，等待整体画风三选一或修改意见。';
       }
       if (kind === 'global-style-sketches') {
-        const cast = game ? '游戏设计文档' : '产品需求文档中的吉祥物、养成伙伴或虚拟助手';
-        return '读取 source 的 selectedId 和原清单，以用户确认的草图为代表稿，仅从该稿确定配色、光影和氛围。'
+        return '读取 source 的 selectedId 和原清单，以选中草图原图确定配色、光影和氛围。'
           + artBaseline
-          + '存在首批角色时，根据' + cast
-          + '和首批清单核对全员及造型，包含首批画面中未出场的角色。以选中草图原图为参考，在一张图中生成首批所有角色的全身设定，避免裁切和遮挡。角色过多时同批分组生成多张，每张引用同一原图，保持画风和比例基准一致。'
-          + (game ? '' : '按产品需要补齐多视图、表情、成长阶段和动作，注明页面中的比例、位置、遮挡及动画触发与恢复条件。')
-          + '逐图列明角色，以 sketchDecisionRef 引用 source，无新增视觉取舍时在清单中声明 confirmVisualBaseline: true，随角色卡确认全局视觉基线。用 show_app_workshop（review 为 art_review）送审 global-character-design。后续新增角色在对应批次设计。首批无角色且未合并确认时，以 artDecisionRef 引用 source，另送 global-visual-baseline。';
+          + '以 sketchDecisionRef 引用 source，将适用的环境原画 environment、造型色彩材质 materials、角色风格示范 character-style、控件图标 controls-icons 和特效 effects 合并在一张专项设定卡，每项独立原图配说明。'
+          + '有 UI 时用 uiContext 说明同一场景或核心任务，独立绘制 ui-a、ui-b、ui-c 三张有不同标题的 UI 方案供三选一。无 UI 时用 uiOmittedReason 说明依据。'
+          + '正式角色默认留到阶段 5 V2.0，只有核心 IP、加载等确需提前使用时才写入 earlyCharacterReason。用 show_app_workshop（review 为 art_review）整卡送审 global-art-boards，使用 mode: all。';
       }
-      if (kind === 'global-character-design') {
-        return '核对 source 引用的全套角色设定确认。将确认稿和角色设定并入正式全局视觉基线，以 artDecisionRef 引用 source，用 show_app_workshop（review 为 art_review）送审 global-visual-baseline。';
+      if (kind === 'global-art-boards' || kind === 'global-character-design') {
+        const source = kind === 'global-art-boards'
+          ? '核对专项清单。仅在已确认 earlyCharacterReason 时，按其用途只制作必需的核心角色，以 artDecisionRef 引用 source，先用 art_review 整卡送审 global-character-design，等待确认后再合成。其余角色在阶段 5 V2.0 制作。'
+          : '核对本轮提前角色设定，沿 artDecisionRef 回读专项设定和 UI 取舍。';
+        return source + '按专项决定的 choiceAnswers 将 q1 的 o1、o2、o3 分别对应到 ui-a、ui-b、ui-c 的标题和原图。无 UI 则沿用已确认的省略依据。'
+          + '将所选画风、适用的环境、角色、UI 和特效合成为完整画面，使用独立原图。以 artDecisionRef 引用 source，使用 mode: all，用 show_app_workshop（review 为 art_review）单独送审 global-visual-baseline 定稿。';
       }
     }
     if (entry.intent === 'revise' && kind === 'global-style' && APP_STYLE_STACKS.includes(work.stack)) {
@@ -301,9 +309,13 @@ function continuationAction(entry, work, record) {
       return '读取 source 的 feedback、selectedId 和原清单，按逐图意见或所选草图修改对应原图，保留未涉及的草图。'
         + artRepairGuidance(work.stack) + '沿用原 reviewId 和各图 ID，用 show_app_workshop（review 为 art_review） 在原草图卡展示更新后的三张图，等待确认。';
     }
+    if (entry.intent === 'revise' && kind === 'global-art-boards') {
+      return '读取 source 的逐图反馈，按混搭要求在指定候选中整合需要保留的细节，仅修改受影响的专项图，其他原图与候选 ID 保持不变。'
+        + artRepairGuidance(work.stack) + '沿用原 reviewId 和 sketchDecisionRef，用 show_app_workshop（review 为 art_review）在原专项卡整批重审，有 UI 时仍须三选一。';
+    }
     if (entry.intent === 'revise' && kind === 'global-character-design') {
       return '按 source 的反馈只修改涉及的角色和图页，保持其他角色与画风一致。'
-        + (game ? GAME_ART_REPAIR_RULE : '') + '沿用原 reviewId 和 sketchDecisionRef，用 show_app_workshop（review 为 art_review） 在原角色卡重新展示全套设定图。';
+        + (game ? GAME_ART_REPAIR_RULE : '') + '沿用原 reviewId 和 artDecisionRef，用 show_app_workshop（review 为 art_review）在原角色卡重新展示本次提前制作的设定图。';
     }
     if (entry.intent === 'revise' && kind === 'global-visual-baseline') {
       return '核对 source 的修改意见，修订后沿用原 reviewId，用 show_app_workshop（review 为 art_review） 重新打开当前审阅。';

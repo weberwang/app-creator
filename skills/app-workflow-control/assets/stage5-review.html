@@ -29,6 +29,7 @@
     .image-frame img { max-width: 100%; height: auto; vertical-align: middle; }
     .image-frame.original img { max-width: none; }
     .image-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .finish-controls { margin: 8px 0; } .finish-line { display: grid; grid-template-columns: minmax(6em,1fr) minmax(60px,2fr) 5em; gap: 8px; margin: 8px 0; } .finish-line input, #visual-finish select { min-width: 0; max-width: 100%; } .finish-effect { position: relative; height: 108px; display: grid; place-items: center; overflow: hidden; } .finish-effect i { position:absolute; background:Highlight; width:5px; height:5px; border-radius:100%; }
     .model-frame { height: min(60vh, 420px); min-height: 240px; margin-top: 10px; border: 1px solid GrayText; }
     .model-frame canvas { display: block; width: 100%; height: 100%; touch-action: none; }
     .model-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -102,6 +103,7 @@
         <div id="image-design" hidden></div>
         <div id="image-frame" class="image-frame" hidden><img id="image" alt=""></div>
         <p id="image-dimensions" class="meta" hidden></p>
+        <section id="visual-finish" hidden></section>
         <div id="image-actions" class="image-actions" hidden>
           <button id="image-size" type="button">查看原始尺寸</button>
           <button id="image-retry" type="button" hidden>重新加载图片</button>
@@ -191,8 +193,7 @@
     let mediaRequest = 0;
     let player = null;
     let busy = false;
-    let handoffSent = false;
-    let handoffFailed = false;
+    let handoffSent = false, handoffFailed = false;
     let comparison, designReview, deliveryReview, imageQueue;
     /** 标签编辑结果由宿主持久化，整个审阅统一提交。 */
     async function callTool(name, args) {
@@ -361,7 +362,7 @@
     /** 对审阅者展示具体的当前状态和操作是否可用。 */
     function renderStatus() {
       const complete = snapshot.decision !== 'PENDING';
-      const artPhase = snapshot.kind === 'global-style-sketches' ? 'sketches' : snapshot.kind === 'global-character-design' ? 'characters' : null;
+      const artPhase = { 'global-style-sketches': 'sketches', 'global-art-boards': 'boards', 'global-character-design': 'characters', 'global-visual-baseline': 'baseline' }[snapshot.kind];
       renderStage4ArtProgress(document.getElementById('stage4-art-progress'), artPhase, snapshot.decision, snapshot.hasCharacters, snapshot.appArt);
       const selectedItem = snapshot.items.find(({ id }) => id === selectedItemId);
       const needsRevision = Boolean(tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments());
@@ -388,7 +389,8 @@
       elements.approve.textContent = busy ? (complete ? '发送中…' : '提交中…')
         : complete ? (handoffFailed ? '重试发送' : '发送给 Codex')
           : designReview ? (needsRevision ? '提交修改意见' : '确认设计稿')
-          : snapshot.confirmVisualBaseline ? (needsRevision ? '提交修改意见' : '确认图稿与全局视觉基线')
+          : artPhase === 'baseline' ? (needsRevision ? '提交修改意见' : '确认合成稿与全局视觉规范')
+          : artPhase === 'boards' || snapshot.kind === 'module-art-design' ? (needsRevision ? '提交修改意见' : '确认专项设定')
           : snapshot.closeVersion ? (needsRevision ? '提交修改意见' : '验收并确认本版范围')
           : snapshot.kind === 'version-scope' ? (needsRevision ? '提交修改意见' : '确认本版交付范围')
           : snapshot.kind === 'content-plan' ? (needsRevision ? '退回调整范围' : selectedItem?.title || '确认批次选择')
@@ -477,7 +479,7 @@
       elements.imageFrame.hidden = true;
       elements.imageActions.hidden = !item.hasImage;
       // 仅视觉方案图展示人工检查提示，避免影响其他类型的图片审阅。
-      elements.visualChecks.hidden = !item.hasImage || !['formal-design', 'global-visual-baseline', 'global-style-sketches', 'global-character-design', 'loading-design'].includes(snapshot.kind);
+      elements.visualChecks.hidden = !item.hasImage || !['formal-design', 'global-visual-baseline', 'global-style-sketches', 'global-art-boards', 'global-character-design', 'module-art-design', 'loading-design'].includes(snapshot.kind);
       elements.visualChecks.textContent = designReview && snapshot.reviewId === 'content-design'
         ? '请核对本项的外观和说明，留意各对象的辨识度与组合效果。'
         : designReview
@@ -486,21 +488,17 @@
         : snapshot.kind === 'loading-design' ? (item.id === 'scene-wait'
           ? '请检查透明、紧凑的等待组件叠在实际宿主画面上时，是否遮挡关键信息。小动作能体现项目特色、让人看出仍在等待吗？'
           : '请检查全局全屏跳转组件的完整画面。独立背景能否等比铺满，主体能否等比完整显示？进度与提示是否在安全区内独立布局、清晰可见？可在修改说明中指定备选方向。') + '纯本地加载不设重试。仅远程数据或资源加载失败且可安全重试时，才按需提供重试。'
-        : snapshot.kind === 'global-character-design'
-        ? (snapshot.appArt ? '请对照产品需求核对首批角色、表情、动作和适用的成长阶段，检查造型与选中代表页是否一致。可直接填写角色名称和修改意见。'
-          : '请对照游戏文档核对首批角色是否齐全、全身是否完整可见，检查各图的画风是否与已确认的草图一致。可直接填写角色名称和修改意见。')
+        : snapshot.kind === 'global-art-boards' ? [snapshot.uiContext || snapshot.uiOmittedReason, snapshot.earlyCharacterReason,
+          '逐页核对专项设定。想混搭时注明各方案要保留的布局、控件和装饰，提交修改后再看合成稿。'].filter(Boolean).join(' · ')
+        : snapshot.kind === 'module-art-design' ? 'V2.0 · 对照实际用途核对本轮设定、差异及共享影响。确认后用于 V2.1 完整画面。'
+        : snapshot.kind === 'global-character-design' ? '仅核对本轮须提前使用的核心形象与选中画风。其余正式角色在阶段 5 按需制作。'
         : snapshot.kind === 'global-style-sketches'
           ? (snapshot.appArt
             ? '对照同一核心任务，比较三张代表页的信息层级、主操作、配色、光影和氛围。' + (snapshot.hasCharacters ? '留意角色的第一印象和位置。' : '')
-            : snapshot.hasCharacters ? '同一画法、场景和镜头下，比较配色、光影、氛围和角色给你的第一印象，选中后定稿。' : '同一画法、场景和镜头下，比较配色、光影和氛围，选中后定稿。')
+            : snapshot.hasCharacters ? '同一场景和镜头下，比较配色、光影、氛围和角色给你的第一印象。' : '同一场景和镜头下，比较配色、光影和氛围。')
             + '选中草图后可直接填写修改意见，满意后确认。'
           : '请对照目标画面检查图标是否易懂、是否存在重复或多余文字及伪文字、数值是否准确，以及操作条件和后果是否清楚。';
-      // 只在送审清单明确声明合并时说明确认范围，避免把普通选稿默认为基线确认。
-      if (snapshot.confirmVisualBaseline) elements.visualChecks.textContent += snapshot.hasCharacters
-        ? '本次将同时确认已选草图和首批角色设定为全局视觉基线。'
-        : '本次将同时确认选中的草图为全局视觉基线。';
-      elements.imageRetry.hidden = true;
-      elements.imageStatus.textContent = '';
+      elements.imageRetry.hidden = true; elements.imageStatus.textContent = '';
       elements.imageDimensions.hidden = true;
       window.stage5DesignImage?.(document.getElementById('image-design'), item.designMapping, make, elements.imageFrame, elements.imageSize,
         snapshot.stage === '4' && snapshot.kind === 'loading-design' && item.id === 'navigation-progress' && item.hasImage);
@@ -717,6 +715,8 @@
       if (!item) return;
       activeItemId = id;
       renderItem();
+      window.mountVisualFinish?.({ snapshot, item, readImage, callTool, appendReviewMark, make, viewer: () => modelViewer,
+        editable: () => activeItemId === id && !busy && snapshot.decision === 'PENDING', images, elements, renderStatus });
       void loadImage(item);
       void loadModel(item);
       void loadMedia(item);

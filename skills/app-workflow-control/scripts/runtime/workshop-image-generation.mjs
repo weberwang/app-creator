@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { VISUAL_COPY_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { designMappingFromPng } from './target-design-size.mjs';
 import { lstatSync } from 'node:fs';
@@ -130,6 +131,10 @@ export function readWorkshopImageRequest(repo, args) {
     if (recipe.previous && !previousOutput(repo, work, recipe.previous)) delete recipe.previous;
   }
   // 执行会话先按目标确定文案，不能把尚未填写的清单当成用户要求无字。
+  if (target.artBoard) return { ...scope, requestId: request.id, target: recipe, previousPath: previous?.path,
+    promptInstructions: '按 skills/app-workflow-control/references/art-direction.md 制作当前选定的一项，核对 sources 并沿用有效原图。'
+      + '需要生成或修改图片时遵守宿主的委派规则，记录真实生成来源。仅对含界面的图执行界面文案和图标检查。'
+      + '回填仅提供候选图，不代表用户确认。' + promptFocus };
   return { ...scope, requestId: request.id, target: recipe, previousPath: previous?.path ?? recipe.previous?.path,
     promptInstructions: promptFocus + VISUAL_COPY_RULE
       + '生成或返修前先读 skills/app-asset-workflow/references/style-and-production.md#生成前约束，按当前宿主的委派规则执行。'
@@ -143,7 +148,8 @@ export function readWorkshopImageRequest(repo, args) {
       + '界面稿按当前 stateId 登记 controlSpecs。先运行 generation-prompt.mjs --task，通过后才可委派，交接任务路径、完整提示词和有序参考图。'
       + '执行者发送前用 --check-stdin --task 复核实际提示词，失败退回。使用 invoke-codex-imagegen.ps1 时用 -GenerationTaskPath 传同一任务文件。'
       + '出图后在任务中登记交付文件的 imageRef.path 和 imageRef.sha256，从项目根目录运行 --check-result <任务 JSON> 核对实际 prompt、独立读取的 observedVisibleText 和实际文件的像素尺寸与比例。'
-      + (target.controlSpecs?.length ? '回填时用 generationTaskPath 提交同一任务的项目相对路径。' : '')
+      + (target.artReferences?.length ? '原样保留 target.artReferences，按序引用已确认的专项原图。' : '')
+      + (target.controlSpecs?.length || target.artReferences?.length ? '回填时用 generationTaskPath 提交同一任务的项目相对路径。' : '')
       + '独立预览和委派返修同样检查。功能说明不能直接当成按钮原文。激励广告图标旁只写动作或收益，读屏名另记观看条件。'
       + '出图和送审前检查冗余、歧义及清单外文字，例外逐项附依据。' };
 }
@@ -199,11 +205,20 @@ export function recordWorkshopImage(repo, args, signal) {
       if (!basename(path).includes(request.id) || [saved.output?.path, target.previous?.path].some((previous) => previous
         && fileIdentityKey(repo, previous) === fileIdentityKey(repo, path))) throw new WorkflowError('新图须另存为包含请求 ID 的文件');
       const output = await releaseImage(repo, path);
+      // 换路径也不能把规范里的已批效果图冒充新一轮生成结果。
+      if (target.visualStandards?.some(row => row.imageRef?.sha256 === output.sha256)) {
+        throw new WorkflowError('视觉规范的效果图只作参考，不能作为新候选回填');
+      }
+      if (target.artBoard && target.sources.some(ref => ref.sha256 === output.sha256)) throw new WorkflowError('设定与合成候选不得直接回填上游参考原图');
       if (isGlobalDraft?.([output])) throw new WorkflowError('阶段 4 代表稿仅作全局美术参考，请为当前模块独立制作 V2 设计稿');
       let task;
       // 有冻结控件的主稿在候选回填时就核对本张原图，不能借用其他状态或上一张图的读数。
-      if (target.controlSpecs?.length || (target.productionStep === 'master' && args.generationTaskPath)) {
+      if (target.controlSpecs?.length || target.artReferences?.length || (target.productionStep === 'master' && args.generationTaskPath)) {
         task = readJson(repo, args.generationTaskPath, '界面候选 generationTaskPath');
+        if (target.artReferences?.length && (!isDeepStrictEqual(task.artReferences, target.artReferences)
+          || target.artReferences.some(row => row.imageRef.sha256 === output.sha256))) {
+          throw new WorkflowError('界面候选须引用本轮 artReferences，不能用设定原图代替完整效果图');
+        }
         if (task?.imageRef?.path !== path || task.imageRef.sha256 !== output.sha256) {
           throw new WorkflowError('界面候选任务的 imageRef 须绑定本次图片路径和 SHA-256');
         }

@@ -14,6 +14,8 @@ import { bindMonetizationSource } from '../../skills/app-workflow-control/script
 import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
 import { currentRequirements } from '../../skills/app-workflow-control/scripts/runtime/current-requirements.mjs';
 import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
+import { withWorkshopMcp } from './workshop-mcp-fixture.mjs';
+import { assertPendingContinuationTarget } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-review.mjs';
 
 /** 一条可讨论的机制建议，优先级再高也没有批准效力。 */
 function suggestion(id) {
@@ -457,6 +459,89 @@ test('两级建议未确认时阻止送审，送审后出现新建议或丢失�
   assert.deepEqual(await readFile(join(repo, workItem)), original);
   await record('module', { action: 'analyze', analysis: '达到容量后停止采集，保留余矿' });
   await call('submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+});
+
+test('工坊从模块概览及 V0 详情打开待审卡，按范围保存，重连后核对版本并关闭待审', async t => {
+  const { repo, workItem, run } = await setup(t);
+  const target = { projectPath: repo, workItemPath: workItem };
+  const stage = { ...target, stageId: 'scene-production' };
+  const original = await readFile(join(repo, workItem));
+  await run('project', { action: 'propose', analysis: '采矿联动背包', proposals: [suggestion('bag')] });
+  const proposal = { action: 'propose', analysis: '满包后继续或返回', proposals: [adSuggestion(), suggestion('return')] };
+  await run('module', proposal);
+  const meta = { 'codex/thread-id': 'v0-test', 'codex/turn-id': 'v0-stage' };
+  let previous;
+  /** 只使用公开的工坊路由和子窗口权限，不直接调用保存函数。 */
+  function client(call) {
+    /** 原样保留协议错误，避免把缺失快照误报成表单异常。 */
+    async function invoke(name, args) {
+      const reply = await call(name, args, meta);
+      assert.ok(!reply.isError, reply.content[0].text);
+      return reply.structuredContent;
+    }
+    /** 审阅令牌和窗口身份必须成对使用。 */
+    function submit(card, scope, choices, extra = {}) {
+      return invoke('call_workshop_inline_review', { editorId: card.editorSession, name: 'submit_v0_review',
+        arguments: { token: card.token, scope, choices, ...extra } });
+    }
+    return { invoke, submit };
+  }
+  await withWorkshopMcp(repo, async call => {
+    const { invoke, submit } = client(call);
+    const dashboard = await invoke('show_app_workshop', { ...target, review: 'v0_review' });
+    const [entry] = dashboard.reviewEntries;
+    assert.ok(entry?.openable && entry.id === dashboard.focusReviewId);
+    assert.equal(entry.visualStage, 'V0');
+    assert.equal(entry.decision, 'PENDING');
+    assert.equal(entry.kind, 'requirement-exploration');
+    assert.equal(entry.token, undefined);
+    const current = { repo, workItemPath: workItem, work: loadWork(repo, workItem) };
+    const receipt = { node: 'scene-production/V0/requirement-exploration', reviewVersion: entry.reviewVersion };
+    assert.equal(assertPendingContinuationTarget(current, receipt).id, entry.id);
+    const overview = await invoke('read_app_workshop_stage', { ...stage, moduleOverview: true });
+    const item = overview.moduleOverview.find(row => row.workItemPath === workItem);
+    assert.equal(item.visualStage, 'V1');
+    assert.equal(item.reviews[0].id, entry.id);
+    const detail = await invoke('read_app_workshop_stage', { ...stage, visualStage: 'V0' });
+    assert.deepEqual(detail.reviews, [entry]);
+    const open = { editorId: dashboard.editorSession, workItemPath: workItem, reviewId: entry.id };
+    const { snapshot: card, html } = await invoke('open_workshop_inline_review', open);
+    assert.match(html, /submit_v0_review/);
+    assert.match(html, /function renderWorkshopRequirementExploration/);
+    assert.doesNotMatch(html, /<!-- V0_EXPLORATION -->|<!-- V0_STYLES -->/);
+    assert.equal(card.requirementExploration.module.proposals[0].offer.mode, 'ads');
+    const choices = [{ id: 'bag', decision: 'deferred' }];
+    await assert.rejects(submit(card, 'project', choices, { token: 'fake' }), /范围/);
+    await assert.rejects(submit(card, 'module', [{ id: 'reward', decision: 'accepted' }]), /逐项确认/);
+    assert.equal((await submit(card, 'project', choices)).decision, 'PENDING');
+    assert.throws(() => assertPendingContinuationTarget(current, receipt), /审阅卡已变化/);
+    await assert.rejects(submit(card, 'project', choices), /没有待确认/);
+    await run('module', { ...proposal, analysis: '新版要求额外核实扩容' });
+    const selected = [{ id: 'reward', decision: 'deferred' }, { id: 'return', decision: 'accepted', adjustment: '手动回营' }];
+    await assert.rejects(submit(card, 'module', selected), /已变化/);
+    await assert.rejects(invoke('open_workshop_inline_review', open), /已变化|失效/);
+    const refresh = await invoke('refresh_app_workshop', { ...target, review: 'v0_review' });
+    assert.ok(refresh.focusReviewId && refresh.focusReviewId !== entry.id);
+    previous = refresh.focusReviewId;
+  }, { compact: true });
+  await withWorkshopMcp(repo, async call => {
+    const { invoke, submit } = client(call);
+    const dashboard = await invoke('show_app_workshop', target);
+    assert.equal(dashboard.reviewEntries[0].id, previous);
+    const { snapshot } = await invoke('open_workshop_inline_review', { editorId: dashboard.editorSession, workItemPath: workItem, reviewId: previous });
+    const result = await submit(snapshot, 'module', [{ id: 'reward', decision: 'deferred' },
+      { id: 'return', decision: 'accepted', adjustment: '手动回营' }]);
+    assert.equal(result.decision, 'APPROVED');
+    assert.match(result.instruction, /V1 仍须独立送审/);
+    assert.doesNotMatch(result.instruction, /手动回营/);
+    assert.deepEqual((await invoke('read_app_workshop', target)).reviewEntries, []);
+    assert.deepEqual((await invoke('read_app_workshop_stage', { ...stage, visualStage: 'V0' })).reviews, []);
+    await assert.rejects(invoke('refresh_app_workshop', { ...target, review: 'v0_review' }), /暂无待确认/);
+  });
+  const view = (await run('module')).metadata.requirementExploration;
+  assert.equal(view.project.state, 'deferred');
+  assert.deepEqual(view.handoff.map(row => row.design), ['手动回营']);
+  assert.deepEqual(await readFile(join(repo, workItem)), original);
 });
 
 test('CLI 支持读取和写入，轻量修复、设计提案及未完成基础工程没有拓展入口', async t => {

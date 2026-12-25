@@ -8,7 +8,7 @@
 
 阶段 2 视角示意、阶段 4 探索稿和设定稿按构图选择画幅，不从参考图推断强制像素。V2.1 完整主稿沿用简报尺寸策略，例如 `generationInputs.output` 填 `{"sizePolicy":"design","width":1080,"height":1920,"aspectRatio":"9:16"}`。以上宽高表示目标视口。按[主稿与坐标映射](../../app-workflow-control/references/visual-target.md)检查原稿、提示偏差并整卡确认，禁止为匹配像素反复重生或拉伸图片。
 
-用户指定确切像素、像素画网格、设备固定屏幕、正式素材、图集帧和平台物料使用 `sizePolicy: "exact"` 和实际交付宽高。局部差异图单独定画幅，按其明确尺寸交付。游戏按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)，有界面 App 按[代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)出三张草图并修订，确认代表稿后再生成适用的角色设定图。
+用户指定确切像素、像素画网格、设备固定屏幕、正式素材、图集帧和平台物料使用 `sizePolicy: "exact"` 和实际交付宽高。局部差异图单独定画幅，按其明确尺寸交付。游戏按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)，有界面 App 按[代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)出三张草图并修订，选稿后按[美术设定集](../../app-workflow-control/references/art-direction.md)出专项图和完整画面合成稿。
 
 阶段 2 的[游戏视角示意图](../../app-workflow-control/references/game-camera.md)也遵循下文的文案、委派与原图保存要求。对比时始终复用同一场景、任务和画面比例，按候选改变观察方式。把主图及必要的遮挡、缩放、切换对照图写入视角清单，随 `game-camera` 送审。此处无需阶段 4 的风格决定或出图请求。阶段 4 与 V2 出图时读取已确认视角，保持构图和交互尺度一致。
 
@@ -24,7 +24,7 @@ V2.1 按[视觉生产合同](../../app-workflow-control/references/visual-target
 
 第 4 阶段回填后按原有流程登记人工选择。正式二维模块在 V2.1 将主稿和必要差异稿放入同一张 `formal-design` 卡，暂停并等待用户确认。未确认过的旧稿须补审。收到反馈先评估影响，更新受影响的稿件后重新整卡送审。原样复用已确认稿免重审。确认后连续完成拆解、生产和 V3 实现验证，V4 由用户对照三图验收。正式导入、截图和帧序列沿用各自工作流。[阶段 8 发布图片](../../app-workflow-control/references/platform-release-review.md)在所选平台的材料项中发起和回填。
 
-阶段 4 在调用生图之前，先完成[全局视觉审阅](../../app-workflow-control/references/stage4-style-review.md)并执行 `check-global-visual-draft`。没有参考图时按项目文档确认的风格方案写文生图提示词。制作角色设定时，每次生成都传入第 2 步确认的草图原图，按游戏文档或 App 产品规格核对首批范围，列出本图角色和造型特征。优先生成一张首批全员全身设定图，人数过多时同批分组出图，各组共用同一套画风与比例约束。
+阶段 4 在调用生图之前，先完成[风格方案审阅](../../app-workflow-control/references/stage4-style-review.md)并执行 `check-global-visual-draft`。没有参考图时按项目文档确认的风格方案写文生图提示词。制作专项设定时，以选中草图原图为依据，逐图说明要核对的特征。有 UI 时为同一场景或任务独立生成三种 UI 方案。合成时传入适用的已选原图，保留对应关系和实际生成记录。角色风格示范只说明共用的造型与比例。正式角色默认留在阶段 5 V2.0 制作，只为已确认的核心 IP、加载等提前需求单独制作相应角色。
 
 V2 出稿前[核对四个问题](../../app-creator-workflow/references/workflow.md#v2-design-brief)。V2.3 每个制图任务共用同一份已确认的完整主稿并附对应局部参考或区域标注、全局规范、目标尺寸、透明背景要求、材质、光照方向和状态。多个制图代理可并行，禁止仅凭文字重新设计。保留实际传入的参考和产出记录，复用时核对原始来源与当前规格。
 

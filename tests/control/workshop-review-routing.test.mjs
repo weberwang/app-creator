@@ -325,7 +325,7 @@ test('游戏阶段 4 先选择关键词搜索或文档推理，再交接到正�
   }
 });
 
-for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stack} 阶段 4 的续作先接草图，按真实清单决定是否接角色卡`, async (t) => {
+for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stack} 阶段 4 的续作先接草图和专项，按真实清单决定是否提前制作角色`, async (t) => {
   const { repo, workPath } = await fixture(t, 'FOUNDATION', stack);
   const game = stack === 'phaser';
   const work = await readWork(repo, workPath);
@@ -360,41 +360,42 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
   assert.equal(allowedTarget(style.previous, 'global-visual-baseline'), false);
   assert.equal(allowedTarget(style.previous, 'global-style-sketches'), true);
 
-  for (const kind of ['global-style-sketches', 'global-character-design']) {
+  for (const kind of ['global-style-sketches', 'global-art-boards', 'global-character-design']) {
     const revision = await route(kind, kind + '-revision', { decision: 'REJECTED', feedback: '调整颜色' });
-    assert.match(revision.instruction, /reviewId.*show_app_workshop.*art_review.*原(草图|角色)卡/u);
+    assert.match(revision.instruction, /reviewId.*show_app_workshop.*art_review.*原(草图|专项|角色)卡/u);
+    if (kind === 'global-art-boards') assert.match(revision.instruction, /混搭.*原专项卡.*三选一/);
     assert.equal(revision.instruction.includes('先查构图、比例'), game);
-    assert.equal(revision.instruction.includes('定位受阻步骤'), !game && kind === 'global-style-sketches');
+    assert.equal(revision.instruction.includes('定位受阻步骤'), !game && kind !== 'global-character-design');
     assert.equal(allowedTarget(revision.previous, 'global-visual-baseline'), false);
     assert.equal(allowedTarget(revision.previous, kind), true);
   }
   for (const hasCharacters of [true, false]) {
     const manifestPath = await putJson(repo, `proposal/sketches-${hasCharacters}.json`, { hasCharacters });
     const selection = await route('global-style-sketches', `selection-${hasCharacters}`, { selectedId: 'B', manifestRef: await frozenReview(repo, manifestPath) });
-    assert.match(selection.instruction, /仅从该稿确定配色、光影和氛围.*选中草图原图.*一张图.*所有角色的全身设定.*同批分组生成多张.*画风.*一致.*sketchDecisionRef.*artDecisionRef/u);
-    assert.match(selection.instruction, game ? /游戏设计文档/ : /产品需求文档.*成长阶段.*动画触发/);
+    assert.match(selection.instruction, /选中草图原图.*sketchDecisionRef.*environment.*materials.*character-style.*controls-icons.*effects.*一张专项设定卡/);
+    assert.match(selection.instruction, /uiContext.*ui-a.*ui-b.*ui-c.*三选一.*uiOmittedReason.*V2.0.*earlyCharacterReason.*global-art-boards/);
+    assert.doesNotMatch(selection.instruction, /所有角色的全身设定|confirmVisualBaseline/);
     assert.equal(selection.instruction.includes('跨页不变特征'), game);
     assert.equal(selection.instruction.includes('信息密度随任务调整'), !game);
-    const allowed = hasCharacters ? 'global-character-design' : 'global-visual-baseline';
-    const skipped = hasCharacters ? 'global-visual-baseline' : 'global-character-design';
-    assert.equal(allowedTarget(selection.previous, skipped), false);
-    assert.equal(allowedTarget(selection.previous, allowed), true);
+    assert.equal(allowedTarget(selection.previous, 'global-art-boards'), true);
+    for (const skipped of ['global-character-design', 'global-visual-baseline', 'loading-design', 'foundation-review']) {
+      assert.equal(allowedTarget(selection.previous, skipped), false);
+    }
+  }
+  for (const early of [false, true]) {
+    const file = await putJson(repo, `proposal/boards-${early}.json`, { kind: 'global-art-boards',
+      ...(early && { earlyCharacterReason: '启动画面需要核心角色' }) });
+    const boards = await route('global-art-boards', `choice-${early}`, { decision: 'APPROVED',
+      manifestRef: await frozenReview(repo, file), choiceAnswers: [{ groupId: 'q1', optionIds: ['o2'] }] });
+    assert.match(boards.instruction, /choiceAnswers.*earlyCharacterReason.*global-character-design.*ui-a.*完整画面.*artDecisionRef.*global-visual-baseline/);
+    assert.equal(allowedTarget(boards.previous, 'global-character-design'), early);
+    assert.equal(allowedTarget(boards.previous, 'global-visual-baseline'), !early);
+    assert.equal(allowedTarget(boards.previous, 'loading-design'), false);
   }
   const characters = await route('global-character-design', 'character-sheet');
-  assert.match(characters.instruction, /全套角色设定/);
+  assert.match(characters.instruction, /提前角色设定.*artDecisionRef.*专项设定.*global-visual-baseline/);
   assert.equal(allowedTarget(characters.previous, 'global-visual-baseline'), true);
   assert.equal(allowedTarget(characters.previous, 'loading-design'), false);
-  for (const kind of ['global-style-sketches', 'global-character-design']) {
-    const file = await putJson(repo, `proposal/merged-${kind}.json`, { kind, hasCharacters: false, confirmVisualBaseline: true });
-    const merged = await route(kind, `merged-choice-${kind}`, { confirmVisualBaseline: true, manifestRef: await frozenReview(repo, file) });
-    assert.match(merged.instruction, /已同时确认全局视觉基线.*baselineDecisionRef/u);
-    if (kind === 'global-style-sketches') assert.equal(merged.instruction.includes('跨页不变特征'), game);
-    assert.equal(merged.instruction.includes('信息密度随任务调整'), !game && kind === 'global-style-sketches');
-    assert.equal(allowedTarget(merged.previous, 'global-visual-baseline'), false);
-    assert.equal(allowedTarget(merged.previous, 'loading-design'), true);
-    assert.equal(allowedTarget(merged.previous, 'foundation-review'), true);
-    assert.equal(allowedTarget(merged.previous, 'global-character-design'), false);
-  }
   const baseline = await route('global-visual-baseline', 'approved-visual');
   assert.match(baseline.instruction, /脑暴至少两种.*loadingIdeas.*recommendationReason/u);
   assert.match(baseline.instruction, /分别设计共用等待层.*跳转加载进度页.*loading-design/u);

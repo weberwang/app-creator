@@ -1,4 +1,4 @@
-> 迁移说明：公共追问入口为 `$grilling`；本文件完整保留源仓库的问题素材与技术栈背景，具体追问策略以公共技能为准。下文关于不出效果图的限制仅适用于追问过程。阶段 4 的图片路线按[App 代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)审阅三张代表页和适用的首批角色设定。
+> 迁移说明：公共追问入口为 `$grilling`；本文件完整保留源仓库的问题素材与技术栈背景，具体追问策略以公共技能为准。下文关于不出效果图的限制仅适用于追问过程。阶段 4 的图片路线按[App 代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)审阅三张代表页、专项设定和完整合成稿。
 
 ---
 name: grilling

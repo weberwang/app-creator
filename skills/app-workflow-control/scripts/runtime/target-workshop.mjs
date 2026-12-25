@@ -6,6 +6,22 @@ import { backgroundPrompt } from './target-background.mjs';
 import { decompositionPrompt } from './background-decomposition.mjs';
 import { revisionEditIds } from './change-assessment.mjs';
 import { needsVisualTarget, readTargetJson, readTargetSteps, requireEqual } from './target-records.mjs';
+import { visualPrompt, visualStandardsFor } from './visual-standards.mjs';
+
+/** 规范文件参与待办版本计算。效果图仅随规范供对照，不并入生图工具的有序原图。 */
+export function withVisualStandards(target, visualStandards) {
+  if (!visualStandards) return target;
+  const basis = [...target.basis];
+  const paths = new Set(basis.map(ref => ref?.path));
+  for (const { artRef, technicalRef, settingsRef, decisionRef } of visualStandards) {
+    for (const ref of [artRef, technicalRef, settingsRef, decisionRef]) {
+      if (!ref || paths.has(ref.path)) continue;
+      paths.add(ref.path);
+      basis.push(ref);
+    }
+  }
+  return { ...target, basis, visualStandards, promptFocus: visualPrompt(visualStandards) + (target.promptFocus ?? '') };
+}
 
 /** 工作项切换或简报重签后，旧卡片不能沿用原目标给新版本派图。 */
 function visualContext(repo, work, steps) {
@@ -54,13 +70,17 @@ export function visualWorkshopTargets(repo, work, policy) {
     requireEqual(brief.method, policy.designImageMethod, '工坊出稿路线');
     const { requestId, method, stateId, viewport, safeArea, composition, constraints, levelId, levelRef } = brief;
     const controlSpecs = stateControlSpecs(brief, stateId);
-    return [{
+    const artReferences = brief.artReferences;
+    return [withVisualStandards({
       id: 'visual:master:' + requestId, label: '完整效果图', productionStep: 'master',
       method, stateId, viewport, sizePolicy: brief.sizePolicy, safeArea, composition, constraints, ...(levelId && { levelId }),
       ...(brief.controlSpecs?.length && { controlSpecs }),
+      ...(artReferences && { artReferences }),
       briefRef, designRequestId: requestId, workItemId: work.workItemId, objectId: work.visual.objectId,
-      basis: [briefRef, brief.modulePlanRef, levelRef].filter(Boolean), styleBaselineRef: brief.globalVisualBaselineRef,
+      basis: [briefRef, brief.modulePlanRef, levelRef, ...(artReferences ?? []).map(row => row.imageRef)].filter(Boolean),
+      styleBaselineRef: brief.globalVisualBaselineRef,
       promptFocus: 'V2.1 依据简报、V1 模块方案、关卡配置和阶段 4 美术规范制作一张完整高保真效果图。'
+        + (artReferences ? '按 artReferences 的顺序读取已确认的设定原图，遵守各项用途和定稿造型。交稿时原样带回 artReferences，不重画已有设定页。' : '')
         + '只绘制代表状态下全部可见内容，遵守视口、安全区、空间比例和关卡实际布局。全局稿只用于提取美术方向，不沿用构图。'
         + '本轮新增或修改的每个显示物体都须在设计稿中可见，主稿未覆盖的状态和对象先补差异图，禁止用功能流程图、运行截图或占位草图替代主稿。交稿后整批送审，用户确认前不得拆解。'
         + (brief.sizePolicy === 'exact' ? '输出 PNG 必须与目标视口像素完全一致。'
@@ -69,7 +89,7 @@ export function visualWorkshopTargets(repo, work, policy) {
         + (brief.controlSpecs?.length ? '按简报逐状态将 stateId 和当态 controlSpecs 原样带入 generationInputs。仅按 presentation 绘图，逐项绑定可见文字下标，读屏名只作核对。交稿保留实际提示词、输入与成稿文字读数 observedVisibleText，仅显示完全相同的状态可用 stateControls 补充说明，控件变化必须先出差异设计稿。' : '')
         + (GAME_STACKS.includes(work.stack) ? '有装饰底图时按基准画幅构图，预留可自然延展的边缘，保持玩法可读，出血辅助线不入画。考虑前后景遮挡、独立停靠和移动后露出的环境，完整画面不拼入分层示意。' : '')
         + UI_LAYOUT_RULE + frameFocus(work.stack, plan, stateId),
-    }];
+    }, brief.visualStandards)];
   }
   if (brief.mode === 'reuse' || policy.formalImageMethod === 'svg-to-png') return [];
   const { tasksRef } = steps.layout.result;
@@ -78,7 +98,21 @@ export function visualWorkshopTargets(repo, work, policy) {
   // 混合路线中，原画导出、动画帧、矢量和已有素材均有各自的依据，不重复生成位图。
   const tasks = layout.tasks.filter(task => task.production.method === 'direct-image-generation'
     && (!editable || editable.has(task.groupId)));
-  return tasks.map(({ componentId, name, artTarget, stateIds, groupId, masterRef, region, production, globalVisualBaselineRef, layering }) => ({
+  // 这一批素材共用规范文件核验，差异稿的对象级设置只影响实际引用它的组件。
+  const cache = new Map();
+  /** 背景由场景规范负责。其余组件按明确的专项编号或界面合同匹配，避免用名称猜测类别。 */
+  function assetStandards({ componentId, artTarget, region, production }) {
+    const itemId = region.stateId === brief.stateId ? 'master'
+      : 'variant-' + (design.variants.findIndex(row => row.stateId === region.stateId) + 1);
+    const reference = brief.artReferences?.find(row => [componentId, artTarget].includes(row.assetId));
+    const category = reference?.category ?? (production.background || production.backgroundLayer ? 'scene'
+      : work.visual.designRoute === 'world-2d' ? 'other' : 'ui');
+    return visualStandardsFor(repo, work, {
+      kind: 'formal-design', reviewId: 'visual-target', itemId, category, cache,
+      ...(reference && { artReferences: [reference] }),
+    });
+  }
+  return tasks.map(({ componentId, name, artTarget, stateIds, groupId, masterRef, region, production, globalVisualBaselineRef, layering }) => withVisualStandards({
     id: 'visual:asset:' + tasksRef.sha256 + ':' + componentId, label: name, productionStep: 'assets',
     method: 'direct-image-generation', workItemId: work.workItemId, assetId: componentId, componentId, artTarget,
     groupId, stateIds, tasksRef, masterRef, region, production, ...(layering && { layering }),
@@ -88,7 +122,7 @@ export function visualWorkshopTargets(repo, work, policy) {
       + layerPrompt(layering) + backgroundPrompt(production)
       + decompositionPrompt(production, componentId, layout.tasks)
       + '禁止仅凭文字重新设计组件。工坊回填后，仍须记录与 tasksRef 及当前组件绑定的独立生产或复用依据。',
-  }));
+  }, assetStandards({ componentId, artTarget, region, production })));
 }
 
 /** 只读展示当前链已产出的图片，失效来源不回退到其他版本。顺序优先主稿和预览，再展示差异。 */

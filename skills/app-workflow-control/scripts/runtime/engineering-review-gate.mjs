@@ -16,6 +16,9 @@ export function assertStageReviews(repo, work, stage, applicableKinds) {
   if (!existsSync(directory.absolute)) return;
   if (!lstatSync(directory.absolute).isDirectory()) throw new WorkflowError('工程审阅目录无效');
   const read = createReviewReader();
+  // 多批次可以并存，逐份核对批准的草图和专项是否都已被后续卡片采用。
+  const artInputs = new Set();
+  const artOutputs = new Set();
   for (const name of readdirSync(directory.absolute)) {
     if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
     const slot = readJson(repo, directory.relative + '/' + name, '工程审阅槽');
@@ -44,6 +47,15 @@ export function assertStageReviews(repo, work, stage, applicableKinds) {
     if (decision.reviewId !== binding.reviewId || !isCurrentReviewBatch(binding, work, slot, manifest, read, { historical: true })) {
       throw new WorkflowError(`「${manifest.title}」审阅依据已变化，请重新送审`, 'ENGINEERING_REVIEW_REQUIRED');
     }
+    if (stage === '4') {
+      if (['global-style-sketches', 'global-art-boards', 'global-character-design'].includes(binding.kind)) {
+        artOutputs.add(slot.decisionRef.sha256);
+      }
+      if (binding.kind === 'global-art-boards') artInputs.add(manifest.sketchDecisionRef.sha256);
+      if (['global-character-design', 'global-visual-baseline'].includes(binding.kind) && manifest.artDecisionRef) {
+        artInputs.add(manifest.artDecisionRef.sha256);
+      }
+    }
     // 图集随决定导出，不在送审清单的 items 内。按已确认导出记录逐一复核正式文件。
     if (binding.kind === 'frame-animation') {
       const record = JSON.parse(read(repo, decision.exportRef, '动画导出记录', 128 * 1024 * 1024).bytes);
@@ -51,6 +63,10 @@ export function assertStageReviews(repo, work, stage, applicableKinds) {
       if (manifest.animation.sheet) read(repo, manifest.animation.sheet, '帧动画图集');
       for (const ref of record.files) read(repo, ref, '动画导出文件');
     }
+  }
+  // 单独来源的视觉基线没有图片选稿链；部分范围核验也不要求范围外的决定。
+  if ((!applicableKinds || applicableKinds.has('global-visual-baseline')) && [...artOutputs].some(hash => !artInputs.has(hash))) {
+    throw new WorkflowError('整体画风选稿后须依次确认专项设定和完整画面合成定稿', 'ENGINEERING_REVIEW_REQUIRED');
   }
 }
 

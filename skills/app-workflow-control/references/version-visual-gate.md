@@ -22,9 +22,9 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 定义方向和制作代表稿前，执行[产品调研与美术设定参考](../../app-creator-workflow/references/professional-conventions.md#product-market-research)，将查证或有效复用的产品参考转成当前视觉 brief 的设计依据。
 
-游戏和有显示界面的非游戏 App 用各自的[全局视觉审阅卡片](stage4-style-review.md)展示已有调研与推荐方向。游戏由用户确认画法或提交修改意见，随后出三张草图探索配色、光影和氛围。非游戏 App 由 AI 根据 PRD、目标用户、竞品调研和核心任务推荐一套视觉风格与界面策略，说明依据，交用户确认或填写修改意见。资料不齐时可先展示缺口，用户可补本地资料或主动选择[联网补充参考](visual-reference-research.md)。调研完整且用户确认后执行 `check-global-visual-draft`，依据实际确认内容出稿。App 图片路线按[代表页草图与角色设定](stage4-style-review.md#app-style-sketches)提交三张完整代表页，从选中稿提取配色、光影、氛围和控件等视觉规范，首批有角色时继续确认角色设定。按[基线确认规则](stage4-style-review.md#选稿与基线确认)合并或单独确认基线后冻结。
+游戏和有显示界面的非游戏 App 用各自的[全局视觉审阅卡片](stage4-style-review.md)展示已有调研与推荐方向。游戏由用户确认画法或提交修改意见，随后出三张草图探索配色、光影和氛围。非游戏 App 由 AI 根据 PRD、目标用户、竞品调研和核心任务推荐一套视觉风格与界面策略，说明依据，交用户确认或填写修改意见。资料不齐时可先展示缺口，用户可补本地资料或主动选择[联网补充参考](visual-reference-research.md)。调研完整且用户确认后执行 `check-global-visual-draft`，依据实际确认内容出稿。App 图片路线按[代表页草图与角色设定](stage4-style-review.md#app-style-sketches)提交三张完整代表页，从选中稿提取配色、光影、氛围和控件等视觉规范，在专项卡确认适用的 UI、控件与角色风格。按[基线确认规则](stage4-style-review.md#选稿与基线确认)确认完整合成稿后冻结。
 
-游戏按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)先确认画法，再交三张探索不同配色、光影与氛围的草图并修订。用户确认所选实际稿的五项视觉质量及适用的角色设定后可冻结。以确认稿、三层风格规格和两套提示词示例交接 V2。
+游戏按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)先确认画法，再交三张探索不同配色、光影与氛围的草图并修订。用户确认专项设定、完整合成稿及其五项视觉质量后可冻结。以确认稿、三层风格规格和两套提示词示例交接 V2。
 
 图片、Figma 和三维世界基线都须用 `visualResearchRef: {path,sha256}` 绑定[调研清单](../templates/visual-research.json)。`projectId` 和 `stack` 与当前基线相同，`productResearch` 提供 `market`、`competitor`、`audience` 的来源和结论，`artReferences` 逐项记录来源、设计观察及当前适用依据。每项来源提供公开 `url` 或冻结的 `fileRef: {path,sha256}`。控制器在绑定基线的阶段迁移和基础视觉冻结清单校验时核对这些材料。当前项目和技术栈下仍适用的冻结清单可以直接复用。仅部分来源适用时，将这些来源纳入本次清单并说明适用依据。执行者负责核对公开链接内容和实际适用性。
 

@@ -166,9 +166,9 @@ test('游戏仅展示和确认画法，不依赖界面或配色字段', async ()
   const progress = instance.getNode('stage4-art-progress');
   assert.equal(progress.hidden, false);
   assert.deepEqual(progress.children[1].children.map((item) => item.children[0].textContent),
-    ['确认画法', '探索三种配色与光影', '塑造游戏角色']);
+    ['确认画法', '比较三种美术方向', '专项美术设定', '合成画面定稿']);
   assert.equal(progress.children[1].children[0].children[1].textContent, '进行中');
-  assert.equal(progress.children[1].children[2].children[1].textContent, '有角色时进行');
+  assert.equal(progress.children[1].children[2].children[1].textContent, '待进行');
   assert.equal(instance.getNode('approve').textContent, '确认审阅');
   assert.equal(instance.getNode('recommended').textContent, '风格 2');
   assert.equal(instance.getNode('style-image').style.backgroundPosition, '66.66666666666667% 0%');
@@ -228,6 +228,12 @@ test('Codex 审阅资源保留确认表单，项目总览提供卡内审阅入�
       continue;
     }
     assert.doesNotMatch(html.text, /function mountWorkshopInlineReview/, name);
+    // V0 按有待决建议的范围生成独立按钮，不能提供绕过逐项选择的整卡批准。
+    if (uri.endsWith('/v0-review.html')) {
+      assert.match(html.text, /确认' \+ label \+ '建议/);
+      assert.match(html.text, /submit_v0_review/);
+      continue;
+    }
     // 数值工作台是独立编辑器，保存模型与导出候选是它的实际操作。
     if (uri === GAME_BALANCE_UI.resourceUri) {
       assert.match(html.text, /id="save-model"[^>]*>保存模型/u, name);
@@ -369,7 +375,7 @@ test('App 只展示一项推荐及界面策略，按原始图集坐标显示并�
   const progress = instance.getNode('stage4-art-progress');
   assert.equal(progress.hidden, false);
   assert.deepEqual(progress.children[1].children.map((item) => item.children[0].textContent),
-    ['确认视觉方向', '比较三张代表页草图', '确认角色设定']);
+    ['确认视觉方向', '比较三张代表页草图', '专项美术设定', '合成画面定稿']);
   assert.equal(instance.getNode('recommendation-title').textContent, '推荐视觉风格');
   assert.equal(instance.getNode('recommended').textContent, state.presets[0].label);
   assert.equal(instance.getNode('reason').textContent, state.reason);

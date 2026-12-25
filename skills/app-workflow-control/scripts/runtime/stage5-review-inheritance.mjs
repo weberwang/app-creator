@@ -20,7 +20,8 @@ function eligible(record, work) {
 
 /** 整卡正文允许人工改写后重新确认。候选选择的文案也是取舍依据，因此选择卡必须连同文案一致。 */
 function parentBasis(manifest) {
-  if (manifest.mode !== 'all') return digest(JSON.stringify(manifest));
+  // 专项卡用图页标题生成 UI 候选，改名或改变说明后须重新核对下游合成稿。
+  if (manifest.mode !== 'all' || manifest.kind === 'global-art-boards') return digest(JSON.stringify(manifest));
   const copy = structuredClone(manifest);
   delete copy.title;
   for (const item of copy.items) {
@@ -81,7 +82,7 @@ function renewedParent(repo, source, api) {
   const slot = currentSlot(binding);
   const record = currentDecision(binding, slot);
   if (!old || !eligible(record, work) || record.reviewId !== old.reviewId || record.generation === old.generation
-    || record.selectedId !== old.selectedId || record.confirmVisualBaseline !== old.confirmVisualBaseline
+    || record.selectedId !== old.selectedId
     || !isDeepStrictEqual(record.choiceAnswers, old.choiceAnswers) || record.userText !== old.userText
     || consumesReview(content.manifest, slot.invalidInputs ?? [])) return;
   const inherited = isDeepStrictEqual(record.inheritedFrom, source.decisionRef) && record.userMessageRef === old.userMessageRef;

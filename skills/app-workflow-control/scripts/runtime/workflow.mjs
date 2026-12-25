@@ -52,6 +52,7 @@ import { readImageRoutePolicy } from './image-route-policy.mjs';
 import { readTargetSteps, readTargetJson, requireEqual } from './target-records.mjs';
 import { targetContext, frozenTargetGroups } from './target-gate.mjs';
 import { bindLevelTemplates } from './target-templates.mjs';
+import { visualStandardsFor } from './visual-standards.mjs';
 import { inspectStatusRoutes } from './status-routes.mjs';
 import { freezeGameGrilling, inspectGameProject, isGameProject } from './game-project.mjs';
 import { assertProjectReady, inspectProductProject } from './product-stage-gates.mjs';
@@ -865,7 +866,9 @@ export async function reviseModule({ repo, workItem, spec }) {
 export function inspect({ repo, workItem, check = false }) {
   const work = loadWork(repo, workItem);
   const result = inspectWork(repo, work, { strict: check });
+  // 状态只提供当前适用的规范目录，制作时按本次对象重新解析，避免整批应用局部设置。
+  const visualStandards = visualStandardsFor(repo, work, { inventory: true });
   const imageRoutes = readImageRoutePolicy(repo, work);
   const impactPlan = currentImpactPlan(repo, work, currentModuleStage(work));
-  return response({ repo, ...result, work, metadata: { ...(impactPlan && { impactPlan }), mode: check ? 'check' : 'status', ...(result.activeBatch ? { activeBatch: result.activeBatch } : {}), ...(imageRoutes ? { imageRoutes } : {}), ...inspectStatusRoutes(repo, work) } });
+  return response({ repo, ...result, work, metadata: { ...(impactPlan && { impactPlan }), mode: check ? 'check' : 'status', ...(visualStandards && { visualStandards }), ...(result.activeBatch ? { activeBatch: result.activeBatch } : {}), ...(imageRoutes ? { imageRoutes } : {}), ...inspectStatusRoutes(repo, work) } });
 }

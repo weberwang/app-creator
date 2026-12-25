@@ -642,7 +642,7 @@
     return items.map((item) => {
       const reviews = (item.reviews || []).map((row) => ({ ...row, workItemPath: item.workItemPath }));
       const current = entries.filter((entry) => entry.workItemPath === item.workItemPath
-        && (!entry.visualStage || entry.visualStage === item.visualStage));
+        && (!entry.visualStage || entry.visualStage === 'V0' || entry.visualStage === item.visualStage));
       return { ...item, reviews: joinWorkshopReviews(reviews, current, expired) };
     });
   }

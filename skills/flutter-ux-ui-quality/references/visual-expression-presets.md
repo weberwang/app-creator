@@ -8,7 +8,7 @@ Use these presets only as optional inspiration for the product and audience. The
 2. Apply audience considerations only when supported by actual requirements.
 3. Record meaningful constraints in the existing product brief without creating a separate approval.
 4. 仅视觉签名、表达预算或实现成本存在实质未决取舍时开展轻量讨论，将实际决定写入 `docs/product/grilling-log.md` 并在产品简报同步结论。需求已明确时直接继续，不创建额外确认门。
-5. 预设仅作内部参考。首次定调或实质改版按 [Figma App 设计流程](../../app-ui-layout/references/figma-app-design.md)在首卡确认 AI 推荐的一套视觉风格与界面策略，图片路线由用户从三张完整代表页中选定一张，再确认适用的首批角色设定。按授权忠实重建选中稿，结构核对不重复选稿。重建预览未经人工检查时保留待检查状态，控制器记录实际决定。已有有效方向的局部增量可复用。
+5. 预设仅作内部参考。首次定调或实质改版按 [Figma App 设计流程](../../app-ui-layout/references/figma-app-design.md)在首卡确认 AI 推荐的一套视觉风格与界面策略，图片路线由用户从三张完整代表页中选定一张，再确认专项设定与完整合成稿。按授权忠实重建选中稿，结构核对不重复选稿。重建预览未经人工检查时保留待检查状态，控制器记录实际决定。已有有效方向的局部增量可复用。
 
 Task clarity and accessibility remain requirements. Presets do not define an expression ceiling, required direction count, review threshold, or mandatory score.
 

@@ -32,7 +32,7 @@
 
 阶段 4 由 AI 根据 PRD、目标用户、竞品调研和核心任务推荐一套视觉风格与界面策略。通过[App 全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)说明项目依据、信息层级、主要操作和反馈方式。用户可直接确认或填写修改意见。按意见更新推荐并重新送审，将确认结果和[项目美术方向](../../app-asset-workflow/references/style-and-production.md#project-art-direction)写入视觉 brief，通过 `check-global-visual-draft` 后再出稿。
 
-图片路线首次定调或实质改版按[App 代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)，围绕同一真实核心任务、内容、状态与视口，分别制作 A、B、C 三张完整代表页。在已确认的方向内比较构图、配色、光影、氛围和控件形态，保留必要文案、可辨操作和状态反馈。工坊草图卡固定三选一，复用实际原图和生成记录，不另出一套 Figma 候选。从选中稿提取最终配色、字阶、间距、组件及图像规范。首批有角色时，按选中原图制作全套设定图并在角色卡确认。按[基线确认规则](../../app-workflow-control/references/stage4-style-review.md#选稿与基线确认)确认后进入加载设计。
+图片路线首次定调或实质改版按[App 代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)，围绕同一真实核心任务、内容、状态与视口，分别制作 A、B、C 三张完整代表页。在已确认的方向内比较构图、配色、光影、氛围和控件形态，保留必要文案、可辨操作和状态反馈。工坊草图卡固定三选一，复用实际原图和生成记录，不另出一套 Figma 候选。从选中稿提取最终配色、字阶、间距、组件及图像规范。按[美术设定集](../../app-workflow-control/references/art-direction.md)在固定场景下单独比较三套 UI，与控件、图标及适用的角色风格示范合并确认。正式角色默认留到 V2.0。按[基线确认规则](../../app-workflow-control/references/stage4-style-review.md#选稿与基线确认)确认后进入加载设计。
 
 第 4 阶段的代表页确定整体风格。正式二维模块 V2 依据 V1 方案独立出稿，先取得[完整效果图](../../app-workflow-control/references/visual-target.md)。直接设计路线以本模块高保真节点的实际导出图为目标，保留节点身份与摘要。V2.1 将主稿与必要差异稿整卡送审，用户确认后再按组提取已有结构，推理布局并记录状态差异，不能用全局代表页或仅有节点树替代本模块主稿。
 

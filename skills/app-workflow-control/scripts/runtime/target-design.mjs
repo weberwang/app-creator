@@ -12,6 +12,9 @@ import { requireText, requireOneOf } from './validation.mjs';
 import { assertIndependentModuleDrafts } from './visual-baseline-identity.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
+import { assertModuleArtReady } from './module-art-direction.mjs';
+import { tuningRecommendations, verifyTuningReference } from './visual-tuning.mjs';
+import { verifyVisualStandards, visualStandardsFor } from './visual-standards.mjs';
 import { bindWorkSource } from './work-source.mjs';
 import { plannedControls } from './module-placements.mjs';
 import { assertDesignControls, assertReusableControls } from './control-design.mjs';
@@ -125,9 +128,22 @@ function reviewStateLabels(plan) {
   }));
 }
 
+/** 整图承接当前模块实际出现的专项类别，不能将其他模块的同类规范一概套用。 */
+export function designStandards(repo, work, artReferences, variants = []) {
+  const categories = ['ui', ...(work.visual.designRoute === 'world-2d' ? ['scene'] : []),
+    ...(artReferences ?? []).map(row => row.category)];
+  return visualStandardsFor(repo, work, { category: 'composition', categories, artReferences,
+    kind: 'formal-design', reviewId: 'visual-target', itemId: 'master',
+    itemIds: ['master', ...variants.map((_, index) => 'variant-' + (index + 1))] });
+}
+
 /** 发出工坊和独立美术任务共用的简报，交稿时再整批核对并送交用户确认。 */
 export async function issueDesignBrief(repo, work, plan, spec, directory) {
   checkBrief(repo, work, plan, spec);
+  if (spec.artReferences !== undefined) throw new WorkflowError('V2.1 artReferences 由已确认专项设定生成，简报不得另填');
+  if (spec.visualStandards !== undefined) throw new WorkflowError('V2.1 visualStandards 由已批准的视觉规范生成，简报不得另填');
+  const artReferences = assertModuleArtReady(repo, work, plan);
+  const visualStandards = designStandards(repo, work, artReferences);
   if (spec.controlSpecs !== undefined) throw new WorkflowError('V2.1 controlSpecs 由 V1 方案生成，简报不得另填');
   const controlSpecs = plannedControls(plan);
   const policy = readImageRoutePolicy(repo, work);
@@ -138,6 +154,8 @@ export async function issueDesignBrief(repo, work, plan, spec, directory) {
     ...spec, kind: 'visual-brief', requestId: randomUUID(), method, sizePolicy, formalImageMethod: policy?.formalImageMethod ?? 'per-asset',
     workItemId: work.workItemId, objectId: work.visual.objectId, modulePlanRef: work.visual.modulePlanRef,
     globalVisualBaselineRef: work.globalVisualBaselineRef, stateLabels: reviewStateLabels(plan),
+    ...(artReferences && { artReferences }),
+    ...(visualStandards && { visualStandards }),
     ...(controlSpecs.length && { controlSpecs }),
     ...(spec.mode === 'reuse' && { sourceGroupsRef: reuseSource(repo, work, { ...spec, sizePolicy }) }),
   };
@@ -161,6 +179,10 @@ export function loadDesignBrief(repo, work, plan, step, options) {
   checkBrief(repo, work, plan, brief, { historical: options?.historical || work.visual.stage !== 'V2' });
   if (work.stack === 'esp32' || brief.method === 'figma-direct') requireEqual(brief.sizePolicy, 'exact', '固定画布尺寸策略');
   requireEqual(brief.modulePlanRef, work.visual.modulePlanRef, '简报 V1 方案');
+  // 每次继续制作和冻结读回都重新验签，避免换图、撤回或新批准沿用旧简报。
+  requireEqual(brief.artReferences, assertModuleArtReady(repo, work, plan), '简报 V2.0 专项设定');
+  // 已签发的构图只核对当时的规范原件，后续确认的主稿设置不能反向改写它的制作依据。
+  verifyVisualStandards(repo, brief.visualStandards);
   requireEqual(brief.controlSpecs ?? [], plannedControls(plan), '简报 V1 控件 controlSpecs');
   if (brief.mode === 'reuse') checkReusedBrief(repo, brief, plan);
   requireEqual(brief.globalVisualBaselineRef, work.globalVisualBaselineRef, '简报美术方向');
@@ -177,6 +199,8 @@ export function loadDesignBrief(repo, work, plan, step, options) {
 function checkReusedBrief(repo, brief, plan) {
   const prior = readTargetJson(repo, brief.sourceGroupsRef, '原稿生产组').visualTarget;
   const original = readTargetJson(repo, prior.briefRef, '原稿设计简报');
+  requireEqual(brief.artReferences, original.artReferences, '专项设定变化须用 mode=new 制作新稿，复用依据');
+  requireEqual(brief.visualStandards, original.visualStandards, '视觉规范变化须用 mode=new 制作新稿，复用依据');
   assertReusableControls(brief, original);
   // 控件以外的装饰、文案、状态也属于显示对象，不能只核对交互控件。
   const before = readTargetJson(repo, original.modulePlanRef, '原稿模块方案');
@@ -243,11 +267,26 @@ function verifyRecord(repo, work, record, brief, briefRef) {
     throw new WorkflowError('须提供本轮 visual-master 正式设计交稿记录，不能以流程图或运行截图代替');
   }
   requireEqual(record.briefRef, briefRef, '设计交稿的简报');
+  requireEqual(record.artReferences, brief.artReferences, '设计交稿须继承 V2.0 专项设定 artReferences');
+  // 设定页是构图参考，不能将其直接改名当作模块效果图。
+  const sources = new Set((brief.artReferences ?? []).map(row => row.imageRef.sha256));
+  if (sources.size && [record, ...(Array.isArray(record.variants) ? record.variants : [])].some(row => sources.has(row?.imageRef?.sha256))) {
+    throw new WorkflowError('V2.0 专项设定原图不能代替 V2.1 完整效果图或差异稿');
+  }
   // 有冻结节点的直接设计只核对原始节点与预览，不要求设计师编造生图提示词。
   if (brief.method !== 'figma-direct' || !record.figmaDesignRef) requireText(record.prompt, '实际设计提示或 Figma 节点来源');
   if (record.variants !== undefined && (!Array.isArray(record.variants) || record.variants.length > 99
       || record.variants.some(row => !row?.imageRef || !row.stateId || row.difference?.length > 4000))) {
     throw new WorkflowError('差异状态 variants 须为包含状态和独立图片引用的数组，最多 99 项，每项差异说明不超过 4000 字');
+  }
+  // 精调只产生一份新候选，仍须通过原始设计约束和新稿整卡确认。
+  for (const row of [record, ...(record.variants ?? [])]) {
+    if (row.visualStandards !== undefined) throw new WorkflowError('设计交稿通过 briefRef 继承视觉规范，不得另填 visualStandards');
+    if (brief.visualStandards?.some(standard => standard.imageRef && standard.imageRef.sha256 === row.imageRef?.sha256)) {
+      throw new WorkflowError('已批视觉规范的效果图不能代替 V2.1 新主稿或差异稿');
+    }
+    if (row.tuningRef) verifyTuningReference(repo, work, { tuningRef: row.tuningRef, image: row.imageRef });
+    if (row.tuningRecommendations !== undefined) tuningRecommendations(row.tuningRecommendations);
   }
   assertDesignControls(repo, work, brief, record);
 }

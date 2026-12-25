@@ -3,7 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
 import { PROJECT_WORKSHOP_UI, readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { V0_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/v0-review.mjs';
 import { callScopedWorkshopEditor, workshopEditorScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
+import { open, panel } from './project-review-view-harness.mjs';
 
 /** 在可查询的 DOM 节点上运行卡片脚本及真实点击处理。 */
 async function createProjectView(window, extraScript) {
@@ -370,6 +372,30 @@ async function explorationView({ localHost = false, project = {}, module = {}, a
   return { wait, reads, messages, fresh, text, button, client, overview, elements: nodes(content) };
 }
 
+test('V0 送审从 V1 模块概览自动打开独立子卡，普通刷新不借用 V1 的审阅入口', async () => {
+  const work = { projectId: 'p', path: 'work/m.json', title: '结算', stageId: 'scene-production', visualStage: 'V1' };
+  const entry = { stageId: work.stageId, visualStage: 'V0', workItemPath: work.path, id: 'round:zero', kind: 'requirement-exploration',
+    reviewVersion: 'zero', decision: 'PENDING', openable: true, title: 'V0 · 需求与盈利建议' };
+  const other = { ...entry, id: 'round:one', visualStage: 'V1', kind: 'module-plan', title: 'V1 方案', reviewVersion: 'one' };
+  const snapshot = { editorSession: 'owner', current: work, workItems: [work], stages: [{ id: work.stageId, number: 5, label: '模块实现' }],
+    reviewEntries: [other, entry], focusReviewId: entry.id };
+  const opened = [], calls = [];
+  const { mount, wait } = await createProjectView({
+    /** 记录父工坊实际选择的待审窗口，确保同模块的 V1 不能抢占焦点。 */
+    mountWorkshopInlineReview: () => ({ open: (data, id) => opened.push([data.snapshot.editorSession, id]) }),
+  });
+  /** 两份待审记录来自同一工作项，点击或定位时仍须按审阅 ID 区分。 */
+  async function callTool(name, args) {
+    calls.push([name, args.reviewId]);
+    if (name === 'open_workshop_inline_review') return { snapshot: { editorSession: 'child' } };
+    return { ...args, moduleOverview: [{ ...work, workItemPath: work.path, reviews: [other, entry] }] };
+  }
+  mount({ callTool, snapshot, projectPath: 'D:/项目' });
+  await wait();
+  assert.deepEqual(calls, [['read_app_workshop_stage', undefined], ['open_workshop_inline_review', entry.id]]);
+  assert.deepEqual(opened, [['child', entry.id]]);
+});
+
 /** 保留旧分数和编辑权限，验证页面独立拦截依据已失效的改进请求。 */
 function incrementalAnalysis() {
   return { status: 'ready', coveredCount: 1, issues: [], editable: true, analysisBasis: '不应展示内部依据',
@@ -576,6 +602,103 @@ test('V0 确认前复核版本和建议 ID，发送失败保留输入并允许�
   await send();
   assert.equal(view.messages.length, 1);
   assert.match(view.messages[0].content[0].text, /仅撤销最后一批/);
+});
+
+/** 使用真实子卡、共用客户端和父窗口协议，两级故意复用同名建议以核对范围隔离。 */
+async function v0ReviewPanel() {
+  const ui = await panel(V0_REVIEW_UI.resourceUri, { inline: true });
+  assert.deepEqual(ui.requests.map(row => row.method), ['ui/initialize', 'ui/notifications/initialized']);
+  const proposal = { id: 'undo', title: '<b>撤销</b>', priority: 'recommended', decisionType: 'suggestion',
+    design: '只展示，不转发此原文', benefit: '便于重试', cost: '暂存数据', impact: '占用空间', decision: 'pending' };
+  const view = { state: 'discussing', analysis: '依赖导入', recommendation: '先校验再写入', flow: ['导入', '校验'],
+    monetization: { recommendation: '本地免费', reason: '无云端成本' }, proposals: [proposal] };
+  const snapshot = { kind: 'requirement-exploration', stage: 'V0', decision: 'PENDING', title: 'V0 · 需求与盈利建议',
+    projectPath: 'D:/项目', workItemPath: 'work/a.json', reviewVersion: 'round', token: 'original',
+    reconnectKey: 'binding', editorSession: 'session',
+    requirementExploration: { project: view, module: { ...view, proposals: [proposal, { ...proposal, id: 'other' }] } } };
+  const form = ui.getNode('v0-form');
+  await open(ui, snapshot, {});
+  assert.equal(form.children.length, 0);
+  await open(ui, snapshot);
+  /** 按实际表单结构定位控件，保留用户真实点击处理和协议回执。 */
+  function nodes(node) { return [node, ...node.children.flatMap(nodes)]; }
+  const elements = nodes(form);
+  const [project, module] = elements.filter(node => node.tagName === 'button');
+  assert.deepEqual(elements.filter(node => node.tagName === 'button').map(node => node.textContent), ['确认项目建议', '确认模块建议']);
+  return { ...ui, form, snapshot, project, module, boxes: elements.filter(node => node.type === 'checkbox'),
+    edits: elements.filter(node => node.tagName === 'textarea'),
+    /** 每次读取最新状态，文本标签不应被解释为可执行标记。 */
+    text: () => elements.map(node => node.textContent).join(' ') };
+}
+
+test('V0 审阅按范围保存选择和改写，重连保留草稿，最终交接失败只重试消息', async () => {
+  const ui = await v0ReviewPanel();
+  assert.match(ui.text(), /导入.*校验.*盈利推荐 · 本地免费.*<b>撤销<\/b>/);
+  assert.equal(ui.boxes.length, 3);
+  ui.boxes[1].checked = true;
+  ui.imageEvent('change', ui.boxes[1]);
+  ui.boxes[1].dispatch('change');
+  ui.edits[1].value = '  只撤销当天导入  ';
+  assert.equal(ui.edits[1].hidden, false);
+  assert.deepEqual(ui.requests.slice(2).map(row => row.method), ['ui/notifications/workshop-editing']);
+  await open(ui, { ...ui.snapshot, projectPath: 'D:/其他', token: 'other' });
+  await ui.deliver({ method: 'ui/notifications/workshop-reconnected',
+    params: { editorSession: 'other', token: 'other', reviewVersion: 'another' } });
+  ui.project.dispatch('click');
+  ui.project.dispatch('click');
+  assert.equal(ui.current().method, 'tools/call');
+  assert.deepEqual(structuredClone(ui.current().params), { name: 'submit_v0_review',
+    arguments: { token: 'original', scope: 'project', choices: [{ id: 'undo', decision: 'deferred' }] } });
+  await ui.deliver({ id: ui.current().id, result: { structuredContent: { decision: 'PENDING' } } });
+  assert.match(ui.text(), /项目建议已保存/);
+  assert.equal(ui.project.disabled, true);
+  assert.equal(ui.form.disabled, false);
+  assert.equal(ui.module.disabled, false);
+  assert.equal(ui.requests.filter(row => row.method === 'ui/message').length, 0);
+  await ui.deliver({ method: 'ui/notifications/workshop-reconnected',
+    params: { editorSession: 'reconnected', token: 'new', reviewVersion: 'round' } });
+  ui.module.dispatch('click');
+  assert.deepEqual(structuredClone(ui.current().params), { name: 'submit_v0_review',
+    arguments: { token: 'new', scope: 'module', choices: [
+      { id: 'undo', decision: 'accepted', adjustment: '只撤销当天导入' }, { id: 'other', decision: 'deferred' },
+    ] } });
+  const instruction = '仅发送服务端返回的通知';
+  await ui.deliver({ id: ui.current().id, result: { structuredContent: { decision: 'APPROVED', instruction } } });
+  assert.equal(ui.form.disabled, true);
+  assert.equal(ui.current().method, 'ui/message');
+  const expected = { role: 'user', content: [{ type: 'text', text: instruction }] };
+  assert.deepEqual(structuredClone(ui.current().params), expected);
+  await ui.deliver({ id: ui.current().id, result: { isError: true } });
+  const retry = ui.getNode('v0-retry');
+  assert.equal(retry.hidden, false);
+  ui.module.dispatch('click');
+  retry.dispatch('click');
+  retry.dispatch('click');
+  assert.deepEqual(structuredClone(ui.current().params), expected);
+  await ui.deliver({ id: ui.current().id, result: {} });
+  assert.equal(retry.hidden, true);
+  assert.deepEqual(ui.requests.slice(3).map(row => row.method), ['tools/call', 'tools/call', 'ui/message', 'ui/message']);
+});
+
+test('V0 审阅保留保存失败的输入，回执超时后不再重放决定或交接', async () => {
+  const ui = await v0ReviewPanel();
+  ui.boxes[0].checked = true;
+  ui.boxes[0].dispatch('change');
+  ui.edits[0].value = '保留草稿';
+  ui.project.dispatch('click');
+  await ui.deliver({ id: ui.current().id, result: { isError: true, content: [{ type: 'text', text: '请核对范围' }] } });
+  assert.match(ui.text(), /请核对范围/);
+  assert.equal(ui.form.disabled, false);
+  assert.equal(ui.edits[0].value, '保留草稿');
+  ui.project.dispatch('click');
+  const id = ui.current().id;
+  await ui.expireRequest();
+  assert.match(ui.text(), /操作超时/);
+  assert.equal(ui.form.disabled, true);
+  await ui.deliver({ id, result: { structuredContent: { decision: 'APPROVED', instruction: '迟到通知' } } });
+  ui.project.dispatch('click');
+  assert.equal(ui.current().id, id);
+  assert.equal(ui.requests.some(row => row.method === 'ui/message'), false);
 });
 
 test('V0 仅暂缓建议，本地保留分析和选择且不显示对话入口', async () => {

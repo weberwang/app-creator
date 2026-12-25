@@ -12,6 +12,7 @@ import { assertGameModuleStates } from './game-visible-states.mjs';
 import { assertFeedbackPlan } from './module-feedback.mjs';
 import { assertProductionAnalysis } from './production-analysis.mjs';
 import { assertUIPlan } from './module-ui.mjs';
+import { assertModuleArtPlan } from './module-art-direction.mjs';
 import { assertPlacementPeers, assertPlacementPlan } from './module-placements.mjs';
 
 // 二维要素独立登记并沿用现有验收字段，避免只靠流程或状态名称推断画面内容。
@@ -53,6 +54,7 @@ export function readModulePlan(repo, work, { historical = false } = {}) {
     if (!plan.entries.some((entry) => entry.kind === kind)) throw new WorkflowError(`V1 模块方案必须登记 ${kind}`);
   }
   assertUIPlan(plan);
+  assertModuleArtPlan(repo, work, plan);
   assertPlacementPlan(work, plan, repo);
   // 在冻结及首次出稿前排除只靠故障才能到达的分支，历史快照仍按原始身份读取。
   if (!historical && ['V1', 'V2'].includes(work.visual.stage)) assertGameModuleStates(repo, work, plan.entries);

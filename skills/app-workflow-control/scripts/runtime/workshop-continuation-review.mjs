@@ -1,4 +1,5 @@
 import { STAGES } from './constants.mjs';
+import { v0ReviewRecord } from './v0-review.mjs';
 import { WorkflowError } from './io.mjs';
 import { inspectStageHistory } from './app-workshop-state.mjs';
 import { listProjectWorkshopReviewResults } from './project-review-card.mjs';
@@ -112,6 +113,13 @@ export function assertPendingContinuationTarget(current, receipt) {
   /** 打开时只接受签发该回执时的确切版本。 */
   const invalid = () => new WorkflowError('下一张审阅卡已变化，请重新核对批次和版本');
   if (work.stageId !== phase) throw invalid();
+  // 基础工程可直接交接到 V0。只有同一版未决建议能接收回执，不能当成 V1 方案审阅。
+  if (visual === 'V0' && kind === 'requirement-exploration') {
+    const item = { path: workItemPath, projectId: work.projectId, id: work.workItemId, stageId: phase, state: work.globalState };
+    const row = v0ReviewRecord(repo, item, work);
+    if (row?.reviewVersion !== receipt.reviewVersion) throw invalid();
+    return row;
+  }
   if (receipt.reviewId) {
     const binding = bindingFor(repo, workItemPath, work, undefined, {
       stage: visual || String(STAGES.indexOf(phase) + 1), kind, reviewId: receipt.reviewId,

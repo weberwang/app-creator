@@ -19,7 +19,10 @@ import { validateV4ModelPreview, V4_MODEL_PREVIEW_LIMIT } from './v4-model-previ
 import { readV4Media } from './v4-media-preview.mjs';
 import { assertPlatformReleaseCandidate } from './platform-release-state.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
-import { validateStage4ArtReview } from './stage4-art-review.mjs';
+import { stage4ArtChoices, validateStage4ArtReview } from './stage4-art-review.mjs';
+import { assertModuleArtReady, validateModuleArtReview } from './module-art-direction.mjs';
+import { visualSettings, visualNote } from './visual-settings.mjs';
+import { tuningRecommendations } from './visual-tuning.mjs';
 import { assertIndependentModuleDrafts } from './visual-baseline-identity.mjs';
 import { normalizeV4Animation } from './v4-frame-animation.mjs';
 import { assertTargetCard, isTargetReview } from './target-review.mjs';
@@ -32,13 +35,13 @@ import { assertEnvironmentReview } from './world3d-environment.mjs';
 /** 各视觉阶段允许发起的独立审阅类型。 */
 export const KINDS = {
   V1: ['module-plan', 'display-requirements', 'blockout', CONTENT_REVIEW],
-  V2: ['formal-design', 'decomposition', 'layout', 'native-handoff', 'model-breakdown', 'asset-review', 'integration-review', 'frame-animation'],
+  V2: ['module-art-design', 'formal-design', 'decomposition', 'layout', 'native-handoff', 'model-breakdown', 'asset-review', 'integration-review', 'frame-animation'],
   V3: [],
   V4: ['runtime-acceptance', VERSION_REVIEW],
 };
 /** 工程证据审阅绑定的工作项、阶段及适用范围。 */
 export const EVIDENCE_STAGES = {
-  '4': { kinds: ['foundation-review', 'global-visual-baseline', 'global-style-sketches', 'global-character-design', 'loading-design'], stageId: 'foundation-engineering', type: 'FOUNDATION', label: '阶段 4 · 基础工程' },
+  '4': { kinds: ['foundation-review', 'global-visual-baseline', 'global-style-sketches', 'global-art-boards', 'global-character-design', 'loading-design'], stageId: 'foundation-engineering', type: 'FOUNDATION', label: '阶段 4 · 基础工程' },
   '6': { kinds: ['cross-module-review'], stageId: 'cross-module-integration', type: 'INTEGRATION', purpose: 'feature', label: '阶段 6 · 跨模块集成' },
   '7': { kinds: ['final-acceptance'], stageId: 'global-integration-validation', type: 'INTEGRATION', purpose: 'final', label: '阶段 7 · 整体验收' },
   '8': { kinds: ['release-candidate'], stageId: 'release', type: 'RELEASE', label: '阶段 8 · 平台候选验收' },
@@ -46,7 +49,7 @@ export const EVIDENCE_STAGES = {
 /** 工程证据卡的可选类别。 */
 export const EVIDENCE_KINDS = Object.values(EVIDENCE_STAGES).flatMap(({ kinds }) => kinds);
 /** 基础工程可在技术验证前先行选定的视觉材料。 */
-export const EVIDENCE_SELECTIONS = new Set(['global-visual-baseline', 'global-style-sketches', 'global-character-design', 'loading-design']);
+export const EVIDENCE_SELECTIONS = new Set(['global-visual-baseline', 'global-style-sketches', 'global-art-boards', 'global-character-design', 'loading-design']);
 
 /** 记录字段必须有可供用户辨认的真实内容。 */
 function text(value, label, max = 1000) {
@@ -233,6 +236,13 @@ function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, histor
   }
   // 仅在当前送审卡附上摘要，归档重放不再额外读取或覆盖旧方案说明。
   if (!reader && !historical && plan && includesRef(plan)) {
+    // 按 V1 已绑定的原件列出设定范围，避免卡片和实际生产清单不一致。
+    const art = readJson(repo, plan.path).artDirection;
+    if (Array.isArray(art) && art.length) {
+      const rows = art.map(row => [row.assetId, row.difference ? '换版' : row.source ? '复用' : '新制', row.usage].join(' · '));
+      first.description = [first.description, '专项美术设定', ...rows].filter(Boolean).join('\n\n');
+      first.descriptionHtml = renderWorkshopMarkdown(first.description);
+    }
     const feedback = workshopFeedbackPlan(repo, work, 'V1');
     if (feedback) first.feedbackPlan = feedback;
     const ui = workshopUIPlan(repo, work);
@@ -265,6 +275,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
   const items = manifest.items.map((item) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new WorkflowError('审阅项格式无效');
     const id = readReviewItemId(item, seen);
+    const settings = visualSettings(repo, work, manifest, item);
     text(item.title, '审阅项标题', 300);
     if (item.description !== undefined) text(item.description, '审阅项说明', 4000);
     if (item.imagePreview !== undefined && (manifest.kind !== 'asset-review' || item.image === undefined)) {
@@ -288,6 +299,9 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
     return { id, title: item.title, ...(item.description !== undefined
       ? { description: item.description, descriptionHtml: reader ? undefined : renderWorkshopMarkdown(item.description) } : {}),
       hasImage: item.image !== undefined, ...(item.model !== undefined && { hasModel: true }),
+      ...(item.tuningRef && { tuned: true }),
+      ...(settings.length && { visualNotes: settings.map(visualNote) }),
+      ...(item.tuningRecommendations !== undefined && { tuningRecommendations: tuningRecommendations(item.tuningRecommendations) }),
       ...(isTargetReview(manifest) && id === 'master' && { designMapping: item.designMapping }),
       ...(item.media !== undefined && { hasMedia: true }),
       ...(artifacts && { artifacts }), ...(children && { children }) };
@@ -298,7 +312,12 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
       item.image, ...(item.artifacts ?? []), ...(item.children ?? []).flatMap((child) => child.artifacts ?? []),
     ]));
   }
-  const choices = !reader && moduleReviewChoices(manifest, items);
+  // 专项设定属于 V2 前置。历史只回看原稿，不能在新版上重演旧版的设计选择。
+  if (!historical && manifest.stage === 'V2') {
+    if (manifest.kind === 'module-art-design') validateModuleArtReview(repo, work, manifest, items);
+    else if (work.visual?.modulePlanRef) assertModuleArtReady(repo, work);
+  }
+  const choices = !reader && (stage4ArtChoices(manifest) ?? moduleReviewChoices(manifest, items));
   if (manifest.kind === 'module-plan') assertPlanCard(repo, work, manifest, items[0], verifyFiles, reader, historical);
   // V2 首次开卡时分组可能尚未冻结。只在当前卡的展示副本补充已有的正式分组。
   if (!reader && !historical && manifest.kind === 'formal-design') {
@@ -393,6 +412,8 @@ export function approvedDecomposition(repo, workItemPath, work, layout, reviewId
 export function isCurrentReviewBatch(binding, work, slot, manifest, reader, { historical = false } = {}) {
   const { repo, workItemPath, kind, reviewId } = binding;
   if (reviewStageRoot(work, manifest.stage) !== binding.evidenceRoot || consumesReview(manifest, slot.invalidInputs ?? [])) return false;
+  // 历史快照经 JSON 读回后没有路径绑定。沿用已核验的槽路径，不能拿活动工作项代替旧版方案。
+  if (kind === 'module-art-design' && !getWorkSource(work)) work = bindWorkSource({ ...work }, workItemPath);
   assertTargetCard(repo, work, binding.manifestRef, manifest);
   const { v3, manifest: resolved } = validateManifest(repo, work, manifest, kind, true, reader, historical);
   if (slot.displayedImageHash !== displayedImageHash(resolved)) return false;

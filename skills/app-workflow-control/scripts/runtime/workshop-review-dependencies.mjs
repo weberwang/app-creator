@@ -81,9 +81,10 @@ export function follows(upstream, row, manifest) {
     // 独立的实体、风格和加载稿仅按上方的真实引用相连。撤销整份数据决定后仍须重验基础工程。
     if (kind === 'foundation-data') return row.kind === 'foundation-review';
     if (row.kind === 'global-style-sketches') return kind === 'global-style' && !manifest?.styleDecisionRef;
-    if (row.kind === 'global-character-design') return kind === 'global-style-sketches' && !manifest?.sketchDecisionRef;
+    if (row.kind === 'global-art-boards') return kind === 'global-style-sketches' && !manifest?.sketchDecisionRef;
+    if (row.kind === 'global-character-design') return kind === 'global-art-boards' && !manifest?.artDecisionRef;
     if (row.kind === 'global-visual-baseline') return !manifest?.artDecisionRef
-      && ['global-style', 'global-style-sketches', 'global-character-design'].includes(kind);
+      && ['global-style', 'global-style-sketches', 'global-art-boards', 'global-character-design'].includes(kind);
     return row.kind === 'foundation-review' && kind !== 'foundation-review';
   }
   if (!row.visualStage || !upstream.visualStage) return false;
@@ -94,7 +95,7 @@ export function follows(upstream, row, manifest) {
   if (row.visualStage !== upstream.visualStage) {
     // 草图与控制器交稿链都冻结 V1 方案。其余跨阶段材料只沿上面核实的决定引用传播。
     return kind === 'module-plan' && row.visualStage === 'V2'
-      && (row.kind === 'display-plan' || (row.kind === 'formal-design' && row.reviewId === 'visual-target'));
+      && (row.kind === 'module-art-design' || row.kind === 'display-plan' || (row.kind === 'formal-design' && row.reviewId === 'visual-target'));
   }
   // 同一工作项的方案消费批次选择，事后收尾消费原 V4 验收，反向重置不能撤回上游。
   if (kind === 'content-plan') return row.kind === 'module-plan';

@@ -1,6 +1,7 @@
 import { stageRecheckNotice } from './workshop-recheck.mjs';
 import { readProductionAnalysis } from './production-analysis.mjs';
 import { requirementExploration } from './requirement-exploration.mjs';
+import { v0ReviewRecord } from './v0-review.mjs';
 import { realpathSync } from 'node:fs';
 import { currentRequirements } from './current-requirements.mjs';
 import { loadWork } from './workflow.mjs';
@@ -139,8 +140,9 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
       && listWorkshopCardReviews(root, current.path, work, stageId, 'V1')
         .some(row => row.kind === 'module-plan' && row.decision === 'APPROVED')) productionAnalysis.editable = false;
     const exploration = requirementExploration(root, work, current.path);
+    const review = v0ReviewRecord(root, current, work, exploration);
     return { stageId, ...identity, productionAnalysis, ...(exploration && { requirementExploration: exploration }),
-      outputs: [], records: [], summaries: [], reviews: [], unavailableCount: 0 };
+      outputs: [], records: [], summaries: [], reviews: review ? [review] : [], unavailableCount: 0 };
   }
   const showModuleArtifacts = Boolean(visualStage || (stageId === 'scene-production' && current.stageId === stageId && !current.visualStage));
   const outputs = [];

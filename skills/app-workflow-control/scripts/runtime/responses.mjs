@@ -8,6 +8,7 @@ import { APP_FRAME_RULE, APP_STYLE_STACKS, APP_TASK_RULE, ASSET_LAYERING_RULE, G
 import { sceneOwner } from './v3-scene-routing.mjs';
 import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
 import { explorationInstruction, pendingExploration, requirementExploration } from './requirement-exploration.mjs';
+import { moduleArtStatus } from './module-art-direction.mjs';
 import { getWorkChannels, getWorkGameCamera, getWorkMonetization, getWorkSource } from './work-source.mjs';
 import { hasModulePlanReview } from './stage5-review-records.mjs';
 import { loadingIdeation, loadingComponents } from './stage4-sketch-directions.mjs';
@@ -150,7 +151,16 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const content = status === 'PASS' && contentGuidance(repo, work, levelTask);
   const pendingBatch = levelTask?.pending || content?.pending;
   // 阻断和首关放行条件优先，不能用持续模式替代依赖或人工授权。
-  const { target, masterGuide = '' } = status === 'BLOCKED' || pendingBatch ? {} : productionStep(repo, work) ?? {};
+  // 专项只在 V1 确认后按需出现。已复用的资产不重复送审，失效来源不能继续发出母稿指令。
+  let moduleArt;
+  if (repo && work?.visual?.stage === 'V2' && status === 'PASS' && !pendingBatch) {
+    try { moduleArt = moduleArtStatus(repo, work); }
+    catch (error) { moduleArt = { error: error.message }; }
+  }
+  const artStep = moduleArt?.error ? '请先修复 V2.0 专项美术设定来源。' + moduleArt.error
+    : moduleArt?.pending ? '按 skills/app-workflow-control/references/art-direction.md 制作 metadata.moduleArt.items 的 V2.0 专项设定，复用 references。'
+      + '用 stage5_review 送审 stage=V2、kind 和 reviewId 均为 module-art-design 的整卡，确认后再做 V2.1。' : undefined;
+  const { target, masterGuide = '' } = status === 'BLOCKED' || pendingBatch || artStep ? {} : productionStep(repo, work) ?? {};
   const pendingDesign = target?.decision === 'PENDING';
   const persistent = status === 'PASS' && !pendingBatch && persistentModuleInstruction(work);
   const task = pendingBatch ? null : sceneDesignTask(work);
@@ -168,12 +178,15 @@ export function response({ status, work = null, changed = false, blocking = [], 
     }[work.stageId] : undefined;
   const foundationDraft = drafting && work.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
     && work.workflowMode !== 'light' && !work.globalVisualBaselineRef && !work.foundationVisualRef;
+  // 图片路线只在合成稿上确认基线，直接在 Figma 设计的应用沿用独立来源。
+  const artSteps = '送审 global-style-sketches 三选一。按需将环境原画、造型色彩材质、角色风格示范、独立 UI 三选一、控件图标和特效合在一张 global-art-boards 专项设定卡。'
+    + '按选定画风和专项取舍制作完整画面合成稿，单独送审 global-visual-baseline。正式角色默认在阶段 5 V2.0 制作，仅核心 IP、加载等确需提前使用时在专项确认后送审 global-character-design。';
   const styleGuide = isGame
-    ? GAME_STYLE_RULE + '首次确定画法默认使用已有资料推理。需要用户提供搜索词时才用 show_app_workshop（review 为 stage4_style_review）省略 proposalPath 选择来源，再按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合，选稿后定稿。'
+    ? GAME_STYLE_RULE + '首次确定画法默认使用已有资料推理。需要用户提供搜索词时才用 show_app_workshop（review 为 stage4_style_review）省略 proposalPath 选择来源，再按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合，' + artSteps
     : isApp && direct ? '在 Figma 直接设计代表页。' + APP_TASK_RULE + '将取舍落实到可编辑节点和组件变体。'
     : isApp
     ? '有界面的应用首次定调或实质改版采用图片路线时，根据 PRD、目标用户、竞品调研和核心任务推导界面策略。' + APP_TASK_RULE
-      + '用 stage4_app_style_review 只推荐一种视觉风格和界面策略，说明依据，等待确认或修改意见。已有决定直接沿用。用同一核心任务的三张代表页草图探索构图、配色、光影和氛围，送审 global-style-sketches，首批有角色时再送审 global-character-design，从选中稿提取视觉规范，确认全局视觉基线。'
+      + '用 stage4_app_style_review 只推荐一种视觉风格和界面策略，说明依据，等待确认或修改意见。已有决定直接沿用。用同一核心任务的三张代表页草图探索构图、配色、光影和氛围，' + artSteps
     : undefined;
   const loadingStep = foundationLoadingStep(work);
   const composition = [];
@@ -213,6 +226,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   if (composingModule && !increment) {
     // 仅视觉工作项提示草图，新旧显示需求是否需要确认由本批范围决定。
     if (work.visual?.stage === 'V1') {
+      composition.push('按 skills/app-workflow-control/references/art-direction.md 用 art-library 核对共享美术资产。按需登记 artDirection，角色、场景、建筑、道具和 UI 的新制或差异设定在 V2.0 确认。');
       if (isGame) {
         composition.push('游戏模块缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 依据 GDD 和当前范围给一套原创推荐模块方案。');
       }
@@ -302,9 +316,10 @@ export function response({ status, work = null, changed = false, blocking = [], 
     stage: work ? `${work.stageId}/${work.globalState}` : null,
     changed,
     blocking,
-    next: waiting ? [waiting] : content?.pending ? [content.instruction] : levelTask?.pending ? [levelTask.instruction] : [
+    next: waiting ? [waiting] : artStep ? [artStep] : content?.pending ? [content.instruction] : levelTask?.pending ? [levelTask.instruction] : [
       ...(uniTask?.warning && !blocking.includes(uniTask.warning) ? [uniTask.warning] : []),
       ...(explore ? [explore] : []),
+      ...(metadata.visualStandards?.length ? ['按 metadata.visualStandards 中的对象和范围读取 artRef、technicalRef 与 settingsRef。当前对象优先于模块、同类和全项目。同一属性只取首个适用值，沿用精调稿，不重复调色。V3 回写实际工程参数，V4 用真实运行结果复验。'] : []),
       ...(persistent ? [persistent] : []),
       // 游戏和非游戏都先确定路线，避免默认推荐覆盖尚未答复的选择。
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
@@ -329,6 +344,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(content?.progress && { contentProgress: content.progress }),
       ...(analysis && { productionAnalysis: analysis }),
       ...(exploration && { requirementExploration: exploration }),
+      ...(moduleArt && { moduleArt }),
       ...(content?.pending && { contentProductionBlocked: true }),
       ...(work?.moduleRevision && { moduleRevision: work.moduleRevision }),
       ...(work?.moduleChanges && { pendingChanges: work.moduleChanges.filter(row => row.status === 'pending') }),

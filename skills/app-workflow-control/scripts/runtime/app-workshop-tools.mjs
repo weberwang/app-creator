@@ -8,6 +8,7 @@ import { isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readAppWorkshop } from './app-workshop-state.mjs';
 import { localPendingReview } from './workshop-entry.mjs';
+import { SHOW_V0_REVIEW, V0_REVIEW_UI, v0ReviewSnapshot } from './v0-review.mjs';
 export { watchWorkshopStages } from './workshop-file-events.mjs';
 export { readWorkshopStageStamp } from './app-workshop-state.mjs';
 import { readAppWorkshopStage } from './app-workshop-stage-output.mjs';
@@ -50,6 +51,13 @@ const workItemPathInput = { type: 'string', description: '需要展示的项目�
 
 /** 项目工坊的首次打开、刷新和预览都接收明确的项目目录。 */
 export const appWorkshopTools = [
+  {
+    name: SHOW_V0_REVIEW, title: '审阅 V0 需求与盈利建议',
+    description: '从阶段 5 正式模块的两级需求拓展记录打开待确认建议，不使用 V1 清单。',
+    inputSchema: { type: 'object', required: ['projectPath', 'workItemPath'], additionalProperties: false,
+      properties: { projectPath: projectPathInput, workItemPath: workItemPathInput } },
+    annotations: { readOnlyHint: true }, _meta: { ui: V0_REVIEW_UI },
+  },
   ...workshopDeletionTools,
   ...trackingTools, historyTool,
   {
@@ -199,6 +207,7 @@ export const appWorkshopTools = [
 
 /** 工坊提供立项构想、实体、草图及模块审阅资源，供 Codex 挂载工具结果。 */
 export const appWorkshopResources = [
+  { uri: V0_REVIEW_UI.resourceUri, name: 'V0 需求与盈利建议审阅', mimeType: MIME_TYPE },
   { uri: PROJECT_WORKSHOP_UI.resourceUri, name: '当前项目的工作流', mimeType: MIME_TYPE },
   { uri: ENTITY_FILE_URI, name: '数据实体审阅', mimeType: MIME_TYPE },
   { uri: STAGE1_CONCEPT_REVIEW_UI.resourceUri, name: '阶段 1 立项构想审阅', mimeType: MIME_TYPE },
@@ -232,6 +241,13 @@ function restartCommandHtml() {
 export async function readAppWorkshopResource(uri, { codexPreview = false, sharedCardClient = codexPreview } = {}) {
   const result = await readWorkshopView(uri);
   const [content] = result.contents;
+  // 两种卡片加载同一套离线编辑器；其他阶段不传输处理图像的脚本和样式。
+  if ([STAGE5_REVIEW_UI.resourceUri, V4_ASSET_UI.resourceUri].includes(uri)) {
+    const [css, ...scripts] = await Promise.all(['visual-tuner.css', 'visual-tuner-core.js', 'visual-tuner.js', 'visual-finish.js']
+      .map(file => readFile(new URL('../../assets/' + file, import.meta.url), 'utf8')));
+    content.text = content.text.replace('</head>', () => '<style>' + css + '</style><script>'
+      + scripts.join('\n').replace(/<\/script/gi, '<\\/script') + '</script></head>');
+  }
   // 图解和版式属于所有审阅视图，独立打开与 Codex 卡内打开均不依赖聊天续作能力。
   const { style, script } = workshopReviewPresentation({ dashboard: uri === PROJECT_WORKSHOP_UI.resourceUri });
   content.text = content.text.replace('</head>', () => `<style>${style}</style><script>${script}</script></head>`);
@@ -288,6 +304,14 @@ export async function readAppWorkshopResource(uri, { codexPreview = false, share
 
 /** 读取卡片自身资源，通用标签仅按卡片中的显式注入点加载。 */
 async function readWorkshopView(uri) {
+  if (uri === V0_REVIEW_UI.resourceUri) {
+    const [shell, overview, exploration] = await Promise.all(['v0-review', 'workshop-stage-overview', 'workshop-requirement-exploration']
+      .map(name => readFile(new URL('../../assets/' + name + '.html', import.meta.url), 'utf8')));
+    // 子卡只复用总览的样式和建议表单，不能装入父卡的导航、重置或审批逻辑。
+    const text = shell.replace('<!-- V0_STYLES -->', () => overview.match(/<style>[\s\S]*?<\/style>/u)[0])
+      .replace('<!-- V0_EXPLORATION -->', () => exploration);
+    return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
+  }
   if (uri === GAME_BALANCE_UI.resourceUri) {
     const [shell, script, editor] = await Promise.all([
       readFile(new URL('../../assets/game-balance.html', import.meta.url), 'utf8'),
@@ -436,6 +460,7 @@ export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal,
     return callGameBalanceEdit(name, args, signal);
   }
   const root = workshopProject(projectPath);
+  if (name === SHOW_V0_REVIEW) return v0ReviewSnapshot(readAppWorkshop(root, args));
   if (workshopDeletionTools.some(tool => tool.name === name)) return callWorkshopDeletion(root, name, args, signal, options);
   if (name === historyTool.name) return readWorkshopHistory({ ...args, projectPath: root });
   if (trackingTools.some((tool) => tool.name === name)) return callTrackingTool(name, { ...args, projectPath: root });

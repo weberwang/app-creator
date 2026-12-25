@@ -179,7 +179,9 @@ function createV4ModelViewer(canvas, frameHost = window) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x6e7783, 2.0));
+  const ambient = new THREE.HemisphereLight(0xffffff, 0x6e7783, 2.0);
+  scene.add(ambient);
+  const originals = new WeakMap();
   const light = new THREE.DirectionalLight(0xffffff, 2.2);
   light.position.set(4, 6, 8);
   scene.add(light);
@@ -258,6 +260,27 @@ function createV4ModelViewer(canvas, frameHost = window) {
         mixer = new THREE.AnimationMixer(model);
         mixer.clipAction(gltf.animations[0]).play();
       }
+    },
+    /** 只在查看器里试调，材质相对原值计算，重复拖动不会累计误差或改写 GLB。 */
+    tune({ fill, key, angle, roughness, metalness, fov, speed }) {
+      if (!model || disposed) return false;
+      ambient.intensity = 2 * fill / 100;
+      light.intensity = 2.2 * key / 100;
+      const rad = angle * Math.PI / 180;
+      light.position.set(4 * Math.cos(rad) + 8 * Math.sin(rad), 6, 8 * Math.cos(rad) - 4 * Math.sin(rad));
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+      if (mixer) mixer.timeScale = speed / 100;
+      model.traverse(node => {
+        for (const material of [].concat(node.material ?? [])) {
+          if (!material.isMeshStandardMaterial) continue;
+          if (!originals.has(material)) originals.set(material, { roughness: material.roughness, metalness: material.metalness });
+          const base = originals.get(material);
+          material.roughness = THREE.MathUtils.clamp(base.roughness + roughness / 100, 0, 1);
+          material.metalness = THREE.MathUtils.clamp(base.metalness + metalness / 100, 0, 1);
+        }
+      });
+      return true;
     },
     /** 恢复按模型边界计算的初始视角。 */
     reset() {

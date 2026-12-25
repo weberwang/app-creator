@@ -92,7 +92,7 @@ export function withWorkshopContinuationTarget(tool) {
 
 /** 所有标识使用同一项目工作项和受控审阅类别。 */
 function reviewNode(work, value, fallback) {
-  return [work.stageId, value.stage?.match?.(/^V[1-4]$/u)?.[0] ?? work.visual?.stage ?? work.moduleStage ?? '',
+  return [work.stageId, value.stage?.match?.(/^V[0-4]$/u)?.[0] ?? work.visual?.stage ?? work.moduleStage ?? '',
     value.kind ?? value.reviewKind ?? fallback].join('/');
 }
 
@@ -276,17 +276,15 @@ export function restoreWorkshopContinuation(name, output) {
     ...(workshopContinuation && { workshopContinuation }) } };
 }
 
-/** 只有用户在本次原卡明确确认了基线才能直接交给加载设计。 */
+/** 仅专项卡明确批准的提前制作需求会增加角色卡，是否有角色不影响正常定稿路线。 */
 function followsFoundationArt(repo, source, fromKind, toKind) {
+  if (fromKind === 'global-style-sketches') return toKind === 'global-art-boards';
+  if (fromKind === 'global-character-design') return toKind === 'global-visual-baseline';
+  if (fromKind === 'global-visual-baseline') return ['loading-design', 'entities', 'foundation-review'].includes(toKind);
   const decision = JSON.parse(readReferenced(repo, source, '全局美术决定', 1024 * 1024).bytes);
-  if (fromKind === 'global-character-design' && !decision.confirmVisualBaseline) return toKind === 'global-visual-baseline';
   const manifest = JSON.parse(readReferenced(repo, decision.manifestRef, '全局美术清单', 1024 * 1024).bytes);
-  if (fromKind === 'global-style-sketches' && manifest.hasCharacters === true) return toKind === 'global-character-design';
-  if (decision.decision !== 'APPROVED' || decision.confirmVisualBaseline !== true || manifest.confirmVisualBaseline !== true) {
-    return toKind === 'global-visual-baseline';
-  }
-  // 两类加载均不适用时，允许继续基础工程的其余审阅。
-  return ['loading-design', 'entities', 'foundation-review'].includes(toKind);
+  return decision.decision === 'APPROVED' && manifest.kind === 'global-art-boards'
+    && toKind === (manifest.earlyCharacterReason ? 'global-character-design' : 'global-visual-baseline');
 }
 
 /** 阶段 6 可以只做工程核验。用最终集成的正式校验追溯直接和间接来源，不为交接额外创建人工卡。 */
@@ -342,7 +340,7 @@ export function canAdvance(entry, candidate, sameWork, target, repo, source, { s
       // 首卡只确定出稿方向，应用和游戏均须在同一工作项中选稿。
       return sameWork && toKind === 'global-style-sketches';
     }
-    if (fromKind === 'global-style-sketches' || fromKind === 'global-character-design') {
+    if (['global-style-sketches', 'global-art-boards', 'global-character-design', 'global-visual-baseline'].includes(fromKind)) {
       return sameWork && followsFoundationArt(repo, entry.source, fromKind, toKind);
     }
 

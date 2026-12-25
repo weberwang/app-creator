@@ -37,11 +37,15 @@ test('仅为准备方案的标准客户端提示全局视觉推荐，应用首�
   /** 直接接手时也能看到首卡和后续选稿次序。 */
   const next = (changes) => response({ status: 'PASS', work: { ...work, stack: 'flutter', ...changes } }).next.join(' ');
   assert.doesNotMatch(next({}), /初始配色|已选配色/);
-  assert.match(next({}), /stage4_app_style_review.*三张代表页草图.*global-style-sketches.*global-character-design/);
+  assert.match(next({}), /stage4_app_style_review.*三张代表页草图/);
+  for (const stack of ['phaser', 'flutter']) {
+    assert.match(next({ stack }), /global-style-sketches.*UI 三选一.*global-art-boards.*合成稿.*global-visual-baseline.*阶段 5 V2.0/);
+    assert.doesNotMatch(next({ stack }), /首批有角色时再送审|选稿后定稿/);
+  }
   assert.match(next({}), /app-task-design.*同屏信息.*常用入口.*结果反馈/);
   const direct = next({ visual: { designSource: { kind: 'figma-direct' } } });
   assert.match(direct, /Figma.*app-task-design.*可编辑节点/);
-  assert.doesNotMatch(direct, /三张代表页草图|实际提示词/);
+  assert.doesNotMatch(direct, /三张代表页草图|实际提示词|global-art-boards/);
   for (const changes of [{ stack: 'nodejs' }, { workflowMode: 'light' }, { globalState: 'REVIEW' }, { visual: { designSource: { kind: 'figma-direct' } } }]) {
     assert.doesNotMatch(next(changes), /stage4_app_style_review/);
   }

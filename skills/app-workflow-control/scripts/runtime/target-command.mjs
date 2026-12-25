@@ -11,7 +11,8 @@ import { requireOneOf, requireText, validateWork } from './validation.mjs';
 import { response } from './responses.mjs';
 import { assembleTarget, saveTargetAssets } from './target-assets.mjs';
 import { checkComponentCoverage, checkLayoutChange, decomposeTarget, linkLayoutPeers } from './target-components.mjs';
-import { acceptDesign, checkDesign, issueDesignBrief, loadDesignBrief } from './target-design.mjs';
+import { acceptDesign, checkDesign, designStandards, issueDesignBrief, loadDesignBrief } from './target-design.mjs';
+import { visualPrompt } from './visual-standards.mjs';
 import { frozenTargetGroups, targetContext } from './target-gate.mjs';
 import { prepareTargetReview, readTargetReview, requireDesignApproval, targetReviewWrite } from './target-review.mjs';
 import { resolveTargetLayout, resolveTargetAssets } from './target-reuse.mjs';
@@ -162,7 +163,21 @@ export async function visualTarget({ repo, workItem, step, spec, groups, dryRun 
     work.revision += 1;
     validateWork(work, { repo });
     const metadata = { step, ...result, targetProgressRef: progress, nextStep: TARGET_STEPS[index + 1] ?? 'V3' };
-    if (result.briefRef) metadata.requestId = readTargetJson(repo, result.briefRef, '简报').requestId;
+    let standards;
+    if (result.briefRef) {
+      const { requestId, artReferences, visualStandards } = readTargetJson(repo, result.briefRef, '简报');
+      standards = visualStandards;
+      metadata.requestId = requestId;
+      // 独立制图与工坊派图交付同一份有序原图引用，避免只传设定文字。
+      if (artReferences) metadata.artReferences = artReferences;
+    } else if (context.design) {
+      // 拆解后的工程交接还须携带主稿及差异稿批准时新增的设置，不回写制图前签发的简报。
+      standards = designStandards(repo, work, context.brief.artReferences, context.design.variants);
+    }
+    if (standards) {
+      metadata.visualStandards = standards;
+      metadata.visualPrompt = visualPrompt(standards);
+    }
     if (step === 'master' && !readTargetReview(repo, work, context.brief, steps.brief.result.briefRef, result).inherited) {
       await commitReviewWrites(repo, [{ writes: [targetReviewWrite(repo, work, result), { path: workItem, value: work }] }]);
       metadata.nextStep = 'review';

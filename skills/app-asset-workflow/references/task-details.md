@@ -6,9 +6,9 @@
 
 接入 [app-creator-workflow](../../app-creator-workflow/SKILL.md) 的全局基线与 V1–V4，按[公共执行规范](../../app-creator-workflow/references/professional-execution.md)交接。第 4 阶段确认并冻结全局视觉方向与代表稿；V1 确认模块方案，V2.1 二维显示先由用户整卡确认[完整效果图](../../app-workflow-control/references/visual-target.md)，按组推理布局、制作素材与局部变体，将文字与图片接入正式源，组合预览后冻结，V3 实现和验证全部适用状态，V4 由用户验收实际体验。
 
-游戏阶段 4 按[全局美术设定流程](../references/game-art-direction.md#stage-4-art-flow)先确认画法，再生成三张分别探索配色、光影和氛围的草图并修订选中稿。首批有角色时继续生成并修订首批全员设定图。没有额外视觉取舍时，最后一张选稿或角色卡合并确认基线。根据人工确认的实际图稿冻结三层风格规格，交接给 V2。原画与 UI 提示词示例按[生成前约束](../references/style-and-production.md#生成前约束)编写。
+游戏阶段 4 按[全局美术设定流程](../references/game-art-direction.md#stage-4-art-flow)先确认画法，再生成三张分别探索配色、光影和氛围的草图并修订选中稿。按[美术设定集](../../app-workflow-control/references/art-direction.md)整卡审阅专项，有 UI 时单独三选一，再合成完整画面送审。根据人工确认的实际图稿冻结三层风格规格，交接给 V2。原画与 UI 提示词示例按[生成前约束](../references/style-and-production.md#生成前约束)编写。
 
-有界面 App 的图片路线按[代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)为同一真实任务提交三张完整代表页。由用户选定一张后，按首批清单制作适用的角色设定图，交接页面摆放和动画要求。
+有界面 App 的图片路线按[代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)为同一真实任务提交三张完整代表页。由用户选定一张后，整卡审阅专项和 UI 三选一，再确认完整画面合成稿。游戏和 App 的正式角色默认在阶段 5 V2.0 制作，仅核心 IP、加载等确需提前使用时，在专项卡说明用途并于合成前单独确认。
 
 批量资产需要统一导入规则、制作预算或代表件联调时，按[游戏技术美术交接](../references/game-technical-art.md)确定共享预设的写者、实际资源消费者与试接证据。满足当前宿主委派条件且提供 `technical_artist` 时，将获准的预设、规范与验证范围交该角色，资产源和运行时的写入责任沿用既有分工。
 

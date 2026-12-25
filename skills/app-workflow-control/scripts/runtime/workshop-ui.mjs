@@ -1,3 +1,10 @@
+import { createHash } from 'node:crypto';
+
+/** 审阅代次与项目、工作项一起绑定，避免不同工程里的同名副本互相打开。 */
+export function projectRoundId(project, workItemPath, generation) {
+  return 'round:' + createHash('sha256').update(JSON.stringify([project, workItemPath, generation])).digest('hex');
+}
+
 /** 宿主按 URI 缓存整页资源。更新共享查看器等组件时同步换址，避免新快照配上旧页面。 */
 export const WORKSHOP_UI_ROOT = 'ui://app-workshop/v5/';
 

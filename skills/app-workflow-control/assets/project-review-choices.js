@@ -31,8 +31,9 @@ window.createProjectReviewChoices = function createProjectReviewChoices(onChange
   /** 确认记录必须逐组包含真实选择，不能用推荐项补齐或替换缺失的答案。 */
   function valid({ choiceGroups: groups, choiceAnswers: answers, decision, reviewKind, technicalRoutes, stage, mode, kind, delivery }) {
     if (groups === undefined) return answers === undefined;
-    // 阶段 5 的整稿问题只用于 V1 普通方案，不参与选稿或集中交付。
-    if (stage5 && (stage !== 'V1' || mode !== 'all' || delivery || !['module-plan', 'display-requirements'].includes(kind))) return false;
+    // 专项设定在整批图页下单选 UI，不能把整张卡改为只批准一个图页。
+    const boards = stage === '4' && kind === 'global-art-boards';
+    if (stage5 && (mode !== 'all' || delivery || (!boards && (stage !== 'V1' || !['module-plan', 'display-requirements'].includes(kind))))) return false;
     if (['monetization', 'game-camera'].includes(reviewKind) || technicalRoutes?.length
       || !Array.isArray(groups) || !groups.length || !groups.every((group) =>
         typeof group?.id === 'string' && group.id.trim() && typeof group.title === 'string' && group.title.trim()

@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { projectRoundId } from './workshop-ui.mjs';
+import { v0ReviewRecord } from './v0-review.mjs';
 import { currentFoundation } from './app-workshop-state.mjs';
 import { listWorkshopCardReviews } from './workshop-review-results.mjs';
 import { reviewNodes } from './workshop-review-dependencies.mjs';
@@ -10,10 +11,7 @@ import { qualitySummary, summarizeReviewQuality } from './workshop-quality-overv
 
 const SHOW = 'show_app_workshop';
 
-/** 工程副本可能沿用相同的审阅代次，入口还须绑定原始项目目录和工作项。 */
-export function projectRoundId(project, workItemPath, generation) {
-  return 'round:' + createHash('sha256').update(JSON.stringify([project, workItemPath, generation])).digest('hex');
-}
+export { projectRoundId };
 
 /** 对外仅发布一个入口。选定用途后仍按该用途的完整原始模式校验，避免参数跨阶段混用。 */
 export function workshopCatalog(tools) {
@@ -31,7 +29,7 @@ export function workshopCatalog(tools) {
   properties.qualitySources = { type: 'array', items: { type: 'string', maxLength: 1024 }, minItems: 1, maxItems: 64,
     description: '仅无 review 的产出评分使用。传 workItemPath 和本轮产出文件的项目相对路径。' };
   properties.review = { type: 'string', enum: routes.map(({ name }) => name.slice(5)),
-    description: '省略时查看总览。送审时选择用途，并在同一层填写对应材料。阶段 1–3 普通正文和 V1 方案的条目说明有多个备选项时，写“### 单选：问题”或“### 多选：问题”，下接逐行短横线列表。专用选稿使用原选择控件。' };
+    description: '省略时查看总览。V0 有待决建议用 v0_review，传 projectPath 和正式模块 workItemPath，无需 manifestPath。阶段 1–3 普通正文和 V1 方案的条目说明有多个备选项时，写“### 单选：问题”或“### 多选：问题”，下接逐行短横线列表。专用选稿使用原选择控件。' };
   const description = routes.map(({ name, inputSchema }) =>
     name.slice(5) + '（' + (inputSchema.required || []).join('、') + '）').join('，');
   // 刷新工具不绑定 UI 资源，避免宿主仅凭工具声明再挂载一个空工坊。
@@ -40,7 +38,7 @@ export function workshopCatalog(tools) {
     annotations: { readOnlyHint: false, destructiveHint: false },
     inputSchema: { type: 'object', additionalProperties: false, properties, required: [] } };
   const entry = { ...main, title: '应用创作工坊', annotations: { readOnlyHint: false, destructiveHint: false },
-    description: '每轮只开一次，后续用 refresh_app_workshop。查看总览请传 projectPath。阶段 5 在 V1、V2.1 新设计稿整批确认和 V4 调用 stage5_review，V2.1 使用 master 返回的 reviewManifestRef.path 作为 manifestPath，production_ 系列仅在用户要求时编辑生产材料。送审选择 review，参数按用途独立校验。' + description
+    description: '每轮只开一次，后续用 refresh_app_workshop。查看总览请传 projectPath。阶段 5 有待选建议先用 v0_review，V1、V2.1 新设计稿整批确认和 V4 用 stage5_review，V2.1 使用 master 返回的 reviewManifestRef.path 作为 manifestPath，production_ 系列仅在用户要求时编辑生产材料。送审选择 review，参数按用途独立校验。' + description
       + '。v1_entity 传 planPath 和 reviewPath 或单独传 linkToken。',
     inputSchema: { ...refresh.inputSchema, properties: { ...properties,
       reopen: { type: 'boolean', description: '仅当用户明确要求再次打开时传 true。' } } } };
@@ -59,7 +57,7 @@ export function createReviewIndex() {
     const kind = value.styleSourceChoice ? 'style-source' : value.kind || value.reviewKind || args.kind || ({
       show_stage1_concept_review: 'concept', show_stage4_global_entities: 'foundation-data', show_v1_entity: 'entity-review',
       show_production_sketch_review: 'display-plan' })[name] || name.slice(5);
-    const visualStage = value.stage?.toString().match(/^V[1-4]$/)?.[0] || (name.startsWith('show_production_') ? 'V2' : name.match(/^show_(v[1-4])/)?.[1].toUpperCase());
+    const visualStage = value.stage?.toString().match(/^V[0-4]$/)?.[0] || (name.startsWith('show_production_') ? 'V2' : name.match(/^show_(v[1-4])/)?.[1].toUpperCase());
     const project = dashboard.project.path;
     const owner = dashboard.workItems.find((row) => row.path === workItemPath);
     const projectId = owner?.projectId ?? dashboard.current?.projectId;
@@ -99,16 +97,22 @@ export function createReviewIndex() {
         sessions.get(item.path).push(local);
       }
     }
-    // V2.1 交稿已登记审阅槽，即使工坊重启也应能直接打开。其余未打开的模块留给模块概览。
+    // 工坊重启后仍恢复 V0 建议和 V2.1 交稿，其余审阅槽仅在打开具体模块时扫描。
     const foundation = currentFoundation(dashboard.workItems, dashboard.current);
     for (const item of dashboard.workItems) {
       if (item.stageId === 'foundation-engineering' && item !== foundation) continue;
       const local = sessions.get(item.path) ?? [];
       const module = item.stageId === 'scene-production';
-      if (item.projectId !== dashboard.current?.projectId || (module && !local.length && !item.pendingDesignReview)
+      if (item.projectId !== dashboard.current?.projectId
         || item.staleStageIds?.length || ['COMPLETE', 'PASSED'].includes(item.state)) continue;
       try {
         const work = readJson(dashboard.project.path, item.path, '工作项');
+        // V0 由真实讨论记录恢复，不依赖窗口中的子会话，也不占用模块当前阶段的审阅槽。
+        if (module) {
+          const review = v0ReviewRecord(dashboard.project.path, item, work);
+          if (review) reviewEntries.push(review);
+          if (!local.length && !item.pendingDesignReview) continue;
+        }
         const records = listWorkshopCardReviews(dashboard.project.path, item.path, work, item.stageId, item.visualStage, item.staleStageIds);
         if (!graded.has(item.stageId)) graded.set(item.stageId, []);
         graded.get(item.stageId).push(...records);

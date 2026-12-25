@@ -38,6 +38,7 @@ import { createWorkshopCardSessions } from './runtime/workshop-card-sessions.mjs
 import { GAME_BALANCE_UI, openGameBalance, OPEN_GAME_BALANCE, PREVIEW_GAME_BALANCE, EXPORT_GAME_BALANCE,
   SAVE_GAME_BALANCE_MODEL, SUGGEST_GAME_BALANCE_MODEL } from './runtime/game-balance-tools.mjs';
 import { createReviewIndex, projectRoundId, workshopCatalog } from './runtime/workshop-entry.mjs';
+import { SHOW_V0_REVIEW, SUBMIT_V0_REVIEW, V0_REVIEW_UI, submitV0Review } from './runtime/v0-review.mjs';
 import { pendingReviewSnapshot } from './runtime/workshop-pending-review.mjs';
 import { previousWorkshopReview } from './runtime/workshop-review-results.mjs';
 import { callWorkshopChat, chatReviewTools } from './runtime/workshop-chat-review.mjs';
@@ -183,6 +184,12 @@ async function callInlineReview({ editorId, name, arguments: args }, signal) {
   }
   if (name === 'read_project_review_submission' || name === 'read_stage5_submission') {
     return readInlineSubmission(session, name, args, signal);
+  }
+  // 仅允许真实子卡会话核对并提交选择，不把 V0 的用户确认操作发布为模型工具。
+  if (name === SUBMIT_V0_REVIEW) {
+    const saved = await submitV0Review(session, args);
+    refreshRegistry.notify(callAppWorkshopTool('read_app_workshop', { projectPath: session.projectPath, workItemPath: session.workItemPath }));
+    return result(saved, '已保存 V0 建议选择');
   }
   // 评分仅属于卡内会话，在作用域处理器中独立校验，不发布为模型工具。
   if (name !== 'workshop_quality_action') validateArguments(name, args);
@@ -698,6 +705,7 @@ async function dispatchTool(name, args, signal) {
       isEditing: workshopEditor.hasEditing, notify: refreshRegistry.notify,
     });
     const value = name === SHOW_APP_WORKSHOP || name === 'read_app_workshop' ? reviewIndex.decorate(raw) : raw;
+    if (name === SHOW_V0_REVIEW) return { ...result(value, value.title), _meta: { ui: V0_REVIEW_UI } };
     if (name === OPEN_GAME_BALANCE) return { ...result(value, value.title), _meta: { ui: GAME_BALANCE_UI } };
     if (name === SAVE_GAME_BALANCE_MODEL) return result(value, '已保存数值模型。');
     if (name === SUGGEST_GAME_BALANCE_MODEL) return result(value, '已生成数值配置和曲线建议。');
@@ -941,7 +949,7 @@ async function dispatch(message) {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: 'app-creator-workshop', version: serverVersion },
-        instructions: '需要展示时每轮只调用一次 show_app_workshop。已有卡需更新或继续送审只调用一次 refresh_app_workshop，普通回复和状态查询不开卡。仅用户明确要求再开时用 show_app_workshop 并传 reopen:true。查看项目传 projectPath，送审传 review 及相应用途的平铺参数。阶段 1 用 stage1_concept_review 传 conceptText，阶段 2 用 stage2_review 分组确认，游戏最后送可玩原型。阶段 3 用 stage3_review，未决技术路线在正文引用 [技术路线](./technical-routes.json) 后直接同卡选择。ROUTES_SELECTED 时按选择同步受影响章节，带 previousReview 刷新原卡，校验一致自动 APPROVED 后沿用原领取凭据推进，只有新待决问题才再次审阅。阶段 4 全局实体用 stage4_global_entities，视觉稿用 art_review。阶段 5 的 V1–V3 使用持续模式，V1 方案须人工确认。V2.1 新设计稿与必要差异图用 stage5_review 整批送审，用户确认后再拆解，原样复用已确认稿免重审。V4 停止自主推进并送审。工程、集成、验收和本地候选用 workflow_evidence_review。签名、发布需单独授权。'
+        instructions: '需要展示时每轮只调用一次 show_app_workshop。已有卡需更新或继续送审只调用一次 refresh_app_workshop，普通回复和状态查询不开卡。仅用户明确要求再开时用 show_app_workshop 并传 reopen:true。查看项目传 projectPath，送审传 review 及相应用途的平铺参数。阶段 1 用 stage1_concept_review 传 conceptText，阶段 2 用 stage2_review 分组确认，游戏最后送可玩原型。阶段 3 用 stage3_review，未决技术路线在正文引用 [技术路线](./technical-routes.json) 后直接同卡选择。ROUTES_SELECTED 时按选择同步受影响章节，带 previousReview 刷新原卡，校验一致自动 APPROVED 后沿用原领取凭据推进，只有新待决问题才再次审阅。阶段 4 全局实体用 stage4_global_entities，视觉稿用 art_review。阶段 5 的 V0 待决建议用 v0_review 和正式模块 workItemPath 送审，卡内确认自动保存。V1–V3 使用持续模式，V1 方案须人工确认。V2.1 新设计稿与必要差异图用 stage5_review 整批送审，用户确认后再拆解，原样复用已确认稿免重审。V4 停止自主推进并送审。工程、集成、验收和本地候选用 workflow_evidence_review。签名、发布需单独授权。'
           + ' 已确定的联动修订自行同步和复验，送审返回 approvalSource=inherited 和 APPROVED 时按原引用继续，不重复开卡或通知。单独的 reused 只表示复用窗口。用户明确重置的本项、新取舍与人工验收仍由本人决定。'
           + ' 聊天审阅先查 read_workshop_chat（紧凑模式用 read_workshop 的 query）。聊天明确改变已确认内容，即使未说重审，修改前也须传 purpose=revise，按原阶段和批次定位已决定的 targetId，多目标有歧义先澄清。调用 request_workshop_chat_review 传 intent=revise 和 feedback，由本人确认影响范围。收到 reset 后按 resubmit 修订并重新送审，不带旧 previousReview，等待新确认。讨论、继续、暂停或跳过不代表批准。'
           + ' 收到工坊交接后，先生成并私下保存独立的随机 UUIDv4 作为 claimId，带 requestId 和 claimId 调用 claim_workshop_continuation，响应丢失时原样重试。读回实际决定或请求并执行当前允许的工作。游戏和非游戏立项确认后均先完成 Grilling。非游戏项目用 advance_workshop_project_review 登记各阶段最终决定，立项附 grillingRef 和 grillingAfterUserMessageRef。阶段 2 使用 PRD 用户问题与产品价值的决定。后续送审沿用原工坊，在刷新工具中传入 previousReview 的 workItemPath、requestId、claimId。修改意见修订后刷新同一节点同一批次的新版本。实际阻塞或终点完成用 record_workshop_continuation 登记。以卡片实际展示和控制器证据推进。',
