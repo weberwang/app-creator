@@ -17,4 +17,4 @@
 
 实现者与 reviewer 分离；reviewer 只给发现，不代替用户决定或 F4 操作批准。修复优先交回同一 Work Item 的原实现者，保持责任范围稳定。
 
-阶段验收、跨文件集成和本地提交由主代理负责；子代理不得独立创建阶段提交。提交时遵循[最小 Git 提交集](../../unity-domain-contracts/references/minimal-git.md)，只选入其实际交付与递归引用的必要文件。
+主代理负责阶段验收和跨文件集成，按[最小 Git 提交集](../../unity-domain-contracts/references/minimal-git.md)核对控制器的自动提交结果。子代理不得另行创建阶段提交。

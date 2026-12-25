@@ -17,8 +17,8 @@ Creator 编辑器、AssetDB、Scene/Node/Component、Prefab、构建和预览操
 ## 阶段收尾与 Git 提交
 
 - 阶段验收后需要清理本任务临时文件时，使用 [`cocos-game-artifact-cleanup`](../../app-stack-cocos/references/native-contracts.md#mode-cocos-game-artifact-cleanup) 核对引用与再生成条件后执行；用户要求历史记录或中间产物清理时也路由到该 Skill。保留有效证据和审计链，不因记录失效、任务终态或 Git 忽略自动删除；清理范围与风险按公共控制协议处理。
-- 任务开始时记录已有工作区和暂存区改动；阶段收尾按[最小 Git 提交集](./minimal-git.md)和[产物存放与证据边界](../../cocos-game-architecture/references/artifact-storage.md)核对实际 diff、文件所有权和当前 Work Item 的真实引用，逐层收齐恢复当前工作所需的文件。Creator 正式 `assets/` 资源与对应 `.meta` 必须一并保留；`settings/`、`profiles/`、必要的 `native/` 与 `extensions/` 源配置保持可跟踪。按 Creator 工程约定忽略 `library/`、`temp/`、`local/`、`build/`、`cache/` 等可再生成目录，不整体忽略源码或正式资源。禁止无差别 `git add .` 或 `git add -A`；同一文件混有他人改动时按块隔离，无法可靠分离则保留现场并报告阻塞，不夹带已有暂存内容。
-- 提交前将最小忽略模板合并到项目 `.gitignore`：`output/`、根级 `evidence/`、`docs/`、源素材和 `.workflow-control/` 默认忽略文件并保持父目录可遍历，再按真实引用逐文件放行；不能整体放行某个工作项或产物目录。用户确认账本和回执实际位于 `.workflow-control/user-resolutions/`，沿用此路径，不另造控制目录。人工作业 `evidence/<workItemId>/reviews/` 与 `validation/` 不等于机器 `evidenceRoot`；受 `evidenceRoot` 限制的字段只能引用对应 Work Item 实际配置根目录中的文件。本地秘密配置与凭据不入库。将必要 `.gitignore` 修改纳入提交，并逐文件用 `git check-ignore --no-index` 检查最终规则；不得用宽泛规则掩盖未完成工作。
+- 开始实施前核对已有改动，收尾时按[最小 Git 提交集](./minimal-git.md)核对本批交付与控制器自动提交结果。保留其他任务和用户暂存内容，不执行全量暂存。正式 `assets/` 资源和对应 `.meta` 一起登记。
+- 按[项目忽略模板](../assets/minimal-project.gitignore)核对正式代码与运行资源可跟踪。工作流、临时产物、审阅与验证文件留在本地，不为它们添加放行规则。冻结引用在原位置完整保留。
 
 ## 渐进式读取
 

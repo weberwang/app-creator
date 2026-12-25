@@ -32,7 +32,7 @@
 
 各阶段生产与收尾按[产物目录与归档规范](../../threejs-game-architecture/references/artifact-storage.md)执行：临时转换与未送审候选进入 `output/` 对应子目录，已确认设计成果进入 `docs/confirmed/`，正式游戏资源进入按所有权划分的 `public/assets/`，源文件进入 `assets-source/`；审阅/验证文件与机器控制记录分别进入 `evidence/<workItemId>/` 和 `.workflow-control/`。送审前保留实际文件，确认后归档且保留原证据引用，不把已确认或已绑定产物当临时文件清理。
 
-Git 收尾按[最小提交集](../../threejs-game-architecture/references/artifact-storage.md#最小提交集)逐文件选择运行必需工程文件和当前工作项仍引用的必要规格/记录；非运行文档、素材、证据和控制记录默认忽略，执行代理维护精确放行。完成归档不表示全部提交，减少提交也不授权清理本地文件。
+工程验收后按[最小提交集](../../threejs-game-architecture/references/artifact-storage.md#最小提交集)自动本地提交本批工程交付，工作流记录和验证材料保留在本地。
 
 ## 四步单场景视图
 

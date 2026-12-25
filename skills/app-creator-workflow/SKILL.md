@@ -35,10 +35,10 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 ## 交接与状态
 
-- 按[协作与交接](references/handoffs.md)分配职责，续作沿用控制器的 Schema、模板与有效记录。
-- 按[工坊岗位与任务技能](references/game-team-skills.md)查入口、交付边界与本栈能力。用[可玩切片交付](references/game-slice-production.md)串联 V1 代表路径、V2 资产接入和 V3 复验。按[心流体验的岗位交接](references/game-team-skills.md#game-flow-role-handoff)明确体验目标与试玩标准。
-- `status/check` 只读，`run` 只推进控制状态。真机、签名、上传、外部写入、付费、破坏性操作及实际发布须明确授权。Git 提交、推送、全局技能安装与修改源技能仓库按用户明确要求执行。
-- 分别报告[结构、工程和人工视觉结论](references/verification.md#三类验收结论)。截图由用户检查，自动分析须经用户明确授权。失败先评估再修复、复验，上游目标或范围失效用 `RETURN`。
+- 按[交接](references/handoffs.md)分工，沿用控制器 Schema、模板及有效记录。
+- 查[岗位与技能](references/game-team-skills.md)的入口、边界与栈能力。[可玩切片](references/game-slice-production.md)串联 V1 路径、V2 资产和 V3 复验。[心流交接](references/game-team-skills.md#game-flow-role-handoff)明确体验目标与试玩标准。
+- `status/check` 只读。工程通过后仅自动本地提交代码和资源。手工提交、推送、全局安装技能、改源技能仓库、真机、签名、上传、外部写入、付费、破坏性操作及发布须明确授权。
+- 分报[结构、工程和人工视觉结论](references/verification.md#三类验收结论)。截图由用户检查，自动分析须明确授权。失败先评估再修复、复验，目标或范围失效用 `RETURN`。
 - 触发工作流后，最终答复末行写当前进度，例如 `进度 5/V1·待确认`。标准 MODULE 同样显示 V，发布用 `发布`。复用已知状态或 `metadata.progress`，未知仅查一次 `status --progress`，仍未知写 `进度 未登记`。纯查询省略。
 
 <!-- capability-route:start -->

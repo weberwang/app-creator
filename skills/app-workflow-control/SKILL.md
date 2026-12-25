@@ -13,10 +13,10 @@ description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项�
 
 阶段 5 V1–V3 用持续模式。首次 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 核验交付。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
 
-- [阶段](../app-creator-workflow/references/workflow.md#七阶段)、状态和证据以控制器为准。PROJECT 管立项、需求与基线，MODULE 管功能，INTEGRATION 的 `feature` 管跨模块集成、`final` 管整体验收。阶段 8 用 RELEASE，上线须单独授权。
+- 控制器管理[阶段](../app-creator-workflow/references/workflow.md#七阶段)、状态与证据。PROJECT 管立项、需求与基线，MODULE 管功能，INTEGRATION 分 `feature` 跨模块集成和 `final` 整体验收。阶段 8 用 RELEASE，上线单独授权。
 - F0–F4 分别记录范围、规格、领域质量、工程验证及受保护动作的明确授权。只以当前范围内的真实决定和证据登记通过。执行真机、外部写入、签名、上传、付费、破坏性操作或发布前使用 `check-action` 核对动作、对象、用户消息和 F4。
 - `status/check` 只读，阻断时 `check` 返回非零。`run` 按 `next` 交接。`RETURN` 记录原因和范围，按[恢复步骤](references/task-details.md#返工和中断恢复)用 `reassess` 补门，基线失效用 `rebind-upstream` 重验。
-- 可见对象按[视觉门禁](references/version-visual-gate.md)选择 SCENE、PAGE 或 DISPLAY_LAYER 路线。阶段 5 绑定本轮图源送审。实际显示由用户人工确认，分别报告[结构、工程和人工视觉结论](../app-creator-workflow/references/verification.md#三类验收结论)。
+- 按[视觉门禁](references/version-visual-gate.md)选 SCENE、PAGE 或 DISPLAY_LAYER。阶段 5 绑定本轮图源送审。显示由用户确认，分报[三类验收结论](../app-creator-workflow/references/verification.md#三类验收结论)。
 
 ## 工作项和文件
 
@@ -40,4 +40,4 @@ description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项�
 
 ## CLI
 
-先用 `status` 核对工作项、批次和证据，再查[控制器命令速查](references/task-details.md#控制器命令速查)。`plan`、`record`、`unit-check` 不执行验收。发布默认仅准备。
+`status` 查批次和证据。验收后[自动本地提交代码和资源](references/task-details.md)。`plan/record/unit-check` 不执行验收。默认仅准备发布。

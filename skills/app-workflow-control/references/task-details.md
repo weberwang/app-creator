@@ -8,6 +8,7 @@
 | --- | --- |
 | `init` | `--stack <技术栈> --id <ID> --type <类型> --objective <目标>`。PROJECT 使用默认登记路径，从立项开始。已有非游戏工程可用 `--stage requirements-scope` 进入需求阶段。INTEGRATION 用 `--integration-purpose feature\|final`，已登记项目最终集成需绑定 `--production-scope`。有显示对象时另读[视觉初始化](../references/version-visual-gate.md#视觉路由与初始化)。 |
 | `status`、`check`、`run` | 读取当前状态、检查门禁或推进安全控制状态。`status --progress` 只输出一行，用于最终回复缺少当前进度时。 |
+| `git-commit` | 工程验收通过后控制器自动尝试一次[本地 Git 提交](../../app-creator-workflow/references/workflow.md#工作流记录与提交范围)。查看 `metadata.gitCommit` 中的状态、提交号及被忽略的交付文件 `ignored`。失败时用 `git-commit --repo . --work-item <路径>` 重试，只接受当前分支与验证时一致、文件未变的同一版交付。 |
 | `visual-stage` | V1 带 `--to V2 --decision <决定>`，V2 带 `--to V3 --groups <分组>`，V3 验证通过后带 `--to V4` |
 | `assess-change` | 修改前用 `--spec <修改文件>` 只读预览组、文件、宿主和消费者的[影响范围](change-impact.md) |
 | `explore-requirements` | 用 `--scope project` 和 `--scope module` 分别核对 [V0 两级需求拓展记录](requirement-exploration.md#控制器记录)。先发流程图、盈利推荐和编号建议，再加 `--spec <本轮记录>` 写入。有待决建议用 `review: "v0_review"` 送审，卡内确认自动保存。`analyze` 和 `propose` 均须提供 `flow`、`monetization`、`analysis`、`recommendation` 和 `assistantMessageRef`。`propose` 另附建议，每项必填 `decisionType`，`core` 和 `monetization` 必填当轮问出的 `question`，盈利策略还须提供 `offer`。聊天答复用 `decide` 记录选择，明确全部暂缓可用 `defer` 并填 `reason`。两者均须真实 `userMessageRef`。未决阻止 V1 送审和冻结 |

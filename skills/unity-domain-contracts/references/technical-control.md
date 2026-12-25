@@ -54,6 +54,6 @@ V3 可见候选的 `PASS` 还需通过[人工美术与动态体验证据](./unit
 - [Work Item schema](../schemas/work-item.schema.json)、[Implementation Package schema](../schemas/implementation-package.schema.json)、[Evidence Manifest schema](../schemas/evidence-manifest.schema.json)：唯一支持的 `schemaVersion: "1.0"` 数据合同。
 - Unity 专用执行扩展与单元 Result Schema：约束 Unity 领域报告字段；公共 Work Item、状态、Result 和 CLI 以[当前公共专业执行规范](../../app-creator-workflow/references/professional-execution.md)及公共控制面为准。
 - [全局视觉基线 schema](../schemas/global-visual-baseline.schema.json)、[候选模板](../../unity-development-workflow/templates/global-visual-baseline.yaml)用于记录三张草图、唯一人工选择与跨工作项复用。
-- [最小 Git 规则](./minimal-git.md)：递归忽略验证中间产物，按已授权阶段整理最小提交。
+- [最小 Git 规则](./minimal-git.md)说明工程验收后的自动提交范围和本地保留要求。
 
 不解析任何旧版状态、旧版审查漏斗或非 Unity 游戏流程。所有函数、状态定义和实体字段以本 Skill 的 schema 与脚本为准。

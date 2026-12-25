@@ -78,4 +78,4 @@ node .agents/skills/app-workflow-control/scripts/workflow-control.mjs lint --rep
 
 视觉设计稿的[单次用户视角审查](../../app-asset-workflow/references/art-review.md#当前设计稿的单次用户视角审查)合入[主任务与适用异常推演](../../app-asset-workflow/references/interface-intent.md#bounded-review)，自动部分只核对可测设计结构、真实文本和已知需求，发现问题先诊断、评估影响并定向修改。修复后自主复验失败项和实际变化的行为、语义与结构，不等待用户另行要求。设计稿截图及运行截图默认均由用户人工检查，只有明确授权自动视觉分析才可分析。代理评议不得冒充人工确认，也不因修改稿自动重启全量审美评议。
 
-未经用户明确要求，不自动提交或推送 Git。收尾按[精简交付](output-files.md#精简交付)简短反馈，不默认生成交付报告。各专业 Skill 只补充本栈的技术执行和证据要求，不重写这些公共职责。
+工程验收后由控制器[自动本地提交](workflow.md#工作流记录与提交范围)代码与正式资源。手工提交及推送须用户明确要求。收尾按[精简交付](output-files.md#精简交付)简短反馈，不默认生成交付报告。各专业 Skill 只补充本栈的技术执行和证据要求，不重写这些公共职责。

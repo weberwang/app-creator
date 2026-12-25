@@ -197,7 +197,7 @@ Unity、Cocos、Phaser、Three.js 的 Android/iOS 按[移动 SDK 复用](../../a
 
 Cocos、Phaser、Three.js 按任务选读[服务查重与复用](../../app-domain-toolkit/references/reference-orchestration-local-service-validation.md)、[专业编排与交付](../../app-domain-toolkit/references/reference-orchestration-technical-orchestration.md)、[游戏实施](../../app-domain-toolkit/references/reference-orchestration-game-implementation.md)、[模块拆分](../../app-domain-toolkit/references/reference-orchestration-module-decomposition.md)和[依赖能力检查](../../app-domain-toolkit/references/reference-orchestration-dependency-capability-profiles.md)。确需归档或专业复核时，选用适用的[交付保留](../../app-domain-toolkit/references/reference-orchestration-delivery-artifacts.md)、[视觉质量](../../app-domain-toolkit/references/reference-orchestration-visual-quality-gate.md)、[复核分工](../../app-domain-toolkit/references/reference-orchestration-review-funnel.md)和[游戏生产里程碑](../../app-domain-toolkit/references/reference-orchestration-quality-gates.md)。
 
-明确要求工作区隔离时，按当前项目约束及[隔离规则](../../app-domain-toolkit/references/reference-orchestration-worktree-integration.md)执行。明确要求 Git 提交时，按[工作流记录与提交范围](#工作流记录与提交范围)挑选文件；Cocos、Phaser、Three.js 按[最小提交](../../app-domain-toolkit/references/git-minimal-submission.md)及本栈补充，其他栈按各自规范。
+明确要求工作区隔离时，按当前项目约束及[隔离规则](../../app-domain-toolkit/references/reference-orchestration-worktree-integration.md)执行。工程验收按[工作流记录与提交范围](#工作流记录与提交范围)自动本地提交。Cocos、Phaser、Three.js 另查[最小提交](../../app-domain-toolkit/references/git-minimal-submission.md)与本栈补充。
 
 ## 输出文件规划与交付
 
@@ -227,13 +227,13 @@ Cocos、Phaser、Three.js 按任务选读[服务查重与复用](../../app-domai
 
 Expo 项目额外核对 `.easignore` 的源码上传范围；已有该文件时不能只依赖 `.gitignore` 排除 `.agents/`。CNG 的配置/插件与手工维护的原生工程按本栈正式源规则保留，`.eas/workflows/` 不因点目录命名被当作缓存；构建或 CI 需要的工具通过明确安装步骤提供，不上传本地 `.agents/` 代替依赖安装。
 
-仅在用户明确要求提交时，按当前实际用途逐文件选择工作流记录，而不是提交整个记录目录。保留当前项目运行、构建和验证所需的文件，以及恢复、检查或继续当前工作项及其仍有效依赖所需的记录和引用文件；同时考虑其他仍需续接的工作项与并行任务，不覆盖或移除其必要文件。使用控制器实际 `check` 及适用合同判断哪些记录、执行结果、人工确认和证据仍被消费；目录位置、创建时间或“已完成”标签本身不能证明必要或过时。
+控制器成功写入工程工作项的 `VALIDATING → PASSED` 后，自动尝试一次本地 Git 提交。适用于基础工程、模块 V4 人工定稿或增量工程通过、集成验收和发布准备中的工程交付。阶段 1–3 规划、纯设计提案、V0–V3 中间确认、拒绝、查询、重复恢复及归档不触发。V2 正式生产资源随 V4 一并提交。
 
-已被替代且不再被任何有效工作项、当前验收、运行或构建引用的中间产物，不纳入本次提交。例如无有效引用的旧候选、失败尝试、重复预览、临时日志和过期执行输出。不要仅因文件被记录在历史目录中就提交；也不要仅因文件看起来像中间产物就忽略当前机器门、确认或恢复实际需要的引用。确有必要时保留完整的选择证据及其所引用的候选，不能为缩小提交而篡改确认、删除必需字段或伪造通过。
+只从本批通过单元的 `files`、`deletedFiles`，冻结生产组的 `sourceRef` 和美术资源的 `assetRef` 选取可核对的正式代码、资源及工程必需配置与测试。实施时逐文件登记实际变更，含删除项。工作流暂不提交。排除工作流目录和记录、文档、审阅材料、验证证据、`.agents/`、`.workflow-control/`、`rtk/`、敏感配置及无关改动。仅被工作流引用不扩大提交范围。
 
-提交前从当前工作项、规格和实际入口追踪有效引用到具体文件，核对必要文件已在提交或现有 Git 历史中，并逐路径检查待提交差异。失效与归属不能确定时先核实，不能擅自排除可能影响续接的文件。无须提交的文件可留在本地；本规则不授权删除文件、清理他人记录、改写已冻结证据或自动提交。
+项目根没有独立 Git 仓库时跳过，不初始化或借用上级仓库。保留用户暂存区，候选路径已有暂存改动时停止提交。主代理按 `metadata.gitCommit` 报告提交结果或未提交原因，失败不撤销验收。排除阻碍后用[控制器命令](../../app-workflow-control/references/task-details.md#控制器命令速查) `git-commit --repo . --work-item <路径>` 重试当前已通过的同版交付。文件有变时拒绝重试，按变更范围重新验收。
 
-上述必要引用不包含[本地工具目录](#本地工具目录与项目范围)：规范或命令引用 `.agents/skills/...` 不表示需要把已安装技能纳入 Git。提交核对排除其变更，业务源文件和 `.workflow-control/` 等真实记录仍按实际范围检查。
+其他手工提交仅按用户明确要求执行。不得借阶段提交推送、发布、创建或切换分支、创建 worktree、改写 Git 历史或清理用户文件。所有有效工作流记录、确认、证据和引用依赖仍按原路径完整保留，跨机器交接时单独核对。
 
 上述提交判断与[清理范围及交付边界](../../app-artifact-cleanup/references/project-cleanup.md#清理范围与交付边界)分开：Git 历史里存在文件不代表当前工作区所需引用可缺失，不纳入本次提交的本地记录也不能一并删除；发布包另按实际打包消费者核对。保留有效清理记录、恢复映射及验证输出，不在收尾时将本轮交付一起清掉。
 

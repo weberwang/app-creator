@@ -18,8 +18,8 @@
 
 - 生成、送审、归档与收尾按[产物目录与归档规范](../../threejs-game-architecture/references/artifact-storage.md)分开临时文件、已确认非运行成果、生产源文件、正式游戏资源与工作流记录。控制工件沿用工具实际路径；送审和有效证据不得只留在可清理的 `output/`，已绑定文件不因归档搬迁或覆盖，目录名称不能代替确认事实。
 - 阶段验收后需要清理本任务临时文件时，使用 [`threejs-game-artifact-cleanup`](../../app-stack-threejs/references/native-contracts.md#mode-threejs-game-artifact-cleanup) 核对引用与再生成条件后执行；用户要求历史记录或中间产物清理时也路由到该 Skill。保留有效证据和审计链，不因记录失效、任务终态或 Git 忽略自动删除；清理范围与风险按公共控制协议处理。
-- 任务开始时记录已有工作区和暂存区改动；收尾按[最小提交集](../../threejs-game-architecture/references/artifact-storage.md#最小提交集)核对运行/构建/必要测试文件及当前工作项仍需读取的规格、记录和间接依赖，只暂存本次任务在该集合内的实际差异。归档文件、历史 JSON、文本报告或已确认成果不因属于本任务就全部提交。禁止无差别 `git add .`、`git add -A` 或 `git add -f`；同一文件混有他人改动时按块隔离，无法可靠分离则保留现场并报告阻塞，不夹带已有暂存内容。
-- 提交前按[产物 Git 规则](../../threejs-game-architecture/references/artifact-storage.md#git-与保留)维护 `.gitignore`：非运行文档、源素材、证据和控制记录默认忽略，在末尾逐文件精确放行当前必要规格、Work Item、实施包、有效确认/审批、执行状态和仍被读取的 Result/证据记录。静态忽略规则不能解析引用，执行代理随计划变化复核文件和目录扫描依赖；不放行整目录、全部 JSON 或全部文本报告。提交本次必要 `.gitignore` 修改，检查正式运行文件未被误忽略；当前必需的媒体、审阅 HTML、源输入和验证附件也须逐文件纳入，未引用历史和重复报告可保留本地；不因忽略而删除文件或跳过真实文件验收。
+- 开始实施前核对已有改动，收尾时按[最小 Git 提交集](./minimal-git.md)核对本批交付与控制器自动提交结果。保留其他任务和用户暂存内容，不执行全量暂存。
+- 按[项目忽略模板](../assets/minimal-project.gitignore)核对正式代码与运行资源可跟踪。工作流、临时产物、审阅与验证文件留在本地，不为它们添加放行规则。冻结引用在原位置完整保留。
 
 ## 不可绕过约束
 

@@ -677,7 +677,7 @@ DOM HUD 的父级停靠及流式/滚动排布必须使用原生 CSS，正式路�
 
 原视频可能用于重新抽帧，去背景原图可能支撑生产记录与质量复核，`review.html` 可能是人工审阅所需的实际产物。不要按扩展名、目录名含 `output`/`temp`，或体积大小批量判断。按[产物目录与归档规范](../../threejs-game-architecture/references/artifact-storage.md)优先盘点本任务 `output/intermediate/` 和 `output/candidates/` 中未被引用且可再生成的文件；`docs/confirmed/`、`assets-source/`、正式资源、审阅/验证文件和 `.workflow-control/` 记录属于保留对象。发现临时路径已被绑定时先保留并修复归档与引用，不先删除；证据语义见[控制模型](../../threejs-domain-contracts/references/control-model.md)。
 
-Git 的[最小提交集](../../threejs-game-architecture/references/artifact-storage.md#最小提交集)只限制入库范围，不缩小本地保留集合。未被当前工作项引用的历史文件、已被忽略的素材或撤销精确放行规则的记录，不因此自动成为清理对象；仍须核对全部保留记录和运行依赖。本 Skill 的清理结果仅在当前工作项仍需读取时提交，优先复用已有 Result/证据记录。
+Git 的[最小提交集](../../threejs-game-architecture/references/artifact-storage.md#最小提交集)只限制入库范围，不缩小本地保留集合。未被当前工作项引用的历史文件、已被忽略的素材或撤销精确放行规则的记录，不因此自动成为清理对象；仍须核对全部保留记录和运行依赖。清理结果复用已有 Result 与证据记录，仅本地保留。
 
 <a id="mode-threejs-game-artifact-cleanup--清理流程"></a>
 #### 清理流程

@@ -113,5 +113,5 @@ V2 从已选 Figma 可编辑节点取得实际父子、布局、样式及状态�
 
 按[项目清理](../../app-artifact-cleanup/references/project-cleanup.md)保留真实组件/原生源码、配置插件、锁文件、素材制作源和有效工作流证据，区分可重建缓存及必要提交和发布输入。实际维护的 `android/ios` 是正式源码；CNG 生成目录可重建不等于授权删除。`.expo/` 是本地开发状态，`.eas/workflows/` 可能是正式工作流源。
 
-项目根 `.agents/` 不属于业务扫描、Git 和上传范围，`.easignore` 存在时需自行保留该排除及其他必要规则，核查真实上传内容；不得因此排除实际构建输入。继续按[验证与交付](verification.md)检查引用与未执行项，不自动提交、清理用户文件或发布。
+项目根 `.agents/` 不属于业务扫描、Git 和上传范围，`.easignore` 存在时需自行保留该排除及其他必要规则，核查真实上传内容；不得因此排除实际构建输入。继续按[验证与交付](verification.md)检查引用与未执行项。工程验收后按[公共规则](../../app-creator-workflow/references/workflow.md#工作流记录与提交范围)自动本地提交，不自动清理用户文件或发布。
 <!-- native-source:expo-artifact-cleanup:end -->

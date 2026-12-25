@@ -5,6 +5,7 @@ import { assertLevelRelease } from './level-production.mjs';
 import { buildChangeScope } from './change-scope.mjs';
 import { rateProductionAnalysis } from './production-analysis.mjs';
 import { assertRequirementExploration } from './requirement-exploration.mjs';
+import { commitVerifiedStage, gitDeliveryBasis } from './stage-git-commit.mjs';
 import { confirmRevisionImpact } from './change-assessment.mjs';
 import { acceptChanges, registerChanges } from './module-change-history.mjs';
 import { incrementSource, prepareIncrementVerification, withdrawnBaseline } from './module-increment.mjs';
@@ -369,6 +370,24 @@ export async function transitionWork(args) {
   return withWorkLock(args.repo, args.workItem, () => transitionWorkLocked(args));
 }
 
+/** 仅重试最近实际通过的交付。复验和提交在同一工作项锁内完成，不制造新阶段或重复用户决定。 */
+export async function retryStageCommit({ repo, workItem }) {
+  return withWorkLock(repo, workItem, () => {
+    const work = loadWork(repo, workItem);
+    if (!['PASSED', 'INTEGRATING', 'RELEASE_APPROVAL_REQUIRED', 'RELEASING', 'COMPLETE'].includes(work.globalState)
+      || work.workItemType === 'PROJECT' || isDesignProposal(work)
+      || (currentModuleStage(work) && currentModuleStage(work) !== 'V4')) {
+      throw new WorkflowError('仅允许为当前已通过的工程交付重试 Git 提交');
+    }
+    const { pack } = inspectExecution(repo, work, { requireComplete: true });
+    assertReadyToPass(repo, work);
+    const gitCommit = commitVerifiedStage(repo, workItem, work, pack);
+    const failed = gitCommit.status === 'failed';
+    return response({ repo, work, status: failed ? 'BLOCKED' : 'PASS', changed: gitCommit.status === 'committed',
+      blocking: failed ? [gitCommit.reason] : [], metadata: { gitCommit } });
+  });
+}
+
 /** 仅推进已有执行结果的工程验证。人工视觉、显式操作和发布仍由原入口处理。 */
 export function canVerifyEngineering(work) {
   return work.globalState === 'VALIDATING' && !currentModuleStage(work) && !work.visual && !work.action
@@ -414,6 +433,7 @@ async function transitionWorkLocked({ repo, workItem, to, args, automaticVerific
     else if (['IMPLEMENTING', 'VALIDATING', 'PASSED', 'COMPLETE'].includes(to)) assertFrozenFoundationData(repo, work);
   }
   let engineeringInputHash;
+  let gitBasis, acceptedPack;
   if (to === 'VALIDATING') {
     const { pack } = inspectExecution(repo, work, { requireComplete: true });
     if (work.gateStatus.F3 !== 'PASS') throw new WorkflowError('进入 VALIDATING 前须由执行者提交 F3=PASS');
@@ -421,6 +441,7 @@ async function transitionWorkLocked({ repo, workItem, to, args, automaticVerific
     if (!pack.executionUnits.length) throw new WorkflowError('实施包没有可验证的执行单元');
     // F3 提交时冻结实际文件。命令输出只要求非空，单靠路径与退出码无法发现同名替换。
     if (canVerifyEngineering({ ...work, globalState: to })) engineeringInputHash = engineeringFingerprint(repo, work, pack);
+    if (from === 'IMPLEMENTING') gitBasis = gitDeliveryBasis(repo, workItem, work, pack);
   }
   if (to === 'PASSED') {
     // 进入通过态前重验执行快照，不能在 VALIDATING 后替换最终集成范围。
@@ -430,6 +451,8 @@ async function transitionWorkLocked({ repo, workItem, to, args, automaticVerific
     if (!args?.decision && currentModuleStage(work) === 'V4') await prepareIncrementVerification(repo, work, fileDigest);
     assertReadyToPass(repo, work);
     validateFinalIntegration(repo, work, inspectFunctionSource);
+    // 仅真实工程通过触发。恢复暂停、V3 中间验证和归档不能代替定稿。
+    if (from === 'VALIDATING' && (!currentModuleStage(work) || currentModuleStage(work) === 'V4')) acceptedPack = pack;
     if (automaticVerification) {
       const entry = work.transitionHistory?.at(-1);
       engineeringInputHash = engineeringFingerprint(repo, work, pack);
@@ -487,6 +510,7 @@ async function transitionWorkLocked({ repo, workItem, to, args, automaticVerific
   work.revision += 1;
   work.transitionHistory ??= [];
   work.transitionHistory.push({ from, to, reason: args.reason ?? args['return-resolution'] ?? null, revision: work.revision, ...resumedReview,
+    ...gitBasis,
     ...(engineeringInputHash && { engineeringInputHash }),
     ...(automaticVerification && { operation: 'verify-engineering', verificationSource: 'automatic',
       evidence: fileDigest(repo, work.evidenceRef.path) }) });
@@ -506,8 +530,12 @@ async function transitionWorkLocked({ repo, workItem, to, args, automaticVerific
   const metadata = to === 'COMPLETE' || from === 'RETURN' || to === 'PASSED'
     ? progressCleanup(repo, workItem, work, to === 'COMPLETE' ? work.visual?.stage ?? work.stageId : undefined) : {};
   if (to === 'PASSED' && work.moduleChanges?.length) await syncDocuments(repo, workItem, metadata);
+  if (acceptedPack) metadata.gitCommit = commitVerifiedStage(repo, workItem, work, acceptedPack);
   const handoff = recoveryState === 'RELEASING' ? '核对原动作的平台回执，按实际结果登记 release-result，不得重复发布。' : foundationNext(work);
-  return response({ repo, status: 'PASS', work, changed: true, metadata, next: handoff ? [handoff] : [] });
+  const next = handoff ? [handoff] : [];
+  if (metadata.gitCommit?.status === 'failed') next.unshift('工程已通过，Git 提交失败。' + metadata.gitCommit.reason
+    + '。解决原因后用 git-commit --work-item ' + workItem + ' 重试，不重复确认阶段。');
+  return response({ repo, status: 'PASS', work, changed: true, metadata, next });
 }
 
 /** 暂停当前状态并记录恢复入口，未解决阻断之前不再执行生产门禁。 */

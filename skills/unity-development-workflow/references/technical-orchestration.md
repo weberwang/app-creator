@@ -17,7 +17,7 @@ description: Unity 6 游戏领域编排角色；在 app-workflow-control 已建�
 2. 按[七阶段流程](../../app-creator-workflow/references/workflow.md#七阶段)展示立项、产品规划、技术方案、基础工程与全局方向、模块实现、跨模块集成和整体验收。局部任务落到最早受影响阶段。
 3. A3 生产实现前明确 Implementation Package 的基线、文件所有权、Unity 对象所有权、执行单元、非空 `acceptanceCommands` 和停止条件。进入 `IMPLEMENTING` 后由控制面创建 `evidenceRoot/execution-state.json`；单元结果记录真实证据并绑定计划顺序，`unit-check` 只校验结果，不运行验收命令。
 4. 实施后记录候选差异，推荐 T0-T3 测试等级后自动执行；证据失败优先原地 `repair`，上游事实未变时 `revalidate`，仅在上游失效、范围真实变化或将绕过硬门时 `return`。`RETURN` 由 `affectedScope` 推导恢复点并归档执行状态，不手选恢复状态。
-5. 阶段完成后回到控制面运行 `check`/`run`；场景工作项按公共控制器的 `visual-stage` 命令及实际阶段门相邻推进，V2、V3 前核对当前证据与执行闭环。验收通过后，由主代理按[最小 Git 提交集](../../unity-domain-contracts/references/minimal-git.md)递归检查必要引用并仅在用户明确要求时创建本地阶段提交。外部写入、付费、真机、破坏性删除、签名、上传和发布必须由控制面建立精确对象审批。
+5. 阶段完成后回到控制面运行 `check`/`run`；场景工作项按公共控制器的 `visual-stage` 命令及实际阶段门相邻推进，V2、V3 前核对当前证据与执行闭环。验收通过后，由主代理按[最小 Git 提交集](../../unity-domain-contracts/references/minimal-git.md)递归检查必要引用并核对控制器自动创建的本地提交，工作流记录留在本地。外部写入、付费、真机、破坏性删除、签名、上传和发布必须由控制面建立精确对象审批。
 
 图片与动画采用[图片优先的确认方式](../../unity-domain-contracts/references/simplified-workflow.md#图片优先的确认方式)：阶段内技术分析、布局决策和制作参数内部维护，直接展示真实候选；已有阶段或专项交付确认后不再请求文字复述确认，同目标返修直接展示前后对照。玩家画面按[游戏内文案](./game-copy.md)维护同一可见表达，内部规格、效果图与运行数据来源分清归属。
 

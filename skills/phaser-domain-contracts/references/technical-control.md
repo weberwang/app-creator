@@ -15,8 +15,8 @@
 ## 阶段收尾与 Git 提交
 
 - 阶段验收后需要清理本任务临时文件时，使用 [`phaser4-game-artifact-cleanup`](../../app-stack-phaser/references/native-contracts.md#mode-phaser4-game-artifact-cleanup) 核对引用与再生成条件后执行；用户要求历史记录或中间产物清理时也路由到该 Skill。保留有效证据和审计链，不因记录失效、任务终态或 Git 忽略自动删除；清理范围与风险按公共控制协议处理。
-- 任务开始时记录已有工作区和暂存区改动；收尾时按[最小 Git 提交集](./minimal-git.md)核对实际 diff、文件所有权和当前工作项的真实引用，只提交本任务的运行/构建必需文件，以及恢复当前工作项所需的记录和逐层引用文件。长期保存或已确认不等于必须入库，不提交无有效引用的历史产物。禁止无差别 `git add .` 或 `git add -A`；同一文件混有他人改动时按块隔离，无法可靠分离则保留现场并报告阻塞，不夹带已有暂存内容。
-- 提交前按[项目忽略模板](../assets/minimal-project.gitignore)合并维护 `.gitignore`，产物路径遵循[产物存放与证据边界](../../phaser4-game-architecture/references/artifact-storage.md)：`output/`、根级 `evidence/`、`docs/`、源素材与机器记录目录默认忽略文件，再逐文件放行当前工作项的完整必要依赖并保持父目录可遍历。当前引用需要的图片、视频、Spine 文件、审阅页、截图、日志、源输入与回执不能遗漏，也不为缩小提交改写权威引用或跳过门；受 `evidenceRoot` 约束的字段不得引用根级 `evidence/`。本地秘密配置不入库。提交必要 `.gitignore` 变化，并用 `git check-ignore --no-index` 与暂存清单核对最终效果，不整体放行某个任务或产物目录。
+- 开始实施前核对已有改动，收尾时按[最小 Git 提交集](./minimal-git.md)核对本批交付与控制器自动提交结果。保留其他任务和用户暂存内容，不执行全量暂存。
+- 按[项目忽略模板](../assets/minimal-project.gitignore)核对正式代码与运行资源可跟踪。工作流、临时产物、审阅与验证文件留在本地，不为它们添加放行规则。冻结引用在原位置完整保留。
 
 ## 不可绕过约束
 

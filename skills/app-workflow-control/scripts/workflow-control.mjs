@@ -6,7 +6,7 @@ import { GAME_STACKS, GATES, STACKS, TRANSITIONS, VISUAL_STAGES } from './runtim
 import { repoPath, WorkflowError } from './runtime/io.mjs';
 import { recoverWorkLock } from './runtime/work-lock.mjs';
 import { loadProfile, requireOneOf, requireText } from './runtime/validation.mjs';
-import { assessChange, reviseModule, advanceVisual, canVerifyEngineering, checkProtectedAction, checkVisualDraft, completeUnit, initializeWork, inspect, loadWork, response, transitionWork } from './runtime/workflow.mjs';
+import { assessChange, reviseModule, advanceVisual, canVerifyEngineering, checkProtectedAction, checkVisualDraft, completeUnit, initializeWork, inspect, loadWork, response, retryStageCommit, transitionWork } from './runtime/workflow.mjs';
 import { prepareWorkRecords, reassessWork, recordWorkResult } from './runtime/records.mjs';
 import { reuseVisualReviews } from './runtime/visual-reuse.mjs';
 import { workflowMode } from './runtime/task-policy.mjs';
@@ -28,6 +28,7 @@ const OPTIONS = Object.freeze({
   'game-stage': ['repo', 'work-item', 'spec', 'return-to', 'reason'],
   status: ['repo', 'work-item', 'progress'], check: ['repo', 'work-item'], run: ['repo', 'work-item'],
   'recover-lock': ['repo', 'work-item', 'lock-id'],
+  'git-commit': ['repo', 'work-item'],
   'assess-change': ['repo', 'work-item', 'spec'],
   'explore-requirements': ['repo', 'work-item', 'scope', 'spec'],
   'art-library': ['repo', 'work-item'],
@@ -60,6 +61,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (command === 'run') return output(await runSafe({ repo, workItem: args['work-item'] }), true);
   requireText(args['work-item'], '--work-item');
   repoPath(repo, args['work-item'], 'Work Item 路径');
+  if (command === 'git-commit') return output(await retryStageCommit({ repo, workItem: args['work-item'] }), true);
   if (command === 'recover-lock') {
     requireText(args['lock-id'], '--lock-id');
     return output(recoverWorkLock(repo, args['work-item'], args['lock-id']));
