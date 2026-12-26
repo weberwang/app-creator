@@ -148,7 +148,7 @@ export function currentRequirements(repo, workItem, loadWork, verifyFoundation) 
   const documents = documentRows(product, inputs);
   const markdown = currentDocuments(repo, work, baseline, inputs, documents);
   const workingDocuments = documentRows(product, working);
-  const workingMarkdown = modules.some(module => module.pending) || expansion?.later.length || expansion?.reserve.length
+  const workingMarkdown = modules.some(module => module.pending) || expansion?.strategy || expansion?.later.length || expansion?.reserve.length
     ? currentDocuments(repo, work, baseline, working, workingDocuments, { working: true }) : markdown;
   return { status: 'PASS', stage: work.stageId + '/' + work.globalState, changed: false, blocking: [], next: [],
     metadata: { workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, baseline, modules,

@@ -19,7 +19,7 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 2. 按[任务编排](references/workflow.md#按任务选择编排)分流。查询、无显示影响的文案、注释与独立模型直接处理。单模块非视觉修复用 `light`。新增功能、规则、视觉或跨模块变更用 `standard`，按[七阶段](references/workflow.md#七阶段)续作。模块内增改留在阶段 5。
 3. 明确[目标、路径与验收](references/output-files.md#每项任务的最小约定)，追踪[增量影响](references/professional-conventions.md#incremental-change-impact)。按阶段安排 [grilling](../grilling/SKILL.md)，待决定期间继续独立工作。`light` 和 `standard` 写代码前读取[代码实现规范](references/professional-conventions.md#code-implementation)。
 4. 以[控制器](../app-workflow-control/SKILL.md)为准，核对[系统与模块覆盖](references/system-module-coverage.md)，用 `plan --spec` 冻结方案，`record --report` 登记结果。新游戏按[首个正式模块](references/workflow.md#game-app-first-module)推进。首关全部场景通过 V4 验收归档后按工作量分批扩关。其他新项目先贯通[功能切片](references/workflow.md#功能切片与跨对象依赖)。
-   2.5 推演愿景再定首版。阶段 3 选技术路线，非游戏 App 首卡定一案。阶段 4 后[同轮进入阶段 5](references/workflow.md#foundation-to-module)。V0 确认模块差异。
+   2.5 多愿景独立审查后裁剪首版。阶段 3 选技术路线，非游戏 App 首卡定一案。阶段 4 后[同轮进入阶段 5](references/workflow.md#foundation-to-module)。V0 确认模块差异。
 5. 按[验证与交付](references/verification.md)推荐 T0–T3、范围和命令，再执行本地验证。按[持续迭代收尾](references/workflow.md#持续迭代与可接手收尾)更新受影响的说明，按[精简交付](references/output-files.md#精简交付)报告结果和未验证项。
 
 ## 按任务读规范
@@ -29,7 +29,7 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 - **工坊**。回复不开卡。[改已确认内容](../app-workflow-control/references/chat-review.md)先查 `read_workshop_chat`（`purpose=revise`），确认影响后重审。每轮首开用一次 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。`projectPath` 传绝对路径，送审加 `review` 和平铺材料。[图示优先，附评分，卡内点选](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。
 - **独立素材**。UI 单图、预览、改稿先按[美术与控件规则](../app-asset-workflow/references/style-and-production.md#icon-copy-check)校验再委派。按需[压缩](../app-image-optimization/SKILL.md)或[批检 PNG](../app-asset-workflow/references/technical-processing.md#raster-batch-review)，接入查栈与消费者。静态 GLB 减面或 LOD 才读 `app-meshoptimize/SKILL.md`。
 - **方案与工程**。阶段 5 V1–V3 用[持续模式](references/workflow.md#stage5-persistent)。首次确认 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)，增改直做，V2.1 先确认新稿再制作，V3 验证，V4 定稿。程序只绘纯色底，游戏禁 SaaS 风。[按组复用](references/workflow.md#state-design-reuse)。[工程选型](references/specialist-routing.md#planning-and-foundation)先[核实工具](../app-domain-toolkit/references/tool-capability-verification.md)。
-- **游戏默认设计**。阶段 1–4 和 V1、V2 无具体要求时，按[游戏设计默认推荐规则](references/workflow.md#game-recommended-design)推荐一套方案。
+- **游戏默认设计**。阶段 1–4（除 2.5）和 V1、V2 无具体要求时[推荐一案](references/workflow.md#game-recommended-design)。
 - **显示、玩法与资产**。按[增量显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#新增显示元素的增量约束)和[默认中心锚点](../app-domain-toolkit/references/reference-domain-display-ownership.md#ui-与二维显示元素的默认锚点)处理相关变化。场景和关卡按[方案探索](../app-domain-toolkit/references/game-design-exploration.md#explore)、[实现路线](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)与[游戏特点识别](../app-domain-toolkit/references/game-characteristics.md)。页面、编辑器、加载、关卡装配与音频见[视觉与内容生产](references/specialist-routing.md#visual-and-content)。[编辑器制作规范](../app-domain-toolkit/references/editor-display-authoring.md)、[游戏音效](../app-audio/references/sfx-production.md#design)和[App 音频](../app-domain-toolkit/references/app-audio.md)按需读取。
 - **迭代、交接与发布**。性能、资源溯源、产物清理、项目升级与交接见[迭代与分发](references/specialist-routing.md#maintenance-and-release)。限时游戏或单问题原型读[游戏原型与设计维护](references/game-production-extensions.md)。发布按[渠道接入](../app-release/references/channel-platform-integration.md)创建独立 `RELEASE` 工作项。
 

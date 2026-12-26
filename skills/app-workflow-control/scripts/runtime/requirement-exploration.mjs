@@ -6,6 +6,7 @@ import { gameContentBrief } from './game-project.mjs';
 import { assessLiveOps, checkActivityScope, liveOpsHandoff, validateLiveActivity } from './game-live-ops.mjs';
 import { evaluatePlayDepth } from './play-depth.mjs';
 import { boundExpansion } from './product-expansion-record.mjs';
+import { selectedSystems } from './product-system-flow.mjs';
 import { moduleBaseline, moduleDesigns, moduleDeltaGuidance, validateModuleDelta } from './module-design-delta.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { getWorkMonetization, getWorkSource } from './work-source.mjs';
@@ -365,7 +366,9 @@ export function requirementExploration(repo, work, workItem, { resolvePlan = fal
     }
   }
   const expansion = boundExpansion(work);
-  if (expansion) view.productExpansion = expansion;
+  // V0 只交接用户选定的首版设计与有效联动，完整愿景、候选成本和远期路线留给阶段 3。
+  if (expansion) view.productExpansion = { required: expansion.required, optional: expansion.optional,
+    systems: selectedSystems(expansion.systems, expansion, false) };
   view.explicitChanges = explicitChanges(work);
   return view;
 }

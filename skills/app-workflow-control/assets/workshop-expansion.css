@@ -172,3 +172,26 @@
 #app-workshop .workshop-expansion code { user-select: all; max-height: 12rem; overflow: auto; }
 #app-workshop .workshop-expansion .expansion-handoff > button { justify-self: start; }
 #app-workshop .workshop-expansion .workshop-notice:empty { display: none; }
+/* 分页、联动图和改写状态均依赖 hidden，避免展示样式覆盖浏览器的折叠语义。 */
+#app-workshop .workshop-expansion [hidden] { display: none; }
+#app-workshop .workshop-expansion .expansion-page {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+}
+#app-workshop .workshop-expansion .expansion-pages { min-width: 0; }
+#app-workshop .workshop-expansion .expansion-pages > .expansion-row { padding-block: 6px; }
+#app-workshop .workshop-expansion .expansion-tree {
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--workshop-accent);
+  display: grid;
+  gap: 4px;
+}
+#app-workshop .workshop-expansion .expansion-tree > button { justify-self: start; text-align: start; }
+#app-workshop .workshop-expansion .expansion-tree[data-depth="2"] { margin-inline-start: 4%; }
+#app-workshop .workshop-expansion .expansion-tree[data-depth="3"] { margin-inline-start: 8%; }
+#app-workshop .workshop-expansion .expansion-tree[data-depth="4"] { margin-inline-start: 12%; }
+#app-workshop .workshop-expansion input[type="search"] { width: 100%; min-width: 0; margin-block: 6px; }
+#app-workshop .workshop-expansion .expansion-vertex { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+#app-workshop .workshop-expansion .expansion-vertex:hover { border-color: var(--workshop-accent); }
+#app-workshop .workshop-expansion .expansion-area > p { margin: 0; }

@@ -1,17 +1,34 @@
 import assert from 'node:assert/strict';
+import { elementHints } from '../../skills/app-workflow-control/scripts/runtime/product-design-space.mjs';
 import { productExpansion } from '../../skills/app-workflow-control/scripts/runtime/product-expansion.mjs';
 
 /** 每次创建独立提案，游戏结算与应用任务完成后都可选做结果回顾。 */
 export function expansionProposal(game = true) {
   return {
+    perspectives: [
+      { id: 'task-view', role: '任务设计', author: '任务设计者', finding: '完成时需要知道下一步能尝试哪些动作。' },
+      { id: 'return-view', role: '长期价值', author: '研究员', finding: '反复执行后可从自己的历史中总结差异。' },
+    ],
+    visions: [
+      { id: 'personal', title: '个人复盘', focus: '回顾变化', behavior: '对照记录调整策略', trajectory: '反思到熟练', goal: '形成个人方法', value: '了解选择的代价', systemIds: ['task', 'report'] },
+      { id: 'creative', title: '自由编排', focus: '创造表达', behavior: '设计和重排任务', trajectory: '从模仿到原创', goal: '提出自定义挑战', value: '表达个人偏好', systemIds: ['task'] },
+      { id: 'practice', title: '专注训练', focus: '掌握节奏', behavior: '重复尝试同一技能', trajectory: '由慢到快', goal: '保持专注', value: '提高动作稳定性', systemIds: ['task'] },
+    ],
+    preferredVisionId: 'personal', visionReason: '保留自由重试，同时让经验转化为下一轮行动。',
+    roadmap: '持续验证记录对选择的影响，再评价自由编排。',
     exploration: {
       essence: '让执行者逐次发现更合适的处理方式。', baseline: '已完成一次任务并查看结果。',
       minimum: '能独立完成并重新开始。', commitments: '保留直接重开的入口。',
       opportunities: '尝试后缺少选择下一次策略的依据。', limits: '记录不离开本机。',
       vision: '每次尝试都能形成下一次决策的参考。',
-      elements: [{ name: '反馈', opportunity: '把单次结果转为跨次对照。' }, { name: '时间', opportunity: '允许回到上一次尝试。' }],
+      questions: [{ question: '完成后还有哪些主动选择？', answer: '提出不同假设，验证下一次尝试。' }],
+      elements: [{ name: '反馈', opportunity: '把单次结果转为跨次对照。', change:'加入时间参照', depth:'寻找偏差原因', combination:'反馈与决策联动', choice:'挑选参照对象', outcome:'下一步有依据', system:'独立回顾' }],
+      exclusions: [{ names: elementHints.filter(name => name !== '反馈'), reason: '这轮集中核对完成时的判断，其他方向不改变当前研究结果。' }],
       directions: {
         horizontal: '在任务外探索复盘工具。', vertical: '允许逐步增加记录跨度。', combination: '把结果反馈到下一步策略。',
+        crossDomain:'迁移训练日志的自我对照方法', theme:'让记录表达用户的经历', scale:'历史过多时归纳阶段成果',
+        lifecycle:'初次看结果，熟练后追求稳定', control:'自选比较基准', counterfactual:'没有单一分数时可选择节奏目标',
+        motivation:'通过回看解释成长', emergence:'不同选择顺序形成多种解法',
         causal: '连续失败需要找出差异。', reverse: '从调整策略反推需要保留哪些数据。', innovation: '让用户选择自己的参照而非固定排名。',
       },
       rounds: [{ focus: '直接推演', result: '任务结果可成为独立的回顾入口。' },
@@ -43,6 +60,12 @@ export function expansionProposal(game = true) {
     recommended: 'standard',
     reason: '只保留上一次结果就能支持连续两次对照，存储成本可控。',
     items: [{
+      relations: [], branch: { element: '反馈', input:'本次尝试', rule:'用同一目标作比较', output:'变化摘要', resources:'历史结果',
+        growth:'从单次到趋势', choice:'选择参照', challenge:'解释差异', needs:'按目标分组', subsystems:'回放可独立发展',
+        combination:'连接重试操作', potential:'形成个性化方法', stopReason:'须先验证用户是否会主动查看对照', uncertainty:'尚无复访记录' },
+      assessment: {value:'帮助复盘',core:'支持重试',decisions:'增加参照选择',uniqueness:'个人基准',longevity:'跟踪变化',synergy:'结果回流',
+        complexity:'单机记录',content:'无额外内容制作',media:'对照图符',maintenance:'清理策略',risk:'数据缺失',validation:'对照两次结果',
+        dependencies:'需有本次结果',return:'以一次存储换取复盘能力'},
       category: '复盘与决策', kind: 'newSystem', method: 'horizontal', requires: [],
       value: '改变下一轮的策略选择。', cost: '增加本地存储与对照视图。', risk: '历史数据量需要控制。',
       id: 'history', title: '结果回顾', design: '从结果页打开上次记录，标注本次变化。', reason: '帮助用户判断下一次如何调整。',
@@ -54,14 +77,47 @@ export function expansionProposal(game = true) {
   };
 }
 
+/** 夹具的设计和估算经两个独立输入传递，运行时不得直接保存合并稿。 */
+export function splitExpansion(proposal, sourceId) {
+  const { items, plans, recommended, reason, roadmap, ...space } = structuredClone(proposal);
+  const selection = { plans, recommended, reason, roadmap, items: [] };
+  space.items = items.map(({ moduleIds, assets, scale, parameters, cost, risk, assessment, plans, ...idea }) => {
+    selection.items.push({ id: idea.id, moduleIds, assets, scale, parameters, cost, risk, assessment, plans });
+    return idea;
+  });
+  space.perspectives = space.perspectives.map(row => ({ ...row, sourceId }));
+  return { space, selection };
+}
+
+/** 仅用于测试身份与状态流转的独立审查样本，不作产品质量结论。 */
+export function expansionAudit(spaceHash) {
+  return { spaceHash, reviewer: '独立产品审查者', verdict: 'pass', gaps: [],
+    summary: '已将独立决策与提示项分开，保留实际验证问题。', counterexamples: ['若不保存历史，依然可以通过改变行动顺序创造价值。'],
+    checks: {
+      prototype:'新增对照已超出单次原型', existing:'未沿用原始页面作为划分上限', cost:'允许讨论并未实现的能力',
+      elements:'时间与反馈可以互相说明', systems:'考虑独立的记录使用场景', recursion:'回顾后还能带来再尝试的需求',
+      combinations:'比较结果与重试产生回路', alternatives:'创作与专注方向提出了不同目标', choices:'能改变基准和选择',
+      polish:'独立决策与文案区分', longevity:'复访时可以追踪趋势', potential:'自定义挑战提升体验上限', stopping:'更细规则等待真实观察',
+    } };
+}
+
+/** 每一步使用上一步的真实版本及摘要，避免测试跳过正式门禁。 */
+export async function stageProposal(run, proposal) {
+  const initial = await run();
+  const { space, selection } = splitExpansion(proposal, initial.sourceId);
+  const opened = await run(initial.status === 'missing' ? { action: 'explore', space } : { action: 'extend', patch: space });
+  const review = await run({ action: 'submit-space', version: opened.version });
+  const ready = await run({ action: 'assess', version: review.version, audit: expansionAudit(review.spaceHash) });
+  return run({ action: 'propose', version: ready.version, selection });
+}
+
 /** 以真实的阶段 2.5 决定保留原测试范围，重审后仅在原确认失效时重新提交。 */
 export async function confirmExpansion(repo, workItem) {
   let current = await productExpansion({ repo, workItem });
   if (current.status === 'confirmed') return current;
   if (current.status === 'missing') {
-    current = await productExpansion({ repo, workItem, input: {
-      action: 'propose', version: current.version, proposal: expansionProposal(current.game),
-    } });
+    current = await stageProposal(input => productExpansion({ repo, workItem,
+      input: input && { version: current.version, ...input } }), expansionProposal(current.game));
   }
   assert.equal(current.status, 'review');
   const choices = current.proposal.items.map(({ id }) => ({ id, scope: 'reject' }));
