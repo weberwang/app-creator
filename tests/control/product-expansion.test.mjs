@@ -58,15 +58,27 @@ for (const stack of ['phaser', 'flutter']) {
     const initial = await run();
     assert.equal(initial.status, 'missing');
     assert.equal(initial.game, game);
+    // 两个独立视角都应从品类内的实际需求出发，避免盲包把设计引向替代产品。
+    const brief = await productExpansion({ ...target, view: 'brief' });
+    assert.match(brief.instruction, /品类.*用户身份.*自然配套.*规模成长.*验收步骤/);
+    assert.match(brief.tasks[0].focus, game ? /玩家身份.*核心对象/ : /目标用户.*业务对象/);
+    assert.match(brief.tasks[1].focus, game ? /资源取舍/ : /上下游需求/);
+    assert.match(initial.instruction, /整体纠偏重新核对全案/);
     assert.match(inspect(target).next[0], /2\.5/);
     await assert.rejects(show(), /2\.5/);
     const proposal = expansionProposal(game);
     const { space, selection } = splitExpansion(proposal, initial.sourceId);
     await assert.rejects(run({ action: 'propose', selection }), /独立充分性审查/);
-    await run({ action: 'explore', space });
+    const exploring = await run({ action: 'explore', space });
+    assert.match(exploring.instruction, /同一定位.*验收步骤/);
     const frozen = await run({ action: 'submit-space' });
+    const auditView = await productExpansion({ ...target, view: 'audit' });
+    assert.match(auditView.instruction, /自然的扩展.*偏题.*revise/);
+    assert.match(auditView.reviewLabels.elements, /用户点名.*配套/);
+    assert.match(auditView.reviewLabels.polish, /记录本身就是目标/);
     await assert.rejects(show(), /独立.*审查/);
     const ready = await run({ action: 'assess', audit: expansionAudit(frozen.spaceHash) });
+    assert.match(ready.instruction, /成长结果.*明确否定.*reject/);
     const spec = await putJson(repo, 'fixtures/expand.json', { action: 'propose', version: ready.version, selection });
     const cli = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
     const result = JSON.parse(execFileSync(process.execPath, [cli, 'expand-product', '--repo', repo,
@@ -173,6 +185,9 @@ test('无新增系统须说明取舍，极简产品允许保留原型，禁止�
     return validateFixture(source, proposal);
   }
   assert.throws(() => check(p => { delete p.exploration; }), /exploration|开放推演/);
+  assert.throws(() => check(p => { p.exploration.essence = '已完成'; }), /产品定位与核心体验/);
+  assert.throws(() => check(p => { p.items[0].reason = '无'; }), /推演依据/);
+  assert.throws(() => check(p => { p.items[0].value = '通过'; }), /用户价值/);
   assert.throws(() => check(p => { delete p.exploration.directions.reverse; }), /逆向/);
   assert.throws(() => check(p => { p.exploration.rounds = []; }), /初步推演/);
   assert.throws(() => check(p => { p.items[2].kind = 'hint'; }), /kind|新增系统/);

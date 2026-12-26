@@ -115,6 +115,24 @@
 #app-workshop .workshop-expansion .expansion-primary:disabled { opacity: .55; cursor: not-allowed; }
 #app-workshop .workshop-expansion .expansion-systems details > strong { display: block; margin-top: 10px; }
 #app-workshop .workshop-expansion .expansion-owner { font-size: .85rem; }
+#app-workshop .workshop-expansion .expansion-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+#app-workshop .workshop-expansion .expansion-content > button { justify-self: start; }
+#app-workshop .workshop-expansion .expansion-include {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+#app-workshop .workshop-expansion .expansion-include input {
+  margin: 0;
+  width: 1.1em;
+  height: 1.1em;
+  accent-color: var(--workshop-accent);
+}
 @container (max-width: 400px) {
   #app-workshop .workshop-expansion .expansion-graph { --branch: 6px; }
   #app-workshop .workshop-expansion .expansion-vertex { padding: 4px; }

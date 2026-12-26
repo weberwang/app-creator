@@ -578,6 +578,90 @@ test('完整愿景与首版规模独立，分支与系统均可定向请求，�
   assert.equal(calls.some(({ name }) => name === 'confirm_product_expansion'), false);
 });
 
+test('逐项勾选与下拉去向联动，修改可还原，删除可撤销，确认后控件只读', async () => {
+  const board = review();
+  const { mount, all, field, graph, click, service, calls } = view(board);
+  await mount();
+  await click('逐项选择与修改（2）');
+  assert.ok(all('details').filter(row => row.className === 'expansion-category').every(row => row.open));
+  const [first, second] = all('input').filter(control => control.type === 'checkbox');
+  const [history, branch] = all('select');
+  assert.deepEqual([first.checked, second.checked], [true, false]);
+  first.checked = false;
+  await first.emit('change');
+  assert.equal(history.value, 'later');
+  first.checked = true;
+  await first.emit('change');
+  assert.equal(history.value, 'optional');
+  branch.value = 'reserve';
+  await branch.emit('change');
+  second.checked = true;
+  await second.emit('change');
+  assert.equal(branch.value, 'required');
+  assert.ok(graph('首版').some(row => row['data-system'] === 'route'));
+  second.checked = false;
+  await second.emit('change');
+  assert.equal(branch.value, 'reserve');
+  const text = field('设计全文 · 结果回顾');
+  assert.equal(text.hidden, true);
+  await all('button', '修改')[0].emit();
+  assert.equal(text.hidden, false);
+  text.value = '临时文字';
+  await text.emit('input');
+  await all('button', '还原原文')[0].emit();
+  assert.equal(text.value, board.proposal.items[0].design);
+  text.value = '仅对照自己选出的两次记录';
+  await text.emit('input');
+  await click('完成修改');
+  assert.equal(text.hidden, true);
+  assert.equal(all('p', text.value)[0].hidden, false);
+  await all('button', '删除')[0].emit();
+  assert.ok(history.hidden);
+  assert.equal(history.value, 'reject');
+  assert.equal(first.checked, false);
+  await click('恢复');
+  assert.equal(history.value, 'optional');
+  assert.equal(text.value, '仅对照自己选出的两次记录');
+  await all('button', '删除')[1].emit();
+  await mount();
+  assert.deepEqual(service.board.draft.edits, [
+    { id: 'history', scope: 'optional', adjustment: text.value }, { id: 'branch', scope: 'reject' },
+  ]);
+  assert.ok(!calls.some(row => row.name === 'confirm_product_expansion'));
+  await click('确认拓展范围');
+  assert.deepEqual(calls.at(-1).choices, [
+    { id: 'history', scope: 'optional', adjustment: text.value }, { id: 'branch', scope: 'reject' },
+  ]);
+  assert.equal(all('button', '删除').length + all('button', '修改').length + all('button', '恢复').length, 0);
+  assert.ok(!all('input').some(control => control.type === 'checkbox'));
+});
+
+test('删除前置设计会阻止确认，重新打开可恢复改写，最终删除不将原文或改写交付', async () => {
+  const board = review(false);
+  board.proposal.items[1].requires = ['history'];
+  board.proposal.items[1].plans.standard = 'optional';
+  const card = view(board);
+  await card.mount();
+  await card.all('button', '修改')[0].emit();
+  const text = card.field('设计全文 · 结果回顾');
+  text.value = '草稿中的临时对照';
+  await text.emit('input');
+  await card.all('button', '删除')[0].emit();
+  assert.ok(card.all('button', '确认拓展范围')[0].disabled);
+  await card.mount();
+  const next = view(card.service.board);
+  await next.mount();
+  assert.ok(next.all('button', '确认拓展范围')[0].disabled);
+  await next.click('恢复');
+  assert.equal(next.field('设计全文 · 结果回顾').value, text.value);
+  assert.equal(next.all('button', '确认拓展范围')[0].disabled, false);
+  await next.all('button', '删除')[1].emit();
+  await next.all('button', '删除')[0].emit();
+  await next.click('确认拓展范围');
+  assert.deepEqual(next.calls.at(-1).choices, [{ id: 'history', scope: 'reject' }, { id: 'branch', scope: 'reject' }]);
+  assert.deepEqual(next.service.board.scope.optional, []);
+});
+
 test('大规模分批审阅，深树、密集联动与候选均按页挂载，跨页互斥与改写不丢失', async () => {
   const board = review();
   const { items, systems } = board.proposal;

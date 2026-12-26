@@ -157,6 +157,28 @@ test('模拟经营的余货产生新原料，预订由此衍生，商业反馈�
   assert.match(expansionMarkdown(result.scope), /余货再制[\s\S]*社区预订/);
 });
 
+test('纠正产品定位或推荐路线时重新评估全部候选，保留用户排除意见', async () => {
+  for (const patch of [
+    { exploration: { essence: '经营烘焙门店，添置烤炉、扩充柜台并发展社区预订。' } },
+    { preferredVisionId: 'route-1' },
+    { visions: [{ id: 'route-2', goal: '从一间门店发展成服务多个社区的面包房' }] },
+  ]) {
+    const p = scenario(cases.management);
+    const run = session(p);
+    const original = await stageProposal(run, p);
+    const draft = { edits: [{ id: p.items[1].id, scope: 'reject' }] };
+    await run({ action: 'draft', draftVersion: original.draftVersion, draft });
+    await run({ action: 'extend', patch });
+    const frozen = await run({ action: 'submit-space' });
+    const ready = await run({ action: 'assess', audit: expansionAudit(frozen.spaceHash) });
+    assert.deepEqual(ready.draft, draft);
+    assert.deepEqual(ready.estimates.items, []);
+    // 即使候选没有改名，缺少新评估也不能直接恢复原来的三档去向。
+    const { selection } = splitExpansion(p, original.sourceId);
+    await assert.rejects(run({ action: 'propose', selection: { ...selection, items: [] } }), /可行性评估/);
+  }
+});
+
 test('策略游戏的集中调度与据点自治互斥，可选联动不会被当成强制前置', async () => {
   const p = scenario(cases.strategy);
   const [root, fork] = p.items;

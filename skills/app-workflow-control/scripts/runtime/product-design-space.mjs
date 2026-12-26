@@ -19,16 +19,16 @@ export const designKinds = { newSystem: '新增系统', extend: '系统扩展', 
 
 /** 独立审查须围绕具体设计提出反例和判断，不能用布尔勾选替代。 */
 export const reviewLabels = {
-  prototype: '哪些设想突破了原型规模，哪里仍受它限制？',
-  existing: '哪些机会可能被已有功能和模块遮蔽？',
+  prototype: '对照用户原话和产品定位，哪些设想延续了核心体验，哪些把原型验收步骤误当成用户目标？',
+  existing: '从本品类的成熟形态倒推，哪些自然扩展被当前原型或已有模块遮蔽？',
   cost: '哪些方向因实现成本或工期被过早舍弃？',
-  elements: '还可能遗漏哪些关键设计要素？',
+  elements: '用户点名的对象与同一场景中自然需要的内容、配套和上下游，哪些已覆盖，哪些遗漏或有依据排除？',
   systems: '哪些独立需求值得发展成新系统？',
   recursion: '哪些重要新增系统仍有未推演的上下游或衍生需求？',
   combinations: '哪些跨系统组合、取舍或反馈尚未探索？',
-  alternatives: '能否改变主要行为或发展路线，形成不同于主流思路的愿景？',
-  choices: '哪些扩充只增加数量，没有改变用户选择或结果？',
-  polish: '有无将提示、文案或界面优化当作系统创新？',
+  alternatives: '同一定位下有哪些不同的发展路线？有无为凑愿景而更换品类、用户身份或主要目标？',
+  choices: '扩量能否带来可见成长、容量、效率或选择的变化？哪项只是机械增加次数？',
+  polish: '拿掉提示、计数、统计和复盘，用户还能实际做成什么？若记录本身就是目标，有什么需求依据？',
   longevity: '中后期与长期用户还能追求什么？',
   potential: '什么机会可能改变产品的体验上限？',
   stopping: '每条重要分支为何停止，还有什么不确定性？',
@@ -42,13 +42,21 @@ export const assessmentLabels = {
   dependencies: '前置依赖', return: '投入产出关系',
 };
 
+/** 主代理、独立构思和断点续作共用定位要求，避免原型的验收动作取代产品目标。 */
+export const productDirection = '先从用户最新要求与已确认原稿提炼品类、主题、用户身份、核心活动和长期成果，区分明确要求与推测。'
+  + '先沿同一场景的核心对象、自然配套、上下游和规模成长展开，说明新增什么、谁使用、怎样改变原有选择或结果。'
+  + '先比较同一定位下的不同发展路线。跨界设想单列，不能挤掉本品类的自然扩展。'
+  + '验收步骤、重复次数、统计和复盘默认只作验证或辅助，除非它们本身就是用户追求的成果。';
+
 /** 初次提案与定向补探共享同一时序，避免在开放推演时暗示交付规模。 */
 export const explorationInstruction = '按 skills/app-workflow-control/references/product-expansion.md 先探索完整产品，独立审查通过后才评估可行性、裁剪首版。'
+  + productDirection
   + '区分原型事实、交付下限、已确认承诺、明确限制、未探索空间和创新机会。遵守权益、安全和平台硬限制，用户未提及不代表禁止。'
   + '从产品本质提出具体问题，检查要素与推演方向并按需补充。不以原型、模块、技术、资产、进度、复用或成本封顶。'
   + '以相同原始依据独立构思，再合并去重。把新系统与衍生需求继续作为起点，探索跨系统组合，记录各分支停止依据和不确定性。'
   + '比较实质不同的发展方向，给出推荐完整愿景，单列核心影响。提交独立反例审查，发现缺口先返回相应分支补探。'
-  + '通过后逐项权衡，提交三档首版与后续路线。沿用稳定 ID 和用户选择，不代选、不覆盖已确认决定。';
+  + '通过后逐项权衡，提交三档首版与后续路线。用户纠正整体方向时重审受影响的愿景、候选和推荐，明确否定的候选保留 ID、三档均设 reject。'
+  + '沿用稳定 ID 和用户选择，不代选、不覆盖已确认决定。';
 
 /** 只消除排版差异，不改变原稿或跨批次引用使用的编号。 */
 function normalized(value) {
@@ -124,7 +132,11 @@ function validateExploration(exploration, helpers) {
   const diagnosis = ['essence', 'baseline', 'minimum', 'commitments', 'opportunities', 'limits', 'vision'];
   fields(exploration, [...diagnosis, 'stopReason', 'questions', 'elements', 'exclusions', 'directions', 'rounds',
     'limitedReason', 'noNewSystemReason']);
-  for (const key of diagnosis) text(exploration[key], 'exploration.' + key);
+  // 只排除明显占位，具体品类和题材是否吻合由独立审查者对照原稿判断。
+  for (const key of diagnosis) {
+    if (key === 'essence') evidence(exploration[key], '产品定位与核心体验 exploration.essence', text);
+    else text(exploration[key], 'exploration.' + key);
+  }
   checkStop(exploration.stopReason, '推演停止原因', text);
   if (exploration.limitedReason !== undefined) checkStop(exploration.limitedReason, '愿景受限原因 limitedReason', text);
   if (exploration.noNewSystemReason !== undefined) evidence(exploration.noNewSystemReason, '不新增系统的原因 noNewSystemReason', text);
@@ -290,7 +302,8 @@ export function validateSpace(space, helpers) {
       throw new WorkflowError('候选 method 须指向已记录发现的推演方向');
     }
     if (/[\r\n\u2028\u2029]/u.test(text(item.category, '自定义分类'))) throw new WorkflowError('候选分类须为单行');
-    text(item.value, '候选 ' + item.id + ' 的用户价值');
+    evidence(item.reason, '候选 ' + item.id + ' 的推演依据', text);
+    evidence(item.value, '候选 ' + item.id + ' 的用户价值', text);
     if (item.core || item.impact !== undefined) evidence(item.impact, '候选 ' + item.id + ' 的核心体验影响 impact', text);
     validateBranch(item, elements, helpers);
     validateRelations(item, ids, helpers);

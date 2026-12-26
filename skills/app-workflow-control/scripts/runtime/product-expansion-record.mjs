@@ -3,7 +3,7 @@ import { existsSync, lstatSync } from 'node:fs';
 import { GAME_STACKS } from './constants.mjs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { designDiagram, diagramSections, selectedSystems, systemDiagrams, explorationTree } from './product-system-flow.mjs';
-import { checkDesignDependencies, designKinds, elementHints, explorationInstruction, methodLabels,
+import { checkDesignDependencies, designKinds, elementHints, explorationInstruction, methodLabels, productDirection,
   validateAudit, reviewLabels, assessmentLabels, keepDesignIds } from './product-design-space.mjs';
 import { checkContract, mergeBatch, checkSpace, composeProposal, expansionBytes } from './product-expansion-contract.mjs';
 
@@ -156,7 +156,8 @@ function phase(record) {
 /** 只向首轮设计者提供相同原始输入，不包含现有候选、裁剪结果或其他视角结论。 */
 export function expansionBrief(source) {
   return { sourceId: source.identity, productRef: source.product, game: source.game, elementHints, methodLabels,
-    instruction: '从 productRef 读取同一份已确认事实、承诺和硬限制。独立探索用户动机与不同发展方向，不读取其他代理的候选或现有实现，不作成本筛选，不修改项目。' };
+    instruction: '从 productRef 读取同一份已确认事实、承诺和硬限制。' + productDirection
+      + '独立探索用户动机与不同发展方向，不读取其他代理的候选或现有实现，不作成本筛选，不修改项目。' };
 }
 
 /** 目标变动必须能追到相应设计、系统或它的新增分支，不能原样重交未解决的缺口。 */
@@ -183,9 +184,17 @@ function checkResolutions(record, responses = []) {
   if (gaps.length) pending.resolutions = responses;
 }
 
+/** 估算包含三档去向。只比较整体定位和推荐路线，单独补充备选愿景不影响其他分支。 */
+function selectionBasis(space) {
+  const { essence, limits, commitments, minimum, vision } = space.exploration;
+  const preferred = space.visions.find(row => row.id === space.preferredVisionId);
+  return expansionDigest({ essence, limits, commitments, minimum, vision, preferred });
+}
+
 /** 增量回到发散时仅保留未受影响的旧估算供通过后复用，不向设计者提供成本锚点。 */
 function reusableEstimates(record, next) {
   const estimates = record.selection?.items ?? record.carry ?? [];
+  if (!estimates.length || selectionBasis(record.space) !== selectionBasis(next)) return [];
   const changed = new Set();
   const prior = new Map(record.space.items.map(item => [item.id, expansionDigest(item)]));
   const systems = new Map(record.space.systems.map(item => [item.id, expansionDigest(item)]));
@@ -393,11 +402,14 @@ export function expansionStep(result) {
   const prefix = '阶段 2.5 产品广度拓展。';
   if (result.status === 'missing') return prefix + '用 expand-product 读取本轮依据。'
     + (result.reworkReason ? '按 draftPath 核对待补草稿，保留原稿件编号并补齐缺项。' : '') + explorationInstruction;
-  if (result.status === 'exploring') return prefix + (result.audit?.gaps?.length
+  if (result.status === 'exploring') return prefix + productDirection + (result.audit?.gaps?.length
     ? '独立审查退回。按 audit.gaps 定向补探，使用 extend 提交有变化的分支，逐项填写 resolutions 再 submit-space 复审。'
     : '按原始依据独立探索，使用 extend 递归补充，不定成本与规模。完成多种愿景与分支取舍后 submit-space 送独立审查。');
-  if (result.status === 'auditing') return prefix + '结构校验已通过，设计充分性仍待独立审查。将 --view audit 材料交给未参与设计的审查者，逐项提出反例和遗漏后用 assess 登记真实结论，禁止自行代签。';
-  if (result.status === 'ready') return prefix + '独立设计充分性审查已通过。可用 estimate 分批估算，propose 提交三档首版及后续路线。不能更改已审查的创意。';
+  if (result.status === 'auditing') return prefix + '结构校验已通过，设计充分性仍待独立审查。将 --view audit 材料和用户最新要求交给未参与设计的审查者。'
+    + '先独立列出本品类最自然的扩展，再对照封卷，优先找遗漏、偏题和把验收当需求的反例。发现实质缺口必须列入 gaps 并退回 revise。'
+    + '逐项核对后用 assess 登记真实结论，禁止自行代签。';
+  if (result.status === 'ready') return prefix + '独立设计充分性审查已通过。可用 estimate 分批估算，propose 提交三档首版及后续路线。'
+    + '逐档说明用户实际多了什么内容、能力或成长结果，优先推荐符合用户定位的自然扩展。用户明确否定的候选三档均设 reject。不能更改已审查的创意。';
   if (result.status === 'review') return prefix + '在工坊刷新产品拓展卡，等待用户选择方案、修改各项范围或补充意见。未确认不得开始技术方案。';
   if (result.status === 'replay') return prefix + '已选首版内容改变核心体验。保留原批准稿，回到阶段 2 修订产品定义，复审受影响分组和原型并重新试玩。新版本重新核对范围后才能进入技术方案。';
   return '按阶段 2.5 已确认的 scope 拟定技术方案。核对 moduleIds、prerequisites 和联动，反馈环不作开发前置。'

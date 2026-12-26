@@ -402,6 +402,7 @@
     const byId = new Map(rows.map((row) => [row.item.id, row]));
     const visible = new Map();
     const details = node('details');
+    details.open = !decision;
     const summary = node('summary');
     const warning = node('p', '首版包含核心流程调整，确认后需回到阶段 2 复核并' +
       (game ? '重新试玩。' : '重新验证原型。'), 'workshop-notice');
@@ -414,6 +415,11 @@
     let problems = new Map();
     const page = pages('候选', rows, display);
     const confirm = button('确认拓展范围', () => !confirm.disabled && save(plan, choices), true);
+    if (!decision && rows.length) area.append(button('逐项选择与修改（' + rows.length + '）', () => {
+      details.open = true;
+      details.scrollIntoView?.({ block: 'start' });
+      search.focus?.({ preventScroll: true });
+    }));
     exploration(area, data, owners);
     const updateSystems = overview(area, data, rows, decision ? null : target, locate, change);
     details.append(summary, search, page.box);
@@ -441,6 +447,7 @@
         const { item, owner } = row;
         if (!groups.has(item.category)) {
           const category = node('details', '', 'expansion-category');
+          category.open = !decision;
           category.append(node('summary', item.category));
           groups.set(item.category, category);
           body.append(category);
@@ -449,17 +456,18 @@
         const card = node('div', '', 'expansion-item');
         const heading = node('div', '', 'expansion-row');
         heading.append(node('strong', item.title + (item.core ? ' · 核心流程' : '')));
-        card.append(node('strong', owner.title + ' · 设计 ' + item.id, 'expansion-owner'), heading,
-          node('p', [data.designKinds[item.kind], Object.hasOwn(data.methodLabels, item.method) ? data.methodLabels[item.method] : item.method, item.dimension, item.reason].join(' · '), 'workshop-muted'));
-        if (item.impact) card.append(node('p', '核心体验影响 · ' + item.impact, 'workshop-notice'));
+        const content = node('div', '', 'expansion-content');
+        const reason = node('p', [data.designKinds[item.kind], Object.hasOwn(data.methodLabels, item.method) ? data.methodLabels[item.method] : item.method, item.dimension, item.reason].join(' · '), 'workshop-muted');
+        card.append(node('strong', owner.title + ' · 设计 ' + item.id, 'expansion-owner'), heading, content);
+        if (item.impact) content.append(node('p', '核心体验影响 · ' + item.impact, 'workshop-notice'));
         const impact = fields([['价值', item.value], ['成本', item.cost], ['风险', item.risk],
           ['必要依赖', item.requires.map((id) => byId.get(id).item.title + '（' + id + '）').join('、')]]);
         const info = itemDetails(item, byId, data.assessmentLabels);
         group.append(card);
         if (decision) {
           heading.append(node('strong', scopes[row.scope]));
-          card.append(node('p', row.value));
-          if (!row.adjusted) card.append(impact, info);
+          content.append(node('p', row.value), reason);
+          if (!row.adjusted) content.append(impact, info);
           visible.set(row, { group });
           continue;
         }
@@ -470,25 +478,74 @@
           option.value = value;
           select.append(option);
         }
-        select.value = row.scope;
         select.addEventListener('change', () => change([row], select.value));
+        const label = node('label', '', 'expansion-include');
+        const include = node('input');
+        include.type = 'checkbox';
+        include.setAttribute('aria-label', '纳入首版 · ' + item.title);
+        label.append(include, node('span', '纳入首版'));
+        // 勾选只在首版和未来范围间切换，保留用户上一次选定的必做、可选或预留级别。
+        include.addEventListener('change', () => change([row], include.checked
+          ? row.releaseScope || 'required' : row.futureScope || 'later'));
+        const preview = node('p', row.value.trim() || '设计内容为空，请修改后再确认。');
         const field = feedbackField('设计全文 · ' + item.title, false);
         field.value = row.value;
-        field.addEventListener('input', () => {
+        field.rows = 4;
+        const edit = button('修改', () => {
+          row.editing = !row.editing;
+          sync();
+          if (row.editing) field.focus?.();
+        });
+        const restoreText = button('还原原文', () => {
+          field.value = item.design;
+          writeText();
+          field.focus?.();
+        });
+        /** 编辑立即计入草稿，完成修改只收起输入框，不代替整卡确认。 */
+        function writeText() {
           const adjusted = field.value.trim() !== item.design;
           const refresh = row.adjusted !== adjusted;
           row.value = field.value;
           row.adjusted = adjusted;
+          preview.textContent = row.value.trim() || '设计内容为空，请修改后再确认。';
           if (refresh) update();
           changed(true);
+        }
+        field.addEventListener('input', writeText);
+        // 删除复用不采用的持久化决定，保留原编号供依赖校验和确认前恢复。
+        const remove = button('删除', () => {
+          if (row.scope === 'reject' && row.explicit) {
+            const fallback = item.plans[plan] === 'reject' ? 'later' : item.plans[plan];
+            change([row], row.previousScope || fallback);
+          } else change([row], 'reject');
         });
+        const removed = node('span', '已删除 · 不采用', 'workshop-muted');
         const issue = node('p', problems.get(row) || '', 'workshop-notice');
-        heading.append(select);
+        heading.append(label, select, edit, removed, remove);
         const stale = node('p', '已改写，原设计的评估与系统流程待重评。', 'workshop-muted');
-        stale.hidden = !row.adjusted;
-        impact.hidden = info.hidden = row.adjusted;
-        card.append(field, impact, stale, info, issue, branchActions('item', item, target));
-        visible.set(row, { group, select, issue, impact, info, stale });
+        const assessment = node('details');
+        assessment.append(node('summary', '查看推荐理由、价值与风险'), reason, impact);
+        content.append(preview, field, restoreText, issue, stale, assessment, info, branchActions('item', item, target));
+        /** 翻页和刷新都以稳定编号对应的行状态为准，不从已卸载控件反推用户决定。 */
+        function sync() {
+          const deleted = row.scope === 'reject' && row.explicit;
+          label.hidden = select.hidden = edit.hidden = content.hidden = deleted;
+          removed.hidden = !deleted;
+          remove.textContent = deleted ? '恢复' : '删除';
+          remove.setAttribute('aria-label', remove.textContent + ' · ' + item.title);
+          include.checked = firstRelease(row.scope);
+          select.value = row.scope;
+          edit.textContent = row.editing ? '完成修改' : '修改';
+          edit.setAttribute('aria-label', edit.textContent + ' · ' + item.title);
+          preview.hidden = Boolean(row.editing);
+          field.hidden = !row.editing;
+          restoreText.hidden = !row.editing || !row.adjusted;
+          issue.textContent = problems.get(row) || '';
+          assessment.hidden = info.hidden = row.adjusted;
+          stale.hidden = !row.adjusted;
+        }
+        visible.set(row, { group, sync, field });
+        sync();
       }
     }
 
@@ -505,7 +562,10 @@
     function choices() {
       return rows.map(({ item, scope, value, adjusted }) => {
         if (scope !== 'reject' && !value.trim()) {
+          const row = byId.get(item.id);
+          row.editing = true;
           locate(item);
+          visible.get(row)?.field.focus?.();
           throw new Error('请填写「' + item.title + '」的设计全文。');
         }
         return { id: item.id, scope, ...(scope !== 'reject' && adjusted && { adjustment: value.trim() }) };
@@ -519,8 +579,9 @@
       const first = rows.filter((row) => firstRelease(row.scope));
       const kept = rows.filter((row) => row.scope !== 'reject');
       const custom = rows.some(({ item, scope, adjusted }) => scope !== item.plans[plan] || adjusted);
-      summary.textContent = (custom ? '自定义组合' : '逐项调整与改写') + '（' + rows.length + ' 项） · ' +
-        (kept.length ? '首版 ' + first.length + ' 项，后续或预留 ' + (kept.length - first.length) + ' 项' : '保持原范围');
+      summary.textContent = (custom ? '自定义组合' : '逐项选择与修改') + '（' + rows.length + ' 项） · ' +
+        (kept.length ? '首版 ' + first.length + ' 项，后续或预留 ' + (kept.length - first.length) + ' 项' : '保持原范围')
+        + (kept.length < rows.length ? '，不采用 ' + (rows.length - kept.length) + ' 项' : '');
       warning.hidden = !first.some(({ item }) => item.core);
       problems = conflicts(rows, byId);
       confirm.disabled = problems.size > 0;
@@ -529,19 +590,17 @@
         const [row, problem] = problems.entries().next().value;
         errors.append(node('p', problem, 'workshop-notice'), button('定位冲突设计（' + problems.size + '）', () => locate(row.item)));
       }
-      for (const [row, view] of visible) {
-        view.select.value = row.scope;
-        view.issue.textContent = problems.get(row) || '';
-        view.impact.hidden = view.info.hidden = row.adjusted;
-        view.stale.hidden = !row.adjusted;
-      }
+      for (const view of visible.values()) view.sync();
     }
 
     /** 逐项、系统批量排除和套用方案只改去向，不重置用户输入。 */
     function change(entries, scope) {
       for (const row of entries) {
+        if (firstRelease(row.scope)) row.releaseScope = row.scope;
+        else if (row.scope !== 'reject') row.futureScope = row.scope;
+        if (row.scope !== 'reject') row.previousScope = row.scope;
         row.scope = scope || row.item.plans[plan];
-        row.explicit = true;
+        row.explicit = Boolean(scope);
       }
       update();
       changed();
@@ -581,7 +640,7 @@
     area.append(node('strong', '首版交付规模'), plans, node('p', '推荐理由 · ' + proposal.reason, 'workshop-muted'));
     if (rows.length) {
       actions.append(button('保持原范围，不新增', () => change(rows, 'reject')));
-      area.append(node('p', '选择方案会重置去向，保留改写。展开下方分类可自定义组合。', 'workshop-muted'), details, warning, errors);
+      area.append(node('p', '勾选纳入首版，取消勾选留到后续。删除表示不采用，确认前可恢复。切换方案会重置去向和删除状态，保留改写。', 'workshop-muted'), details, warning, errors);
     } else area.append(node('p', '本轮没有拓展建议，可以确认保持原范围。'));
     actions.append(confirm);
     area.append(node('strong', '后续发展路线'), node('p', proposal.roadmap), actions);
