@@ -29,6 +29,8 @@ export const qualitySchema = {
   type: 'object', additionalProperties: false, required: ['items'],
   description: '展示或刷新实际产出时按 app-score-to-target/references/rubrics.json 顺序评分。普通量表五维，world3dEnvironment 七维，前六项 human 留空分数填 null，末项 measured 缺实测证据填 null。仅选择或授权时省略。整卡最多 128 KiB。仅在指定目标时传 target。',
   properties: {
+    draftKey: { type: 'string', pattern: '^[a-f0-9]{64}$', description: '自动改稿专用。每轮使用改进请求或上一轮 qualityChange.draft 返回的新键。' },
+    draftChanges: { ...shortText(500), description: '自动改稿时必填，说明本轮实际修改的图和内容。' },
     reassessKey: { type: 'string', pattern: '^[a-f0-9]{64}$',
       description: '仅同稿完整复评时传最新 qualityKey。保留全部对象、量表与权重，人工维度传 human 和 null。新稿不传。' },
     target: { type: 'number', minimum: 0, maximum: 10 },

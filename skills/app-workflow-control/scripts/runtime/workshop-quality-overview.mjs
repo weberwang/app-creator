@@ -14,7 +14,10 @@ export function qualitySummary(quality) {
 export function workshopScoreNotice(saved, workItemPath) {
   const { historyId, qualityKey } = saved;
   const summary = qualitySummary(saved.quality ?? saved);
-  if (qualityKey && summary) return { workItemPath, qualityKey, ...(historyId && { historyId }), ...summary };
+  const { comparison, pendingKey } = saved.draftImprovement ?? {};
+  const draft = comparison && { round: comparison.round, status: comparison.status, target: comparison.target,
+    ...(pendingKey && { draftKey: pendingKey }) };
+  if (qualityKey && summary) return { workItemPath, qualityKey, ...(historyId && { historyId }), ...summary, ...(draft && { draft }) };
 }
 
 /** 仅汇总已核验的本轮卡片。同稿可能同时来自审阅入口和阶段记录，按归档身份去重。 */

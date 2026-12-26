@@ -14,7 +14,7 @@ function compare(left, right) {
 /** 只在用户回看时提供反馈、选择、变更事件及正文，分页缓存不持有这些字段。 */
 function summary(row) {
   const { events, content, assets, body, signature, family, revision, qualityRef, qualityBody, initialBody,
-    feedback, selectedId, ...fields } = row;
+    feedback, selectedId, draftRequest, draftRound, ...fields } = row;
   return fields;
 }
 

@@ -190,7 +190,21 @@
     #app-workshop { padding: 16px; }
     #app-workshop .workshop-stage { flex-basis: 135px; }
   }
+  html:has(#workshop-reading:not([hidden])) { overflow: hidden; }
+  #workshop-reading:not([hidden]) {
+    position: fixed; inset: 0; z-index: 2147483647; display: grid; place-items: center;
+    background: rgb(0 0 0 / 38%); cursor: wait; touch-action: none; user-select: none;
+  }
+  #workshop-reading-label {
+    display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-radius: 12px;
+    color: CanvasText; background: Canvas; box-shadow: 0 6px 28px rgb(0 0 0 / 18%); font-size: .94rem;
+  }
+  #workshop-reading-label::before { content: ''; width: 18px; height: 18px; border-radius: 50%;
+    border: 2px solid #4479d644; border-top-color: #4479d6; animation: workshop-reading-spin .8s linear infinite; }
+  @keyframes workshop-reading-spin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { #workshop-reading-label::before { animation: none; } }
 </style>
+<div id="workshop-reading" role="status" aria-live="polite" hidden><span id="workshop-reading-label"></span></div>
 <script>
   /** 记录状态不跟随阶段变化。当前入口另有辅助操作时，仍按其实际用途提示。 */
   function workshopReviewStatus(review, compact = false) {

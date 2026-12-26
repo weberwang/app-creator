@@ -623,7 +623,7 @@ async function callTool(name, args, signal) {
 }
 
 /** 整卡提交在同一个草稿事务中核对和保存决定。 */
-async function runTool(name, args, signal) {
+async function runTool(name, args, signal, grading) {
   if (chatReviewTools.some((tool) => tool.name === name)) {
     // 聊天复用内部提交调用，只有内层真实决定登记交接，纯反馈不二次生成交接消息。
     const ask = supportsNativeForm() ? async (form, pending) => acceptedContent(await askClient('elicitation/create', form, pending)) : null;
@@ -632,16 +632,16 @@ async function runTool(name, args, signal) {
   }
   // 卡内转发和聊天确认都会进入真实的提交工具，外层转发不重复计时。
   if (name.startsWith('submit_')) return withReviewSubmission(name, () => completeTool(name, args, signal));
-  return completeTool(name, args, signal);
+  return completeTool(name, args, signal, grading);
 }
 
 /** 草稿事务与续作登记分开计时，便于区分保存前耗时和决定已写入后的延迟。 */
-async function completeTool(name, args, signal) {
+async function completeTool(name, args, signal, grading) {
   // 游戏阶段 4 只提交整套决定，早期保存的配色标签草稿不参与本次确认。
   // 集中提交在控制器里按工作项路径排序获取全部草稿锁，避免从两张不同主卡同时提交时互等。
   const grouped = name === 'submit_stage5_review' && args.deliveryDecisions !== undefined;
   const output = await (!grouped && name !== 'submit_stage3_review' && name !== 'submit_stage4_style_review' && name.startsWith('submit_')
-    ? withWorkshopTabSubmission(args, () => dispatchTool(name, args, signal)) : dispatchTool(name, args, signal));
+    ? withWorkshopTabSubmission(args, () => dispatchTool(name, args, signal)) : dispatchTool(name, args, signal, grading));
   const committed = name.startsWith('submit_') && !output.isError && output.structuredContent?.decisionRef;
   if (committed && output.structuredContent.decisionSource === 'chat' && currentReviewDecisionSource() === 'panel') {
     // 另一窗口已在聊天中确认。旧卡即使提交相同决定，也不能再次代发该交接。
@@ -655,7 +655,7 @@ async function completeTool(name, args, signal) {
 }
 
 /** 分发已校验的工具，整卡提交由调用入口绑定当前稿件。 */
-async function dispatchTool(name, args, signal) {
+async function dispatchTool(name, args, signal, grading) {
   if (name === 'rate_workshop_output') return result(await rateOutputQuality(workshopEditor.getSession(args.editorId), args));
   if (name === 'set_workshop_review_editing') return result(workshopEditor.setEditing(args.editorId, args.editing, args.draftId));
   if (name === 'prepare_workshop_continuation') return prepareScopedHandoff(workshopEditor.getSession(args.editorId), args.message);
@@ -687,7 +687,7 @@ async function dispatchTool(name, args, signal) {
     return result(value);
   }
   if (stage5ReviewTools.some((tool) => tool.name === name)) {
-    const value = await callStage5ReviewTool(repo, name, args, signal);
+    const value = await callStage5ReviewTool(repo, name, args, signal, grading);
     const resource = stage5ReviewResource(name);
     if (resource) return reviewTabResult(name, args, value, resource);
     // 卡片按需读取图片，原始字节单独通过 MCP 图片内容返回。
@@ -857,7 +857,7 @@ async function callChatTool(name, inputArgs, signal, meta) {
       : await saveOutputQuality(owner.project.path, args.workItemPath, grading.sources, grading.input);
     options.qualityChange = workshopScoreNotice(saved, args.workItemPath);
   }
-  const value = await runTool(name, args, signal);
+  const value = await runTool(name, args, signal, grading?.input);
   signal.throwIfAborted();
   const panel = value.structuredContent;
   if (unified && !value.isError && panel?.historyId) {

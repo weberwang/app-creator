@@ -14,6 +14,10 @@ import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { setup } from './stage5-review-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { artBoardTargets } from '../../skills/app-workflow-control/scripts/runtime/workshop-image-targets.mjs';
+import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { bindReviewQuality, qualityAction, reassessReviewQuality } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-quality.mjs';
+import { workshopScoreNotice } from '../../skills/app-workflow-control/scripts/runtime/workshop-quality-overview.mjs';
+import { withWorkshopMcp } from './workshop-mcp-fixture.mjs';
 
 /** 分别经游戏画法卡与应用三轴卡确认方向，共用后续的三张测试图。 */
 async function stage4ArtFixture(t, stack = 'phaser') {
@@ -80,6 +84,130 @@ async function stage4ArtFixture(t, stack = 'phaser') {
 
 /** 中间卡整批提交，UI 单选固定选中第二个候选。 */
 const choiceAnswers = [{ groupId: 'q1', optionIds: ['o2'] }];
+
+/** 通过已冻结的草图和真实令牌验证改稿事务，图像只用于核对文件身份。 */
+async function draftFixture(t) {
+  const { repo, workPath, sketch, show, page, save } = await stage4ArtFixture(t);
+  const first = await show(sketch);
+  /** 固定同一量表，提供可控的分数变化，不执行画面评价。 */
+  function grade(score, human = false) {
+    return { items: [{ id: 'sketch-1', label: '草图 1', rubric: 'art',
+      criteria: Array.from({ length: 5 }, (_, index) => human && !index
+        ? { score: null, method: 'human', reason: '待用户评价' } : { score, reason: '项目依据' }) }] };
+  }
+  /** 只通过当前卡片的评分入口发起操作。 */
+  async function action(snapshot, action, args) {
+    const token = snapshot.token;
+    return (await qualityAction({ scope: { token }, snapshot }, { token, key: snapshot.qualityKey, action, ...args })).structuredContent;
+  }
+  /** 用独立路径交每一稿，验证换稿不会覆盖原档。 */
+  async function deliver(name, input, index = 0) {
+    const items = [...sketch.items];
+    const original = items[index];
+    const replacement = await page(name, original.title);
+    items[index] = { ...original, image: replacement.image };
+    const manifestPath = 'approval/' + name + '.json';
+    await save({ ...sketch, items }, manifestPath);
+    const card = await callStage5ReviewTool(repo, 'show_art_review', { workItemPath: workPath, manifestPath }, undefined, input);
+    await bindReviewQuality(card, input);
+    return card;
+  }
+  return { first, action, grade, deliver, workPath, repo };
+}
+
+test('阶段 4 自动改稿逐轮更换凭据、复评并限制三轮，前后对比只读本轮图件', async t => {
+  const { first, grade, deliver, action, workPath, repo } = await draftFixture(t);
+  await bindReviewQuality(first, grade(1));
+  const selection = { ids: ['sketch-1'], target: 9 };
+  const initial = await action(first, 'optimize', selection);
+  assert.match(initial.message, /自动出设计新稿/);
+  assert.ok(initial.message.includes(initial.draftKey));
+  await assert.rejects(action(first, 'optimize', selection), /正在自动改稿/);
+  await assert.rejects(reassessReviewQuality(repo, workPath, { ...grade(2), reassessKey: first.qualityKey }), /同稿/);
+  let draftKey = initial.draftKey;
+  let previous = first;
+  for (const round of [1, 2, 3]) {
+    const input = { ...grade(1 + round / 5), draftKey, draftChanges: '调整线条', target: 9 };
+    await assert.rejects(deliver('wrong-' + round, input, 1), /未更新选中/);
+    await assert.rejects(deliver('weight-' + round, { ...input, target: 7 }), /原目标/);
+    const card = await deliver('round-' + round, input);
+    const notice = workshopScoreNotice(card, workPath);
+    assert.equal(notice.draft.round, round);
+    assert.equal(notice.draft.status, round === 3 ? 'limit' : 'continue');
+    assert.equal(card.decision, 'PENDING');
+    const { pairs, previousScore, currentScore } = card.draftImprovement.comparison;
+    assert.equal(previousScore, previous.quality.score);
+    assert.equal(currentScore, card.quality.score);
+    assert.equal(pairs.length, 1);
+    for (const assetId of [pairs[0].before, pairs[0].after]) {
+      assert.match((await action(card, 'compare', { assetId })).dataUrl, /^data:image\/png;base64,/);
+    }
+    await assert.rejects(action(card, 'compare', { assetId: '0'.repeat(64) }), /不属于/);
+    await assert.rejects(deliver('stale-' + round, input), /失效/);
+    assert.notEqual(notice.draft.draftKey, draftKey);
+    draftKey = notice.draft.draftKey;
+    previous = card;
+  }
+  assert.equal(draftKey, undefined);
+  const next = await action(previous, 'optimize', selection);
+  await assert.rejects(action(previous, 'cancel', { draftKey: initial.draftKey }), /已变化/);
+  await action(previous, 'cancel', { draftKey: next.draftKey });
+  await assert.rejects(deliver('late', { ...grade(2), target: 9, draftKey: next.draftKey, draftChanges: '延迟请求' }), /失效/);
+});
+
+test('阶段 4 自动改稿缺少人工分时停止，旧稿人工分不能带入新图', async t => {
+  const { first, grade, action, deliver } = await draftFixture(t);
+  await bindReviewQuality(first, grade(1, true));
+  const selection = { ids: ['sketch-1'], target: 9 };
+  await action(first, 'rate', { id: 'sketch-1', ratings: [{ index: 0, score: 1, reason: '需要改图' }] });
+  const { draftKey } = await action(first, 'optimize', selection);
+  const input = { ...grade(1, true), draftKey, target: 9, draftChanges: '更新设计' };
+  await assert.rejects(deliver('method', { ...input, ...grade(2) }), /评分方式/);
+  const card = await deliver('pending', input);
+  assert.equal(card.draftImprovement.comparison.status, 'human');
+  assert.equal(card.draftImprovement.pendingKey, undefined);
+  assert.equal(card.quality.score, null);
+  assert.equal(card.decision, 'PENDING');
+  const saved = await action(card, 'rate', { id: 'sketch-1', ratings: [{ index: 0, score: 2, reason: '已检查' }] });
+  assert.equal(saved.draftImprovement.comparison.currentScore, 6);
+  assert.equal(saved.draftImprovement.comparison.status, 'stopped');
+});
+
+test('阶段 4 自动改稿通过真实工坊交接源图，同分时终止本轮，不自动批准', async t => {
+  const { repo, workPath, save, sketch, page } = await stage4ArtFixture(t);
+  const manifestPath = 'approval/first.json';
+  await save(sketch, manifestPath);
+  await withWorkshopMcp(repo, async raw => {
+    /** 通过实际工坊入口验证参数从对话层传到换稿校验和回执。 */
+    async function call(name, args) {
+      const result = await raw(name, args, { 'codex/thread-id': 'drafts', 'codex/turn-id': 'improve' });
+      assert.ok(!result.isError, result.content[0].text);
+      return result.structuredContent;
+    }
+    const quality = { target: 9, items: [{ id: 'sketch-1', label: '草图 1', rubric: 'art',
+      criteria: Array.from({ length: 5 }, () => ({ score: 1, reason: '出图依据' })) }] };
+    const args = { projectPath: repo, workItemPath: workPath, review: 'art_review', manifestPath, quality };
+    const card = await call('show_app_workshop', args);
+    /** 每一稿要打开自己的新令牌，不能复用上一稿的会话。 */
+    const open = async reviewId => (await call('open_workshop_inline_review', {
+      editorId: card.editorSession, workItemPath: workPath, reviewId })).snapshot;
+    const snapshot = await open(card.focusReviewId);
+    const job = await call('call_workshop_inline_review', { editorId: snapshot.editorSession, name: 'workshop_quality_action',
+      arguments: { token: snapshot.token, key: snapshot.qualityKey, action: 'optimize', target: 9, ids: ['sketch-1'] } });
+    assert.ok(job.message.includes(manifestPath));
+    assert.ok(job.draftKey);
+    const nextPath = 'approval/revised.json';
+    const img = await page('revised', '草图 1');
+    await save({ ...sketch, items: [{ ...sketch.items[0], image: img.image }, ...sketch.items.slice(1)] }, nextPath);
+    const result = await call('refresh_app_workshop', { ...args, manifestPath: nextPath,
+      quality: { ...quality, draftKey: job.draftKey, draftChanges: '重新安排按钮' } });
+    assert.equal(result.qualityChange.draft.status, 'stalled');
+    const revised = await open(result.focusReviewId);
+    assert.equal(revised.draftImprovement.comparison.status, 'stalled');
+    assert.equal(revised.draftImprovement.pendingKey, undefined);
+    assert.equal(revised.decision, 'PENDING');
+  });
+});
 
 test('视觉规范只从选中的草图和 UI 继承，重置后不再发布，历史简报仍能按原件复核', async t => {
   const { repo, workPath, sketch, boards, show, submit } = await stage4ArtFixture(t);

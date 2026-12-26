@@ -99,7 +99,7 @@
       catch (error) { diagnosis?.failed(action, name, args, error); updates?.disconnect?.(error); throw error; }
     }
     // 概览和详情共用正在投递的请求，切换视图不重复发消息。
-    const stageReader = createStageReader(callTool);
+    const stageReader = createStageReader(callTool), beginReading = createWorkshopReviewMask(root);
     const pagePositions = new Map();
     let stageTarget = {}, moduleOffset = 0;
     const repairDelivery = { projectPath, callTool, sendMessage, pending: new Map() };
@@ -145,16 +145,13 @@
     let currentData = null, currentModuleOverview = null;
     let selectedStageId = '', selectedModulePath = '', selectedVisualStage = '';
     let fixedItem = snapshot.selection === 'selected' ? snapshot.current?.path : '';
-    let requestVersion = 0, previewVersion = 0;
-    let historyVersion = 0, historyPage = 0, historyTotal = 0;
-    let historyBusy = false, historyFailedPage = 0;
-    let resetVersion = 0, resetToken = '';
-    let resetBusy = false, resetTarget = null, resetOrigin;
-    let activeReviews = [];
+    let requestVersion = 0, previewVersion = 0, historyVersion = 0;
+    let historyPage = 0, historyTotal = 0, historyBusy = false, historyFailedPage = 0;
+    let resetVersion = 0, resetToken = '', resetBusy = false, resetTarget = null, resetOrigin;
+    let activeReviews = [], reviewResetButton = null;
     let selectedReviewId = '', reviewOwner = '', focusReviewId = snapshot.focusReviewId, openingVersion = -1;
-    let platformResult = snapshot, openedResult;
-    let reviewResetButton = null;
-    let disposeImages, disposePlatform, reviewHistory, updates;
+    let platformResult = snapshot, openedResult, disposeImages, disposePlatform;
+    let reviewHistory, updates;
     elements.resetPanel.hidden = true;
     for (const group of [elements.moduleTabs, elements.visualTabs, elements.reviewTabs]) wireWorkshopTabs(group);
     /** 核对及执行期间锁定表单和工作项选择，结果始终对应用户确认的范围。 */
@@ -542,6 +539,7 @@
       const version = previewVersion;
       openingVersion = version;
       setWorkshopOpening(button, true);
+      const finishReading = beginReading('正在打开审阅卡…');
       try {
         const workItemPath = item.workItemPath || '@project';
         const stage = currentData.stages.find(({ id }) => id === selectedStageId);
@@ -569,6 +567,7 @@
         if (version !== previewVersion) return;
         elements.previewStatus.textContent = updates?.blocked?.() ? '' : error.message || '审阅卡暂时无法打开，请重试。';
       } finally {
+        finishReading();
         if (openingVersion === version) openingVersion = -1;
         updates?.settled();
         setWorkshopOpening(button, false);
@@ -649,8 +648,7 @@
       for (const [id, button] of stageButtons) button.setAttribute('aria-pressed', String(id === stageId));
       if (stageChanged) revealSelectedStage();
       const version = ++previewVersion;
-      elements.nextStep.textContent = '';
-      elements.previewStatus.textContent = '正在读取审阅结果…';
+      elements.nextStep.textContent = elements.previewStatus.textContent = '';
       const isModuleStage = stageId === 'scene-production';
       if (isModuleStage && selectedModulePath && !moduleItems().some(({ path }) => path === selectedModulePath)) {
         selectedModulePath = selectedVisualStage = selectedReviewId = '';
@@ -664,13 +662,13 @@
       }
       // 分析视图不恢复快照里的待审入口，读取失败也不能回退到模块审阅。
       const analysisView = isModuleStage && !moduleOverview && selectedVisualStage === 'V0';
-      if (analysisView) elements.previewStatus.textContent = '正在读取生产分析…';
       const entries = workshopStageEntries(currentData, stageId).filter(row => !analysisView || row.visualStage === 'V0');
       const expired = new Set();
       const focus = entries.find((row) => row.id === focusReviewId && workshopReviewState(row) === 'PENDING' && row.openable);
       // 每次显式送审只跳转一次，关闭、刷新或切换阶段不会把用户再次带回审阅区。
       focusReviewId = '';
       let restoreLocation;
+      const finishReading = beginReading(analysisView ? '正在读取生产分析…' : undefined);
       let visible = isModuleStage && !moduleOverview ? entries.filter((entry) => entry.workItemPath === selectedModulePath
         && (!entry.visualStage || entry.visualStage === selectedVisualStage)) : entries;
       try {
@@ -840,6 +838,7 @@
         if (visible.length) renderReviews({ reviews: joinWorkshopReviews([], visible.filter((row) => !expired.has(row.id))) });
         elements.previewStatus.textContent = error.message || '审阅结果读取失败，请重试。';
       } finally {
+        finishReading();
         if (version === previewVersion && !focus) restoreLocation?.();
         if (expired.size && version === previewVersion) {
           currentData.reviewEntries = currentData.reviewEntries.filter((entry) => !expired.has(entry.id));
@@ -875,12 +874,12 @@
       const update = !afterReset && updates?.take();
       // 单独复评的工作项只用于校验归属，不把正在查看的模块或阶段切走。
       if (!update?.qualityChange || update.focusReviewId) workItemPath = update?.workItemPath ?? workItemPath;
-      const pendingId = update?.focusReviewId;
-      const version = ++requestVersion;
+      const pendingId = update?.focusReviewId, version = ++requestVersion;
       elements.refresh.disabled = true;
       elements.nextStep.textContent = '';
       elements.notice.classList.remove('is-error');
       elements.notice.textContent = '正在读取工作流…';
+      const finishReading = (pendingId || update?.reviewed || (selectedStageId && (!update || update.manual))) ? beginReading() : null;
       try {
         const args = { projectPath };
         if (workItemPath) args.workItemPath = workItemPath;
@@ -943,6 +942,7 @@
           elements.notice.classList.add('is-error');
         }
       } finally {
+        finishReading?.();
         if (version === requestVersion) elements.refresh.disabled = false;
         updates?.settled();
       }

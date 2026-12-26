@@ -420,7 +420,8 @@
       if (!next.historyId || previous.historyId !== next.historyId || next.qualityKey === previous.qualityKey || !next.quality) return;
       current.snapshot = next;
       current.frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-score',
-        params: { historyId: next.historyId, qualityKey: next.qualityKey, quality: next.quality } }, '*');
+        params: { historyId: next.historyId, qualityKey: next.qualityKey, quality: next.quality,
+          draftImprovement: next.draftImprovement } }, '*');
     }
 
     /** 同一编辑器也可能已发布新稿，不能只凭会话编号沿用草稿或已失效的按钮。 */

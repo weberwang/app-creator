@@ -7,6 +7,7 @@ import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/r
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
 import { createReviewIndex, localPendingReview } from '../../skills/app-workflow-control/scripts/runtime/workshop-entry.mjs';
 import { callStage5ReviewTool, STAGE5_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { bindReviewQuality, qualityAction, reassessReviewQuality } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-quality.mjs';
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { visualTarget } from '../../skills/app-workflow-control/scripts/runtime/target-command.mjs';
 import { assertVisualRestoration, comparisonPng } from '../../skills/app-workflow-control/scripts/runtime/target-comparison.mjs';
@@ -368,6 +369,50 @@ test('工坊按状态派发控件，主稿与差异稿分别核对，未独立�
   assert.equal(delivered.masterRef.sha256, master.imageRef.sha256);
   const stateControls = [{ stateId: 'loading', controls: [{ id: 'more', visibleText: ['提交中'], accessibleName: '提交中，请稍候' }] }];
   await assert.rejects(run('master', { ...master, stateControls }), /loading.*差异设计稿/);
+});
+
+test('V2.1 评分改稿只替换差异图，达标后仍需人工确认整卡', async t => {
+  const { repo, workPath, work, run } = await workshopFixture(t);
+  const { briefRef, requestId } = await seedBrief(run);
+  /** 使用不同的合成字节标识版本，评分为预设数据，不评价画面。 */
+  const image = async name => frozenReview(repo, await put(repo, 'art/' + name + '.png', syntheticDesignPng(name, 320, 480)));
+  const source = { kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId,
+    measurements: { source: 'annotation', regions: ['ready', 'loading'].map(stateId =>
+      ({ id: 'main', role: 'solid', stateId, bounds: { x: 0, y: 0, width: 320, height: 480 } })) },
+    requestId, method: 'host-tool', stateId: 'ready', briefRef, prompt: '代表态', imageRef: await image('main'),
+    variants: [{ stateId: 'loading', difference: '只改变提交区域', imageRef: await image('loading') }] };
+  const master = await run('master', source);
+  const card = await openMappedReview(t, repo, workPath, master);
+  /** 保持评分对象和量表一致，只改变五个维度的分数及依据。 */
+  const quality = score => ({ items: [{ id: 'variant-1', label: '差异', rubric: 'ui',
+    criteria: Array.from({ length: 5 }, () => ({ score, reason: score === 1 ? '提交中按钮待调整' : '提交中按钮已调整' })) }] });
+  await bindReviewQuality(card, quality(1));
+  const { structuredContent: { draftKey } } = await qualityAction({ scope: { token: card.token }, snapshot: card },
+    { token: card.token, key: card.qualityKey, action: 'optimize', ids: ['variant-1'], target: 9 });
+  assert.ok(draftKey);
+  // 同稿提分和同图换稿都不能消耗改稿机会，原卡应继续待审。
+  await assert.rejects(reassessReviewQuality(repo, workPath, { ...quality(2), reassessKey: card.qualityKey }), /同稿|改稿/);
+  await assert.rejects(run('master', { ...source, draftKey }), /差异|图像|图片|换图|改稿/);
+  const reopened = await callStage5ReviewTool(repo, 'show_stage5_review', {
+    workItemPath: workPath, manifestPath: master.reviewManifestRef.path,
+  });
+  assert.equal(reopened.decision, 'PENDING');
+  assert.equal(reopened.historyId, card.historyId);
+  await bindReviewQuality(reopened);
+  assert.equal(reopened.quality.score, 5);
+  source.variants[0].imageRef = await image('revised');
+  const revised = await run('master', { ...source, draftKey });
+  assert.equal(revised.masterRef.sha256, master.masterRef.sha256);
+  const newCard = await callStage5ReviewTool(repo, 'show_stage5_review', {
+    workItemPath: workPath, manifestPath: revised.reviewManifestRef.path,
+  }, undefined, { ...quality(2), draftKey, draftChanges: '修改提交中按钮颜色', target: 9 });
+  await bindReviewQuality(newCard);
+  assert.equal(newCard.draftImprovement.comparison.pairs.length, 1);
+  assert.equal(newCard.draftImprovement.comparison.status, 'target');
+  assert.equal(newCard.decision, 'PENDING');
+  await assert.rejects(callStage5ReviewTool(repo, 'submit_stage5_review',
+    { token: card.token, decision: 'APPROVED' }), /本轮|变化/);
+  await assert.rejects(run('layout', {}), /人工确认/);
 });
 
 test('V2.1 主稿与差异稿整批等待人工确认，重连可打开，换稿和重签简报使旧决定及令牌失效', async t => {

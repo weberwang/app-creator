@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { STAGES, VISUAL_STAGES } from './constants.mjs';
 import { cameraHistorySelection } from './workshop-history-content.mjs';
+import { commitDraft } from './workshop-draft-improvement.mjs';
 import { currentReviewDecisionSource } from './workshop-review-decision.mjs';
 import { historyPage, historySources, locateHistory } from './workshop-history-index.mjs';
 import { WorkflowError, readJson, withInspectionPaths } from './io.mjs';
@@ -124,9 +125,12 @@ export async function recordWorkshopHistory(repo, input) {
         const prior = readReviewQuality(scope, latest);
         if (prior) await writeReviewQuality(scope, row, prior);
       }
+      // 评分改稿的快照、复评分和轮次共用一次索引提交，重开不会多计轮次。
+      if (input.draft) await commitDraft(scope, latest, row, input.draft);
       rows.unshift(row);
     }
     append(row, decision, at, details);
+    if (decision !== 'PENDING') delete row.draftRequest;
     Object.assign(row, { decision, decisionSource, feedback, selectedId, signature, ...source });
     return true;
   });

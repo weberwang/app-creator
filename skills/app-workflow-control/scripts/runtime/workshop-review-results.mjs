@@ -59,7 +59,7 @@ export function batchCheck(work, { historical = false } = {}) {
 export function listWorkshopReviewResults(repo, workItemPath, work, phaseId, visualStage, staleStageIds, options) {
   const nodes = reviewNodes(repo, workItemPath, work, { phaseId, visualStage, checkBatch: batchCheck(work, options),
     includePendingSketch: phaseId === 'scene-production' && work.visual?.stage === 'V2' });
-  const entries = stageEntries(repo, workItemPath, work, nodes, phaseId, visualStage, staleStageIds);
+  const entries = stageEntries(repo, workItemPath, work, nodes, phaseId, visualStage, staleStageIds, options?.includeManifest);
   // 只补回已显式送评的草图，普通生产过程不增加审阅节点。
   return linkHistory(repo, workItemPath, phaseId, entries)
     .filter(row => row.kind !== 'display-plan' || row.decision !== 'PENDING' || row.quality);
@@ -72,11 +72,13 @@ export function historyReviewGroups(repo, workItemPath, work, stages, staleStage
 }
 
 /** 跨阶段的旧记录不能参与本阶段的重新确认。 */
-function stageEntries(repo, workItemPath, work, nodes, phaseId, visualStage, staleStageIds) {
+function stageEntries(repo, workItemPath, work, nodes, phaseId, visualStage, staleStageIds, includeManifest = false) {
   const rows = nodes.filter((row) => row.phaseId === phaseId && (!visualStage || row.visualStage === visualStage));
   const siblings = rows.filter((row) => row.recheckSource);
   return rows.map((row) => {
     const entry = displayReview(row, workItemPath);
+    // 仅评分交接需要找回已核验的源清单，普通进度和历史列表不携带这些路径。
+    if (includeManifest && row.manifestRef) entry.manifestRef = row.manifestRef;
     // 清单文件仍存在时，引用的图片、附件或上游决定也可能已被替换。历史保留失效标记。
     if (row.manifestRef && row.sourceChanged) {
       return { ...entry, sourceChanged: true, openable: false, resettable: false };

@@ -208,8 +208,77 @@
     controls.append(select, empty);
   }
 
+  /** 按单张图重试，保留另一侧已加载的稿件。图片解码后由工坊查看器统一挂载放大入口。 */
+  async function loadDraftImage(cell, title, assetId, onCompare) {
+    const status = element('div', '正在加载…', 'quality-controls');
+    status.setAttribute('role', 'status');
+    cell.replaceChildren(status);
+    /** 解码失败和读取失败都允许重试，错误响应不作为图源或标记展示。 */
+    function failed() {
+      const retry = element('button', '重试');
+      retry.type = 'button';
+      retry.setAttribute('aria-label', '重新加载' + title);
+      retry.addEventListener('click', () => loadDraftImage(cell, title, assetId, onCompare));
+      status.textContent = '设计图加载失败';
+      status.append(retry);
+      cell.replaceChildren(status);
+    }
+    try {
+      const src = await onCompare(assetId);
+      const image = element('img');
+      image.alt = title;
+      image.addEventListener('error', failed);
+      cell.replaceChildren(image);
+      image.src = src;
+    } catch {
+      failed();
+    }
+  }
+
+  /** 轮次和均分仅表示本次改稿选中的对象，不与整张卡片的汇总混用。 */
+  function addComparison(panel, { comparison, maxRounds, pendingKey }, onCompare) {
+    const { round, target, previousScore, currentScore, status, changes, pairs } = comparison;
+    const section = element('div', undefined, 'quality-comparison');
+    const states = {
+      continue: '尚未达标，将自动继续改稿',
+      target: '已达标，等待人工确认',
+      limit: '已达轮数上限，等待人工确认',
+      human: '已停止自动改稿，等待人工评分',
+      stalled: '评分未提升，已停止改稿，等待人工确认',
+      stopped: '已停止自动改稿，等待人工确认',
+    };
+    /** 缺少人工评分时保留未评分状态，零分仍按实际分数展示。 */
+    const points = value => Number.isFinite(value) ? value.toFixed(1) : '待评分';
+    // 手动再发起时沿用上一轮对比，不将旧稿的终止原因当作本次请求的状态。
+    const state = pendingKey && status !== 'continue' ? '本轮复评' : states[status];
+    section.append(element('strong', '第 ' + round + '/' + maxRounds + ' 轮 · ' + state),
+      element('div', '选中项均分 ' + points(previousScore) + ' → ' + points(currentScore) + ' · 目标 ' + points(target)));
+    if (changes) section.append(element('div', '本轮修改 · ' + changes, 'quality-tip'));
+    for (const { title, before, after } of pairs) {
+      const details = element('details');
+      details.append(element('summary', '改稿前后对比 · ' + title));
+      // 仅在首次展开时读取该组图片，折叠再展开复用本次渲染的图件。
+      let loaded = false;
+      details.addEventListener('toggle', () => {
+        if (!details.open || loaded) return;
+        loaded = true;
+        const grid = element('div', undefined, 'quality-draft-pair');
+        details.append(grid);
+        for (const [label, assetId] of [['改稿前', before], ['改稿后', after]]) {
+          const column = element('div');
+          const cell = element('div');
+          column.append(element('strong', label), cell);
+          grid.append(column);
+          void loadDraftImage(cell, title + ' · ' + label, assetId, onCompare);
+        }
+      });
+      section.append(details);
+    }
+    panel.append(section);
+  }
+
   /** 快捷入口和逐项操作共用本卡目标。已发送的同一对象和目标不重复请求，失败可重试。 */
-  function addOptimization(panel, items, target, onOptimize) {
+  function addOptimization(panel, items, target, onOptimize, draftImprovement) {
     const controls = element('div', undefined, 'quality-controls');
     const input = numberInput('改进目标分数', 10);
     input.value = target.toFixed(1);
@@ -238,6 +307,11 @@
     controls.append(element('span', '目标分数'), input);
     addAction(controls, items.length > 1 ? '改进未达标项' : '按评分改进', () => optimize(items));
     panel.append(controls);
+    if (draftImprovement) {
+      const action = draftImprovement.comparison ? '再次发起改进将重新计轮，' : '按评分改进将';
+      panel.append(element('div', action + '自动生成新稿并复评，最多 ' + draftImprovement.maxRounds
+        + ' 轮，最终由你人工确认。', 'quality-draft-hint'));
+    }
     return { optimize, input };
   }
 
@@ -265,9 +339,20 @@
     const losses = deductions(items);
     if (losses.length) summary.append(element('span', '主要扣分 · ' + losses.join('、'), 'quality-loss'));
     panel.append(summary);
-    const { onRate, onOptimize } = options.readOnly ? {} : options;
-    const { optimize, input } = onOptimize && items.some(item => Number.isFinite(item.score))
-      ? addOptimization(panel, items, target ?? 9, onOptimize) : {};
+    const { draftImprovement, onCompare } = options;
+    if (draftImprovement?.comparison) addComparison(panel, draftImprovement, onCompare);
+    const { onRate, onOptimize, onCancel } = options.readOnly ? {} : options;
+    const pendingKey = draftImprovement?.pendingKey;
+    // 同一待审稿只允许一个改稿请求。等待期间仍可人工评分或使用原有审阅操作。
+    if (pendingKey && onCancel) {
+      const hint = options.deliveryFailed ? '改进请求发送失败，未能撤销。请先停止自动改稿再重试。'
+        : '等待新稿和复评，最多 ' + draftImprovement.maxRounds + ' 轮，最终由你人工确认。';
+      const actions = element('div', hint, 'quality-controls');
+      addAction(actions, '停止自动改稿', () => onCancel(pendingKey));
+      panel.append(actions, element('div', '停止后不再接收本次新稿，已开始的生图可能仍会完成。', 'quality-draft-hint'));
+    }
+    const { optimize, input } = !pendingKey && onOptimize && items.some(item => Number.isFinite(item.score))
+      ? addOptimization(panel, items, target ?? 9, onOptimize, draftImprovement) : {};
     const rows = items.map(item => itemView(item, items.length > 1, onRate, optimize));
     const details = element('details');
     details.append(element('summary', '评分详情'));

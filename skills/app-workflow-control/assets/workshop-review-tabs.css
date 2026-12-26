@@ -3,6 +3,28 @@
 .workshop-review-tabs button[aria-selected="true"] { border-bottom-color: Highlight; font-weight: 600; }
 .workshop-review-tabs button span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workshop-review-tabs button small { display: block; color: GrayText; }
+/* 七项结论始终可见，窄屏允许标题换行，仍由原标签组件维护选中项和键盘焦点。 */
+.workshop-review-tabs.acceptance-tabs:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 6px;
+  overflow: visible;
+  margin-block: 8px 12px;
+  padding: 0;
+  border: 0;
+}
+.acceptance-tabs button {
+  display: grid;
+  align-content: space-between;
+  min-width: 0;
+  max-width: none;
+  border: 1px solid var(--review-edge);
+  border-radius: 6px;
+  white-space: normal;
+}
+.acceptance-tabs button span { white-space: normal; overflow-wrap: anywhere; }
+.acceptance-tabs button small { color: var(--review-muted); }
+.acceptance-tabs button[aria-selected="true"] { border-color: var(--review-accent); background: var(--review-soft); }
 .workshop-review-tab-actions { margin-block: 8px; }
 .workshop-review-tab-actions:not([hidden]) { display: flex; flex-direction: column; }
 .workshop-review-tab-actions :is(.tab-action-subject,.review-grid-description) { order: -1; }

@@ -315,7 +315,6 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     } } },
   ];
   const input = requests.map((request) => JSON.stringify({ jsonrpc: '2.0', ...request })).join('\n') + '\n';
-  // 输出包含本地图集，给 base64 字节留出空间。
   const env = { ...process.env };
   // 在隔离的 MCP 子进程内拦截监听和外部启动，即使发生回归也不会真的打开浏览器。
   const guard = `
@@ -326,7 +325,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
     Server.prototype.listen = ChildProcess.prototype.spawn = forbidExternalPage;
   `;
   const guardedArgs = ['--import', 'data:text/javascript,' + encodeURIComponent(guard), ...args];
-  const replies = execFileSync(process.execPath, guardedArgs, { cwd: project, env, input, encoding: 'utf8', maxBuffer: 6 * 1024 * 1024 })
+  // 这里一次接收全部卡片、内嵌图集和工具清单的 UTF-8 输出，累计缓冲区与单卡大小限制独立。
+  const replies = execFileSync(process.execPath, guardedArgs, { cwd: project, env, input, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
     .trim().split('\n').map((line) => JSON.parse(line));
   // 发布版本应同时出现在 Codex 安装清单和运行时握手中。
   const handshake = replies.find(({ id }) => id === 1).result;

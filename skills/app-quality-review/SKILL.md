@@ -33,7 +33,7 @@ description: "基于可复现证据审核功能、视觉、无障碍、性能、
 
 游戏方案阶段先按[玩家视角方案审查](../app-domain-toolkit/references/game-characteristics.md#player-review)核对创意与核心循环的完整体验推演，记录具体问题、依据及后续验证问题。相关机制实现前核对方案问题的处理去向，V1 与后续真实参与者观察继续验证已交接的假设。
 
-完整游戏或关键体验重做时，按[正式内容试玩](../app-domain-toolkit/references/complete-game-experience.md#formal-content-playtest)在 V3 检查正式代表内容，在阶段 6 验证高风险衔接，在阶段 7 对照同一候选核对连续路径、压力路径及真实参与者观察。引用原运行与 QA 证据，分别写明工程、体验和人工显示结果及未覆盖范围；局部改动复验受影响路径。
+完整游戏或关键体验重做时，按[正式内容试玩](../app-domain-toolkit/references/complete-game-experience.md#formal-content-playtest)在 V3 检查代表内容，阶段 6 验证高风险衔接，阶段 7 按[七项验收](../app-workflow-control/references/game-final-acceptance.md)核对同一候选的连续与压力路径、真实参与者观察。引用原证据，区分工程、体验、人工显示和未覆盖项。局部改动复验受影响路径。
 
 本批关卡／场景完成空间方案与必要功能验证后、交用户确认整体场景前，按[方案单次审查](../app-domain-toolkit/references/game-design-exploration.md#review)联合核对玩法与空间依据、尺度、镜头和覆盖风险；3D 核对直接制作依据或适用的关键组件、灰模验证记录，2D 核对平面布局及占位，UI 保持原流程。与同一方案的当前稿审查合并，修改后先定向复验失败项及实际变化的行为、语义和结构，再等待人工反馈；不自动重复全量审美评议或代为确认。正式模型接入后仍复验受影响功能和用户显示，不将概念图或代理审查当作运行证据。
 

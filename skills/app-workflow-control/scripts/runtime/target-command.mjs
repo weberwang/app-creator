@@ -1,4 +1,5 @@
 import { needsRemeasure, repairStep } from './target-repair.mjs';
+import { checkDraftSubmission } from './workshop-draft-improvement.mjs';
 import { saveMeasurements } from './target-measurements.mjs';
 import { assertFidelity, fidelityChecks, previewFidelity } from './target-fidelity.mjs';
 import { checkTargetLayerMetrics } from './target-layer-metrics.mjs';
@@ -119,6 +120,8 @@ async function executeStep(repo, work, plan, step, context, spec, groups, direct
     case 'brief': return issueDesignBrief(repo, work, plan, spec, directory);
     case 'master': {
       const { briefRef } = steps.brief.result;
+      // 请求键只授权本轮换稿，不能冻结到下轮沿用的设计记录里。
+      if (spec?.draftKey !== undefined) spec = Object.fromEntries(Object.entries(spec).filter(([key]) => key !== 'draftKey'));
       const draft = await acceptDesign(repo, work, plan, brief, briefRef, spec, directory);
       return prepareTargetReview(repo, work, brief, briefRef, draft, directory);
     }
@@ -215,6 +218,8 @@ export async function visualTarget({ repo, workItem, step, spec, groups, dryRun 
       metadata.visualPrompt = visualPrompt(standards);
     }
     if (step === 'master' && !readTargetReview(repo, work, context.brief, steps.brief.result.briefRef, result).inherited) {
+      const manifest = readTargetJson(repo, result.reviewManifestRef, '评分改稿设计图');
+      await checkDraftSubmission(repo, workItem, manifest, { master: true, masterKey: input?.draftKey });
       await commitReviewWrites(repo, [{ writes: [targetReviewWrite(repo, work, result), { path: workItem, value: work }] }]);
       metadata.nextStep = 'review';
     } else await atomicWriteJson(repo, workItem, work);

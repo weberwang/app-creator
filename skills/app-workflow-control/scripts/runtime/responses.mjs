@@ -15,6 +15,7 @@ import { loadingIdeation, loadingComponents } from './stage4-sketch-directions.m
 import { levelGuidance } from './level-production.mjs';
 import { contentGuidance } from './game-content-review.mjs';
 import { gameLiveOpsStep } from './game-live-ops.mjs';
+import { gameAcceptancePlan } from './game-final-acceptance.mjs';
 import { expansionStep, readExpansion } from './product-expansion-record.mjs';
 import { productionAnalysis } from './content-production.mjs';
 import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
@@ -168,6 +169,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const persistent = status === 'PASS' && !pendingBatch && persistentModuleInstruction(work);
   const task = pendingBatch ? null : sceneDesignTask(work);
   const isGame = GAME_STACKS.includes(work?.stack);
+  const finalAcceptance = gameAcceptancePlan(work);
   // 沿用八个阶段的存储编号。产品定稿后的第一步先收敛范围，不能同时指示送审技术方案。
   const expansion = repo && status === 'PASS' && work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline'
     && work.globalState !== 'COMPLETE' ? readExpansion(repo, work) : undefined;
@@ -329,6 +331,8 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(explore ? [explore] : []),
       ...(metadata.visualStandards?.length ? ['按 metadata.visualStandards 中的对象和范围读取 artRef、technicalRef 与 settingsRef。当前对象优先于模块、同类和全项目。同一属性只取首个适用值，沿用精调稿，不重复调色。V3 回写实际工程参数，V4 用真实运行结果复验。'] : []),
       ...(persistent ? [persistent] : []),
+      ...(finalAcceptance && ['REVIEW', 'IMPLEMENTING', 'VALIDATING'].includes(work.globalState)
+        ? ['按 skills/app-workflow-control/references/game-final-acceptance.md 核对 7.1 至 7.7。使用 metadata.finalAcceptance 和本轮用例证据，修复后按原条件复测，VALIDATING 时整卡送审一次，等待用户试玩确认。'] : []),
       // 游戏和非游戏都先确定路线，避免默认推荐覆盖尚未答复的选择。
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
         ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。已决定的路线直接沿用。有多条可行路线且仍待决定时，按推荐实现编写正文，引用 [技术路线](./technical-routes.json) 的 technicalRoutes，直接送 stage3_review 同卡选择，无需先在聊天提问。ROUTES_SELECTED 时仅按已选实现同步 routeSyncRequired 对应章节并登记 applied，带 previousReview 调用 refresh_app_workshop 的 stage3_review。校验一致后沿用原决定自动 APPROVED，直接推进。仅新增选项、待决问题或超范围改动回原卡询问。只有 APPROVED 可冻结。'] : []),
@@ -360,6 +364,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(work?.moduleRevision && { moduleRevision: work.moduleRevision }),
       ...(work?.moduleChanges && { pendingChanges: work.moduleChanges.filter(row => row.status === 'pending') }),
       ...(target && { visualTarget: target }),
+      ...(finalAcceptance && { finalAcceptance }),
       workflowView: work ? {
         phaseId: work.stageId, phaseLabel: isGame
           ? ({ 'commercial-initiation': '玩法与题材立项', 'requirements-scope': '产品定义', 'global-integration-validation': '整体验收' }[work.stageId] ?? STAGE_LABELS[work.stageId])

@@ -27,6 +27,7 @@ import { assertIndependentModuleDrafts } from './visual-baseline-identity.mjs';
 import { normalizeV4Animation } from './v4-frame-animation.mjs';
 import { assertTargetCard, isTargetReview } from './target-review.mjs';
 import { reviewGameScope, reviewModuleContent } from './game-content-review.mjs';
+import { gameAcceptance } from './game-final-acceptance.mjs';
 import { reviewCollections } from './content-production.mjs';
 import { CONTENT_REVIEW, sameContentRef, VERSION_REVIEW } from './game-content-status.mjs';
 import { assertCombinedEntityReceipt, combinedEntityPlan } from './module-entity-combined.mjs';
@@ -329,6 +330,10 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
   if (manifest.kind === 'runtime-acceptance') assertRuntimeInputs(repo, work, manifest, read, reader || historical ? undefined : items[0]);
   reviewGameScope(repo, work, manifest, items, { reader, historical });
   reviewCollections(repo, work, manifest, items[0], !reader && !historical);
+  // 在已有内容验签的入口传入比较器，避免评分和进度查询反向加载整条生产依赖。
+  const finalAcceptance = gameAcceptance(repo, work, manifest, items, {
+    read, display: !reader && !historical, sameRef: (a, b) => sameContentRef(repo, a, b),
+  });
   if (manifest.kind === 'model-breakdown') validateBreakdownCard(repo, work, manifest);
   const layoutReview = manifest.kind === 'decomposition' || manifest.kind === 'layout';
   if (layoutReview && (manifest.mode !== 'all' || !items.some((item) => item.hasImage))) {
@@ -350,7 +355,8 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
   if (manifest.kind === 'asset-review' && manifest.mode !== 'all') throw new WorkflowError('正式资产须整批逐项审阅');
   if (animation && manifest.mode !== 'all') throw new WorkflowError('一张帧动画卡片编辑并确认一个完整动作');
   if (animation && animation.target !== work.stack) throw new WorkflowError('帧动画适配器须匹配当前工作项的目标引擎');
-  return { manifest, items, v3, animation, ...(choices && { choices }), previewSources: collectPreviewSources(manifest) };
+  return { manifest, items, v3, animation, ...(choices && { choices }), ...(finalAcceptance && { finalAcceptance }),
+    previewSources: collectPreviewSources(manifest) };
 }
 
 /** 组和网格项共用唯一标识，意见回写时可直接定位条目。 */
@@ -415,7 +421,9 @@ export function isCurrentReviewBatch(binding, work, slot, manifest, reader, { hi
   // 历史快照经 JSON 读回后没有路径绑定。沿用已核验的槽路径，不能拿活动工作项代替旧版方案。
   if (kind === 'module-art-design' && !getWorkSource(work)) work = bindWorkSource({ ...work }, workItemPath);
   assertTargetCard(repo, work, binding.manifestRef, manifest);
-  const { v3, manifest: resolved } = validateManifest(repo, work, manifest, kind, true, reader, historical);
+  const { v3, manifest: resolved, finalAcceptance } = validateManifest(repo, work, manifest, kind, true, reader, historical);
+  // 有阻断项的待审卡仍可打开和退回，但绝不能拿它的决定放行或发布。
+  if (finalAcceptance && !finalAcceptance.canApprove && slot.decisionRef && currentDecision(binding, slot)?.decision === 'APPROVED') return false;
   if (slot.displayedImageHash !== displayedImageHash(resolved)) return false;
   validateStage4ArtReview(repo, workItemPath, work, manifest);
   const decomposition = kind === 'layout' ? approvedDecomposition(repo, workItemPath, work, v3, reviewId, true, historical) : undefined;

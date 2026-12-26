@@ -88,6 +88,7 @@
           <span>标记偏差</span>
         </div>
       </section>
+      <p id="acceptance-progress" class="meta" hidden></p>
       <nav id="item-nav" class="item-nav" role="tablist" aria-label="审阅项"></nav>
       <section id="item-panel" class="item" aria-labelledby="item-title">
         <div class="item-heading">
@@ -185,17 +186,13 @@
     let images;
     let sequence = 0;
     let snapshot = null;
-    let activeItemId = null;
+    let activeItemId = null, selectedItemId = null;
     let attachmentText = '';
-    let selectedItemId = null;
-    let imageRequest = 0;
+    let imageRequest = 0, modelRequest = 0, mediaRequest = 0;
     let imageZoomLabel;
-    let modelRequest = 0;
     let modelViewer = null;
-    let mediaRequest = 0;
     let player = null;
-    let busy = false;
-    let handoffSent = false, handoffFailed = false;
+    let busy = false, handoffSent = false, handoffFailed = false;
     let comparison, designReview, deliveryReview;
     /** 标签编辑结果由宿主持久化，整个审阅统一提交。 */
     async function callTool(name, args) {
@@ -230,7 +227,7 @@
       }));
       const rows = children || (snapshot.tabReview ? [{ id: item.id, label: item.title }] : []);
       tabEdits.renderGrid(snapshot.tabReview, rows, busy || snapshot.decision !== 'PENDING');
-      tabs.render(snapshot.items.map((entry) => ({
+      tabs.render(window.workshopReviewGuide?.acceptanceTabs(snapshot, elements.itemNav) ?? snapshot.items.map((entry) => ({
         id: entry.id, label: entry.title,
         status: entry.children?.map(({ id }) => tabEdits.status(id)).find(Boolean) || tabEdits.status(entry.id),
       })), item.id);
@@ -338,8 +335,9 @@
       }
     }
 
-    /** 按整卡核对可读性。按钮和提交入口必须共用条件，避免未就绪时直接提交。 */
-    function visualsReady() {
+    /** 整卡批准共用同一判断，切换标签不能代替验收证据，退修仍可提交。 */
+    function approvalReady() {
+      if (snapshot.finalAcceptance && snapshot.finalAcceptance.canApprove !== true) return false;
       return comparison?.ready() !== false && (!designReview || (designReview.valid
         && designReview.seen.size === snapshot.items.length));
     }
@@ -375,13 +373,14 @@
           : artPhase === 'baseline' ? (needsRevision ? '提交修改意见' : '确认合成稿与全局视觉规范')
           : artPhase === 'boards' || snapshot.kind === 'module-art-design' ? (needsRevision ? '提交修改意见' : '确认专项设定')
           : snapshot.closeVersion ? (needsRevision ? '提交修改意见' : '验收并确认本版范围')
+          : snapshot.finalAcceptance ? (needsRevision ? '提交修改意见' : '确认整体验收')
           : snapshot.kind === 'version-scope' ? (needsRevision ? '提交修改意见' : '确认本版交付范围')
           : snapshot.kind === 'content-plan' ? (needsRevision ? '退回调整范围' : selectedItem?.title || '确认批次选择')
           : snapshot.choiceGroups && needsRevision ? '提交修改意见'
           : snapshot.kind === 'runtime-acceptance' ? (needsRevision ? '提交修改意见' : '确认完成') : '确认审阅';
       // 读取失败时仍可提出修改，避免误将缺失的对照图当作已经看过。
       elements.approve.disabled = busy || (complete ? handoffSent
-        : tabEdits.pending() || mustSelect || missingChoices || (!needsRevision && !visualsReady()));
+        : tabEdits.pending() || mustSelect || missingChoices || (!needsRevision && !approvalReady()));
       if (comparison) comparison.setReadOnly(busy || complete);
       elements.approve.hidden = complete && handoffSent;
       if (complete) elements.approve.setAttribute('data-workshop-handoff', '');
@@ -392,7 +391,7 @@
       if (complete) elements.feedback.value = snapshot.feedback || '';
       deliveryReview?.render(snapshot, busy, needsRevision);
       window.workshopReviewGuide?.stage5?.(elements, snapshot, { busy, sent: handoffSent, feedback: needsRevision, mustSelect, missingChoices,
-        pending: tabEdits.pending(), designReview, ready: visualsReady(), groupBlocked: deliveryReview?.blocked() });
+        pending: tabEdits.pending(), designReview, ready: approvalReady(), groupBlocked: deliveryReview?.blocked() });
     }
     /** 同一创意在两个场景中有不同表现，只展示当前标签的动作，备选不占用稿件预览空间。 */
     function renderLoadingIdeas(item) {
@@ -829,7 +828,7 @@
       // 草图返修保留用户选择的底稿，仍需在原卡确认修订结果。
       const decision = feedback ? 'REJECTED' : 'APPROVED';
       const choiceAnswers = decision === 'APPROVED' ? choiceReview?.answers() : undefined;
-      if (decision === 'APPROVED' && (!visualsReady() || choiceAnswers?.some(({ optionIds }) => !optionIds.length))) return;
+      if (decision === 'APPROVED' && (!approvalReady() || choiceAnswers?.some(({ optionIds }) => !optionIds.length))) return;
       if (decision === 'APPROVED' && snapshot.mode === 'select-one' && !selectedItemId) {
         elements.notice.textContent = '请先选择一项。';
         elements.notice.classList.toggle('error', true);

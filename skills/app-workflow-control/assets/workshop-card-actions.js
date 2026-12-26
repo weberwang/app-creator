@@ -77,6 +77,36 @@ async function copyWorkshopText(value) {
   }
 }
 
+/** 遮罩独立于工坊主体，锁住鼠标、触屏和键盘时仍允许读屏软件播报读取状态。 */
+function createWorkshopReviewMask(root) {
+  const mask = document.getElementById('workshop-reading');
+  const label = document.getElementById('workshop-reading-label');
+  let current, previousFocus;
+  mask.hidden = true;
+  /** 阶段详情和自动开卡可相继发起，只有最新请求有权恢复操作。 */
+  return function beginReading(message = '正在读取审阅结果…') {
+    if (!current) {
+      previousFocus = root.contains?.(document.activeElement) ? document.activeElement : null;
+      root.inert = true;
+      root.setAttribute('aria-busy', 'true');
+      mask.hidden = false;
+    }
+    label.textContent = message;
+    const owner = Symbol();
+    current = owner;
+    /** 失败、超时和提前返回同样释放遮罩，保留表单原有的禁用条件。 */
+    return function finishReading() {
+      if (owner !== current) return;
+      current = undefined;
+      mask.hidden = true;
+      root.inert = false;
+      root.setAttribute('aria-busy', 'false');
+      if (previousFocus?.isConnected && document.activeElement === document.body) previousFocus.focus({ preventScroll: true });
+      previousFocus = null;
+    };
+  };
+}
+
 /** 同一窗口内按作用范围合并读请求。未完成请求不能跨刷新复用，缓存不得作为提交依据。 */
 function createStageReader(callTool) {
   const pages = new Map();

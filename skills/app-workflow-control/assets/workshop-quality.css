@@ -73,6 +73,29 @@
 .workshop-quality button:hover:not(:disabled) { border-color: Highlight; }
 .workshop-quality button:disabled { cursor: wait; opacity: .55; }
 .workshop-quality .quality-status:empty { display: none; }
+.workshop-quality .quality-draft-hint { color: var(--quality-muted); }
+.workshop-quality .quality-comparison {
+  margin-block-start: 8px;
+  padding-block: 8px 0;
+  border-block: 1px solid var(--quality-line);
+}
+/* 以卡片实际宽度决定是否并排，嵌在窄侧栏里的设计稿也能完整查看。 */
+.workshop-quality .quality-draft-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 12px;
+  padding-block-end: 8px;
+}
+.workshop-quality .quality-draft-pair > div { min-width: 0; }
+.workshop-quality .quality-draft-pair img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 60vh;
+  object-fit: contain;
+  object-position: center top;
+  margin-block-start: 4px;
+}
 @media (pointer: coarse), (max-width: 520px) {
   .workshop-quality .quality-controls :is(input, select, button) { min-height: 44px; font-size: 1rem; }
   .workshop-quality summary { padding-block: 11px; }

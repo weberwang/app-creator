@@ -6,19 +6,31 @@ import { getWorkSource } from './work-source.mjs';
 import { STAGES } from './constants.mjs';
 import { VERSION_REVIEW } from './game-content-status.mjs';
 import { moduleChangeHash } from './module-change-history.mjs';
+import { isGameFinal } from './game-final-acceptance.mjs';
+
+/** 游戏整体验收不能因从未送审、目录缺失或仅存在其他阶段的槽而跳过。 */
+function requireFinalCard() {
+  throw new WorkflowError('游戏阶段 7 须提交 7.1 至 7.7 整体验收卡 final-acceptance 并由用户确认', 'ENGINEERING_REVIEW_REQUIRED');
+}
 
 /** 同一阶段可以分批送审，逐槽核对当前决定。只读活动槽，带随机后缀的历史决定不参与放行。 */
 export function assertStageReviews(repo, work, stage, applicableKinds) {
   const workItemPath = getWorkSource(work);
+  const final = stage === '7' && isGameFinal(work);
+  if (final && (!workItemPath || !work.evidenceRoot)) requireFinalCard();
   if (!workItemPath || !work.evidenceRoot) return;
   const evidenceRoot = repoPath(repo, reviewStageRoot(work, stage), '审阅证据目录').relative;
   const directory = repoPath(repo, evidenceRoot + '/stage5-card-reviews', '工程审阅目录');
-  if (!existsSync(directory.absolute)) return;
+  if (!existsSync(directory.absolute)) {
+    if (final) requireFinalCard();
+    return;
+  }
   if (!lstatSync(directory.absolute).isDirectory()) throw new WorkflowError('工程审阅目录无效');
   const read = createReviewReader();
   // 多批次可以并存，逐份核对批准的草图和专项是否都已被后续卡片采用。
   const artInputs = new Set();
   const artOutputs = new Set();
+  let accepted = false;
   for (const name of readdirSync(directory.absolute)) {
     if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
     const slot = readJson(repo, directory.relative + '/' + name, '工程审阅槽');
@@ -47,6 +59,7 @@ export function assertStageReviews(repo, work, stage, applicableKinds) {
     if (decision.reviewId !== binding.reviewId || !isCurrentReviewBatch(binding, work, slot, manifest, read, { historical: true })) {
       throw new WorkflowError(`「${manifest.title}」审阅依据已变化，请重新送审`, 'ENGINEERING_REVIEW_REQUIRED');
     }
+    if (final && binding.kind === 'final-acceptance' && binding.reviewId === 'final-acceptance') accepted = true;
     if (stage === '4') {
       if (['global-style-sketches', 'global-art-boards', 'global-character-design'].includes(binding.kind)) {
         artOutputs.add(slot.decisionRef.sha256);
@@ -64,6 +77,7 @@ export function assertStageReviews(repo, work, stage, applicableKinds) {
       for (const ref of record.files) read(repo, ref, '动画导出文件');
     }
   }
+  if (final && !accepted) requireFinalCard();
   // 单独来源的视觉基线没有图片选稿链；部分范围核验也不要求范围外的决定。
   if ((!applicableKinds || applicableKinds.has('global-visual-baseline')) && [...artOutputs].some(hash => !artInputs.has(hash))) {
     throw new WorkflowError('整体画风选稿后须依次确认专项设定和完整画面合成定稿', 'ENGINEERING_REVIEW_REQUIRED');

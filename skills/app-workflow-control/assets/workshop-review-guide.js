@@ -74,10 +74,32 @@
     render();
   }
 
+  /** 只统计候选版已有的验收结论，浏览标签不会将待人工体验或不适用计入通过。 */
+  guide.acceptanceTabs = (snapshot, nav) => {
+    const acceptance = snapshot.finalAcceptance;
+    const summary = document.getElementById('acceptance-progress');
+    nav.classList.toggle('acceptance-tabs', Boolean(acceptance));
+    summary.hidden = !acceptance;
+    if (!acceptance) return;
+    const { checks, candidate } = acceptance;
+    const labels = { PASS: '已通过', FAIL: '需修复', PENDING: '待验证',
+      HUMAN: snapshot.decision === 'APPROVED' ? '已人工确认' : '待人工体验', NA: '不适用' };
+    const progress = [`候选版本 ${candidate}`, `共 ${checks.length} 项`];
+    for (const [status, label] of Object.entries(labels)) {
+      const count = checks.filter(check => check.status === status).length;
+      if (count) progress.push(`${label} ${count}`);
+    }
+    summary.textContent = progress.join(' · ');
+    // 每项详情沿用原审阅项标识，只有标题和结论取自同序验收清单。
+    return checks.map(({ label, status }, index) => ({ id: snapshot.items[index].id, label, status: labels[status] }));
+  };
+
   /** 二维图稿和组内交付可能与主项的决定不同，先解释实际禁用原因，再说明整批提交范围。 */
   guide.stage5 = (elements, snapshot, state) => {
     const { busy, sent, feedback, pending, mustSelect, missingChoices, designReview, ready, groupBlocked } = state;
-    const [task, after] = goals[snapshot.kind] ?? ['核对本卡各项材料和结论', '根据本轮决定继续处理'];
+    const [goal, after] = goals[snapshot.kind] ?? ['核对本卡各项材料和结论', '根据本轮决定继续处理'];
+    const task = snapshot.decision === 'PENDING' && snapshot.finalAcceptance?.checks.some(check => check.status === 'HUMAN')
+      ? '请从正式入口亲自体验所有「待人工体验」项，核对后整卡一次确认' : goal;
     const grouped = Boolean(snapshot.delivery?.peers?.length || snapshot.deliveryResults?.length);
     const jump = missingChoices && document.getElementById('choice-jump');
     const retry = !ready && !designReview && document.getElementById('comparison-retry');
@@ -85,6 +107,7 @@
       : mustSelect ? '切换到想采用的方案，勾选「选择此项」后再确认。'
       : missingChoices ? jump && !jump.hidden && jump.textContent ? '点击「' + jump.textContent + '」，逐题选择答案。'
         : '请完成卡内尚未选择的必选项，再提交审阅。'
+      : !feedback && !ready && snapshot.finalAcceptance ? '暂不能确认。请查看需修复或待验证的项目，填写修改意见退回。'
       : !feedback && !ready ? designReview?.failed.size ? '切回失败页，点击「重新加载图片」或填写修改意见退修。'
         : designReview && !designReview.valid ? '请在修改意见中说明缺失的设计稿，提交退修。'
           : designReview ? elements.imageNext?.hidden ? '等待当前设计稿显示后再核对。'

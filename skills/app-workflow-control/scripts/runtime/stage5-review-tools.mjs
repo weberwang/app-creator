@@ -38,6 +38,8 @@ import { assertRequirementExploration, canExploreRequirements } from './requirem
 import { GAME_STACKS } from './constants.mjs';
 import { assertUIPlan } from './module-ui.mjs';
 import { assertModuleArtPlan } from './module-art-direction.mjs';
+import { checkDraftSubmission } from './workshop-draft-improvement.mjs';
+import { checkAcceptanceQuality } from './game-final-acceptance.mjs';
 import { attachVisualStandards } from './visual-standards.mjs';
 import { saveVisualTuning, visualTuningTool, artPanelFields } from './visual-tuning.mjs';
 import { assertPlacementPeers, assertPlacementPlan } from './module-placements.mjs';
@@ -230,6 +232,7 @@ function panelState(binding, content, slot, token) {
     ...(/^V[1-4]$/.test(binding.stage) && { workItemId: binding.workItemId }),
     ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
+    ...(content.finalAcceptance && { finalAcceptance: content.finalAcceptance }),
     ...(!decision && content.moduleChangeSummary && { moduleChangeSummary: content.moduleChangeSummary }),
     ...(content.choices && { choiceGroups: content.choices.groups }), ...(choiceAnswers && { choiceAnswers }),
     ...(content.appArt && { appArt: true }),
@@ -368,11 +371,11 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
 }
 
 /** 每个批次仅首次送审冻结材料，决定和纯文字返修追加到当前版本。 */
-async function archiveDelivery(binding, slot, panel, viewOnly = false, inheritedVersion) {
+async function archiveDelivery(binding, slot, panel, viewOnly = false, inheritedVersion, draft) {
   const historyId = await recordWorkshopHistory(binding.repo, {
     workItemPath: binding.workItemPath, kind: binding.kind, title: panel.title, batchId: binding.reviewId,
     visualStage: /^V[1-4]$/.test(binding.stage) ? binding.stage : undefined,
-    version: slot.generation, snapshot: panel, viewOnly, inheritedVersion, changes: panel.choiceAnswers ?? panel.changes ?? panel.exported?.edits,
+    version: slot.generation, snapshot: panel, viewOnly, inheritedVersion, draft, changes: panel.choiceAnswers ?? panel.changes ?? panel.exported?.edits,
   });
   return viewOnly ? { ...panel, historyId } : panel;
 }
@@ -453,7 +456,7 @@ function resolveManifest(state, allowReuse = true) {
 }
 
 /** 展示时锁定当前版本；切换回旧清单也必须使用新一代令牌。 */
-async function show(repo, args, signal, kind, reopen = false) {
+async function show(repo, args, signal, kind, reopen = false, grading) {
   const root = projectRoot(args.projectPath ?? repo);
   const workItemPath = repoPath(root, args.workItemPath, '工作项路径').relative;
   /** 仅显式整组登记时收窄到调用方列出的已验证工作项。 */
@@ -461,6 +464,7 @@ async function show(repo, args, signal, kind, reopen = false) {
     signal?.throwIfAborted();
     const requested = loadCurrent(root, { ...args, projectPath: root }, kind);
     let { content, work } = requested;
+    checkAcceptanceQuality(content.finalAcceptance, grading);
     if (!reopen) assertSubmissionReady(root, work, content.manifest);
     if (!kind && EVIDENCE_KINDS.includes(requested.binding.kind)) throw new WorkflowError('工程证据须使用对应阶段的审阅入口');
     if (!kind && content.v3) throw new WorkflowError('V2 拆解和布局须通过各自的专用审阅卡片展示');
@@ -472,6 +476,8 @@ async function show(repo, args, signal, kind, reopen = false) {
     // 异步预览准备完成后再读取槽，避免重开过程中漏掉重置。保留已计算好图片尺寸的展示副本。
     const resolved = resolveManifest(requested, !reopen && !requestedPaths);
     let { binding, slot } = resolved;
+    // 在切换原审阅槽之前核验评分和图件。只读重开不接受交稿参数。
+    const draft = !reopen && await checkDraftSubmission(root, workItemPath, content.manifest, { grading, generation: slot?.generation });
     // 定位与打开之间可能发生重置，不能换用同名的新一轮或已作废的上游材料。
     if (reopen && (!slot || (args.generation !== undefined && slot.generation !== args.generation)
       || consumesReview(content.manifest, slot.invalidInputs ?? []))) {
@@ -498,7 +504,7 @@ async function show(repo, args, signal, kind, reopen = false) {
     signal?.throwIfAborted();
     const token = reopen ? saveMemoryReviewToken({ ...binding, generation: slot.generation }) : saveBinding({ ...binding, generation: slot.generation });
     const snapshot = { ...panel, token, ...(animation && { animation }), ...(resolved.manifestRef && { manifestRef: resolved.manifestRef }) };
-    const result = reopen ? snapshot : await archiveDelivery(binding, slot, snapshot, true, inherited?.inheritedVersion);
+    const result = reopen ? snapshot : await archiveDelivery(binding, slot, snapshot, true, inherited?.inheritedVersion, draft);
     return delivery ? { ...result, delivery } : result;
   };
   if (!reopen && args.deliveryManifests !== undefined) {
@@ -761,6 +767,7 @@ async function prepareSubmission(binding, args, signal, state) {
     throw new WorkflowError('清单仍引用已重置的上游决定，请先更新依据再送审');
   }
   if (args.decision === 'APPROVED') {
+    if (content.finalAcceptance?.canApprove === false) throw new WorkflowError('阶段 7 尚有失败、待验证或未覆盖的用例，请修复并复验后重新送审');
     assertSubmissionReady(binding.repo, work, content.manifest);
     // 所有可批准的方案都要有真实引用，含非标准工作项。
     if (current.kind === 'module-plan' && !(work.visual?.modulePlanRef ?? work.modulePlanRef)) {
@@ -968,12 +975,12 @@ async function exportAnimation(args, signal) {
 }
 
 /** 统一分派模型展示、只读查询和卡片实际操作。 */
-export function callStage5ReviewTool(repo, name, args, signal) {
+export function callStage5ReviewTool(repo, name, args, signal, grading) {
   if (name === visualTuningTool.name) return saveVisualTuning(readBinding(args.token), args, boundState, signal);
-  if (name === STAGE5_REVIEW_SHOW) return show(repo, args, signal);
+  if (name === STAGE5_REVIEW_SHOW) return show(repo, args, signal, undefined, false, grading);
   // 局部入口只接受阶段 4 图稿，复用原审阅槽、人工决定和版本校验。
-  if (name === SHOW_ART) return show(repo, args, signal, [...EVIDENCE_SELECTIONS]);
-  if (name === SHOW_EVIDENCE) return show(repo, args, signal, EVIDENCE_KINDS);
+  if (name === SHOW_ART) return show(repo, args, signal, [...EVIDENCE_SELECTIONS], false, grading);
+  if (name === SHOW_EVIDENCE) return show(repo, args, signal, EVIDENCE_KINDS, false, grading);
   if (Object.hasOwn(V3_SHOW, name)) return show(repo, args, signal, V3_SHOW[name].kind);
   if (name === SHOW_ASSETS) return show(repo, args, signal, 'asset-review');
   if (name === SHOW_ANIMATION) return show(repo, args, signal, 'frame-animation');

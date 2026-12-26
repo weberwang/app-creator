@@ -11,7 +11,7 @@ const ROOT_FIELDS = new Set([
   'styleSourceChoice', 'presets', 'onlineStyles', 'presentations', 'referenceResearch',
   'recommendedId', 'reason', 'recommendedPresentationId',
   'presentationLabel', 'presentationReason', 'customDirectionDraft', 'appArt', 'hasCharacters', 'closeVersion',
-  'uiContext', 'uiOmittedReason', 'earlyCharacterReason',
+  'uiContext', 'uiOmittedReason', 'earlyCharacterReason', 'finalAcceptance',
   'designSummary', 'sketches', 'sketchLabels', 'v3', 'animation', 'comparison', 'changes', 'selectedId', 'selectionDetails', 'feedback',
 ]);
 const DETAIL_FIELDS = new Set([
@@ -28,6 +28,7 @@ const DETAIL_FIELDS = new Set([
   'background', 'surface', 'primary', 'onPrimary', 'accent', 'source', 'artifacts', 'imageDimensions', 'format',
   // 保留用户在草图卡看到的 V1 状态标识，便于复查同名画面实际依据的状态。
   'state', 'stateId', 'variants', 'difference', 'viewport', 'regions', 'showLabel', 'number', 'common', 'targets', 'sketchId', 'regionIndex', 'bounds',
+  'checks', 'candidate', 'canApprove',
   'canvas', 'nodes', 'engine', 'elements', 'design', 'revised', 'itemId', 'noElementsReason', 'parentId', 'anchorMin',
   'anchorMax', 'pivot', 'anchoredPosition', 'sizeDelta', 'anchoredPositionZ', 'localEulerAngles', 'localScale',
   'x', 'y', 'z', 'width', 'height', 'offset', 'target', 'fps', 'loop', 'frames', 'anchor', 'durationMs', 'rotationSupported',
@@ -138,7 +139,7 @@ export async function freezeReviewContent(repo, snapshot, storeAsset) {
   const assets = [];
   const unavailable = [];
   /** 串行保存以限制多张大图和帧动画的峰值内存。写入失败向调用者报告，避免提交不完整的索引。 */
-  async function freeze(title, load) {
+  async function freeze(title, load, itemId) {
     let file;
     try { file = await load(); }
     catch {
@@ -146,7 +147,7 @@ export async function freezeReviewContent(repo, snapshot, storeAsset) {
       return;
     }
     const id = await storeAsset(file.bytes, file.mimeType);
-    assets.push({ id, title, mimeType: file.mimeType });
+    assets.push({ id, title, mimeType: file.mimeType, ...(itemId && { itemId }) });
   }
   if (snapshot.reviewKind === 'game-camera' && snapshot.camera) {
     const { dimension, scene, recommendedIds, reason, specified, candidates } = snapshot.camera;
@@ -188,7 +189,8 @@ export async function freezeReviewContent(repo, snapshot, storeAsset) {
     const title = project(item.title) || '审阅项';
     const args = { itemId: item.id };
     if (item.hasImage && !item.shownInLayout && (snapshot.kind !== 'decomposition' || item.id === 'approved-v2-source')) {
-      await freeze(title, () => media(repo, snapshot, 'read_stage5_review_image', args));
+      // 设计稿按稳定条目对比，标题、排序和文件路径都可以随改稿变化。
+      await freeze(title, () => media(repo, snapshot, 'read_stage5_review_image', args), item.id);
     }
     if (snapshot.kind === 'asset-review' && item.hasModel) {
       await freeze(title + ' · 模型', () => media(repo, snapshot, 'read_stage5_review_model', args));
