@@ -71,26 +71,16 @@ export function verifyModuleRepair(root, workItemPath, work, repairKey, batchId,
   return repair;
 }
 
-/** 先按摘要排定跨页顺序。V2、V3 的内部检查点没有待审依据时仍属自主推进。 */
-function modulePriority(item, pending) {
-  if (item.state === 'COMPLETE') return 4;
-  if (item.pendingDesignReview || pending.has(item.path)
-    || (item.state === 'REVIEW' && !['V2', 'V3'].includes(item.visualStage))) return 0;
-  if (item.state === 'BLOCKED' || item.diagnosticStatus === 'BLOCKED' || item.blocking?.length) return 1;
-  return item.state === 'RETURN' ? 2 : 3;
-}
-
 /** 聚焦只在本项目摘要中定位，不能把外部路径当作待打开的工作项。 */
 export function readModulePage(root, dashboard, { offset = 0, limit = 10, focusPath } = {}) {
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 30) {
     throw new WorkflowError('模块偏移量须为非负整数，每页须为 1 至 30 项');
   }
-  const pending = new Set((dashboard.reviewEntries ?? []).filter(row => row.stageId === 'scene-production'
-    && row.current !== false && !row.sourceChanged && (row.status ?? row.decision) === 'PENDING').map(row => row.workItemPath));
   const modules = dashboard.current ? dashboard.workItems.filter(item => item.stageId === 'scene-production'
     && item.projectId === dashboard.current.projectId) : [];
-  modules.sort((left, right) => modulePriority(left, pending) - modulePriority(right, pending)
-    || right.updatedAt - left.updatedAt || left.id.localeCompare(right.id, 'en') || left.path.localeCompare(right.path, 'en'));
+  // 先按工作项文件的修改时间全局倒序，再定位和分页。同一时间按标识和路径固定顺序，避免跨页跳动。
+  modules.sort((left, right) => right.updatedAt - left.updatedAt
+    || left.id.localeCompare(right.id, 'en') || left.path.localeCompare(right.path, 'en'));
   const total = modules.length;
   const focus = focusPath ? modules.findIndex(item => item.path === focusPath) : -1;
   // 原末页随删除操作消失时回到最后一个有效页，避免只剩空列表而无法返回。

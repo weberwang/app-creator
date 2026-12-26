@@ -3,8 +3,8 @@ import test from 'node:test';
 import { projectPanel } from './workshop-card-client-fixture.mjs';
 import { mount } from './workshop-refresh-view-harness.mjs';
 
-/** 保留真实外层协议和总览门禁，模拟守护入口报告服务线程中断。 */
-async function disconnectedPanel() {
+/** 保留真实外层协议和总览门禁，模拟断线时还有其他请求未结束。 */
+async function disconnectedPanel(busy = false) {
   let ui, raw;
   const panel = await projectPanel(host => {
     raw = host.rawRequest;
@@ -15,33 +15,44 @@ async function disconnectedPanel() {
   panel.result({ project: { path: 'D:/项目' }, stages: [], workItems: [], editorSession: 'original', refreshRevision: 7,
     focusReviewId: 'pending', reviewEntries: [{ id: 'pending', workItemPath: 'work.json', openable: true }] });
   const first = panel.requests.at(-1);
+  const pending = busy && raw('tools/call', { name: 'submit_stage5_review', arguments: {} });
   panel.deliver({ id: first.id, result: { isError: true, content: [{ type: 'text', text: '工坊服务连接已中断' }] } });
   await ui.settle();
-  return { ui, panel, raw, first, restart: ui.get('workshop-restart'), check: ui.get('workshop-reconnect'),
+  return { ui, panel, raw, first, pending, restart: ui.get('workshop-restart'), check: ui.get('workshop-reconnect'),
     status: ui.get('workshop-connection') };
 }
 
-test('点击重启只发一次空参请求，自动按原身份检查并等候原审阅打开', async () => {
+test('点击只向当前对话发送一次固定命令，手动检查时才按原身份打开审阅', async () => {
   const { ui, panel, raw, first, restart, check, status } = await disconnectedPanel();
   assert.equal(restart.hidden, false);
   assert.equal(check.hidden, false);
-  assert.equal(ui.get('workshop-copy-restart').hidden, true);
-  const forged = { name: 'restart_workshop_service', arguments: {} };
-  await assert.rejects(raw('tools/call', forged), /恢复插件连接/);
-  const operation = restart.emit('click');
+  assert.equal(ui.get('workshop-copy-restart').hidden, false);
+  const command = ui.get('workshop-restart-command');
+  assert.equal(command.hidden, false);
+  const original = command.textContent;
+  // 点击时不重新从 DOM、项目或用户输入中拼接命令。
+  command.textContent = '伪造命令';
+  const sending = restart.emit('click');
   restart.emit('click');
   check.emit('click');
   ui.window.emit('focus');
   assert.equal(restart.disabled && check.disabled, true);
-  await assert.rejects(raw('tools/call', forged), /恢复插件连接/);
-  await assert.rejects(raw('tools/call', { ...forged, arguments: { projectPath: 'D:/其他' } }), /恢复插件连接/);
-  await assert.rejects(raw('ui/message', forged), /恢复插件连接/);
   const start = panel.requests.at(-1);
   assert.equal(start.id, first.id + 1);
-  assert.equal(start.method, 'tools/call');
-  assert.deepEqual(JSON.parse(JSON.stringify(start.params)), forged);
-  panel.deliver({ id: start.id, result: { structuredContent: { ready: true, restarted: true } } });
-  await ui.settle();
+  assert.equal(start.method, 'ui/message');
+  const text = start.params.content[0].text;
+  assert.deepEqual(structuredClone(start.params), { role: 'user', content: [{ type: 'text', text }] });
+  assert.deepEqual(text.split('\n').slice(1), [original]);
+  assert.match(text, /PowerShell.*执行.*重启命令/);
+  assert.doesNotMatch(text, /伪造命令|D:\/项目|pending|work\.json/);
+  await assert.rejects(raw('ui/message', structuredClone(start.params)), /恢复插件连接/);
+  await assert.rejects(raw('ui/message', start.params), /恢复插件连接/);
+  panel.deliver({ id: start.id, result: {} });
+  await sending;
+  assert.equal(panel.requests.at(-1), start);
+  assert.equal(ui.updates.blocked(), true);
+  assert.match(status.textContent, /已发送.*执行完毕.*检查连接/);
+  const operation = check.emit('click');
   const probe = panel.requests.at(-1);
   assert.equal(probe.id, start.id + 1);
   assert.deepEqual(probe.params, first.params);
@@ -63,12 +74,12 @@ test('点击重启只发一次空参请求，自动按原身份检查并等候�
   assert.equal(ui.view.active, true);
   assert.equal(ui.updates.blocked(), false);
   assert.equal(status.hidden && restart.hidden && check.hidden, true);
-  await assert.rejects(raw('tools/call', forged), /恢复插件连接/);
+  restart.emit('click');
   assert.equal(panel.requests.at(-1), open);
 });
 
-test('断线后服务已就绪也要重新检查，原窗口保留输入且不重放提交', async () => {
-  const ui = mount({}, {}, { restart_workshop_service: () => ({ ready: true, restarted: false }) });
+test('手动执行命令后检查连接，原窗口保留输入且不重放提交', async () => {
+  const ui = mount();
   ui.reads[0].resolve({ revision: 0 });
   await ui.settle();
   const calls = [];
@@ -86,7 +97,7 @@ test('断线后服务已就绪也要重新检查，原窗口保留输入且不�
   await ui.send('ui/notifications/initialized');
   await ui.send('ui/notifications/workshop-editing');
   await ui.send('tools/call', { name: 'submit_stage5_review' });
-  const operation = ui.get('workshop-restart').emit('click');
+  const operation = ui.get('workshop-reconnect').emit('click');
   await ui.settle();
   assert.equal(ui.reads.length, 2);
   ui.reads[1].resolve({ revision: 1, reconnected: true });
@@ -99,12 +110,9 @@ test('断线后服务已就绪也要重新检查，原窗口保留输入且不�
 });
 
 test('仍有操作未完成时只允许等待后手动检查，避免强制中断写入', async () => {
-  const { ui, panel, restart, check, status } = await disconnectedPanel();
-  const operation = restart.emit('click');
+  const { ui, panel, pending, restart, check, status } = await disconnectedPanel(true);
   const start = panel.requests.at(-1);
-  panel.deliver({ id: start.id, result: { isError: true,
-    content: [{ type: 'text', text: '工坊仍有操作未完成，请稍后检查连接并核对结果。' }] } });
-  await operation;
+  assert.equal(start.params.name, 'submit_stage5_review');
   assert.equal(ui.updates.blocked(), true);
   assert.match(status.textContent, /仍有操作未完成.*输入已保留.*稍后.*检查连接.*核对/);
   assert.doesNotMatch(status.textContent, /关闭|重启|插件|命令/);
@@ -115,33 +123,40 @@ test('仍有操作未完成时只允许等待后手动检查，避免强制中�
   restart.emit('click');
   ui.window.emit('focus');
   assert.equal(panel.requests.at(-1), start);
-  // 此后手动检查确认通道也已关闭，才提示用户从插件设置恢复。
+  // 只有原操作已结算，且用户再次检查仍然断线，才显示重启命令。
+  panel.deliver({ id: start.id, result: {} });
+  await pending;
   const checking = check.emit('click');
   const probe = panel.requests.at(-1);
   assert.equal(probe.params.name, 'read_workshop_refresh');
   panel.deliver({ id: probe.id, error: { code: -32000, message: 'Transport closed' } });
   await checking;
-  assert.match(status.textContent, /仍未连接.*关闭再启用/);
+  assert.match(status.textContent, /仍未连接.*PowerShell/);
   assert.equal(ui.get('workshop-copy-restart').hidden, false);
 });
 
-test('重启工具报错、返回无效回执或版本检查失败时保留降级入口', async () => {
-  for (const result of [{ isError: true, content: [{ type: 'text', text: '重启失败' }] },
-    { structuredContent: { ready: false, restarted: true } }, { structuredContent: { ready: true, restarted: true } }]) {
+test('包内没有可用命令时只提供插件设置指引和手动检查', async () => {
+  const ui = mount({}, {}, {}, '');
+  ui.reads[0].reject(new Error('Transport closed'));
+  await ui.settle();
+  assert.match(ui.get('workshop-connection').textContent, /插件.*关闭再启用.*检查连接/);
+  assert.equal(ui.get('workshop-restart').hidden, true);
+  assert.equal(ui.get('workshop-copy-restart').hidden, true);
+  assert.equal(ui.get('workshop-restart-command').hidden, true);
+  assert.equal(ui.get('workshop-reconnect').hidden, false);
+});
+
+test('宿主拒收命令或回执不明时保留离线复制入口，不自动重发或检查连接', async () => {
+  for (const result of [{ isError: true }, { error: '拒收' }, null, false, []]) {
     const { ui, panel, restart, check, status } = await disconnectedPanel();
     const operation = restart.emit('click');
     const start = panel.requests.at(-1);
     panel.deliver({ id: start.id, result });
-    await ui.settle();
-    if (result.structuredContent?.ready) {
-      const probe = panel.requests.at(-1);
-      assert.equal(probe.params.name, 'read_workshop_refresh');
-      panel.deliver({ id: probe.id, result: { structuredContent: { revision: 1 } } });
-    } else assert.equal(panel.requests.at(-1), start);
     await operation;
+    assert.equal(panel.requests.at(-1), start);
     assert.equal(ui.updates.blocked(), true);
     assert.equal(restart.disabled || check.disabled || restart.hidden || check.hidden, false);
-    assert.match(status.textContent, /仍未连接.*关闭再启用/);
+    assert.match(status.textContent, result?.isError || result?.error ? /未被接收.*PowerShell/ : /无法确认.*核对当前对话/);
     assert.equal(ui.get('workshop-copy-restart').hidden, false);
   }
 });
@@ -149,14 +164,10 @@ test('重启工具报错、返回无效回执或版本检查失败时保留降�
 test('卸载后忽略重启回执，原卡退役后不再允许检查或重启', async () => {
   for (const unload of [true, false]) {
     const { ui, panel, restart, check, status } = await disconnectedPanel();
-    const operation = restart.emit('click');
+    const operation = (unload ? restart : check).emit('click');
     const start = panel.requests.at(-1);
     if (unload) ui.window.emit('pagehide');
-    panel.deliver({ id: start.id, result: { structuredContent: { ready: true, restarted: true } } });
-    await ui.settle();
-    const last = panel.requests.at(-1);
-    if (unload) assert.equal(last, start);
-    else panel.deliver({ id: last.id, result: { structuredContent: { revision: 7, retired: true } } });
+    panel.deliver({ id: start.id, result: unload ? {} : { structuredContent: { revision: 7, retired: true } } });
     await operation;
     assert.equal(ui.updates.blocked(), true);
     assert.equal(restart.hidden && check.hidden, true);
@@ -166,6 +177,6 @@ test('卸载后忽略重启回执，原卡退役后不再允许检查或重启',
     }
     restart.emit('click');
     check.emit('click');
-    assert.equal(panel.requests.at(-1), last);
+    assert.equal(panel.requests.at(-1), start);
   }
 });

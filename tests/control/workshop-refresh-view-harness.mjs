@@ -11,7 +11,7 @@ const deletion = await readFile(new URL('workshop-item-deletion.html', assets), 
 const overview = await readFile(new URL('workshop-stage-overview.html', assets), 'utf8');
 
 /** 只驱动正式视图的工具调用和事件，不使用真实计时器或启动面板服务。 */
-export function mount(initial = {}, host = {}, tools = {}) {
+export function mount(initial = {}, host = {}, tools = {}, restartCommand = "& 'C:/Program Files/node.exe' 'D:/工坊/restart-workshop.mjs'") {
   const timers = new Map();
   const nodes = new Map();
   const reads = [], refreshes = [], receipts = [], opens = [];
@@ -46,7 +46,7 @@ export function mount(initial = {}, host = {}, tools = {}) {
   const get = (id) => nodes.get(id) ?? nodes.set(id, element()).get(id);
   const document = { ...element(), getElementById: get, createElement: element };
   // 模拟宿主加载卡片时静态注入的命令，与项目快照及聊天通道无关。
-  get('workshop-restart-command').textContent = "& 'C:/Program Files/node.exe' 'D:/工坊/restart-workshop.mjs'";
+  get('workshop-restart-command').textContent = restartCommand;
   const window = { ...element(), crypto: webcrypto, workshopCardClient: { setDisconnected() {}, open(value) { receipts.push(value.continuationReceipt); } },
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); }, setInterval, clearInterval };
   const context = createContext({ window, document, setTimeout, clearTimeout, setInterval, clearInterval, mountPlatformRelease() {} });

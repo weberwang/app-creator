@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { repoPath } from './runtime/io.mjs';
-import { finishCancellation, receive, send } from './runtime/workshop-rpc.mjs';
+import { receive, send } from './runtime/workshop-rpc.mjs';
 import {
   inspectEntityReview,
   inspectEntityReviewForFinalization,
@@ -987,7 +987,6 @@ async function dispatch(message) {
         content: [{ type: 'text', text: error.message }] } });
     } finally {
       activeCalls.delete(id);
-      if (controller.signal.aborted) finishCancellation(id);
     }
   } catch (error) {
     send({ jsonrpc: '2.0', id, error: { code: -32600, message: error.message } });

@@ -374,7 +374,7 @@
   }
 
   /** 两种宿主共用同一个待刷新位置，自动通知不覆盖用户主动送审时指定的入口。 */
-  function createWorkshopUpdates({ root, snapshot, projectPath, callTool, refresh, busy, reconnect, current, elements, syncScore }) {
+  function createWorkshopUpdates({ root, snapshot, projectPath, callTool, rawRequest, hasPendingOperation, refresh, busy, reconnect, current, elements, syncScore }) {
     let pending, listener;
 
     /** 返回子卡、手动刷新和被动更新共用同一次读取。 */
@@ -419,7 +419,7 @@
     root.addEventListener('focusout', settled);
     root.addEventListener('toggle', settled, true);
     const queue = { take, flush, notify, settled, syncScore };
-    listener = window.watchWorkshopRefresh?.({ root, snapshot, projectPath, callTool, queue, reconnect, current });
+    listener = window.watchWorkshopRefresh?.({ root, snapshot, projectPath, callTool, rawRequest, hasPendingOperation, queue, reconnect, current });
     /** 从版本查询开始反馈。不能提前禁用按钮，否则刷新队列会把本次点击判为读取中。 */
     async function manual() {
       if (listener?.blocked() || elements.refresh.disabled) return;
@@ -759,15 +759,6 @@
     card.append(full);
   }
 
-  /** 待处理项优先，优先级相同的工作项保留服务端顺序。 */
-  function workshopModulePriority(item) {
-    if (item.state === 'COMPLETE') return 3;
-    if (item.reviews?.some((review) => workshopReviewState(review) === 'PENDING' && review.openable !== false)) return 0;
-    if (item.state === 'RETURN' || item.state === 'BLOCKED'
-      || item.reviews?.some((review) => workshopReviewState(review) === 'REJECTED')) return 1;
-    return 2;
-  }
-
   /** 共用操作入口在 Codex 只读预览和本机编辑器中均可点击。 */
   function makeWorkshopModuleAction(makeElement, text, label, handleClick) {
     const button = makeElement('button', '', text);
@@ -912,8 +903,8 @@
     openDetails, openReview, openHistory, reviewStatus, modulePage, onPage }) {
     const states = { BLOCKED: '受阻', RETURN: '待返修', REVIEW: '审阅中', VALIDATING: '验证中',
       PASSED: '已通过', COMPLETE: '已完成' };
-    const ordered = [...items].sort((left, right) => workshopModulePriority(left) - workshopModulePriority(right));
-    for (const item of ordered) {
+    // 服务端已按最后修改时间降序分页，页内按状态重排会打乱全局顺序。
+    for (const item of items) {
       const completed = item.state === 'COMPLETE';
       const reviews = completed ? [] : (item.reviews || []);
       const pending = reviews.filter((row) => workshopReviewState(row) === 'PENDING');

@@ -78,7 +78,7 @@ const moduleOverview = [
     reviews: [{ id: 'layout', title: '布局审阅', decision: 'PENDING' }] },
 ];
 
-test('点击阶段 5 后列出工作项并将待审和阻塞排在完成项之前', async () => {
+test('阶段 5 按服务端返回的最后修改时间降序展示工作项，不按状态重排', async () => {
   const calls = [];
   const panel = await createView(async (name, args) => {
     calls.push({ name, args });
@@ -91,14 +91,14 @@ test('点击阶段 5 后列出工作项并将待审和阻塞排在完成项之�
   assert.equal(calls[0].args.workItemPath, 'work/pending.json');
   const cards = panel.get('workshop-preview-content').children;
   assert.equal(cards.length, 3);
-  assert.match(textOf(cards[0]), /首页.*V2.*待审阅.*布局审阅/);
+  assert.match(textOf(cards[0]), /完成页.*V4.*已完成/);
   assert.match(textOf(cards[1]), /登录服务.*受阻.*等待接口/);
   assert.match(textOf(cards[1]), /研发流程 → 阶段 5 模块制作 → 登录服务 → 查看详情 → 按受阻原因处理/);
   assert.match(textOf(panel.get('workshop-counts')), /受阻 1/);
-  assert.match(textOf(cards[2]), /完成页.*V4.*已完成/);
+  assert.match(textOf(cards[2]), /首页.*V2.*待审阅.*布局审阅/);
   assert.equal(buttonFor(cards[1], '打开审阅卡'), null);
-  assert.equal(buttonFor(cards[0], 'V0 · 生产分析'), null);
-  const progress = cards[0].children.find(row => row.tag === 'ol');
+  assert.equal(buttonFor(cards[2], 'V0 · 生产分析'), null);
+  const progress = cards[2].children.find(row => row.tag === 'ol');
   assert.deepEqual(progress.children.map(row => row.textContent), ['V0', 'V1', 'V2', 'V3', 'V4']);
   assert.equal(progress.children[2].attributes.get('aria-current'), 'step');
   assert.equal(cards[1].children.some(row => row.tag === 'ol'), false);
@@ -422,7 +422,7 @@ test('工作项详情按需读取，返回后旧的异步响应不能覆盖概�
     return new Promise((resolve) => { resolveDetails = resolve; });
   }, stageSnapshot());
   await panel.wait();
-  buttonFor(panel.get('workshop-preview-content').children[0], '查看详情').dispatch('click');
+  buttonFor(panel.get('workshop-preview-content').children[2], '查看详情').dispatch('click');
   assert.equal(calls[1].args.workItemPath, 'work/pending.json');
   assert.equal(calls[1].args.visualStage, 'V2');
   assert.equal(calls[1].args.moduleOverview, undefined);
@@ -445,7 +445,7 @@ test('Codex 总览在卡内组件缺失时不会转向本机网页', async () =>
     return { stageId: args.stageId, moduleOverview };
   }, { ...stageSnapshot(), editorSession: 'overview-session' });
   await panel.wait();
-  buttonFor(panel.get('workshop-preview-content').children[0], '打开审阅卡').dispatch('click');
+  buttonFor(panel.get('workshop-preview-content'), '打开审阅卡').dispatch('click');
   await panel.wait();
   assert.deepEqual(calls, ['read_app_workshop_stage']);
   assert.match(panel.get('workshop-preview-status').textContent, /卡内审阅未就绪/);
@@ -463,7 +463,7 @@ test('Codex 待审入口绑定工作项与审阅身份，等待期间防止重�
     open() {},
   }));
   await panel.wait();
-  const button = buttonFor(panel.get('workshop-preview-content').children[0], '打开审阅卡');
+  const button = buttonFor(panel.get('workshop-preview-content').children[2], '打开审阅卡');
   button.dispatch('click');
   assert.equal(button.textContent, '正在打开…');
   assert.equal(button.disabled, true);
@@ -494,7 +494,7 @@ test('Codex 待审入口在卡内打开，失败后可重新尝试', async () =>
     return { stageId: args.stageId, moduleOverview };
   }, snapshot, () => ({ open(data) { mounted.push(data); } }));
   await panel.wait();
-  const button = buttonFor(panel.get('workshop-preview-content').children[0], '打开审阅卡');
+  const button = buttonFor(panel.get('workshop-preview-content'), '打开审阅卡');
   button.dispatch('click');
   await panel.wait();
   assert.match(panel.get('workshop-preview-status').textContent, /审阅卡已变化/);
@@ -519,7 +519,7 @@ test('打开审阅失败后不自动重放，用户再次点击成功后清除�
     return { snapshot: { editorSession: 'restored' } };
   }, { ...stageSnapshot(), editorSession: 'overview-session' }, () => ({ open(data) { mounted.push(data); } }));
   await panel.wait();
-  const button = buttonFor(panel.get('workshop-preview-content').children[0], '打开审阅卡');
+  const button = buttonFor(panel.get('workshop-preview-content'), '打开审阅卡');
   button.dispatch('click');
   await panel.wait();
   assert.equal(attempts, 1);
@@ -1029,7 +1029,7 @@ test('从按需读取的工作项打开时，原记录和制作轮次共同标�
     open(_data, id) { identity = id; },
   }));
   await panel.wait();
-  buttonFor(panel.get('workshop-preview-content').children[0], '打开审阅卡').dispatch('click');
+  buttonFor(panel.get('workshop-preview-content'), '打开审阅卡').dispatch('click');
   await panel.wait();
   assert.deepEqual(route, ['返回工作项概览', 'work/pending.json', 'first']);
   assert.equal(identity, 'layout');

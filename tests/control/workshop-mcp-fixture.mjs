@@ -10,9 +10,8 @@ export const MCP = fileURLToPath(new URL('../../skills/app-workflow-control/scri
 
 /** 先取得真实总览会话，再发出依赖该会话身份的卡内调用。 */
 export async function withWorkshopMcp(repo, run, { compact = false, onForm, capabilities = onForm ? { elicitation: { form: {} } } : {}, env = {} } = {}) {
-  // 紧凑模式走插件的实际守护入口，验证原生表单、取消和审阅回执都能双向转发。
-  const entry = compact ? fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workshop-service.mjs', import.meta.url)) : MCP;
-  const child = spawn(process.execPath, [entry], { cwd: repo, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true,
+  const args = compact ? [MCP, '--compact-tools'] : [MCP];
+  const child = spawn(process.execPath, args, { cwd: repo, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true,
     env: { ...process.env, WORKSHOP_DASHBOARD_DIR: join(repo, 'workshop-dashboards'),
       WORKSHOP_REVIEW_TABS_DIR: process.env.WORKSHOP_REVIEW_TABS_DIR ?? join(repo, 'tabs'), ...env } });
   const exited = once(child, 'exit');

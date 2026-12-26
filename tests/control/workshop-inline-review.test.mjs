@@ -516,8 +516,8 @@ test('内嵌审阅不能请求重启工坊，拒绝后仍可操作原草稿', as
   await ui.send({ method: 'ui/notifications/initialized' });
   await ui.send({ method: 'ui/notifications/workshop-editing' });
   for (const args of [{}, { editorId: 'draft', token: 'draft-token' }]) {
-    await ui.send({ id: 1, method: 'tools/call', params: { name: 'restart_workshop_service', arguments: args } });
-    assert.match(ui.messages.at(-1).error.message, /工坊总览/);
+    await ui.send({ id: 1, method: 'workshop/restart', params: args });
+    assert.match(ui.messages.at(-1).error.message, /当前操作不可用/);
   }
   assert.deepEqual(calls, []);
   assert.equal(ui.find('workshop-reset-draft').hidden, false);

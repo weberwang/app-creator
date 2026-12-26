@@ -123,10 +123,11 @@
 
     /** 外层工具转发与子卡使用相同等待时限，避免提前截断提交或回读。 */
     function rawRequest(method, params, onTimeout) {
-      // 只有总览按钮持有本次重启参数。子卡不能借用工具名发送聊天消息或重放提交。
+      // 断线后仅允许原卡检查连接，或按用户点击向宿主发送一次固定的命令请求。
+      const restart = method === 'ui/message' && projectEvents?.takeRestartMessage?.(params);
       const blocked = method === 'tools/call' && projectEvents?.allowsTool
-        ? !projectEvents.allowsTool(params?.name, params?.arguments)
-        : projectEvents?.blocked?.() || params?.name === 'restart_workshop_service';
+        ? !projectEvents.allowsTool(params?.name)
+        : projectEvents?.blocked?.() && !restart;
       if (blocked) {
         return Promise.reject(new Error('工坊连接已中断，请先恢复插件连接。'));
       }
@@ -139,7 +140,8 @@
           const checking = method === 'tools/call' && params?.name === 'read_workshop_refresh';
           reject(new Error(checking ? '工坊连接暂不可用，检查超时。' : '操作超时，请刷新后重试。'));
         }, method === 'tools/call' ? 60000 : 30000);
-        pendingCalls.set(id, { resolve, reject, timeout });
+        const busy = method === 'tools/call' && params?.name !== 'read_workshop_refresh';
+        pendingCalls.set(id, { resolve, reject, timeout, busy });
         window.workshopCardClient?.trackAction?.(id, method, params);
         try { send({ id, method, params }); }
         catch (error) {
@@ -545,7 +547,9 @@
       const openReceipt = () => window.workshopCardClient?.open(snapshot, rawRequest);
       if (!snapshot.editorSelection?.platformRequestId) openReceipt();
       elements.connection.hidden = true;
-      projectEvents = mountProjectWorkshop({ callTool, rawRequest, projectPath, snapshot, onPlatformResultOpened: openReceipt, sendMessage: async (text, reset) => {
+      /** 工具通道断开时，只能根据本卡尚未结算的调用判断是否有操作可能正在写入。 */
+      const hasPendingOperation = () => [...pendingCalls.values()].some(call => call.busy);
+      projectEvents = mountProjectWorkshop({ callTool, rawRequest, hasPendingOperation, projectPath, snapshot, onPlatformResultOpened: openReceipt, sendMessage: async (text, reset) => {
         // 阶段 8 只发送后端生成的请求引用，签名密码由本机构建环境提供。
         if (!window.workshopCardClient
           && (/^\$app-creator-workshop:/u.test(text) || /调用 read_platform_release_request/u.test(text))) {

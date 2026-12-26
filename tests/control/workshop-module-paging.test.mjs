@@ -5,6 +5,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
 import { readModulePage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-module-overview.mjs';
+import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
 import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
 import { mount } from './workshop-refresh-view-harness.mjs';
 
@@ -42,15 +43,18 @@ function observedPage(repo, dashboard, options) {
   finally { fs.readFileSync = read; syncBuiltinESMExports(); }
 }
 
-test('阶段 5 先按项目和待办排序再分页，只打开本页工作项与方案', async t => {
+test('阶段 5 在同项目内按修改时间倒序分页，同时间顺序稳定且只打开本页方案', async t => {
   const { repo, dashboard } = await moduleFixture(t);
+  // 外部项目更新时间最晚。本项目已完成项最新，待审项最早，中间两项时间相同。
+  const times = { a: 5, b: 2, c: 2, d: 4, e: 1, f: 6 };
+  for (const item of dashboard.workItems) item.updatedAt = times[item.id];
   dashboard.workItems[1].hasModuleChanges = true;
   const first = observedPage(repo, dashboard, { limit: 2, focusPath: dashboard.workItems[5].path });
   assert.deepEqual(first.modulePage, { offset: 0, limit: 2, total: 5 });
-  assert.deepEqual(first.moduleOverview.map(row => row.workItemId), ['e', 'd']);
+  assert.deepEqual(first.moduleOverview.map(row => row.workItemId), ['a', 'd']);
   assert.ok(first.moduleOverview.every(row => row.productionAnalysis?.partial && !row.productionAnalysis.quality));
   for (const { path, id } of dashboard.workItems) {
-    const expected = ['d', 'e'].includes(id);
+    const expected = ['a', 'd'].includes(id);
     assert.equal(first.files.has(join(repo, path)), expected, path);
     assert.equal(first.files.has(join(repo, 'plans', id + '.json')), expected, id);
   }
@@ -61,17 +65,32 @@ test('阶段 5 先按项目和待办排序再分页，只打开本页工作项�
   assert.deepEqual(middle.moduleOverview.map(row => row.workItemId), ['b', 'c']);
   const last = readModulePage(repo, dashboard, { limit: 2, offset: 6 });
   assert.deepEqual(last.modulePage, { offset: 4, limit: 2, total: 5 });
-  assert.deepEqual(last.moduleOverview.map(row => row.workItemId), ['a']);
+  assert.deepEqual(last.moduleOverview.map(row => row.workItemId), ['e']);
 });
 
-test('已知待审入口优先，过期入口和工作项替换都不能打开错误的方案', async t => {
+test('阶段 5 重新读取时，刚修改的工作项从后页移到首页首位', async t => {
+  const { repo, dashboard } = await moduleFixture(t);
+  const [done, , , , review] = dashboard.workItems;
+  const args = { stageId, workItemPath: done.path, moduleOverview: true, view: 'summary', limit: 1 };
+  // 明确设置文件时间，避免依赖文件系统的写入间隔和时间精度。
+  const next = Date.now() / 1000 + 10;
+  fs.utimesSync(join(repo, review.path), next, next);
+  assert.equal(readAppWorkshopStage(repo, args).moduleOverview[0].workItemId, review.id);
+  fs.utimesSync(join(repo, done.path), next + 10, next + 10);
+  assert.equal(readAppWorkshopStage(repo, args).moduleOverview[0].workItemId, done.id);
+  assert.equal(readAppWorkshopStage(repo, { ...args, offset: 1 }).moduleOverview[0].workItemId, review.id);
+});
+
+test('待审入口不置顶，聚焦时仍核对工作项身份，防止打开已替换的方案', async t => {
   const { repo, dashboard } = await moduleFixture(t);
   const [, stale, pending] = dashboard.workItems;
   dashboard.reviewEntries = [{ stageId, workItemPath: stale.path, decision: 'PENDING', current: false },
     { stageId, workItemPath: pending.path, decision: 'PENDING', visualStage: 'V0' }];
   const replaced = await readWork(repo, pending.path);
   await putJson(repo, pending.path, { ...replaced, projectId: 'foreign' });
-  const page = observedPage(repo, dashboard, { limit: 1 });
+  assert.equal(readModulePage(repo, dashboard, { limit: 1 }).moduleOverview[0].workItemId, 'a');
+  const page = observedPage(repo, dashboard, { limit: 1, focusPath: pending.path });
+  assert.equal(page.modulePage.offset, 2);
   assert.equal(page.moduleOverview[0].workItemId, pending.id);
   assert.equal(page.moduleOverview[0].unavailable, true);
   assert.equal(page.files.has(join(repo, replaced.visual.modulePlanRef.path)), false);

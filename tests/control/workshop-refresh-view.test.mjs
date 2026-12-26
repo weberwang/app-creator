@@ -348,7 +348,7 @@ test('提交断线后保留原草稿，无法写剪贴板时保留可手选的�
   ui.get('workshop-refresh').emit('click');
   ui.updates.notice({ refreshEditorId: 'editor', refreshRevision: 1 });
   assert.equal(ui.reads.length, 1);
-  assert.equal(ui.get('workshop-copy-restart').hidden, true);
+  assert.equal(ui.get('workshop-copy-restart').hidden, false);
   button.emit('click');
   button.emit('click');
   assert.equal(ui.reads.length, 2);
@@ -849,7 +849,7 @@ test('重置表单打开时不覆盖输入，取消后无需定时检查即可�
   assert.equal(ui.refreshes.length, 1);
 });
 
-test('重启失败后复制本机命令不发聊天或工具请求，手动核对连接后原卡继续接收送审', async () => {
+test('首次断线即可复制本机命令，不发聊天或工具请求，手动核对连接后原卡继续接收送审', async () => {
   let ui, raw;
   const panel = await projectPanel(host => {
     raw = host.rawRequest;
@@ -865,12 +865,7 @@ test('重启失败后复制本机命令不发聊天或工具请求，手动核�
   await assert.rejects(raw('ui/message', { name: 'read_workshop_refresh' }), /恢复插件连接/);
   ui.window.emit('focus');
   assert.equal(panel.requests.at(-1), first);
-  ui.get('workshop-restart').emit('click');
-  const restart = panel.requests.at(-1);
-  assert.equal(restart.params.name, 'restart_workshop_service');
-  panel.deliver({ id: restart.id, error: { code: -32000, message: 'Transport closed' } });
-  await ui.settle();
-  assert.match(ui.get('workshop-connection').textContent, /Codex.*插件.*关闭再启用/);
+  assert.match(ui.get('workshop-connection').textContent, /Codex.*PowerShell.*检查连接/);
   const copied = [];
   ui.window.navigator = { clipboard: { async writeText(value) { copied.push(value); } } };
   const copy = ui.get('workshop-copy-restart');
@@ -881,11 +876,11 @@ test('重启失败后复制本机命令不发聊天或工具请求，手动核�
   assert.equal(ui.updates.blocked(), true);
   ui.window.emit('focus');
   ui.document.emit('visibilitychange');
-  assert.equal(panel.requests.at(-1), restart);
+  assert.equal(panel.requests.at(-1), first);
   ui.get('workshop-reconnect').emit('click');
   const probe = panel.requests.at(-1);
   assert.equal(probe.params.name, 'read_workshop_refresh');
-  assert.equal(probe.id, restart.id + 1);
+  assert.equal(probe.id, first.id + 1);
   panel.deliver({ id: probe.id, result: { structuredContent: { revision: 0, changed: false } } });
   await ui.settle();
   assert.equal(panel.requests.at(-1), probe);
@@ -895,7 +890,7 @@ test('重启失败后复制本机命令不发聊天或工具请求，手动核�
   assert.equal(panel.requests.at(-1).params.name, 'read_workshop_refresh');
 });
 
-test('工坊版本查询和重启都无响应时也能离线取得重启命令', async () => {
+test('工坊版本查询和宿主消息都无响应时也能离线取得重启命令', async () => {
   let ui;
   const panel = await projectPanel(host => {
     ui = mount(host.snapshot, host);
@@ -907,15 +902,18 @@ test('工坊版本查询和重启都无响应时也能离线取得重启命令',
   panel.expire();
   await ui.settle();
   assert.equal(ui.updates.blocked(), true);
-  assert.equal(ui.get('workshop-restart-command').hidden, true);
+  assert.equal(ui.get('workshop-restart-command').hidden, false);
   ui.get('workshop-restart').emit('click');
   const restart = panel.requests.at(-1);
   assert.equal(restart.id, probe.id + 1);
+  assert.equal(restart.method, 'ui/message');
   panel.expire();
   await ui.settle();
+  assert.match(ui.get('workshop-connection').textContent, /无法确认.*核对当前对话/);
   // 超时后的迟到答复不能再次发起探测或隐藏降级入口。
-  panel.deliver({ id: restart.id, result: { structuredContent: { ready: true, restarted: true } } });
+  panel.deliver({ id: restart.id, result: {} });
   await ui.settle();
+  assert.match(ui.get('workshop-connection').textContent, /无法确认/);
   assert.equal(ui.get('workshop-restart-command').hidden, false);
   assert.equal(panel.requests.at(-1), restart);
 });

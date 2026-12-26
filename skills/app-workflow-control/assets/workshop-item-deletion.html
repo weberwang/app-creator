@@ -174,7 +174,7 @@
       addAction(item, actions, row, '预览删除');
       card.append(row);
     }
-    /** 模块按待办优先级重新排序，须按原始路径关联分析结论。 */
+    /** 清理分析与模块列表的顺序可能不同，按工作项路径关联分析结论。 */
     return function attachDeletion(module, actions, container) {
       const item = records.get(module.workItemPath);
       if (assessed && item?.eligible && item.recommendation === 'keep' && item.reason) {
