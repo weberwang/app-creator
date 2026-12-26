@@ -351,10 +351,10 @@ test('项目完成后仅重置所选 PRD 分组及定稿，保留技术方案供
   const final = { kind: 'prd-release-scope', briefPath };
   const technical = { architecturePath: await put(repo, 'docs/architecture.md', '本地存储') };
   await approve(2, section);
+  await confirmExpansion(repo, workPath);
   const sibling = await approve(2, { kind: 'prd-user-journey', briefPath });
   const oldFinal = await approve(2, final);
   await advance(oldFinal);
-  await confirmExpansion(repo, workPath);
   const oldTechnical = await approve(3, technical);
   await advance(oldTechnical);
   // 单独重审立项时，后续卡没有消费该票。复核原稿后仍使用同一份产品与技术决定。
@@ -364,7 +364,6 @@ test('项目完成后仅重置所选 PRD 分组及定稿，保留技术方案供
   const checked = await approve(1, { conceptText: '处理待办' });
   await advance(checked, await projectGrillingFixture(repo, workPath, checked));
   await advance(oldFinal);
-  await confirmExpansion(repo, workPath);
   await advance(oldTechnical);
   const reuse = loadWork(repo, workPath).transitionHistory.at(-1).baselineReuse;
   assert.equal(reuse.bindingHash, prior.bindingHash);
@@ -378,8 +377,8 @@ test('项目完成后仅重置所选 PRD 分组及定稿，保留技术方案供
   await assert.rejects(advance(oldFinal), /当前轮次/);
   await assert.rejects(approve(2, final), /前置分组/);
   await approve(2, section);
-  await advance(await approve(2, final, {}, oldFinal.approval));
   await confirmExpansion(repo, workPath);
+  await advance(await approve(2, final, {}, oldFinal.approval));
   await assert.rejects(advance(oldTechnical), /当前轮次/);
   await advance(await approve(3, technical, {}, oldTechnical.approval));
   assert.equal(loadWork(repo, workPath).globalState, 'COMPLETE');
@@ -400,7 +399,6 @@ test('回退游戏 GDD 分组只联动定稿、试玩和后续待审方案，旧
     gddReviews, monetizationReview, approval: (await approve(2, loop)).approval,
     gameLoop: { start: '进场', action: '采矿', resolution: '离场', feedback: '提示', result: '结算', next: '重玩' } };
   await gameStage(2, spec);
-  await confirmExpansion(repo, workPath);
   const technical = { architecturePath: await put(repo, 'docs/architecture.md', miningPlan) };
   const previous = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, ...technical });
   const work = await reset('gdd-game-loop', ['gdd-game-loop', 'gdd-release-scope', 'core-loop', 'technical-plan']);
@@ -411,7 +409,6 @@ test('回退游戏 GDD 分组只联动定稿、试玩和后续待审方案，旧
   gddReviews['gdd-game-loop'] = (await approve(2, { kind: 'gdd-game-loop', briefPath })).approval;
   gddReviews['gdd-release-scope'] = (await approve(2, { kind: 'gdd-release-scope', briefPath }, {}, gddReviews['gdd-release-scope'])).approval;
   await gameStage(2, { ...spec, approval: (await approve(2, loop, {}, spec.approval)).approval });
-  await confirmExpansion(repo, workPath);
   await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: previous.token, decision: 'APPROVED' }), /已变化/);
   await approve(3, technical);
 });
@@ -514,6 +511,7 @@ test('重置已通过的盈利模式会撤销所有引用它的分组和定稿�
   const journey = { kind: 'prd-user-journey', briefPath };
   const final = { kind: 'prd-release-scope', briefPath };
   await approve(2, positioning);
+  await confirmExpansion(repo, workPath);
   await approve(2, journey);
   const old = await callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, ...final });
   const initial = loadWork(repo, workPath);
@@ -522,6 +520,7 @@ test('重置已通过的盈利模式会撤销所有引用它的分组和定稿�
   await assert.rejects(approve(2, positioning), /盈利模式/);
   await approve(2, mode, { selectedId: 'none', selectionDetails: chineseOnly });
   await approve(2, positioning);
+  await confirmExpansion(repo, workPath);
   await approve(2, journey);
   // 新选择不会自动改写旧文档。仍承诺付费下载的末组须先退回，更新范围后再确认。
   await assert.rejects(approve(2, final), /付费下载.*本版暂无商业化/);

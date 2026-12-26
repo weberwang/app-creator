@@ -57,37 +57,29 @@ function text(node, visible = false) {
 }
 
 /** 沿用正式子卡的初始化与工具回执协议，不调用外部宿主。 */
-async function review(project, module, gameContent, gameContentIssue, productExpansion) {
+async function review(project, module, gameContent, gameContentIssue) {
   const ui = await panel(V0_REVIEW_UI.resourceUri, { inline: true });
   await open(ui, { kind: 'requirement-exploration', stage: 'V0', decision: 'PENDING',
     projectPath: 'D:/项目', workItemPath: 'work/a.json', reviewVersion: 'round', token: 'original',
-    reconnectKey: 'binding', editorSession: 'session', requirementExploration: { project, module, gameContent, gameContentIssue, productExpansion } });
+    reconnectKey: 'binding', editorSession: 'session', requirementExploration: { project, module, gameContent, gameContentIssue } });
   const scopes = nodes(ui.getNode('v0-form')).filter(node => node.tagName === 'section');
   assert.equal(scopes.length, 2);
   return { ui, project: scopes[0], module: scopes[1] };
 }
 
-test('绑定阶段 2.5 后创意拓展折叠只读，V0 仅展示模块关联的创意和差异，按原序确认', async () => {
-  // 同一模块可以关联多条创意，项目详情还保留其他模块的分工。
-  const base = { id: 'return', title: '矿车返程', description: '装车后返回营地', groupTitle: '运输', requires: [], moduleIds: ['mine', 'camp'] };
-  const extra = { ...base, id: 'shortcut', title: '捷径', description: '空车可绕路', requires: ['return'] };
-  const productExpansion = { ideas: [base, { ...base, id: 'sale', title: '营地交易', groupTitle: '交易',
-    moduleIds: ['camp'], description: '营地统一估价' }, extra] };
+test('正式项目 V0 沿用已确认需求，只展示模块差异及依据，按原序确认', async () => {
   const item = { id: 'map', priority: 'recommended', decision: 'pending', decisionType: 'suggestion', title: '地图',
     design: '提供地图预览', benefit: '减少误操作', cost: '需要图例', impact: '改动选择页', delta: { kind: 'new', reason: '无法预览路线' } };
   const moduleView = { state: 'discussing', flow: ['选择路线', '确认出发'], analysis: '已核对运力', recommendation: '先展示空车路线',
-    inherited: [base, extra],
-    proposals: [item, { ...item, id: 'turn', title: '绕行提示', delta: { kind: 'deepen', designId: 'shortcut', reason: '空车时需提示' } },
-      { ...item, id: 'stop', title: '中途停车', delta: { kind: 'conflict', designId: 'return', reason: '<b>原设计须直达</b>' } }] };
-  const { ui, project, module } = await review({ ...view, state: 'inherited' }, moduleView, undefined, undefined, productExpansion);
-  assert.equal(text(project, true), '阶段 2.5 · 创意拓展（只读）');
-  assert.match(text(project), /运输 · return · 矿车返程.*模块 mine、camp.*营地交易.*捷径.*依赖 return/);
+    proposals: [item, { ...item, id: 'turn', title: '绕行提示', delta: { kind: 'deepen', reason: '空车时需提示' } },
+      { ...item, id: 'stop', title: '中途停车', delta: { kind: 'conflict', reason: '<b>原设计须直达</b>' } }] };
+  const { ui, project, module } = await review({ ...view, state: 'inherited' }, moduleView);
+  assert.match(text(project, true), /沿用已确认的项目需求.*只审阅模块差异/);
   assert.doesNotMatch(text(project), /矿洞岔路|补充我的想法|申请|需补齐分析|undefined/);
   assert.equal(nodes(project).some(node => ['input', 'textarea', 'button'].includes(node.tagName)), false);
-  assert.match(text(module, true), /本模块沿用阶段 2.5 已确认创意 2 项.*选择路线 确认出发/);
-  assert.match(text(module), /return · 矿车返程 · 装车后返回营地.*shortcut · 捷径 · 空车可绕路/);
-  assert.doesNotMatch(text(module), /营地交易|盈利推荐|需补齐分析|玩法递进|运营与留存|undefined/);
-  assert.match(text(module, true), /新增 · 推荐 · 地图.*无法预览路线.*深化 · shortcut.*空车时需提示.*冲突 · return.*<b>原设计须直达<\/b>/);
+  assert.match(text(module, true), /选择路线 确认出发/);
+  assert.doesNotMatch(text(module), /盈利推荐|需补齐分析|玩法递进|运营与留存|undefined/);
+  assert.match(text(module, true), /新增 · 推荐 · 地图.*无法预览路线.*深化 · 推荐 · 绕行提示.*空车时需提示.*冲突 · 推荐 · 中途停车.*<b>原设计须直达<\/b>/);
   const boxes = nodes(module).filter(node => node.type === 'checkbox');
   assert.equal(boxes.length, 3);
   for (const box of boxes.slice(1)) {
@@ -102,14 +94,22 @@ test('绑定阶段 2.5 后创意拓展折叠只读，V0 仅展示模块关联的
   assert.match(text(module, true), /地图 · 已暂缓.*绕行提示 · 已采纳.*中途停车 · 已确认冲突，待评估/);
 });
 
-test('绑定模块按需展示专项，跳过创意拓展时沿用原产品定义，未绑定时仍核对全局分析', async () => {
-  const bound = await review({ state: 'inherited' }, { ...view, inherited: [], liveOps }, undefined, undefined, { ideas: [] });
-  assert.match(text(bound.project), /沿用原产品定义/);
+test('绑定模块按需展示专项和首批内容，未绑定时仍核对全局分析', async () => {
+  const bound = await review({ state: 'inherited' }, { ...view, liveOps },
+    [{ category: '关卡', scale: '预计3', unlock: '初始开放', firstIds: ['mine-1'] }]);
+  assert.match(text(bound.project), /沿用已确认的项目需求.*首批计划 · mine-1/);
   assert.match(text(bound.module), /玩法递进建议.*盈利推荐 · 免费.*运营与留存/);
-  assert.doesNotMatch(text(bound.module), /本模块沿用/);
+  assert.doesNotMatch(text(bound.module), /首批计划/);
   const independent = await review({ ...view, monetization: undefined }, view);
   assert.match(text(independent.project), /需补齐分析.*盈利推荐/);
   assert.match(text(independent.module, true), /确认模块建议/);
+});
+
+test('已绑定项目依据失效时保留原讨论，禁止提交过期选择或发起全局分析', async () => {
+  const { project, module } = await review({ state: 'inherited', error: '产品定义已变化' }, view);
+  assert.match(text(project), /产品定义已变化/);
+  assert.match(text(module), /矿洞岔路.*先复核项目需求和技术方案/);
+  assert.equal([...nodes(project), ...nodes(module)].some(node => ['input', 'textarea', 'button'].includes(node.tagName)), false);
 });
 
 test('V0 首屏只画玩法递进，项目约定、判断依据与挑战条件在详情，支撑模块不增加玩法图', async () => {
@@ -291,6 +291,6 @@ test('阶段详情仅在游戏重开讨论时附加玩法分析要求，不投�
   assert.doesNotMatch(messages[1], /玩法深度|playDepth|challenge|liveOps/);
   await context.requestWorkshopExploration(args, 'module', view, '继续讨论模块需求', null,
     async () => ({ ...args, requirementExploration: { project: { state: 'inherited' }, module: view } }), {});
-  assert.match(messages[2], /scope module.*阶段 2.5.*只分析当前模块差异.*阶段 3 分工.*module.inherited.*不重复征集创意.*delta.*新增、深化或冲突.*designId/);
+  assert.match(messages[2], /scope module.*GDD 或 PRD.*阶段 3 模块分工.*只分析当前模块差异.*不重复分析全局需求.*delta\.kind.*新增、深化或冲突.*delta\.reason.*正式需求或模块规则/);
   assert.doesNotMatch(messages[2], /八维|十维|单列盈利模式|playDepth|liveOps|推荐开发顺序|矿洞岔路/);
 });

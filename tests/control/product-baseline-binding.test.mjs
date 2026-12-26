@@ -59,9 +59,9 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
       await put(repo, briefPath, original);
     }
     const result = await approve(2, callStage2ReviewTool, { kind, briefPath });
+    if (kind === 'prd-positioning') await confirmExpansion(repo, workPath);
     if (kind === PRD_FINAL_REVIEW) await advanceProjectReviewStage(repo, { ...scope, decisionRef: result.decisionRef });
   }
-  await confirmExpansion(repo, workPath);
   const architecturePath = await put(repo, 'architecture.md', '接口与状态');
   const technical = await approve(3, callStage3ReviewTool, { architecturePath });
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: technical.decisionRef });

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { ideaSection } from './product-idea-document.mjs';
 import { workshopMarkdownHeadingRanges } from './app-workshop-markdown.mjs';
 import { WorkflowError } from './io.mjs';
 import { gameContentInventory } from './game-content-plan.mjs';
@@ -113,6 +114,11 @@ export function gameCameraExemption(text) {
 export function productReviewSource(kind, text, ref) {
   const titles = reviewGroups[kind][1];
   const sections = sectionTexts(kind, text, titles);
+  // 创意与核心规则同组展示、签署和复验。定位只覆盖原章节，后续加入创意不会撤销定位。
+  if (kind === 'gdd-game-loop' || kind === 'prd-user-journey') {
+    const ideas = ideaSection(text);
+    if (ideas) sections.push(ideas);
+  }
   // 只解析合并卡中「内容与进程」的表格，避免把验收示例误作本版承诺。
   const inventory = kind === GDD_FINAL_REVIEW ? gameContentInventory(sections[titles.indexOf('内容与进程')]) : undefined;
   const groupRef = productFinalSections(kind) ? ref

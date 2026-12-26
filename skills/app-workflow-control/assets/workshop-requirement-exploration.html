@@ -107,8 +107,8 @@
         + '玩法建议用 challenge 区分本批和后续方向，说明触发、玩家取舍、结果与验收。后续方向不自动安排生产，支撑模块只说明原因。'
       : '';
     const analysis = inherited
-      ? '沿用阶段 2.5 已确认的创意，只分析当前模块差异。按阶段 3 分工核对 module.inherited，不重复征集创意或追问已确认事项。'
-        + '逐条建议用 delta 说明新增、深化或冲突，附理由，深化或冲突时注明 designId。已确认的冲突先评估影响。'
+      ? '沿用已确认的 GDD 或 PRD 和阶段 3 模块分工，只分析当前模块差异，不重复分析全局需求。'
+        + '逐条建议用 delta.kind 区分新增、深化或冲突，用 delta.reason 说明所依据的正式需求或模块规则。已确认的冲突先评估影响。'
       : depth + guidance;
     const record = inherited
       ? '记录模块 flow、analysis、recommendation 和 assistantMessageRef。仅在相关时补充玩法、盈利或运营细节。'
@@ -169,34 +169,6 @@
       details.append(makeElement('p', 'workshop-review-text', category + ' · 本版规模 ' + scale + ' · 解锁条件 ' + unlock + ' · ' + first));
     }
     section.append(details);
-  }
-
-  /** 只读展示已确认创意与技术方案分工。跳过时继续沿用原产品定义。 */
-  function appendWorkshopProductScope(section, exploration, makeElement) {
-    const { productExpansion, productExpansionIssue } = exploration;
-    if (!productExpansion && !productExpansionIssue && exploration.project?.state !== 'inherited') return;
-    const panel = makeElement('details', 'workshop-exploration-recommendation');
-    panel.append(makeElement('summary', '', productExpansionIssue ? '阶段 2.5 · 创意拓展待核对' : '阶段 2.5 · 创意拓展（只读）'));
-    if (productExpansionIssue) panel.append(makeElement('p', 'workshop-notice', productExpansionIssue));
-    for (const idea of productExpansion?.ideas ?? []) {
-      const details = [idea.groupTitle, idea.id, idea.title, idea.description, '模块 ' + idea.moduleIds.join('、')];
-      if (idea.requires.length) details.push('依赖 ' + idea.requires.join('、'));
-      panel.append(makeElement('p', 'workshop-review-text', details.join(' · ')));
-    }
-    if (panel.children.length === 1) panel.append(makeElement('p', '', productExpansion ? '沿用原产品定义。' : '本次未提供创意明细。'));
-    if (exploration.project?.state === 'inherited') appendWorkshopGameContent(panel, exploration, makeElement);
-    section.append(panel);
-  }
-
-  /** 由控制器按阶段 3 分工筛选，只有新增的模块差异可以勾选。 */
-  function appendWorkshopInheritedDesigns(section, items, makeElement) {
-    if (!items?.length) return;
-    const panel = makeElement('details', 'workshop-exploration-recommendation');
-    panel.append(makeElement('summary', '', '本模块沿用阶段 2.5 已确认创意 ' + items.length + ' 项'));
-    for (const idea of items) {
-      panel.append(makeElement('p', 'workshop-review-text', [idea.id, idea.title, idea.description].join(' · ')));
-    }
-    section.append(panel);
   }
 
   /** 类型例子是核对方向，维度状态来自当前分析。两者都随依据展开，避免被当成新增需求。 */
@@ -348,7 +320,7 @@
     const batch = activity && (activity.timing === 'later' ? '后续储备（不自动安排生产）'
       : '本批' + (proposal.decision === 'pending' ? priority[proposal.priority] : ''));
     const difference = { new: '新增', deepen: '深化', conflict: '冲突' }[proposal.delta?.kind];
-    const title = [difference, proposal.delta?.designId, batch || priority[proposal.priority], timing, subject, proposal.title].filter(Boolean).join(' · ');
+    const title = [difference, batch || priority[proposal.priority], timing, subject, proposal.title].filter(Boolean).join(' · ');
     const row = makeElement('div', 'workshop-output workshop-choice');
     const details = makeElement('details', 'workshop-muted');
     // 改写替代整项设计，仍需标识本批或后续，避免把后续方向误认作本批任务。
@@ -455,9 +427,11 @@
       const view = exploration[scope];
       const section = makeElement('section', 'workshop-module-card workshop-exploration-scope');
       card.append(section);
-      // 绑定后创意拓展只读，不生成项目级分析、补充或确认入口。
+      // 正式项目沿用已确认的需求，不生成项目级分析、补充或确认入口。
       if (inherited && scope === 'project') {
-        appendWorkshopProductScope(section, exploration, makeElement);
+        section.append(view.error ? makeElement('p', 'workshop-notice is-error', view.error)
+          : makeElement('p', 'workshop-muted', '沿用已确认的项目需求，本次只审阅模块差异。'));
+        appendWorkshopGameContent(section, exploration, makeElement);
         continue;
       }
       // 进入后续阶段后不主动发起对话，仍允许从工坊补齐缺少的分析。
@@ -472,10 +446,7 @@
       const heading = makeElement(submitScope ? 'h2' : 'h5', 'workshop-preview-title', label + '需求 · ' + (missing ? '需补齐分析' : states[view.state]));
       head.append(heading);
       section.append(head);
-      if (scope === 'project') {
-        appendWorkshopProductScope(section, exploration, makeElement);
-        appendWorkshopGameContent(section, exploration, makeElement);
-      } else if (inherited) appendWorkshopInheritedDesigns(section, view?.inherited, makeElement);
+      if (scope === 'project') appendWorkshopGameContent(section, exploration, makeElement);
       if (missing) {
         const hint = inherited ? '请补齐模块流程、分析结论和推荐理由后刷新工坊。' : '请补齐流程、盈利推荐、分析结论和理由后刷新工坊。';
         section.append(makeElement('p', 'workshop-notice is-error', view?.error || hint));
@@ -484,10 +455,12 @@
       const showOriginal = pending ? undefined : appendWorkshopFlow(section, scope, view, makeElement);
       if (pending) section.append(makeElement('p', 'workshop-muted', '需补齐' + label + '需求分析。'));
       if (view.reason) section.append(makeElement('p', 'workshop-muted', '原因 · ' + view.reason));
-      const editors = submitScope || canSendWorkshopFeedback() ? [] : null;
+      const stale = inherited && exploration.project.error;
+      const editors = !stale && (submitScope || canSendWorkshopFeedback()) ? [] : null;
       for (const proposal of view.proposals ?? []) section.append(workshopExplorationProposal(proposal, makeElement, editors));
       if (!editors) {
-        if (view.state === 'discussing') section.append(makeElement('p', 'workshop-muted', '本地只读，请在对话中修改并确认建议。'));
+        if (view.state === 'discussing') section.append(makeElement('p', 'workshop-muted',
+          stale ? '请先复核项目需求和技术方案，再确认模块建议。' : '本地只读，请在对话中修改并确认建议。'));
         continue;
       }
       const action = pending ? '分析' + label + '需求'

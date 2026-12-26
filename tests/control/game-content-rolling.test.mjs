@@ -20,7 +20,6 @@ import { freezeProductionDependencies, validateProductionScope } from '../../ski
 import { validateProductionBatchEvidence, validateProductionIntegration } from '../../skills/app-workflow-control/scripts/runtime/production-coverage.mjs';
 import { createFixture, frozenReview, prepareExploration, projectGrillingFixture, put, putJson } from './controller-fixture.mjs';
 import { withChatMcp } from './workshop-mcp-fixture.mjs';
-import { confirmExpansion } from './product-expansion-fixture.mjs';
 import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
 import { approveGdd, approveMonetization, gddText, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
 
@@ -61,7 +60,6 @@ async function game(t, scale = '至少2') {
   await advance(2, { productRef: await frozenReview(repo, briefPath), prototypeRef: await frozenReview(repo, prototypePath),
     gddReviews, monetizationReview, approval: loop.approval,
     gameLoop: { start: '进场', action: '采矿', resolution: '判定', feedback: '提示', result: '结算', next: '重玩' } });
-  await confirmExpansion(repo, workPath);
   const architecturePath = await put(repo, 'architecture.md', miningPlan);
   const { template, sha256 } = gameArchitectureTemplate(repo, stack);
   await advance(3, { architectureRef: await frozenReview(repo, architecturePath), templateVersion: template.templateVersion,

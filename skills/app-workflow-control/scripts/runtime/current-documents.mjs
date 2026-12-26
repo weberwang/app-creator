@@ -6,7 +6,6 @@ import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { selectedFigmaCandidate } from './figma-app-contract.mjs';
 import { previewVisualResearch } from './visual-research.mjs';
 import { getWorkChannels, getWorkGameCamera, getWorkLanguages } from './work-source.mjs';
-import { expansionMarkdown } from './product-expansion-record.mjs';
 import { publishedModuleEntities } from './module-shared-data.mjs';
 import { workshopMarkdownBodyLines, workshopMarkdownHeadingRanges, workshopMarkdownTables } from './app-workshop-markdown.mjs';
 import { currentFoundationEntities } from './foundation-data.mjs';
@@ -353,9 +352,6 @@ export function currentDocuments(repo, work, baseline, inputs, documents, { work
     originals[stage.stage === 3 ? 'architecture' : product].push('## 阶段 ' + stage.stage + ' · ' + title,
       projectOriginal(repo, product === 'GDD', stage, inputs, applied, work));
   }
-  // 两版共用查询开始时核验过的创意及其模块分工，不改写阶段 2 原稿。
-  const supplement = expansionMarkdown(baseline.productExpansion);
-  if (supplement) originals[product].push(supplement);
   if (languages.length) originals[product].push('支持语言　' + languages.join('、'));
   if (camera) originals.design.push('## 已确认游戏视角', details(camera));
   originals.dataDictionary.push('## 阶段 4 · 全局数据', foundationData(repo, foundation, inputs));

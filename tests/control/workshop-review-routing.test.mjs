@@ -75,6 +75,21 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
   await assert.rejects(show('prd-positioning'), /盈利模式/);
   await approveMonetization(repo, scope.workItemPath, await put(repo, 'business.md', '暂不商业化。'));
   await approve(await show('prd-positioning'));
+  await assert.rejects(show('prd-user-journey'), /创意拓展/);
+  await confirmExpansion(repo, workPath);
+  // 先满足流程卡的前置条件，避免把创意未确认误判为审阅图校验生效。
+  for (const invalid of [
+    document.replace('[审阅图预览](../diagrams/journey.png)', ''),
+    document.replace('[审阅图预览](../diagrams/journey.png)', '[审阅图预览](../diagrams/journey.png)\n[审阅图预览](../diagrams/journey.png)'),
+    document.replace('../diagrams/journey.drawio', '../../outside.drawio'),
+  ]) {
+    await put(repo, briefPath, invalid);
+    await assert.rejects(show('prd-user-journey'), /审阅图/);
+  }
+  await put(repo, briefPath, document);
+  await put(repo, diagramPreview, '不是 PNG');
+  await assert.rejects(show('prd-user-journey'), /审阅图预览.*PNG/);
+  await put(repo, diagramPreview, originalPreview);
   // 改选后，即使章节内容未变也要按新盈利决定重审。
   await approveMonetization(repo, scope.workItemPath, await put(repo, 'paid.md', '下载前付费。'), 'paid-download');
   const paid = callStage2ReviewTool(repo, 'read_stage2_review', { ...scope, kind: 'monetization', briefPath: 'paid.md' });
@@ -86,19 +101,6 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
   assert.equal((await show('prd-positioning')).decision, 'PENDING');
   await assert.rejects(show(finalKind), /前置分组/);
   await assert.rejects(show('gdd-positioning'), /PRD/);
-  // 对应章节需要成对引用，拒绝重复、越界和非 PNG；其他章节不消费这些链接。
-  for (const invalid of [
-    document.replace('[审阅图预览](../diagrams/journey.png)', ''),
-    document.replace('[审阅图预览](../diagrams/journey.png)', '[审阅图预览](../diagrams/journey.png)\n[审阅图预览](../diagrams/journey.png)'),
-    document.replace('../diagrams/journey.drawio', '../../outside.drawio'),
-  ]) {
-    await put(repo, briefPath, invalid);
-    await assert.rejects(show('prd-user-journey'));
-  }
-  await put(repo, briefPath, document);
-  await put(repo, diagramPreview, '不是 PNG');
-  await assert.rejects(show('prd-user-journey'));
-  await put(repo, diagramPreview, originalPreview);
   for (const [kind, title] of [['prd-positioning', '产品方案'], ['prd-user-journey', '用户流程与功能设计']]) {
     let snapshot = await show(kind);
     assert.equal(snapshot.reviewLabel, title);
@@ -128,6 +130,7 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
       assert.equal(snapshot.reviewDiagram, undefined);
     }
     const reviewed = await approve(snapshot);
+    if (kind === 'prd-positioning') await confirmExpansion(repo, workPath);
     if (kind === 'prd-user-journey') {
       const record = JSON.parse(await readFile(join(repo, reviewed.decisionRef.path), 'utf8'));
       assert.deepEqual(record.basis.reviewDiagram, {
@@ -151,12 +154,12 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
   await put(repo, briefPath, revision);
   await assert.rejects(show(finalKind), /前置分组/);
   await approve(await show('prd-positioning'));
+  await confirmExpansion(repo, workPath);
   const scopeDecision = await approve(await show(finalKind));
   await put(repo, briefPath, `${revision}\n此临时补充尚未确认。`);
   await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: scopeDecision.decisionRef }), /审阅决定/);
   await put(repo, briefPath, revision);
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: scopeDecision.decisionRef });
-  await confirmExpansion(repo, workPath);
   let technical = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
   assert.equal(technical.templateVersion, undefined);
   assert.equal(technical.reviewDiagram.sourceRef.path, architectureSource);

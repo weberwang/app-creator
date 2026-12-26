@@ -5,12 +5,12 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { routeFixture } from './stage3-route-fixture.mjs';
-import { confirmIdeas } from './product-expansion-fixture.mjs';
 import { miningPlan } from './stage2-gdd-fixture.mjs';
 import { put, putJson } from './controller-fixture.mjs';
 import { withWorkshopMcp } from './workshop-mcp-fixture.mjs';
 import { productExpansion } from '../../skills/app-workflow-control/scripts/runtime/product-expansion.mjs';
-import { expansionSource, readExpansion } from '../../skills/app-workflow-control/scripts/runtime/product-expansion-record.mjs';
+import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
+import { productReviewSource } from '../../skills/app-workflow-control/scripts/runtime/product-spec-review.mjs';
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
 import { initializeWork, inspect, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertRequirementExploration, exploreRequirements } from '../../skills/app-workflow-control/scripts/runtime/requirement-exploration.mjs';
@@ -18,12 +18,11 @@ import { v0ReviewSnapshot } from '../../skills/app-workflow-control/scripts/runt
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
 import { PROJECT_WORKSHOP_UI, readAppWorkshopResource } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 
-/** 从真实阶段 2 结束处开始。独立的写入函数允许模拟两个窗口竞争同一版本。 */
+/** 从产品定位签署后开始。独立的写入函数允许模拟两个窗口竞争同一版本。 */
 async function setup(t, stack) {
-  const { repo, workPath, scope, advance } = await routeFixture(t, stack, { expand: false });
+  const { repo, workPath, scope, briefPath, approve } = await routeFixture(t, stack, { beforeIdeas: true });
   const work = loadWork(repo, workPath);
   const game = stack === 'phaser';
-  const architecturePath = await put(repo, 'docs/architecture.md', game ? miningPlan : '## 模块规划\n结果页复用既有记录。');
   const target = { repo, workItem: workPath };
   const args = { projectPath: repo, workItemPath: workPath, projectId: work.projectId };
   /** 默认使用一次真实读取的版本，也允许调用方指定已过期的版本。 */
@@ -32,18 +31,23 @@ async function setup(t, stack) {
     const before = await productExpansion(target);
     return productExpansion({ ...target, input: { version: before.version, ...input } });
   }
-  return { repo, workPath, architecturePath, game, target, args, work, run, advance,
-    show: () => callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath }) };
+  return { repo, workPath, briefPath, game, target, args, work, run, approve,
+    show: () => callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, briefPath,
+      kind: game ? 'gdd-game-loop' : 'prd-user-journey' }) };
 }
 
 for (const stack of ['phaser', 'flutter']) {
   test(stack + ' 工坊登记请求后由 CLI 追加联想，确认只交接手动勾选，复核签署来源', async t => {
-    const { repo, workPath, run, args, work, show, architecturePath, game, advance } = await setup(t, stack);
+    const { repo, workPath, run, args, show, game, briefPath } = await setup(t, stack);
     const original = await readFile(join(repo, 'docs/product.md'));
     const initial = await run();
     assert.equal(initial.status, 'missing');
     assert.match(initial.instruction, /输入.*跳过/);
+    assert.equal(inspect({ repo, workItem: workPath }).metadata.productExpansion.status, 'missing');
     await assert.rejects(show(), /创意拓展/);
+    // 在真实顺序中，定位之后可能还没有任何核心流程、范围或原型正文。
+    const position = productReviewSource(game ? 'gdd-positioning' : 'prd-positioning', original.toString('utf8'), { path: briefPath });
+    await put(repo, briefPath, position.text);
     const target = { ...args, version: initial.version };
     const text = game ? '锁链锁住、倒计时' : '按日期归档、多人共享';
     await withWorkshopMcp(repo, async call => {
@@ -87,25 +91,39 @@ for (const stack of ['phaser', 'flutter']) {
     assert.deepEqual(current.scope.ideas.map(idea => idea.id), ['first', 'extra']);
     assert.equal(current.scope.ideas[0].description, '保留人工修改');
     assert.equal(current.scope.ideas[0].moduleIds, undefined);
-    assert.deepEqual(await readFile(join(repo, 'docs/product.md')), original);
-    await assert.rejects(show(), /缺少.*分工/);
-    await put(repo, architecturePath, '<!-- idea:first modules:orders -->\n<!-- idea:extra modules:result -->\n\n'
-      + (game ? miningPlan : '## 模块规划\n订单与结果页。'));
+    const product = await readFile(join(repo, briefPath), 'utf8');
+    assert.ok(product.startsWith(position.text));
+    assert.doesNotMatch(product, /## 完整游戏循环|## 完整用户流程/);
+    assert.match(product, /## 已选创意[\s\S]*保留人工修改[\s\S]*额外创意/);
+    assert.doesNotMatch(product, /暂时不采用的内容|idea:first/);
+    // 代理补齐其余正式章节时保留原定位和已选内容，不会再要求确认同一轮创意。
+    await put(repo, briefPath, original.toString('utf8') + product.slice(position.text.length));
     const review = await show();
-    assert.doesNotMatch(review.reviewText, /idea:first/);
-    await advance(await callStage3ReviewTool(repo, 'submit_stage3_review', { token: review.token, decision: 'APPROVED' }));
-    assert.equal(inspect({ repo, workItem: workPath }).status, 'PASS');
-    const path = expansionSource(work).path;
-    const record = JSON.parse(await readFile(join(repo, path), 'utf8'));
-    record.ideas[0].description = '篡改后的正式创意';
-    await putJson(repo, path, record);
-    assert.throws(() => readExpansion(repo, work), /已确认/);
-    assert.equal(inspect({ repo, workItem: workPath }).status, 'BLOCKED');
+    assert.match(review.reviewText, /## 已选创意[\s\S]*保留人工修改/);
+    await run({ action: 'reopen' });
+    await assert.rejects(show(), /创意拓展/);
+    await run({ action: 'draft', draft: { edits: [{ id: 'first', description: '补充后的规则' }] } });
+    await run({ action: 'confirm', userMessageRef: '重新确认创意' });
+    const updated = await readFile(join(repo, briefPath), 'utf8');
+    assert.equal(updated.match(/## 已选创意/gu).length, 1);
+    assert.match(updated, /补充后的规则/);
+    assert.doesNotMatch(updated, /保留人工修改/);
+    await assert.rejects(callStage2ReviewTool(repo, 'submit_stage2_review', { token: review.token, decision: 'APPROVED' }));
+    await put(repo, briefPath, updated.replace('补充后的规则', '未确认的改写'));
+    await assert.rejects(show(), /已选创意/);
+    await run({ action: 'reopen' });
+    await assert.rejects(run({ action: 'skip', userMessageRef: '不保留本次创意' }), /另外编辑/);
+    assert.match(await readFile(join(repo, briefPath), 'utf8'), /未确认的改写/);
+    assert.equal((await run()).status, 'review');
+    await put(repo, briefPath, updated);
+    await run({ action: 'skip', userMessageRef: '明确清空原选择' });
+    assert.doesNotMatch(await readFile(join(repo, briefPath), 'utf8'), /已选创意|补充后的规则/);
   });
 }
 
-test('真实工坊可直接跳过，跳过不需要生成或分配模块，也不能再覆盖', async t => {
-  const { run, repo, args, show } = await setup(t, 'flutter');
+test('真实工坊可直接跳过，跳过不改产品原稿，不能直接覆盖决定', async t => {
+  const { run, repo, args, show, briefPath } = await setup(t, 'flutter');
+  const bytes = await readFile(join(repo, briefPath));
   const original = await run();
   await withWorkshopMcp(repo, async call => {
     const result = await call('confirm_product_expansion', { ...args, version: original.version, skip: true });
@@ -113,13 +131,14 @@ test('真实工坊可直接跳过，跳过不需要生成或分配模块，也�
     assert.equal(result.structuredContent.skipped, true);
   });
   assert.deepEqual((await run()).scope.ideas, []);
+  assert.deepEqual(await readFile(join(repo, briefPath)), bytes);
   await assert.rejects(run({ action: 'request', request: { mode: 'free' } }), /已确认/);
   assert.ok((await show()).token);
 });
 
-test('并发编辑按版本串行，旧版档案不作为新输入，阶段 2 原型漂移阻止继续生成', async t => {
-  const { run, repo, work } = await setup(t, 'phaser');
-  const source = expansionSource(work);
+test('并发编辑按版本串行，旧版档案不作为新输入，产品定位漂移阻止继续生成', async t => {
+  const { run, repo, briefPath, approve } = await setup(t, 'phaser');
+  const source = { identity: (await run()).sourceId };
   const path = '.workflow-control/product-expansion/' + source.identity + '.json';
   await putJson(repo, path, { identity: source.identity, decision: { plan: 'rich' } });
   const original = await readFile(join(repo, path));
@@ -129,8 +148,34 @@ test('并发编辑按版本串行，旧版档案不作为新输入，阶段 2 �
     run({ action: 'request', version: start.version, request: { mode } })));
   assert.equal(requests.filter(row => row.status === 'fulfilled').length, 1);
   assert.deepEqual(await readFile(join(repo, path)), original);
-  await put(repo, 'prototype.html', '重做了原型');
-  await assert.rejects(run(), /依据已变化/);
+  const document = await readFile(join(repo, briefPath), 'utf8');
+  await put(repo, briefPath, document.replace('产品定位与体验目标的具体方案', '新的定位'));
+  await assert.rejects(run(), /产品定位/);
+  await approve(2, { kind: 'gdd-positioning', briefPath });
+  const changed = await run();
+  assert.notEqual(changed.sourceId, start.sourceId);
+  assert.equal(changed.request, undefined);
+});
+
+test('同一 PRD 改定位后保留勾选，重新确认前阻止送审，旧窗口不能覆盖新决定', async t => {
+  const { run, repo, briefPath, approve, show } = await setup(t, 'flutter');
+  await run({ action: 'draft', draft: { edits: [], additions: [{ title: '共享清单' }] } });
+  const old = await run({ action: 'confirm', userMessageRef: '同意共享清单' });
+  const document = await readFile(join(repo, briefPath), 'utf8');
+  await put(repo, briefPath, document.replace('处理待办', '协同处理家庭待办'));
+  await approve(2, { kind: 'prd-positioning', briefPath });
+  const draft = await run();
+  assert.equal(draft.status, 'review');
+  assert.equal(draft.replacing, true);
+  assert.equal(draft.ideas[0].selected, true);
+  await assert.rejects(show(), /创意拓展/);
+  await assert.rejects(run({ action: 'reopen', version: old.version }), /创意已变化/);
+  await run({ action: 'draft', draft: { edits: [{ id: draft.ideas[0].id, title: '家庭清单' }] } });
+  await run({ action: 'confirm', userMessageRef: '确认家庭清单' });
+  const updated = await readFile(join(repo, briefPath), 'utf8');
+  assert.equal(updated.match(/## 已选创意/gu).length, 1);
+  assert.match(updated, /协同处理家庭待办/);
+  assert.match((await show()).reviewText, /家庭清单/);
 });
 
 test('正式资源只装配轻量创意清单和工坊交接客户端', async () => {
@@ -143,12 +188,15 @@ test('正式资源只装配轻量创意清单和工坊交接客户端', async ()
   assert.doesNotMatch(html, /createExpansionCanvas|createExpansionSelection|产品全景拓展与首版规划/);
 });
 
-test('绑定阶段 2.5 后 V0 只核对当前模块差异，拒绝重提已选内容和跨模块继承', async t => {
-  const { repo, workPath, show, advance, architecturePath } = await setup(t, 'phaser');
-  await confirmIdeas(repo, workPath, [0, 1, 5].map(i =>
-    ({ id: 'D-' + i, title: '创意' + i, description: '独立设计内容' + i })));
-  await put(repo, architecturePath, '<!-- idea:D-0 modules:orders -->\n<!-- idea:D-1 modules:orders -->\n<!-- idea:D-5 modules:elsewhere -->\n\n' + miningPlan);
-  const card = await show();
+test('阶段 3 与 V0 只读正式需求和模块职责，不依赖创意草稿或分工注释', async t => {
+  const { repo, workPath, scope, advance } = await routeFixture(t, 'phaser', { ideas: [
+    { id: 'history', title: '个人回顾', description: '对照最近一次记录' },
+  ] });
+  const architecturePath = await put(repo, 'docs/architecture.md', miningPlan);
+  const target = { repo, workItem: workPath };
+  assert.equal(inspect(target).metadata.productExpansion, undefined);
+  await assert.rejects(productExpansion(target), /阶段 2/);
+  const card = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
   await advance(await callStage3ReviewTool(repo, 'submit_stage3_review', { token: card.token, decision: 'APPROVED' }));
   const init = await initializeWork({ repo, args: { id: 'orders', type: 'MODULE', stack: 'phaser', objective: '查看订单变动' } });
   const workItem = init.metadata.workItemPath;
@@ -165,7 +213,8 @@ test('绑定阶段 2.5 后 V0 只核对当前模块差异，拒绝重提已选�
   }
   const initial = init.metadata.requirementExploration;
   assert.equal(initial.project.state, 'inherited');
-  assert.deepEqual(initial.module.inherited.map(row => row.id), ['D-0', 'D-1']);
+  assert.equal(initial.module.inherited, undefined);
+  assert.equal(initial.productExpansion, undefined);
   assert.equal(initial.module.playDepthRequired, undefined);
   assert.throws(() => assertRequirementExploration(repo, work), /当前模块/);
   await assert.rejects(update(analysis, 'project'), /只读/);
@@ -174,14 +223,15 @@ test('绑定阶段 2.5 后 V0 只核对当前模块差异，拒绝重提已选�
   assert.doesNotThrow(() => assertRequirementExploration(repo, work));
   const detail = { id: 'M-1', title: '首次无记录', design: '首次隐藏对比列', decisionType: 'suggestion',
     priority: 'recommended', benefit: '避免误读', cost: '一个状态', impact: '仅订单页',
-    delta: { kind: 'deepen', designId: 'D-0', reason: '原设计没有明确首局行为' } };
+    delta: { kind: 'deepen', reason: '原设计没有明确首局行为' } };
   /** 展示一项待确认差异。 */
   const propose = change => update({ ...analysis, action: 'propose', proposals: [{ ...detail, ...change }] });
-  for (const invalid of [{ id: 'D-0' }, { delta: undefined }, { design: '独立设计内容0。' },
-    ...['D-2', 'D-3', 'D-4', 'D-5'].map(designId => ({ delta: { ...detail.delta, designId } }))]) await assert.rejects(propose(invalid));
+  for (const delta of [undefined, { ...detail.delta, reason: '' }, { ...detail.delta, designId: '旧编号' }]) {
+    await assert.rejects(propose({ delta }));
+  }
   await propose({});
   const snapshot = v0ReviewSnapshot(readAppWorkshop(repo, { workItemPath: workItem }));
-  assert.equal(snapshot.requirementExploration.module.proposals[0].delta.designId, 'D-0');
+  assert.equal(snapshot.requirementExploration.module.proposals[0].delta.kind, 'deepen');
   const picked = await update({ action: 'decide', userMessageRef: '接受首次隐藏', choices: [{ id: 'M-1', decision: 'accepted' }] });
   assert.equal(picked.handoff[0].delta.kind, 'deepen');
   await propose({ id: 'M-2', design: '只在云端保留成绩', delta: { ...detail.delta, kind: 'conflict' } });

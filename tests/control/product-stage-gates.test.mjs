@@ -64,7 +64,10 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
   /** 每一轮使用同一份 PRD 的完整逐项决定。 */
   async function confirmPrd(prototypePath) {
     await approveMonetization(repo, workPath, await put(repo, 'business.md', '下载前一次付费。'), 'paid-download');
-    for (const kind of Object.keys(productFinalSections(PRD_FINAL_REVIEW))) await approve(callStage2ReviewTool, '2', { kind, briefPath });
+    for (const kind of Object.keys(productFinalSections(PRD_FINAL_REVIEW))) {
+      await approve(callStage2ReviewTool, '2', { kind, briefPath });
+      if (kind === 'prd-positioning') await confirmExpansion(repo, workPath);
+    }
     const result = await approve(callStage2ReviewTool, '2', { kind: PRD_FINAL_REVIEW, briefPath, prototypePath });
     if (prototypePath) {
       // 首轮定稿后进入等待，恢复时仍要核对上游内容，复原后无需重新批准各组。
@@ -75,7 +78,6 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
       await put(repo, conceptPath, '目标用户与使用场景');
     }
     await advanceProjectReviewStage(repo, { ...scope, decisionRef: result.decisionRef });
-    await confirmExpansion(repo, workPath);
     return result.decisionRef;
   }
   const prototypePath = await put(repo, 'prototype/index.html', prototypeHtml);

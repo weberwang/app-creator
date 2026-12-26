@@ -68,9 +68,9 @@
 | B02 | 审 | [立项确认与关键决定](../skills/app-creator-workflow/references/decision-b.md#decision-b02) | 游戏和非游戏在立项确认后，集中核对会影响方案的关键决定。引用真实答复关闭走查，构想实质变化时将修订稿与关键决定同卡确认。没有新决定或修订时不再送审。 | 走查记录为 CLOSED 仍需核对问题、答案和答复来源，不能把立项批准当作走查回答。 |
 | B03 | 审 | [确认首版盈利模式](../skills/app-creator-workflow/references/decision-b.md#decision-b03) | 游戏与非游戏均在收敛首版范围前，由用户单选内购、付费下载、广告、混合或本版暂无商业化。写入当前 GDD 或 PRD。 | 本版不变现仍须有对应决定。已明确的模式不自动授权接入 SDK 或真实交易。 |
 | B04 | 验 | [盈利决定变化](../skills/app-creator-workflow/references/decision-b.md#decision-b04) | 核对本轮盈利模式、语言和适用范围。逐项比较 GDD、HTML 试玩或 PRD，内容和适用范围未变时沿用原确认。 | 局部修订可保留未受影响且依据仍有效的决定。旧原型批准不能覆盖新依据。 |
-| B05 | 审 | [游戏产品定义](../skills/app-creator-workflow/references/decision-b.md#decision-b05) | 依次确认「产品方案」「核心玩法与流程」「版本范围、成长与验收」。末组用四个标签核对内容与进程、持续游玩设计、首版范围与产品决定、试玩证据与验收，收集各章意见后一次提交。 | 说明玩家何时愿意再玩、下一轮有哪些实际决策或变化，以及相应的时间负担。 |
+| B05 | 审 | [游戏产品定义](../skills/app-creator-workflow/references/decision-b.md#decision-b05) | 确认「产品方案」后，先勾选确认创意或跳过，再确认适用的游戏视角、「核心玩法与流程」「版本范围、成长与验收」。末组用四个标签核对内容与进程、持续游玩设计、首版范围与产品决定、试玩证据与验收，收集各章意见后一次提交。 | 说明玩家何时愿意再玩、下一轮有哪些实际决策或变化，以及相应的时间负担。 |
 | B06 | 审 | [游戏循环原型定稿](../skills/app-creator-workflow/references/decision-b.md#decision-b06) | 在 GDD 定稿后，最后送审自包含 HTML 原型。用户实际操作入口、行动、判定、反馈、结算与适用的继续或重开。 | 按玩法覆盖关键失败、退出和局间变化。原型只证明实际试玩的路径，正式工程另验。 |
-| B07 | 审 | [非游戏产品定义](../skills/app-creator-workflow/references/decision-b.md#decision-b07) | 依次审阅「产品方案」「用户流程与功能设计」「交付范围与验收」。用户问题与产品价值随产品方案确认，可在末组附上交互原型。 | 指出哪个用户在哪一步获得什么价值，以及如何观察验证。以当前 PRD 的最后一项决定推进技术方案。 |
+| B07 | 审 | [非游戏产品定义](../skills/app-creator-workflow/references/decision-b.md#decision-b07) | 确认「产品方案」后，先勾选确认创意或跳过，再审阅「用户流程与功能设计」「交付范围与验收」。用户问题与产品价值随产品方案确认，可在末组附上交互原型。 | 指出哪个用户在哪一步获得什么价值，以及如何观察验证。以当前 PRD 的最后一项决定推进技术方案。 |
 | B08 | 判 | [主路径与技术交接图](../skills/app-creator-workflow/references/decision-b.md#decision-b08) | 首次设计或实质调整主要路径时，在 GDD 的完整游戏循环或 PRD 的完整用户流程中配对提交可编辑 .drawio 和 PNG。技术方案按实际交接需要提供架构图或时序图。 | 沿入口、决策、反馈、结果及适用的失败、退出和恢复走查。纯文字调整可复用仍有效的图件。 |
 | B09 | 验 | [检查审阅图件](../skills/app-creator-workflow/references/decision-b.md#decision-b09) | 在项目内配对保存 .drawio 源图和同一画布导出的完整 PNG，按正文相对路径同时引用两份文件。检查文件内容、路径、摘要和当前审阅轮次。 | 源图不超过 16 MiB，预览不超过 2 MiB。配对校验不能替代用户核对图中业务路径。 |
 | B10 | 判 | [划分本批与后续需求](../skills/app-creator-workflow/references/decision-b.md#decision-b10) | 按 current、later、excluded 标明本批、后续或排除范围及理由。界定本批必须验收的状态、受众、目标端和异常分支。 | 从原始目标追到活跃模块和实际验收，保留未完成项与范围变更依据。 |

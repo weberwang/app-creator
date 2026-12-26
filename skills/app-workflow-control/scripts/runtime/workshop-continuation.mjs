@@ -209,7 +209,7 @@ function continuationAction(entry, work, record) {
     }
     if (entry.intent === 'advance' && ['core-loop', 'prd-release-scope'].includes(kind)) {
       return '读取已确认的产品与试玩决定，' + (game ? '提交 game-stage 的阶段 2 记录。' : '用 advance_workshop_project_review 登记 PRD 末组。')
-        + '阶段 2.5 按 skills/app-workflow-control/references/product-expansion.md 打开创意拓展。用户可输入想法、让 AI 自由发挥或跳过。用 expand-product 读回请求，生成后刷新工坊，只有用户确认或跳过才能进入技术方案。';
+        + '直接以正式产品文档为依据继续阶段 3 技术方案，不再重复征集创意。';
     }
     if (kind === 'content-plan') {
       if (entry.intent === 'advance' && record?.selectedId === 'approve') return '本批范围已确认。按制作依赖分别在 module-plan 中确认各模块增量，避免重复送审共同范围。';
@@ -257,8 +257,11 @@ function continuationAction(entry, work, record) {
       return monetizationDesignInstruction(record?.selectedId, record?.selectionDetails)
         + `将确认的盈利和语言选择直接同步到后续方案，保留原推荐稿和决定，不重复送审选择卡。按阶段 2 的 ${product} 分组顺序送审，先展示产品方案。`;
     }
-    if (entry.intent === 'advance' && kind === 'gdd-positioning') {
-      return '读取已确认的「体验表达」。仅明确写有固定平面豁免及理由时直接进入核心玩法。其余按 skills/app-workflow-control/references/game-camera.md 准备 2 至 4 个同场景带图候选，recommendedIds 至少推荐两个并说明各自用途。已有有效决定则沿用，否则用 stage2_review 的 game-camera 送审，允许多选和指定主视角。';
+    if (entry.intent === 'advance' && ['gdd-positioning', 'prd-positioning'].includes(kind)) {
+      return '产品定位已确认。先用 expand-product 读取当前请求并刷新工坊的创意拓展，等用户输入、自由发挥或跳过。按 skills/app-workflow-control/references/product-expansion.md 处理，已确认则沿用。'
+        + (game ? '创意确认后，固定平面豁免直接进入核心玩法。其余按 skills/app-workflow-control/references/game-camera.md 用 game-camera 确认视角，再送审核心玩法。'
+          : '创意确认后将核心功能融入用户流程，送审 prd-user-journey。')
+        + '先将已选创意融入正式需求，核心机制进入主流程，辅助内容按需验证，长期成长不必全部进入原型。';
     }
     if (kind === 'game-camera') {
       return entry.intent === 'advance'

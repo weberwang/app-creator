@@ -5,8 +5,7 @@ import { GAME_STACKS, STAGE2_MONETIZATION_OPTIONS } from './constants.mjs';
 import { gameContentBrief } from './game-project.mjs';
 import { assessLiveOps, checkActivityScope, liveOpsHandoff, validateLiveActivity } from './game-live-ops.mjs';
 import { evaluatePlayDepth } from './play-depth.mjs';
-import { boundExpansion } from './product-expansion-record.mjs';
-import { moduleBaseline, moduleDesigns, moduleDeltaGuidance, validateModuleDelta } from './module-design-delta.mjs';
+import { moduleBaseline, moduleDeltaGuidance, validateModuleDelta } from './module-design-delta.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { getWorkMonetization, getWorkSource } from './work-source.mjs';
 import { withWorkLock } from './work-lock.mjs';
@@ -180,7 +179,7 @@ function recordRecommendation(view, round, assistantMessages, scope) {
 }
 
 /** 将活动、核心玩法和盈利决定分别提问，避免用勾选活动替代其他授权。 */
-function validateSuggestion(row, view, baseline) {
+function validateSuggestion(row, view) {
   const keys = ['id', 'title', 'design', 'benefit', 'cost', 'impact', 'priority', 'decisionType'];
   if (!['suggestion', 'core', 'monetization', 'liveOps'].includes(row.decisionType)) {
     throw new WorkflowError('decisionType 须区分普通建议 suggestion、核心取舍 core、盈利策略 monetization 和运营活动 liveOps');
@@ -191,7 +190,7 @@ function validateSuggestion(row, view, baseline) {
   fields(row, [...keys, ...(business ? ['offer'] : []), ...(activity ? ['activity'] : []),
     ...(row.challenge !== undefined ? ['challenge'] : []), ...(view.moduleOnly ? ['delta'] : [])]);
   for (const key of keys) concrete(row[key], key);
-  if (view.moduleOnly) validateModuleDelta(row, baseline, view.inherited, { fields, concrete });
+  if (view.moduleOnly) validateModuleDelta(row.delta, { fields, concrete });
   if (activity) validateLiveActivity(row.activity, view, { fields, concrete });
   if (row.challenge !== undefined) validateChallenge(row.challenge, view, row.decisionType);
   if (!['essential', 'recommended', 'optional'].includes(row.priority)) throw new WorkflowError('需求拓展优先级无效');
@@ -199,7 +198,7 @@ function validateSuggestion(row, view, baseline) {
 }
 
 /** 复用同一套规则处理新输入和历史回放。只有用户明确选择才进入下一步的候选清单。 */
-function applyRound(view, round, assistantMessages, scope, baseline) {
+function applyRound(view, round, assistantMessages, scope) {
   const { action } = round ?? {};
   const byId = new Map(view.proposals.map(row => [row.id, row]));
   // 明确要求仍须简短告知处理方式，不为完成分析而虚构新增建议。
@@ -208,7 +207,7 @@ function applyRound(view, round, assistantMessages, scope, baseline) {
     if (!view.proposals.length) view.state = 'settled';
   } else if (action === 'propose') {
     for (const row of unique(round.proposals)) {
-      const modeLabel = validateSuggestion(row, view, baseline);
+      const modeLabel = validateSuggestion(row, view);
       const prior = byId.get(row.id);
       if (prior && prior.decision !== 'pending') throw new WorkflowError('已决定的建议不得通过重新提议改写 ' + row.id);
       if (prior && Boolean(prior.activity) !== Boolean(row.activity)) throw new WorkflowError('运营活动与其他建议须分开编号');
@@ -261,10 +260,10 @@ function applyRound(view, round, assistantMessages, scope, baseline) {
 
 /** 按轮次回放，绑定当前工作项快照和讨论内容，拒绝跨模块误用与陈旧选择。 */
 function readScope(repo, work, scope, workItem) {
-  const registered = Boolean(work.gameProjectRef || work.productProjectRef);
+  const registered = work.gameProjectRef ?? work.productProjectRef;
   if (registered && scope === 'project') {
-    // 已确认或跳过创意拓展的项目均只讨论模块差异，V0 不再征集项目级选择。
-    return { view: { state: 'inherited', revision: 0, proposals: [], basisSha256: digest([work, '2.5']) } };
+    // 正式需求已由项目基线冻结，V0 只讨论模块差异，不再建立项目级讨论记录。
+    return { view: { state: 'inherited', revision: 0, proposals: [], basisSha256: registered.sha256 } };
   }
   const path = location(repo, work, scope, workItem);
   const data = existsSync(repoPath(repo, path).absolute) ? readJson(repo, path, '需求拓展记录') : { path, rounds: [] };
@@ -272,15 +271,13 @@ function readScope(repo, work, scope, workItem) {
   // 方案已绑定、登记增量或其他模块已开工，均不能替代本范围内的实际分析记录。
   const suggest = work.workItemType === 'FOUNDATION' || (work.visual?.stage ?? work.moduleStage) === 'V1';
   const view = { state: suggest ? 'suggest' : 'inactive', revision: 0, proposals: [] };
-  const baseline = boundExpansion(work);
   if (registered) {
     view.moduleOnly = true;
     view.gameModule = GAME_STACKS.includes(work.stack);
-    view.inherited = baseline ? moduleDesigns(baseline, work.workItemId) : [];
   } else if (GAME_STACKS.includes(work.stack)) view.playDepthRequired = true;
   // 保留本范围历次展示来源供登记选择时核对，原始消息引用不下发工坊。
   const assistantMessages = new Set();
-  for (const round of data.rounds) applyRound(view, round, assistantMessages, scope, baseline);
+  for (const round of data.rounds) applyRound(view, round, assistantMessages, scope);
   view.basisSha256 = digest([work, data]);
   return { data, view, assistantMessages };
 }
@@ -333,7 +330,7 @@ export function assertRequirementExploration(repo, work) {
       + scope + ' 登记流程、分析、推荐及消息出处。');
     if (view.state === 'discussing') throw new WorkflowError('V0 ' + label + '建议待确认，请等待用户勾选、修改并确认后再推进 V1。');
     if (view.proposals.some(row => row.decision === 'accepted' && row.delta?.kind === 'conflict')) {
-      throw new WorkflowError('V0 模块与已确认创意有未解决的冲突，请先评估影响并复核原决定');
+      throw new WorkflowError('V0 模块与已确认需求有未解决的冲突，请先评估影响并复核原决定');
     }
   }
 }
@@ -342,21 +339,23 @@ export function assertRequirementExploration(repo, work) {
 export function requirementExploration(repo, work, workItem, { resolvePlan = false } = {}) {
   if (!repo || !canExploreRequirements(work)) return;
   const view = {};
-  if (resolvePlan) {
-    try { moduleBaseline(repo, work); }
-    catch (error) { view.productExpansionIssue = error.message; }
-  }
   for (const scope of ['project', 'module']) {
     if (scope === 'module' && work.workItemType === 'FOUNDATION') continue;
     try { view[scope] = readScope(repo, work, scope, workItem).view; }
     catch (error) { view[scope] = { state: 'inactive', revision: 0, proposals: [], error: error.message }; }
+  }
+  if (resolvePlan) {
+    // 保留原讨论供定位，项目依据失效时禁止提交模块审阅。
+    try { moduleBaseline(repo, work); }
+    catch (error) { view.project.error = error.message; }
   }
   view.handoff = handoff(view);
   if (view.module?.moduleOnly) view.conflicts = handoff(view, false, true);
   if (GAME_STACKS.includes(work.stack)) {
     view.future = handoff(view, true);
     try {
-      const content = gameContentBrief(repo, work, resolvePlan);
+      // 本轮复核失败时不能回读先前缓存的内容计划。
+      const content = !view.project.error && gameContentBrief(repo, work, resolvePlan);
       if (content) view.gameContent = content;
     } catch (error) {
       // 已签署的上游被重置时仍能核对原讨论，但不得将过期计划投影为有效数量。
@@ -364,9 +363,6 @@ export function requirementExploration(repo, work, workItem, { resolvePlan = fal
       view.gameContentIssue = error.message;
     }
   }
-  const expansion = boundExpansion(work);
-  // 技术方案已按用户选择绑定模块，项目只读区与模块差异共用同一份确认结果。
-  if (expansion) view.productExpansion = expansion;
   view.explicitChanges = explicitChanges(work);
   return view;
 }
@@ -411,6 +407,7 @@ function playDepthGuidance(view, scope) {
 
 /** 非交互查询仅提示等待，不重复发起讨论。两级选择分别确认，避免用模块答复代替全局决定。 */
 export function pendingExploration(view) {
+  if (view?.project?.state === 'inherited' && view.project.error) return;
   const waiting = [];
   if (view?.project?.state === 'discussing') waiting.push('项目');
   if (view?.module?.state === 'discussing') waiting.push('模块');
@@ -427,7 +424,7 @@ export function explorationInstruction(view, work, explicitScope) {
   if (!explicitScope && work.workItemType !== 'FOUNDATION' && (work.visual?.stage ?? work.moduleStage) !== 'V1') return;
   if (view.project?.state === 'inherited') {
     if (waiting) return waiting;
-    const business = view.module && !view.module.analysis && !view.productExpansionIssue && getWorkMonetization(work)
+    const business = view.module && !view.module.analysis && !view.project.error && getWorkMonetization(work)
       ? businessGuidance(work, 'module', true) : '';
     return moduleDeltaGuidance(view) + business + liveOpsHandoff(view);
   }
@@ -473,7 +470,7 @@ export async function exploreRequirements({ repo, workItem, scope, spec, loadWor
     const latest = loadWork(repo, workItem);
     if (!canExploreRequirements(latest) || location(repo, latest, scope, workItem) !== path) throw new WorkflowError('需求拓展来源已变化，请重新读取');
     const baseline = moduleBaseline(repo, latest);
-    if (baseline && scope === 'project') throw new WorkflowError('阶段 2.5 创意拓展结果只读，V0 只允许登记 --scope module 模块差异');
+    if (baseline && scope === 'project') throw new WorkflowError('已确认的正式需求只读，V0 只允许登记 --scope module 模块差异');
     const { data, view, assistantMessages } = readScope(repo, latest, scope, workItem);
     // 工坊只接受当前范围的整组选项。CLI 的部分答复仍可逐次登记，两个入口共用锁和过期检查。
     const { basisSha256, ...round } = cardDecision ?? readJson(repo, spec, '需求拓展输入') ?? {};
@@ -485,14 +482,15 @@ export async function exploreRequirements({ repo, workItem, scope, spec, loadWor
         throw new WorkflowError('V0 审阅须逐项确认当前范围的全部待决建议');
       }
     }
-    applyRound(view, round, assistantMessages, scope, baseline);
+    applyRound(view, round, assistantMessages, scope);
     data.rounds.push(round);
     await atomicWriteJson(repo, path, data);
     return latest;
   }
   const writing = Boolean(spec || cardDecision);
   const source = writing ? await withWorkLock(repo, workItem, () => withWorkLock(repo, path, save)) : work;
-  const view = requirementExploration(repo, source, workItem, { resolvePlan: !cardDecision });
+  // 写入时已在锁内校验同一个工作项的上游，并恢复游戏内容计划，无需再次读取整套项目材料。
+  const view = requirementExploration(repo, source, workItem, { resolvePlan: !writing });
   if (view[scope].error) throw new WorkflowError(view[scope].error);
   // 普通写入后只提示未决范围，不把每次保存误作新一轮提问。
   const next = explorationInstruction(view, source, writing ? undefined : scope)

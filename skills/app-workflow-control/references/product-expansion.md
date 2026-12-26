@@ -1,6 +1,6 @@
-# 阶段 2.5 创意拓展
+# 阶段 2 创意拓展
 
-[阶段 2](game-project-stages.md#stage-2-product-review)登记后，游戏和应用沿用同一 `PROJECT`，在 `global-baseline` 开始技术方案前给用户一次补充创意的机会。以已签署的 GDD／PRD 和适用原型为基础。用户可输入关键词、零散想法或自然语言，点「帮我想创意」让 AI 自由发散，也可直接跳过。没有请求时不自行生成。
+在[阶段 2](game-project-stages.md#stage-2-product-review)沿用同一 `PROJECT`。先确认盈利模式与适用的界面语言，再确认产品定位（游戏 `gdd-positioning`，应用 `prd-positioning`）。定位通过后、游戏视角和核心流程送审前，以已确认的构想和定位为基础邀请用户补充创意。用户可输入关键词、零散想法或自然语言，点「帮我想创意」让 AI 自由发散，也可直接跳过。没有请求时不自行生成。
 
 ## 怎么联想
 
@@ -20,11 +20,11 @@
 - **分清意图**。「加个果酱作坊」是用户明确要求，默认勾选。「也许可以做果酱」仅供考虑，默认不勾选。AI 补充的想法一律默认不勾选。关键词能说明兴趣，不能据此把相关点子全部预选。
 - **增量补充**。先读当前清单，按含义去重。沿用原组和已有编号，保留用户的文字、选择和删除。已删除的点子不要换个说法再加。只补本次请求范围内的新内容。
 - **提示必要依赖**。只有缺少另一项确实无法成立时才提示用户手动选择前置项，或取消依赖它的创意。分组、联想来源和搭配建议都不构成依赖。不得自动加选。
-- **处理明确冲突**。一句话指出和哪项已确认要求冲突、会改变什么。用户可放弃冲突项。若坚持改变核心玩法、关键流程或既有承诺，先回阶段 2 修订并复审受影响的分组和适用原型，游戏重新试玩受影响的循环。自行添加和改写的内容同样核对。
+- **处理明确冲突**。一句话指出和哪项已确认要求冲突、会改变什么。用户可放弃冲突项。若坚持改变已确认的定位或既有承诺，修订并复审受影响的决定，再按有效定位继续。自行添加和改写的内容同样核对。
 
 ## 记录格式
 
-在项目根用[控制器](task-details.md#控制器命令速查)执行 `expand-product --work-item <项目工作项相对路径>`，读取 `metadata.productExpansion`。核对 `productRef`、`sourceId`、`version` 和 `status`（`missing`、`review` 或 `confirmed`），查看 `request`、`groups`、`ideas` 及确认后的 `scope`。`deleted` 仅供内部去重。
+在项目根用[控制器](task-details.md#控制器命令速查)执行 `expand-product --work-item <项目工作项相对路径>`，读取 `metadata.productExpansion`。核对定位分组的 `productRef`、`sourceId`、`version` 和 `status`（`missing`、`review` 或 `confirmed`），查看 `request`、`groups` 和 `ideas`。`deleted` 仅供内部去重。
 
 写入另加 `--spec <项目相对 JSON 路径>`。每份文件只写一个[操作](../schemas/product-expansion.schema.json)，顶层带 `action` 和最新 `version`。下表列其余字段。写入后重新读取，版本过期先刷新，不覆盖他人修改。
 
@@ -33,8 +33,9 @@
 | `request` | 工坊已登记请求时直接处理。聊天请求按原意登记 `request: {mode, text?, targetId?}`。取消本轮请求用 `request: null`。有待处理请求时只可取消或生成。 |
 | `generate` | 只在有请求时提交新增 `groups: [{id, title}]` 和 `ideas: [{id, groupId, parentId?, title, description, source, selected?, requires?, conflict?}]`。已有组只引用 ID。 |
 | `draft` | 保存用户操作，写 `draft: {edits: [{id, selected?, title?, description?, deleted?: true}], additions?: [{title, description?, groupId?}]}`。只写有变化的字段。 |
-| `confirm` | 仅加真实的 `userMessageRef`，按用户明确确认时的勾选和修改交接。 |
-| `skip` | 仅加真实的 `userMessageRef`，用户明确跳过时沿用阶段 2 原范围。 |
+| `confirm` | 仅加真实的 `userMessageRef`，按用户明确确认时的勾选和修改自动更新同一份 GDD／PRD。 |
+| `skip` | 仅加真实的 `userMessageRef`，用户明确跳过时本轮不采纳创意。重开后跳过会清空原选择，若只是停止补充，应保留原勾选并确认。 |
+| `reopen` | 阶段 2 内定位仍有效且用户明确要求补充创意时，重开已确认或跳过的清单。保留草稿和已确认的选择，上次跳过则不预选。 |
 
 `mode` 用 `input` 时必须带 `text`，最多 4000 字。其他四种模式均省略 `text`。`free` 对应「帮我想创意」，`more` 补充整份清单。`group` 和 `idea` 必须带对应的 `targetId`。前者只补原组，后者只在目标所在组追加直接关联的创意，并将 `parentId` 设为目标创意 ID。
 
@@ -51,16 +52,18 @@
 }
 ~~~
 
-## 交接与复核
+## 写入正式需求
 
-只有用户明确确认或跳过、状态为 `confirmed` 后才进入[阶段 3](game-project-stages.md#stage-3-technical-plan-review)。默认勾选、保存草稿或请求继续拓展均不代表确认。保留已签署原件，按 `scope.ideas` 中的 `id`、`title`、`description`、`groupTitle`、`requires` 和适用的 `parentId` 交接。未选和已删除的创意不进入需求。阶段 2 依据变化后按新依据重新确认。
+默认勾选、保存草稿或请求继续拓展均不代表确认。用户明确确认或跳过、状态为 `confirmed` 后，再审阅适用的[游戏视角](game-camera.md)和核心流程。固定平面豁免仅省略视角卡，非游戏直接进入用户流程。
 
-在技术方案的 `## 模块规划` 中，由代理为每条已确认创意指定实际负责的模块。正文写清职责和验收，每条创意另用一行隐藏注释绑定模块。下例将创意 `history` 分给 `orders` 和 `result` 两个模块。
+确认时控制器把勾选项自动写入定位组所用的同一份 GDD／PRD 的 `## 已选创意`。未选和已删除项不进入正式需求，跳过时无需新增章节。继续编辑前重读该文件，保留该节原文，避免用旧稿覆盖。规则和验收细节写进对应章节，勿预建空标题或直接改写该节。该节随游戏 `gdd-game-loop` 或应用 `prd-user-journey` 一并审阅。AI 根据每项创意对核心路径的影响安排验证，用户只需选择想要的设计。
 
-~~~markdown
-<!-- idea:history modules:orders,result -->
-~~~
+- **核心机制**。会改变玩家决策、规则结果或用户主任务的设计，融入完整循环或用户流程，并在适用的原型中实际验证。例如加工果酱会改变水果在直售与加工之间的取舍，原型就要能比较这两条路径。应用若允许账单分摊，主流程就要体现各人金额计算、核对与提交。
+- **重要辅助**。若缺少它会妨碍验证核心路径，或它本身存在关键不确定性，补做必要的代表操作。例如容量限制影响能否完成订单时，验证满篮后的处理。
+- **纯内容和长期成长**。把品种、后续解锁与长期目标写入正式范围、进程和验收，原型只取验证所需的代表样例。若某项成长会改变下一局的选择，在原型中验证该变化，无需做完全部成长内容。
 
-将注释直接写入正文，代码块中的示例不会绑定模块。使用实际创意 ID 和符合 `init --id` 规则的模块 ID。跨模块时用英文逗号在同一行列全，跳过时无需注释。送审、确认和冻结核对 `scopeHash` 与 `productExpansionHash`。游戏沿用[内容扩展规划](game-content-plan.md)。
+再按原顺序确认范围与验收。游戏最后实际试玩完整 HTML 循环，应用按需在末组附原型。阶段 3 直接依据正式需求制定技术方案，游戏沿用[内容扩展规划](game-content-plan.md)。[阶段 5 V0](requirement-exploration.md#首次进入阶段-5)只深化本模块的设计，核对相对正式需求的新增、深化或冲突。
 
-[当前版需求](current-requirements.md)只补充用户确认的创意。[阶段 5 V0](requirement-exploration.md#首次进入阶段-5)按技术方案只读继承本模块的创意，沿用原 ID，只讨论新增、深化或冲突。
+## 补充与复审
+
+阶段 2 尚未登记且定位仍有效时，用户可点「补充创意」或在聊天明确要求重开。同一份产品文档的定位改稿并获批后，保留创意清单和勾选供用户复核，旧的生成请求与确认失效。重新确认后核对视角、核心流程、范围及原型，按[审阅复用](review-reuse.md)复审受影响项。阶段 2 定稿后，随时可从[新增设计](project-designs.md)补充想法，评估实际影响后按需回到阶段 2。

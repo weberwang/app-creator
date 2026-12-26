@@ -6,7 +6,7 @@ import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/s
 import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, projectGrillingFixture, put, putJson } from './controller-fixture.mjs';
-import { confirmExpansion } from './product-expansion-fixture.mjs';
+import { confirmExpansion, confirmIdeas } from './product-expansion-fixture.mjs';
 import { approveGdd, approveMonetization, gddText, prdSections, prototypeHtml, scopeFixture } from './stage2-gdd-fixture.mjs';
 
 /** 两种实际实现可在不同目标下复用局部 ID，验证按目标独立保存。 */
@@ -26,7 +26,7 @@ export function routeGoal(id = 'delivery', affectedSections = []) {
 }
 
 /** 通过真实审阅链到达阶段 3，令牌、标签、历史与续作状态只保存在临时项目中。 */
-export async function routeFixture(t, stack = 'flutter', { expand = true } = {}) {
+export async function routeFixture(t, stack = 'flutter', { ideas, beforeIdeas = false } = {}) {
   const { repo, workPath } = await createFixture({ stack, type: 'PROJECT' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   for (const key of ['STAGE1_CONCEPT_REVIEW_TOKENS_DIR', 'STAGE2_REVIEW_TOKENS_DIR', 'STAGE3_REVIEW_TOKENS_DIR',
@@ -57,7 +57,11 @@ export async function routeFixture(t, stack = 'flutter', { expand = true } = {})
   const monetizationReview = await approveMonetization(repo, workPath, await put(repo, 'docs/business.md', '免费'));
   if (game) {
     const briefPath = await put(repo, 'docs/product.md', gddText());
-    const gddReviews = await approveGdd(repo, workPath, briefPath);
+    if (beforeIdeas) {
+      await approve(2, { kind: 'gdd-positioning', briefPath });
+      return { repo, workPath, scope, briefPath, approve, finish, monetizationReview };
+    }
+    const gddReviews = await approveGdd(repo, workPath, briefPath, ideas);
     const prototypePath = await put(repo, 'prototype.html', prototypeHtml);
     const loop = await approve(2, { kind: 'core-loop', briefText: '试玩采矿', prototypePath });
     await finish(2, loop, { productRef: await frozenReview(repo, briefPath), prototypeRef: await frozenReview(repo, prototypePath),
@@ -66,11 +70,12 @@ export async function routeFixture(t, stack = 'flutter', { expand = true } = {})
     const briefPath = await put(repo, 'docs/product.md', [...prdSections.map(([kind, title]) => '## ' + title + '\n' + (kind === 'prd-release-scope' ? scopeFixture() : '具体设计')),
       '## 用户问题与产品价值\n处理待办'].join('\n\n'));
     await approve(2, { kind: 'prd-positioning', briefPath });
+    if (beforeIdeas) return { repo, workPath, scope, briefPath, approve, finish };
+    if (ideas?.length) await confirmIdeas(repo, workPath, ideas);
+    else await confirmExpansion(repo, workPath);
     await approve(2, { kind: 'prd-user-journey', briefPath });
     await finish(2, await approve(2, { kind: 'prd-release-scope', briefPath }));
   }
-  // 门禁用例可停在阶段 2 定稿后，验证未经用户确认无法送审技术方案。
-  if (expand) await confirmExpansion(repo, workPath);
   /** 只引用工坊返回的最终正文摘要，严禁根据当前磁盘文件重新构造批准。 */
   async function advance(card) {
     if (!game) return finish(3, card);

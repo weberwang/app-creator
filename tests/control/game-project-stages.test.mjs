@@ -60,6 +60,7 @@ function passed(result) {
 async function approveMiningCamera(repo, workItemPath, briefPath) {
   const positioning = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind: 'gdd-positioning', briefPath });
   await callStage2ReviewTool(repo, 'submit_stage2_review', { token: positioning.token, decision: 'APPROVED' });
+  await confirmExpansion(repo, workItemPath);
   const settings = { 运动: '平面八向', 朝向与镜像: '按移动方向旋转', 镜头移动: '跟随矿车', 显示范围: '周围十格', 遮挡: '无' };
   const candidates = [
     { id: 'side', view: '侧视', label: '侧视采矿', benefit: '便于判断落差', risk: '难判断纵深', controls: '左右移动和跳跃',
@@ -145,6 +146,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.deepEqual(productStage.metadata.cleanup?.removed, [conceptPreview.path], JSON.stringify(productStage.metadata.cleanup));
   assert.match(productStage.metadata.progress, /^进度 2·/);
   assert.ok(productStage.next.some((step) => step.includes('一套原创推荐 GDD')));
+  assert.ok(productStage.next.some((step) => /定位与体验表达.*创意确认或跳过.*核心流程/.test(step)));
   const workshop = readAppWorkshop(repo, { workItemPath: projectPath });
   assert.equal(workshop.current.stageId, 'requirements-scope');
   assert.equal(workshop.stages[0].status, 'completed');
@@ -230,12 +232,8 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.equal(extra.view, '等距');
   assert.equal(extra.controls, '拖动查看矿道');
   assert.equal(extra.settings.显示范围, '整条矿道');
-  assert.equal(technicalStage.metadata.productExpansion.status, 'missing');
-  assert.match(technicalStage.next[0], /阶段 2\.5 创意拓展.*输入.*跳过/u);
-  await confirmExpansion(repo, projectPath);
-  const expanded = inspect({ repo, workItem: projectPath });
-  assert.match(expanded.next[0], /多条可行路线.*technicalRoutes.*直接送 stage3_review 同卡选择/u);
-  assert.ok(expanded.next.some((step) => step.includes('一套推荐技术方案')));
+  assert.match(technicalStage.next[0], /多条可行路线.*technicalRoutes.*直接送 stage3_review 同卡选择/u);
+  assert.ok(technicalStage.next.some((step) => step.includes('一套推荐技术方案')));
 
   const { template, sha256 } = gameArchitectureTemplate(repo, 'phaser');
   const architecturePath = 'docs/architecture.md';
@@ -570,7 +568,6 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   });
   const samePlaytest = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: sameLoop.token, decision: 'APPROVED' });
   passed(submit('same-product', { ...definition, approval: samePlaytest.approval }));
-  await confirmExpansion(repo, projectPath);
   passed(submit('same-camera-architecture', { ...architecture, approval: (await confirmArchitecture()).approval }));
   assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));
   assert.deepEqual(getWorkGameCamera(foundation).cameraDecisionRef, sameCamera.decisionRef);
@@ -588,7 +585,6 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   });
   assert.equal(playtest.decision, 'APPROVED');
   passed(submit('economy', { ...definition, approval: playtest.approval }));
-  await confirmExpansion(repo, projectPath);
   const preserved = await callStage3ReviewTool(repo, 'read_stage3_review', architectureTarget);
   assert.equal(preserved.decision, 'APPROVED');
   assert.deepEqual(preserved.inheritedFrom, decisions.find(row => row.kind === 'technical-plan').reviewRef);
@@ -632,9 +628,8 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     approval: loop.approval }));
   assert.equal(loadWork(repo, projectPath).gameReturnReason, '核心循环变更');
   assert.match(submit('old-architecture-approval', accepted).stderr, /当前阶段 2 产品基线/);
-  // 原型已换版，原来的 2.5 选择不得自动绑定到新产品。
-  assert.equal(inspect({ repo, workItem: projectPath }).metadata.productExpansion.status, 'missing');
-  await confirmExpansion(repo, projectPath);
+  // 原型换版只需复核技术方案，定位未变时不再询问创意。
+  assert.match(inspect({ repo, workItem: projectPath }).next[0], /technicalRoutes.*stage3_review/u);
   passed(submit('architecture-v2', { ...architecture, approval: (await confirmArchitecture()).approval }));
   assert.equal(loadWork(repo, projectPath).gameReturnReason, undefined);
   assert.throws(() => assertGameProjectReady(repo, foundation), /阶段 1–3 基线已变更/);

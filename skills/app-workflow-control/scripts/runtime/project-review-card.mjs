@@ -13,7 +13,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
 import { isGameProject } from './game-project.mjs';
-import { expansionStep, readExpansion } from './product-expansion-record.mjs';
+import { assertIdeaSelection } from './product-expansion-record.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
@@ -220,7 +220,8 @@ function projectReviewResultsAtRoot(repo, workItemPath, work, phase) {
         ...(item.kind === 'monetization' && { monetizationCurrent: decision === 'APPROVED' && !sourceChanged
           && STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === record.selectedId)
           && (active || Boolean((retainChoice || work.gameReturnReason) && work.stageId === phaseId)) }),
-         ...(Object.hasOwn(PRODUCT_REVIEW_TITLES, item.kind) && { productPath: slot.reviewRef?.path, productCurrent: active && !sourceChanged }),
+        ...(Object.hasOwn(PRODUCT_REVIEW_TITLES, item.kind) && { productPath: slot.reviewRef?.path, productCurrent: active && !sourceChanged }),
+        ...(['gdd-positioning', 'prd-positioning'].includes(item.kind) && { positionRef: slot.reviewRef }),
         ...(record?.userText ? { summary: record.userText } : {}),
         ...(record?.decision === 'REJECTED' ? { feedback: record.userText } : {}),
         ...(record?.selectedId ? { selectedId: record.selectedId } : {}),
@@ -522,15 +523,12 @@ function storedProjectDecision(root, slot) {
 function panelState(config, target, slot, token, record = storedProjectDecision(target.root, slot)) {
   const routes = routeReviewPanel(target, slot, record);
   const choices = target.variant.choices;
-  // 仅过滤展示副本，路线预览的签署与回写仍使用完整原稿。
-  const source = choices?.displayText ?? routes?.reviewText ?? target.text;
-  const text = config.displayText?.(source) ?? source;
+  const text = choices?.displayText ?? routes?.reviewText ?? target.text;
   const globalFields = target.variant.globalFields;
   const sections = markdownReviewSections(text, globalFields, digest);
   const reviewOverview = sections?.reviewOverview ?? text;
   const overviewEntities = globalFields && reviewOverview.includes(globalFields.linkText) ? globalFields.entities : undefined;
   const value = { title: target.title, ...config.present(target), ...routes, ...sections,
-    ...(text !== source && { reviewText: text }),
     ...(choices && { choiceGroups: choices.groups, reviewOverview }),
     projectPath: target.root, workItemPath: target.workItemPath,
     ...(target.reviewDiagram && { reviewDiagram: target.reviewDiagram }),
@@ -625,6 +623,8 @@ export async function advanceProjectReviewStage(repo, { workItemPath, decisionRe
       && (row.kind === kind || (phase === 0 && row.kind === 'critical-decisions')) && row.decision === 'APPROVED'
       && row.currentDecision && sameRef(row.reviewRef, decisionRef));
     if (!decision) throw new WorkflowError('缺少当前轮次已通过的审阅决定');
+    // 用户可能在批准末组后重开创意，登记 PRD 时再核对一次当前选择。
+    if (phase === 1) assertIdeaSelection(root, work, listProjectWorkshopReviewResults(root, source, work), decision.productPath);
     if (phase === 0) {
       const approvals = productConceptApprovals(root, work, decision.reviewRef);
       assertProjectGrilling(root, work, { grillingRef, grillingAfterUserMessageRef, ...approvals });
@@ -644,9 +644,7 @@ export async function advanceProjectReviewStage(repo, { workItemPath, decisionRe
     if (phase === 2) reconcileProjectBaseline(root, work);
     await atomicWriteJson(root, source, work);
     if (phase < 2) await reconcileReviewStage(root, source, work, signal);
-    const expansion = phase === 1 && readExpansion(root, work);
     return { stageId: work.stageId, state: work.globalState, changed: true,
-      ...(expansion && { productExpansion: expansion, next: [expansionStep(expansion)] }),
       ...progressCleanup(root, source, work, projectReviewStage) };
   }, { name: 'advanceProjectReviewStage', signal });
 }

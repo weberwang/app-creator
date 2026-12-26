@@ -2,7 +2,7 @@
 
 路径评审查 app-experience-review，实质性取舍按 grilling 处理。
 
-受派[阶段 2.5 创意拓展](../../../app-workflow-control/references/product-expansion.md)时，只围绕本次请求和已确认的用户任务，联想不同种类、同类功能、相邻配套或自然组合。每条给标题和一句使用情境，由用户勾选确认，不做下方制作评估。
+阶段 2 定位通过后受派[创意拓展](../../../app-workflow-control/references/product-expansion.md)时，只围绕本次请求、已确认的产品定位和用户目标，联想不同种类、同类功能、相邻配套或自然组合。每条给标题和一句使用情境，由用户勾选确认，不做下方制作评估。
 
 ## 制作与决策
 

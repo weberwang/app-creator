@@ -14,7 +14,6 @@ import { PRD_FINAL_REVIEW, productFinalSections, productMonetizationScope, produ
 import { assertGameProjectReady } from './game-project.mjs';
 import { assertTechnicalRouteApproval } from './stage3-technical-routes.mjs';
 import { checkedLanguageDecision } from './stage2-languages.mjs';
-import { bindExpansion, requireExpansion } from './product-expansion-record.mjs';
 
 /** 读取并核验正式决定或文档的原始字节。 */
 function checkedFile(repo, ref) {
@@ -115,7 +114,6 @@ function inspectStageUnchecked(repo, work, number, cache) {
       const prd = currentProductReview(work, STAGES[1])?.projectReviewRef;
       if (!prd || record.basis?.prdDecisionRef?.path !== prd.path || record.basis?.prdDecisionRef?.sha256 !== prd.sha256
         || !inspectStage(repo, work, 2, cache)) return false;
-      requireExpansion(repo, work, record.basis, text);
     }
     return true;
   } catch { return false; }
@@ -170,7 +168,6 @@ export function bindProductProject(repo, work) {
   if (!found) return;
   const { monetizationId, channels, languages } = assertCurrentProject(repo, found.project);
   work.productProjectRef = { path: found.path, sha256: projectBindingHash(found.project, work) };
-  bindExpansion(work, found.project);
   bindMonetizationSource(work.productProjectRef, monetizationId, channels, languages);
 }
 
@@ -189,7 +186,6 @@ export function assertProductProjectReady(repo, work) {
     || ref.sha256 !== projectBindingHash(found.project, work)) {
     throw new WorkflowError('当前工作项未绑定有效的产品与技术方案基线，请用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   }
-  bindExpansion(work, found.project);
   bindMonetizationSource(ref, monetizationId, channels, languages);
 }
 

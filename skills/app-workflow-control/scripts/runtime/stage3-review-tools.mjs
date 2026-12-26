@@ -7,8 +7,6 @@ import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { withWorkshopTabSubmission } from './workshop-review-tabs.mjs';
 import { readTechnicalRoutes } from './stage3-technical-routes.mjs';
 import { routeDraftTool, routeSelectionDetails } from './stage3-route-review.mjs';
-import { boundExpansion, requireExpansion } from './product-expansion-record.mjs';
-import { assignIdeaModules, ideaReviewText } from './idea-modules.mjs';
 
 /** 阶段 3 技术方案卡片的工具入口和资源地址。 */
 export const SHOW_STAGE3_REVIEW = 'show_stage3_review';
@@ -25,7 +23,7 @@ const config = {
   read: 'read_stage3_review',
   submit: 'submit_stage3_review',
   ui: STAGE3_REVIEW_UI,
-  fields: { architecturePath: { type: 'string', description: 'UTF-8 技术方案的项目相对路径。每条已确认创意单独一行标注分工，如 <!-- idea:history modules:orders,result -->。有待选目标时正文引用 [技术路线](./technical-routes.json)，由原卡读取 technicalRoutes。' } },
+  fields: { architecturePath: { type: 'string', description: 'UTF-8 技术方案的项目相对路径。按已确认的 GDD 或 PRD 说明模块职责。有待选目标时正文引用 [技术路线](./technical-routes.json)，由原卡读取 technicalRoutes。' } },
   required: ['architecturePath'],
   fileField: 'architecturePath',
   refField: 'reviewRef',
@@ -38,23 +36,18 @@ const config = {
   variant(_args, { root, work }) {
     if (!isGameProject(work)) {
       return { kind: 'technical-plan', label: '技术方案', confirmText: '确认技术方案',
-        basis: { technologyStack: work.stack, prdDecisionRef: frozenPrdDecision(root, work),
-          productExpansionHash: requireExpansion(root, work).scopeHash } };
+        basis: { technologyStack: work.stack, prdDecisionRef: frozenPrdDecision(root, work) } };
     }
     const { template, sha256 } = gameArchitectureTemplate(root, work.stack);
     return { kind: 'technical-plan', label: '游戏技术方案', confirmText: '确认技术方案',
-      basis: { templateVersion: template.templateVersion, templateSha256: sha256, productStageSha256: work.gameStageRefs[2].sha256,
-        productExpansionHash: requireExpansion(root, work).scopeHash } };
+      basis: { templateVersion: template.templateVersion, templateSha256: sha256, productStageSha256: work.gameStageRefs[2].sha256 } };
   },
   selectionDetails: routeSelectionDetails,
   draftTool: routeDraftTool.name,
-  displayText: ideaReviewText,
   /** 正文、候选材料、图件和实体均进入原卡的轮次绑定。 */
   prepare(context) {
     const { root, work, ref, text, basis } = context;
     const routePlan = readTechnicalRoutes(root, ref, text);
-    // 与本次 variant 共用已确认创意，仅接受技术路线决定区之前、最终会随方案保留的正文。
-    assignIdeaModules(boundExpansion(work), routePlan?.body ?? text);
     if (isGameProject(work)) reviewGameContentPlan(root, work, text);
     const global = prepareGlobalFields(context);
     return routePlan ? { ...global, routePlan, basis: { ...(global?.basis ?? basis), technicalRoutesRef: routePlan.ref } } : global;

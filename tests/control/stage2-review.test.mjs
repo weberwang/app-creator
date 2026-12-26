@@ -13,6 +13,7 @@ import { loadWork, transitionWork } from '../../skills/app-workflow-control/scri
 import { listProjectWorkshopReviewResults, resetProjectWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
 import { approveGdd, approveMonetization, chineseOnly, gddGroups, gddText, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { confirmExpansion } from './product-expansion-fixture.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { attachWorkshopContinuation, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
@@ -123,6 +124,8 @@ async function cameraFixture(t) {
   await put(target.briefPath, source);
   await assert.rejects(card(target), /先确认.*产品方案/);
   await submit(await card(positioning), { decision: 'APPROVED' });
+  await assert.rejects(card(target), /创意拓展/);
+  await confirmExpansion(repo, workItemPath);
   return { ...context, target, gameLoop, candidates, source, text };
 }
 
@@ -205,9 +208,10 @@ test('视角评分与候选一一对应，快捷改进不代签，重置只影�
   const reset = planProjectReviewReset(repo, workItemPath, work, rows, position, '调整目标玩家');
   assert.deepEqual(rows.filter(row => reset.affectedIds.includes(row.id)).map(row => row.kind),
     ['gdd-positioning', 'game-camera', 'gdd-game-loop', 'gdd-release-scope', 'core-loop']);
-  // 定位改稿后，应在再次查看视角卡之前就恢复用户原选项，不能替换成系统推荐项。
+  // 定位改稿并重新确认创意后，应在再次查看视角卡之前恢复用户原选项。
   await put(productRef.path, text.replace('矿工沿轨道移动', '新手矿工沿轨道移动'));
   await submit(await card({ kind: 'gdd-positioning', briefPath: productRef.path }), { decision: 'APPROVED' });
+  await confirmExpansion(repo, workItemPath);
   const restored = card(target, 'read_stage2_review');
   assert.equal(restored.decision, 'APPROVED');
   assert.equal(restored.approval.selectedId, 'side');
@@ -420,14 +424,17 @@ test('直接送审盈利与试玩说明，活动表仅保留一次，提交后�
 
 /** 其他章节、过期卡片和推荐稿都不能替代本轮分渠道形式评估。 */
 test('广告 GDD 末组列全遗漏，补齐暂缓和不适用后允许只启用激励，提交前换稿重查', async t => {
-  const { card, submit, put, monetization, productRef } = await fixture(t, 'ads');
+  const { repo, workItemPath, card, submit, put, monetization, productRef } = await fixture(t, 'ads');
   await submit(await card(monetization), { decision: 'APPROVED', selectedId: 'ads', selectionDetails: chineseOnly });
   const briefPath = productRef.path;
   const complete = gddText('', 'ads').replace('| 版本与渠道 | 形式 |', '### 各渠道形式\n\n| 版本与渠道 | 形式 |');
   const incomplete = complete.replace(/^\| 首版 Web \| (?:插页|Banner 横幅).*$/gmu, '')
     + '\n\n## 过期的演示稿\n\n' + complete.slice(complete.indexOf('| 版本与渠道 | 形式 |'), complete.indexOf('## 试玩证据与验收'));
   await put(briefPath, incomplete);
-  for (const kind of gddGroups.slice(0, 2)) await submit(await card({ kind, briefPath }), { decision: 'APPROVED' });
+  for (const kind of gddGroups.slice(0, 2)) {
+    await submit(await card({ kind, briefPath }), { decision: 'APPROVED' });
+    if (kind === 'gdd-positioning') await confirmExpansion(repo, workItemPath);
+  }
   const target = { kind: gddGroups.at(-1), briefPath };
   await assert.rejects(card(target), /首版 Web.*缺少插页、Banner 横幅评估/u);
   // 其他章节中的机会清单不能替代本版范围，移出范围章后须要求补评。
@@ -610,6 +617,11 @@ test('分组确认及版本范围、成长与验收复审绑定当前产品文�
     assert.equal(selected.items.length, 2);
     if (kind === 'gdd-game-loop') assert.deepEqual(selected.items.map(({ title }) => title), ['完整游戏循环', '核心规则与状态']);
     approvals[kind] = (await submit(selected, { decision: 'APPROVED' })).approval;
+    if (kind === 'gdd-positioning') {
+      // 视角豁免只省略视角卡，仍须先由用户决定创意范围。
+      await assert.rejects(card(target('gdd-game-loop')), /创意拓展/);
+      await confirmExpansion(repo, workItemPath);
+    }
   }
   const lastCard = await card(target('gdd-release-scope'));
   assert.equal(lastCard.reviewLabel, '版本范围、成长与验收');

@@ -1,7 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "阶段 2.5 创意拓展",
+  "title": "阶段 2 创意拓展",
   "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "version"],
+      "properties": {
+        "action": { "const": "reopen" },
+        "version": { "$ref": "#/$defs/hash" }
+      }
+    },
     {
       "type": "object",
       "additionalProperties": false,
@@ -381,6 +390,7 @@
       "additionalProperties": false,
       "required": [
         "identity",
+        "positionHash",
         "revision",
         "groups",
         "ideas",
@@ -391,6 +401,8 @@
         "identity": {
           "$ref": "#/$defs/hash"
         },
+        "positionHash": { "$ref": "#/$defs/hash" },
+        "previousSection": { "$ref": "#/$defs/hash" },
         "revision": {
           "type": "integer",
           "minimum": 1

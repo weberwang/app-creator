@@ -1,6 +1,7 @@
 import { callStage2ReviewTool, SHOW_STAGE2_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { listProjectWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { confirmExpansion, confirmIdeas } from './product-expansion-fixture.mjs';
 
 /** 阶段 2 的每项确认都对应产品文档中的实际章节。 */
 const gddSections = [
@@ -89,7 +90,7 @@ export const miningPlan = [
 ].join('\n');
 
 /** 通过真实卡片按顺序获取各组独立的用户确认。 */
-export async function approveGdd(repo, workItemPath, briefPath) {
+export async function approveGdd(repo, workItemPath, briefPath, ideas) {
   const work = loadWork(repo, workItemPath);
   if (!listProjectWorkshopReviewResults(repo, workItemPath, work)
     .some((row) => row.kind === 'monetization' && row.monetizationCurrent)) {
@@ -97,6 +98,10 @@ export async function approveGdd(repo, workItemPath, briefPath) {
   }
   const approvals = {};
   for (const kind of gddGroups) {
+    if (kind === 'gdd-game-loop') {
+      if (ideas?.length) await confirmIdeas(repo, workItemPath, ideas);
+      else await confirmExpansion(repo, workItemPath);
+    }
     const card = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind, briefPath });
     // 修订末组不改变前两组的章节摘要。已确认卡只读回原决定，不再提交失效的令牌。
     if (card.decision === 'APPROVED') {

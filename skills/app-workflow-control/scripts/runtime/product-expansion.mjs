@@ -1,30 +1,45 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { loadWork } from './workflow.mjs';
-import { inspectGameProject, isGameProject } from './game-project.mjs';
-import { inspectProductStage } from './product-stage-gates.mjs';
+import { listProjectWorkshopReviewResults, reconcileReviewStage } from './project-review-card.mjs';
+import { commitReviewWrites } from './workshop-review-transaction.mjs';
+import { ideaDocumentWrite } from './product-idea-document.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { expansionBytes } from './product-expansion-contract.mjs';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
-import { advanceExpansion, expansionRecord, expansionSource, expansionState, expansionStep, readExpansion } from './product-expansion-record.mjs';
+import { assertIdeaSelection, advanceExpansion, expansionRecord, expansionSource, expansionState, expansionStep, readExpansion } from './product-expansion-record.mjs';
 
 /** 每次写入在锁内核对阶段 2 来源，旧窗口不能把意见登记到别的项目。 */
 function project(repo, path, projectId) {
   const work = loadWork(repo, path);
-  if (work.workItemType !== 'PROJECT' || work.stageId !== 'global-baseline' || ['COMPLETE', 'BLOCKED'].includes(work.globalState)
-    || (projectId !== undefined && work.projectId !== projectId)) throw new WorkflowError('阶段 2.5 须使用已完成产品确认、待做技术方案的当前项目');
-  const valid = isGameProject(work) ? inspectGameProject(repo, work).status === 'PASS' : inspectProductStage(repo, work, 2);
-  if (!valid) throw new WorkflowError('阶段 2 的产品定义、原型或批准依据已变化，请先核对原稿');
+  if (work.workItemType !== 'PROJECT' || work.stageId !== 'requirements-scope' || ['COMPLETE', 'BLOCKED'].includes(work.globalState)
+    || (projectId !== undefined && work.projectId !== projectId)) throw new WorkflowError('创意拓展仅在阶段 2 的当前产品项目中开放');
   return work;
+}
+
+/** 产品定位必须是本轮同一份文档的有效批准，不能以候选正文或历史卡替代。 */
+export function currentIdeas(repo, path, work) {
+  if (!path || work.stageId !== 'requirements-scope' || work.workItemType !== 'PROJECT') return;
+  const rows = listProjectWorkshopReviewResults(repo, path, work, 'requirements-scope');
+  return readExpansion(repo, work, rows);
+}
+
+/** 游戏提交阶段 2 记录时仍须检查是否有尚未确认的补充创意。 */
+export function assertCurrentIdeas(repo, path, work) {
+  return assertIdeaSelection(repo, work, listProjectWorkshopReviewResults(repo, path, work, 'requirements-scope'));
 }
 
 /** 工坊只接收当前可操作内容。文字和目标已经存在项目内，消息无需携带创意数据。 */
 function panel(repo, path, result, card) {
+  if (!result) {
+    if (card) return { status: 'inactive' };
+    throw new WorkflowError('请先确认阶段 2 的产品定位，再拓展创意');
+  }
   if (!card) return { ...result, instruction: expansionStep(result) };
   const { version, sourceId, status, game, ideas, groups, request, skipped } = result;
-  const purpose = status === 'confirmed' ? '按阶段 2 和已确认的创意范围继续阶段 3'
+  const purpose = status === 'confirmed' ? '按已确认的产品定位和创意继续阶段 2，' + (game ? '按需选择游戏视角，再设计核心玩法与流程' : '设计用户流程与功能') + '。将核心机制融入主流程，原型只验证代表性内容'
     : request ? '读取当前待处理的创意拓展请求，追加创意并刷新工坊，等待我勾选确认'
     : '打开创意拓展，等待我的输入';
-  return { version, sourceId, status, game, groups, ideas, request, skipped,
+  return { version, sourceId, status, game, groups, ideas, request, skipped, replacing: result.replacing,
     instruction: '请在项目「' + repo + '」用 expand-product --work-item "' + path + '" ' + purpose + '。' };
 }
 
@@ -33,7 +48,7 @@ function readBatch(repo, spec) {
   const file = repoPath(repo, spec, '创意操作').absolute;
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (!stat?.isFile() || stat.size > 4 * 1024 * 1024) throw new WorkflowError('创意操作须为不超过 4 MiB 的项目文件');
-  return readJson(repo, spec, '阶段 2.5 创意操作');
+  return readJson(repo, spec, '阶段 2 创意操作');
 }
 
 /** 工坊登记请求，AI 通过控制器追加结果。取消、重试和人工编辑均核对同一版本。 */
@@ -41,26 +56,32 @@ export async function productExpansion({ repo, workItem, projectId, input, spec,
   repo = realpathSync(repo);
   const path = repoPath(repo, workItem, '产品工作项').relative;
   const row = spec === undefined ? input : readBatch(repo, spec);
-  if (row === undefined) return panel(repo, path, readExpansion(repo, project(repo, path, projectId)), card);
+  if (row === undefined) return panel(repo, path, currentIdeas(repo, path, project(repo, path, projectId)), card);
   return withWorkLock(repo, path, async () => {
     const work = project(repo, path, projectId);
-    const source = expansionSource(work);
-    if (card && !['request', 'draft', 'confirm', 'skip'].includes(row?.action)) throw new WorkflowError('工坊不能代替 AI 提交生成结果');
+    const source = expansionSource(work, listProjectWorkshopReviewResults(repo, path, work, 'requirements-scope'));
+    if (!source) throw new WorkflowError('请先确认阶段 2 的产品定位，再拓展创意');
+    if (card && !['request', 'draft', 'confirm', 'skip', 'reopen'].includes(row?.action)) throw new WorkflowError('工坊不能代替 AI 提交生成结果');
     const operation = card && ['confirm', 'skip'].includes(row.action)
-      ? { ...row, userMessageRef: '工坊阶段 2.5 ' + (row.action === 'skip' ? '跳过' : '确认') + ' ' + row.version } : row;
+      ? { ...row, userMessageRef: '工坊阶段 2 ' + (row.action === 'skip' ? '跳过' : '确认') + ' ' + row.version } : row;
     const record = advanceExpansion(source, expansionRecord(repo, source), operation);
     const result = expansionState(source, record);
-    await atomicWriteJson(repo, source.path, record, { maxBytes: expansionBytes, label: '阶段 2.5 创意清单' });
-    // 上游重新确认过且原技术方案依据仍成立时才可恢复已经批准的阶段。
-    if (result.status === 'confirmed' && work.transitionHistory?.some(item => item.recheckStage)) {
-      const { reconcileReviewStage } = await import('./project-review-card.mjs');
+    if (result.status === 'confirmed') {
+      // 正式需求与选择同时提交。文档写入失败或并发修改时回滚，不能只留下通过标记。
+      if (Buffer.byteLength(JSON.stringify(record, null, 2) + '\n') > expansionBytes) throw new WorkflowError('创意记录超过大小上限');
+      const document = ideaDocumentWrite(repo, source.product, result.scope.ideas, record.previousSection);
+      const writes = [...(document ? [document] : []), { path: source.path, value: record }];
+      await commitReviewWrites(repo, [{ writes }], () => assertCurrentIdeas(repo, path, work));
+      // 直接修订定位也会暂缓视角等后续审批的复用，不一定产生显式的阶段回退记录。
       await reconcileReviewStage(repo, path, work);
+    } else {
+      await atomicWriteJson(repo, source.path, record, { maxBytes: expansionBytes, label: '阶段 2 创意清单' });
     }
     return panel(repo, path, result, card);
   });
 }
 
-/** 工坊的四个入口只接受项目定位和对应操作字段。 */
+/** 工坊入口只接受项目定位和对应操作字段。 */
 const identity = { projectPath: { type: 'string' }, workItemPath: { type: 'string' }, projectId: { type: 'string' } };
 const id = { type: 'string', maxLength: 80 };
 const title = { type: 'string', maxLength: 60 };
@@ -87,9 +108,10 @@ function tool(name, caption, payload, required = []) {
 
 /** 生成入口只对控制器开放，用户交互不会直接改写审批依据。 */
 export const expansionTools = [
-  tool('read_product_expansion', '读取阶段 2.5 创意拓展'),
+  tool('read_product_expansion', '读取阶段 2 创意拓展'),
   tool('request_product_expansion', '提交或取消创意拓展请求', { request }, ['request']),
   tool('save_product_expansion_draft', '保存创意选择和修改', { draft }, ['draft']),
+  tool('reopen_product_expansion', '补充阶段 2 创意', {}),
   tool('confirm_product_expansion', '确认已选创意或跳过', { skip: { type: 'boolean' } }),
 ];
 
@@ -106,6 +128,7 @@ export function callExpansionTool(repo, name, args) {
   if (name === 'read_product_expansion') return productExpansion(base);
   const input = name === 'request_product_expansion' ? { action: 'request', version, request: args.request }
     : name === 'save_product_expansion_draft' ? { action: 'draft', version, draft: args.draft }
+    : name === 'reopen_product_expansion' ? { action: 'reopen', version }
     : { action: args.skip ? 'skip' : 'confirm', version };
   return productExpansion({ ...base, input });
 }

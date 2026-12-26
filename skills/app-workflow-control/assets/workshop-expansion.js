@@ -1,4 +1,4 @@
-/** 阶段 2.5 只收集想法和明确勾选的创意，确认前始终保存为草稿。 */
+/** 阶段 2 定位确认后收集创意，只有确认时才写入正式产品文档。 */
 (() => {
   'use strict';
 
@@ -241,7 +241,7 @@
     }
     const bottom = node('div', '', 'expansion-row');
     bottom.append(count);
-    if (editable) bottom.append(button('本次不增加', () => confirm(true)), apply);
+    if (editable) bottom.append(button(data.replacing ? '清空已选创意并继续' : '本次不增加', () => confirm(true)), apply);
     summary.append(warning, bottom);
     area.append(summary);
     sync();
@@ -254,7 +254,7 @@
   function createPanel(context) {
     const { root, scope } = context;
     const panel = node('fieldset', '', 'workshop-expansion');
-    panel.setAttribute('aria-label', '阶段 2.5 创意拓展');
+    panel.setAttribute('aria-label', '阶段 2 创意拓展');
     const header = node('div', '', 'expansion-row');
     const area = node('div', '', 'expansion-area');
     const prompt = field('输入关键词或一段描述', 4000, 3);
@@ -275,7 +275,7 @@
     const ui = { collapsed: new Set(), onlySelected: false, editing: undefined };
     const dirty = new Map();
     let data, pending, timer;
-    header.append(node('h2', '阶段 2.5 创意拓展'), state, refresh);
+    header.append(node('h2', '阶段 2 · 创意拓展'), state, refresh);
     panel.append(header, area, draftStatus, status, handoff);
     root.replaceChildren(panel);
 
@@ -352,6 +352,15 @@
     /** 重复挂载同一版本时保留表单、筛选和未发送的输入。 */
     async function load() {
       const next = await context.callTool('read_product_expansion', scope);
+      if (!current()) return;
+      // 定位尚未签署或已经失效时，不让空白创意卡抢占定位审阅入口。
+      root.hidden = next.status === 'inactive';
+      if (root.hidden) {
+        area.replaceChildren();
+        data = undefined;
+        prompt.value = '';
+        return;
+      }
       if (current() && !same(next)) accept(next);
     }
 
@@ -447,7 +456,8 @@
       prompt.oninput = () => { start.disabled = !prompt.value.trim(); };
       prompt.placeholder = hasIdeas ? '再输入一些想法，继续拓展' : '例如：锁链锁住、倒计时、锁定方向';
       controls.append(start, button(hasIdeas ? '更多创意' : '帮我想创意', () => request({ mode: hasIdeas ? 'more' : 'free' })));
-      if (!hasIdeas) controls.append(button('自己添加', () => edit({})), button('跳过', () => confirm(true)));
+      if (!hasIdeas) controls.append(button('自己添加', () => edit({})),
+        button(data.replacing ? '清空已选创意并继续' : '跳过', () => confirm(true)));
       area.append(node('p', '输入几个关键词或一段描述，勾选想加入的创意。', 'workshop-muted'), prompt, controls);
     }
 
@@ -462,6 +472,10 @@
         retry.hidden = false;
         if (data.instruction) controls.append(retry);
         if (data.request) controls.append(button('取消请求', () => request(null)));
+        else controls.append(button('补充创意', () => run(async () => {
+          const next = await write('reopen_product_expansion', {});
+          if (current()) accept(next);
+        })));
         if (!canSend) controls.append(node('span', '复制指令后，请回到对话发送。', 'workshop-muted'));
         area.append(controls);
       } else if (ui.editing && !ui.editing.id) {
@@ -500,17 +514,17 @@
     if (!root) return;
     const item = snapshot?.current;
     const type = item?.type || item?.workItemType;
-    if (item?.stageId !== 'global-baseline' || ['COMPLETE', 'BLOCKED'].includes(item.state) || (type && type !== 'PROJECT')) {
+    if (item?.stageId !== 'requirements-scope' || ['COMPLETE', 'BLOCKED'].includes(item.state) || (type && type !== 'PROJECT')) {
       panels.get(root)?.flush();
       panels.delete(root);
       root.replaceChildren();
       root.hidden = true;
       return;
     }
-    root.hidden = false;
     const scope = { projectPath, projectId: item.projectId, workItemPath: item.path };
     let context = panels.get(root);
     if (!context || Object.keys(scope).some((key) => context.scope[key] !== scope[key])) {
+      root.hidden = true;
       context?.flush();
       context = { root, scope, callTool, rawRequest };
       panels.set(root, context);

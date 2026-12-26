@@ -9,7 +9,7 @@ import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runt
 import { currentRequirements } from '../../skills/app-workflow-control/scripts/runtime/current-requirements.mjs';
 import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
 import { exportCurrentRequirements } from '../../skills/app-workflow-control/scripts/runtime/current-requirements-export.mjs';
-import { gameArchitectureTemplate } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
+import { gameArchitectureTemplate, readGameRequirements } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
 import { advanceVisual, assessChange, completeUnit, initializeWork, loadWork, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { commitWorkshopReset, planWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
@@ -18,7 +18,6 @@ import { bindEvidence, bindImplementation, createFixture, frozenReview, prepareE
 import { moduleDecision, prepareImplementation } from './module-phase-fixture.mjs';
 import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { miningPlan } from './stage2-gdd-fixture.mjs';
-import { confirmIdeas } from './product-expansion-fixture.mjs';
 import { requirementExploration } from '../../skills/app-workflow-control/scripts/runtime/requirement-exploration.mjs';
 import { routeFixture } from './stage3-route-fixture.mjs';
 
@@ -48,20 +47,14 @@ async function freezeReward(repo, workItem) {
 
 /** 用签署的原稿和实际基础工程进入正式阶段 5，游戏另需固定入口及显示挂载的回读。 */
 async function registeredModule(t, stack) {
-  const { repo, scope, advance } = await routeFixture(t, stack, { expand: false });
-  const game = stack === 'phaser';
-  // 技术方案为同一创意分配多个模块，另一个创意只交给结果页，核对 V0 和项目文档的范围。
-  await confirmIdeas(repo, scope.workItemPath, [
+  const { repo, scope, advance } = await routeFixture(t, stack, { ideas: [
     { id: 'history', title: '个人回顾', description: '只对照最近一次记录' },
     { id: 'save', title: '保存结果', description: '手动保存本轮结果' },
-  ]);
-  const plan = '订单状态由业务模块独立维护。\n\n' + (game ? miningPlan : '## 接口\n本地读取订单');
-  const architecturePath = await put(repo, 'docs/architecture.md', plan);
-  await assert.rejects(callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath }), /缺少.*history.*save/);
-  const body = '<!-- idea:history modules:orders,result -->\n<!-- idea:save modules:result -->\n\n' + plan;
-  await put(repo, architecturePath, body);
+  ] });
+  const game = stack === 'phaser';
+  const body = '订单状态由业务模块独立维护。\n\n' + (game ? miningPlan : '## 接口\n本地读取订单');
+  const architecturePath = await put(repo, 'docs/architecture.md', body);
   const review = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
-  assert.doesNotMatch(review.reviewText + review.reviewBodyHtml, /idea:history|idea:save/);
   await advance(await callStage3ReviewTool(repo, 'submit_stage3_review', { token: review.token, decision: 'APPROVED' }));
   const initialized = await initializeWork({ repo, args: { id: 'foundation', stack, type: 'FOUNDATION', objective: '建立公共宿主' } });
   const workPath = initialized.metadata.workItemPath;
@@ -113,12 +106,18 @@ for (const stack of ['flutter', 'phaser']) {
     const { markdown } = snapshot.metadata;
     assert.deepEqual(Object.keys(markdown), [product, 'architecture', 'dataDictionary', 'design']);
     assert.ok(markdown[product].includes(original));
-    assert.match(markdown[product], /阶段 2\.5[\s\S]*只对照最近一次记录[\s\S]*手动保存本轮结果/);
-    const v0 = requirementExploration(repo, loadWork(repo, workItem), workItem, { resolvePlan: true });
-    assert.deepEqual(v0.productExpansion, snapshot.metadata.baseline.productExpansion);
-    assert.deepEqual(v0.productExpansion.ideas.map(idea => idea.moduleIds), [['orders', 'result'], ['result']]);
-    assert.deepEqual(v0.module.inherited, [v0.productExpansion.ideas[0]]);
-    assert.equal(v0.module.inherited[0].description, '只对照最近一次记录');
+    // 交付、工程回读和 V0 使用同一份批准的原稿，不再单独拼接创意副本。
+    assert.match(original, /## 已选创意[\s\S]*只对照最近一次记录[\s\S]*手动保存本轮结果/);
+    assert.equal(markdown[product].split('只对照最近一次记录').length, 2);
+    assert.equal(markdown[product].split('手动保存本轮结果').length, 2);
+    assert.deepEqual(Object.keys(snapshot.metadata.baseline).sort(), ['foundation', 'projectRef', 'stages']);
+    const work = loadWork(repo, workItem);
+    if (stack === 'phaser') assert.equal(readGameRequirements(repo, work), original);
+    const v0 = requirementExploration(repo, work, workItem, { resolvePlan: true });
+    assert.equal(v0.project.state, 'inherited');
+    assert.equal(v0.project.basisSha256, snapshot.metadata.baseline.projectRef.sha256);
+    assert.equal(v0.module.moduleOnly, true);
+    assert.doesNotMatch(JSON.stringify(v0), /只对照最近一次记录|手动保存本轮结果/);
     assert.deepEqual(v0.handoff, []);
     assert.ok(markdown[product].includes(stack === 'phaser' ? '采矿' : '待办'));
     assert.ok(markdown.architecture.includes(body));
@@ -183,8 +182,15 @@ for (const stack of ['flutter', 'phaser']) {
     assert.match(awaiting.workingMarkdown.dataDictionary, /护盾发放记录[\s\S]*唯一领取号/);
     assert.equal(await readFile(join(repo, 'docs/product.md'), 'utf8'), original);
     assert.deepEqual(await originals(), before);
-    // 即使文字没有变化，只改注释里的模块分工也必须使批准失效。
-    await put(repo, architecturePath, body.replace('modules:orders,result', 'modules:result'));
+    // 已选创意属于正式需求，改动原文应使文档和模块的同一份上游依据失效。
+    await put(repo, 'docs/product.md', original.replace('只对照最近一次记录', '对照所有历史记录'));
+    assert.throws(() => currentRequirements(repo, workItem, loadWork, verifyFoundation), /阶段 2 的确认依据已变化|产品定义.*SHA-256 不符/);
+    const invalid = requirementExploration(repo, work, workItem, { resolvePlan: true });
+    assert.equal(invalid.project.state, 'inherited');
+    assert.ok(invalid.project.error);
+    assert.equal(invalid.gameContent, undefined);
+    await put(repo, 'docs/product.md', original);
+    await put(repo, architecturePath, body.replace('业务模块', '结果模块'));
     assert.throws(() => currentRequirements(repo, workItem, loadWork, verifyFoundation), /阶段 3 的确认依据已变化|项目架构方案.*SHA-256 不符/);
   });
 }

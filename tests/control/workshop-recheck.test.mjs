@@ -138,9 +138,9 @@ async function completedProject(t) {
     const final = kind === groups.at(-1);
     const card = await callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, kind, briefPath, ...(final && { prototypePath }) });
     approvals[kind] = await approve(2, card);
+    if (kind === 'prd-positioning') await confirmExpansion(repo, workItemPath);
     if (final) await advanceProjectReviewStage(repo, { workItemPath, decisionRef: approvals[kind].decisionRef });
   }
-  await confirmExpansion(repo, workItemPath);
   const architecturePath = await put(repo, 'architecture.md', '接口与状态。' + diagram);
   const technical = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
   const original = await approve(3, technical);
@@ -199,7 +199,6 @@ test('完成后只改盈利说明，模式和语言不变时自动沿用 PRD、�
   }
   const decisionRef = sections[groups[2]];
   await advanceProjectReviewStage(repo, { workItemPath, decisionRef });
-  await confirmExpansion(repo, workItemPath);
   assert.equal(readAppWorkshop(repo, { workItemPath }).stages[2].status, 'current');
   await assert.rejects(advanceProjectReviewStage(repo, { workItemPath, decisionRef: original.decisionRef }), WorkflowError);
   const replacement = await callStage3ReviewTool(repo, 'read_stage3_review', { ...scope, architecturePath });
@@ -214,7 +213,7 @@ test('完成后只改盈利说明，模式和语言不变时自动沿用 PRD、�
 
 for (const changeFinal of [false, true]) {
   test(changeFinal ? '定位和验收同时变化时，定稿仍须人工确认' : '只改 PRD 定位时，未变的流程和定稿免审并绑定新全文', async (t) => {
-    const { repo, brief, briefPath, review, reopen, approve, approvals, readGroup } = await completedProject(t);
+    const { repo, workItemPath, brief, briefPath, review, reopen, approve, approvals, readGroup } = await completedProject(t);
     const [position, journey, final] = groups;
     let updated = brief.replace('处理待办。', '按优先级处理待办。');
     if (changeFinal) updated = updated.replace('## 验证证据与验收\n\n具体方案。', '## 验证证据与验收\n\n验证优先级排序。');
@@ -223,6 +222,7 @@ for (const changeFinal of [false, true]) {
     assert.match(card.reviewText, /按优先级处理待办/);
     const confirmed = await approve(2, card);
     assert.notEqual(confirmed.userMessageRef, approvals[position].userMessageRef);
+    await confirmExpansion(repo, workItemPath);
     const unchanged = await readGroup(journey);
     assert.equal(unchanged.decision, 'APPROVED');
     assert.equal(unchanged.userMessageRef, approvals[journey].userMessageRef);

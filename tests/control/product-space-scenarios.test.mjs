@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { advanceExpansion, expansionState, expansionMarkdown, expansionStep } from '../../skills/app-workflow-control/scripts/runtime/product-expansion-record.mjs';
+import { selectedIdeaText } from '../../skills/app-workflow-control/scripts/runtime/product-idea-document.mjs';
+import { advanceExpansion, expansionState, expansionStep } from '../../skills/app-workflow-control/scripts/runtime/product-expansion-record.mjs';
 
 /** 纯状态机用例每次克隆记录，模拟刷新以及不同窗口提交。 */
 function session(game = true) {
-  const source = { identity: 'a'.repeat(64), product: { path: 'requirements.md' }, game };
+  const source = { identity: 'a'.repeat(64), product: { path: 'requirements.md', sha256: 'c'.repeat(64) }, game };
   let record;
   /** 失败操作不污染下一次读取。 */
   function run(action, fields = {}) {
@@ -44,8 +45,8 @@ test('关键词、考虑项和 AI 联想分开，只有勾选内容加入正式�
   run('draft', { draft: { edits: [{ id: 'time', selected: false }, { id: 'ice', selected: true, description: '相邻消除可解冻' }] } });
   const result = run('confirm', answer);
   assert.deepEqual(result.scope.ideas.map(row => row.id), ['chain', 'ice']);
-  assert.match(expansionMarkdown(result.scope), /机关障碍[\s\S]*锁链[\s\S]*相邻消除可解冻/);
-  assert.doesNotMatch(expansionMarkdown(result.scope), /倒计时|限时解锁|方向锁/);
+  assert.match(selectedIdeaText(result.scope.ideas), /机关障碍[\s\S]*锁链[\s\S]*相邻消除可解冻/);
+  assert.doesNotMatch(selectedIdeaText(result.scope.ideas), /倒计时|限时解锁|方向锁/);
   assert.throws(() => run('skip', answer), /已确认/);
 });
 
@@ -131,7 +132,7 @@ test('自己添加可独立使用，跳过只沿用阶段 2，正式范围不含
   const skipped = run('skip', answer);
   assert.equal(skipped.skipped, true);
   assert.deepEqual(skipped.ideas, []);
-  assert.equal(expansionMarkdown(skipped.scope), '');
+  assert.equal(selectedIdeaText(skipped.scope.ideas), '');
   assert.deepEqual(session()('skip', answer).scope, skipped.scope);
 });
 

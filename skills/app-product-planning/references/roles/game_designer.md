@@ -2,7 +2,7 @@
 
 数值模型查 app-game-balance，心流与路径推演查 app-experience-review。
 
-受派[阶段 2.5 创意拓展](../../../app-workflow-control/references/product-expansion.md)时，只围绕本次请求和已确认玩法，联想同类内容、变体、配套或自然组合，也可单纯扩量。每条给标题和一句玩法描述，由用户勾选确认，不做下方制作评估。
+阶段 2 定位通过后受派[创意拓展](../../../app-workflow-control/references/product-expansion.md)时，只围绕本次请求、已确认的构想和玩家体验目标，联想同类内容、变体、配套或自然组合，也可单纯扩量。每条给标题和一句玩法描述，由用户勾选确认，不做下方制作评估。
 
 ## 制作与决策
 

@@ -2,6 +2,7 @@ import { workshopResourceUri } from './workshop-ui.mjs';
 import { digest } from './stage5-review-records.mjs';
 import { STAGE2_MONETIZATION_OPTIONS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
+import { assertIdeaSelection } from './product-expansion-record.mjs';
 import { acceptsProjectReview, callProjectReviewTool, currentGddDecisionRef, listProjectWorkshopReviewResults,
   productSectionDecisionRefs, projectReviewTools, readProjectReviewSubmission } from './project-review-card.mjs';
 import { isGameProject } from './game-project.mjs';
@@ -18,7 +19,7 @@ export const STAGE2_REVIEW_UI = { resourceUri: workshopResourceUri('stage2-revie
 const config = {
   stage: 2,
   title: '阶段 2 产品定义审阅',
-  description: '先确认盈利和界面语言，再分三组确认 GDD 或 PRD。游戏在产品定位后、核心玩法前用 game-camera 送审 2D 或 3D 视角 JSON，明确豁免的固定平面除外。游戏定稿后试玩 HTML，非游戏末组可附原型。',
+  description: '先确认盈利和界面语言、产品定位，再由用户确认或跳过创意拓展。游戏先选视角（固定平面豁免除外），再审核心玩法或用户流程、范围和原型。',
   show: SHOW_STAGE2_REVIEW,
   read: 'read_stage2_review',
   submit: 'submit_stage2_review',
@@ -84,11 +85,13 @@ const config = {
     const choice = results.find((row) => row.kind === 'monetization' && row.monetizationCurrent);
     const monetizationRef = choice?.reviewRef;
     if (kind === 'gdd-positioning') gameCameraExemption(text);
+    if (kind === 'prd-user-journey' && monetizationRef) assertIdeaSelection(root, work, results, ref.path, text);
     if (kind === 'game-camera' || kind === 'gdd-game-loop') {
       const position = results.find(row => row.kind === 'gdd-positioning' && row.productCurrent && row.decision === 'APPROVED');
       if (!position || (kind === 'gdd-game-loop' && position.productPath !== ref.path)) {
         throw new WorkflowError('请先确认同一份 GDD 的产品方案和体验表达');
       }
+      assertIdeaSelection(root, work, results, position.productPath, kind === 'gdd-game-loop' ? text : undefined);
       if (kind === 'game-camera') {
         if (position.cameraExemption) throw new WorkflowError('定位已确认固定平面豁免，如需选择游戏视角请先修订体验表达');
         const { cameraRefs, ...panel } = readGameCamera(root, text);
@@ -107,11 +110,13 @@ const config = {
     if (kind === 'core-loop') {
       const gddDecisionRef = currentGddDecisionRef(results);
       if (!gddDecisionRef) throw new WorkflowError('请先确认 GDD 三组方案，再进行最后的完整循环试玩');
+      assertIdeaSelection(root, work, results);
       return { basis: { gddDecisionRef } };
     }
     if (!productFinalSections(kind)) return monetizationRef ? { basis: { monetizationRef } } : undefined;
     const sectionDecisions = productSectionDecisionRefs(results, kind, ref.path);
     if (!sectionDecisions) throw new WorkflowError('请先完成同一份产品文档的前置分组确认');
+    assertIdeaSelection(root, work, results, ref.path);
     // 依据已签署的模式检查实际末组，不把推荐稿或早期分组的占位内容当成已定方案。
     productMonetizationScope(kind, text, choice.selectedId);
     // 文件引用仍冻结全文，单独签署卡片所展示的末组章节，供其他分组换稿后逐项复核。

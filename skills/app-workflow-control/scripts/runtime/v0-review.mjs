@@ -13,7 +13,7 @@ export function v0ReviewRecord(repo, item, work, exploration) {
   if (item.stageId !== 'scene-production' || item.staleStageIds?.length || ['COMPLETE', 'PASSED'].includes(item.state)
     || item.id !== work.workItemId || item.projectId !== work.projectId || work.stageId !== item.stageId) return;
   const view = exploration ?? requirementExploration(repo, work, item.path);
-  if (!view || view.project.error || view.module.error || view.productExpansionIssue) return;
+  if (!view || view.project.error || view.module.error) return;
   if (view.project.state !== 'discussing' && view.module.state !== 'discussing') return;
   // 两级数据或工作项换版都应淘汰旧入口，重连时可由同一份记录恢复原稿。
   const reviewVersion = createHash('sha256').update(JSON.stringify([view.project.basisSha256, view.module.basisSha256])).digest('hex');
@@ -32,8 +32,7 @@ export function v0ReviewSnapshot(dashboard, expectedId) {
   if (!record || (expectedId && record.id !== expectedId)) throw new WorkflowError('V0 审阅已变化或暂无待确认建议，请刷新工坊');
   return { token: randomUUID(), stage: 'V0', projectPath: repo, workItemPath: item.path, workItemId: work.workItemId,
     title: record.title, decision: record.decision, kind: record.kind, reviewVersion: record.reviewVersion,
-    requirementExploration: { project: view.project, module: view.module, gameContent: view.gameContent, gameContentIssue: view.gameContentIssue,
-      productExpansion: view.productExpansion, productExpansionIssue: view.productExpansionIssue } };
+    requirementExploration: { project: view.project, module: view.module, gameContent: view.gameContent, gameContentIssue: view.gameContentIssue } };
 }
 
 /** 用户点击后只允许提交当前子会话绑定的待选项，选择正文不拼进续作指令。 */

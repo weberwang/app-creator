@@ -16,7 +16,8 @@ import { levelGuidance } from './level-production.mjs';
 import { contentGuidance } from './game-content-review.mjs';
 import { gameLiveOpsStep } from './game-live-ops.mjs';
 import { gameAcceptancePlan } from './game-final-acceptance.mjs';
-import { expansionStep, readExpansion } from './product-expansion-record.mjs';
+import { expansionStep } from './product-expansion-record.mjs';
+import { currentIdeas } from './product-expansion.mjs';
 import { productionAnalysis } from './content-production.mjs';
 import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 
@@ -170,9 +171,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const task = pendingBatch ? null : sceneDesignTask(work);
   const isGame = GAME_STACKS.includes(work?.stack);
   const finalAcceptance = gameAcceptancePlan(work);
-  // 沿用八个阶段的存储编号。产品定稿后的第一步先收敛范围，不能同时指示送审技术方案。
-  const expansion = repo && status === 'PASS' && work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline'
-    && work.globalState !== 'COMPLETE' ? readExpansion(repo, work) : undefined;
+  // 仅当前定位已经签署时插入创意选择，离开需求阶段不再读取独立创意稿。
+  const expansion = repo && status === 'PASS' && work?.stageId === 'requirements-scope'
+    && work.globalState !== 'COMPLETE' ? currentIdeas(repo, getWorkSource(work), work) : undefined;
   const gameCamera = isGame && getWorkGameCamera(work);
   const isApp = APP_STYLE_STACKS.includes(work?.stack);
   const direct = work?.visual?.designSource?.kind === 'figma-direct';
@@ -181,7 +182,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const projectDraft = isGame && drafting && work.workItemType === 'PROJECT'
     ? {
       'commercial-initiation': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给一套同类游戏的原创推荐构想。',
-      'requirements-scope': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 用已确认的构想和版本约束给一套原创推荐 GDD。在「内容与进程」用表格列出内容类别、本版规模和解锁条件。区分预计规模、待定和明确最低交付目标。',
+      'requirements-scope': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给出一套原创推荐 GDD。先写定位与体验表达，创意确认或跳过后再完善同一份 GDD 的核心流程。在「内容与进程」用表格列出内容类别、本版规模和解锁条件。区分预计规模、待定和明确最低交付目标。',
       'global-baseline': '结合已确认玩法、试玩结果、目标平台和固定架构模板，形成一套推荐技术方案，已决定的路线直接沿用，未决路线在技术方案原卡选择。在「模块规划」后按 skills/app-workflow-control/references/game-content-plan.md 填写「内容扩展规划」，确认首批和扩展能力。后续编号在首批验收后确定。',
     }[work.stageId] : undefined;
   const foundationDraft = drafting && work.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
@@ -340,7 +341,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(expansion ? [expansionStep(expansion)] : []),
       ...(operations ? [operations] : []),
       ...(isGame && drafting && work.stageId === 'requirements-scope'
-        ? ['产品定位确认后按 skills/app-workflow-control/references/game-camera.md 处理游戏视角。固定平面豁免随定位确认，其他游戏先确认 game-camera，再送核心玩法与流程。'] : []),
+        ? ['产品定位确认后先确认或跳过创意拓展，再按 skills/app-workflow-control/references/game-camera.md 处理游戏视角。固定平面豁免随定位确认，其他游戏先确认 game-camera，再送核心玩法与流程。'] : []),
       ...(gameCamera ? ['沿用 metadata.gameCamera 的主视角与 additionalViews 中所有已选视角的操作和实签参数。技术方案、画风、V0 资产范围和 V1–V4 机位与可读性验证保持一致，逐项核对切换与恢复。实质变化先复核受影响的视角决定。'] : []),
       ...(analysis?.instruction ? [analysis.instruction] : []),
       ...(foundationDraft && styleGuide ? [styleGuide] : []),

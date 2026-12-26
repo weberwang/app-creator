@@ -20,7 +20,6 @@ import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
 import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
 import { gameContentPlan } from './game-content-plan.mjs';
-import { bindExpansion, boundExpansion, expansionMarkdown, requireExpansion } from './product-expansion-record.mjs';
 
 // 仅复用本轮已核验的上游对象，换绑或重新加载工作项后必须重新核验批次计划。
 const contentPlans = new WeakMap();
@@ -60,7 +59,7 @@ export function planGameProjectReturn(repo, work, returnTo, reason) {
 function gameStageNext(work) {
   if (work.globalState === 'COMPLETE') return '按技术方案进入阶段 4';
   if (work.stageId === PROJECT_STAGES[0]) return '用 show_app_workshop（review 为 stage1_concept_review） 展示玩法题材构想，用户确认后完成一次 Grilling。构想有变时将关键决定与修订后的构想同卡确认，再提交 game-stage';
-  if (work.stageId === PROJECT_STAGES[1]) return '同卡确认本版盈利模式、支持语言、回退语言和是否允许在设置中切换语言，分三组审阅 GDD。首组确认后，除固定平面豁免外，先用 game-camera 卡确认游戏视角，再审阅核心玩法与流程。在末组统一确认版本范围、成长与验收，最后实际试玩完整 HTML 原型，再提交 game-stage';
+  if (work.stageId === PROJECT_STAGES[1]) return '同卡确认本版盈利模式、支持语言、回退语言和是否允许在设置中切换语言，分三组审阅 GDD。首组产品定位确认后，先由用户确认或跳过创意拓展，将已选创意写入 GDD。除固定平面豁免外，用 game-camera 卡确认游戏视角，再审阅核心玩法与流程。在末组统一确认版本范围、成长与验收，最后实际试玩完整 HTML 原型，再提交 game-stage';
   return '走查模块接口、全局数据权威、公共宿主和验证交接，在模块规划后填写内容扩展规划，用 show_app_workshop（review 为 stage3_review） 送审确认，再提交 game-stage';
 }
 
@@ -313,7 +312,6 @@ function checkStageSpec(repo, work, phase, spec, inventory) {
     // 复验全套阶段时沿用本轮已确认的 GDD 清单，不重复读取产品定义。
     const text = architecture.content.toString('utf8');
     assertTechnicalRouteApproval(repo, card, text);
-    requireExpansion(repo, work, card.basis, text);
     return inventory ? gameContentPlan(text, inventory) : reviewGameContentPlan(repo, work, text);
   }
 }
@@ -431,7 +429,12 @@ export async function advanceGameStage({ repo, workItem, specPath, returnTo, rea
       const spec = decode(bytes, '阶段记录');
       const checked = checkStageSpec(repo, work, phase, spec, inventory);
       checkCurrentReturnApprovals(repo, work, phase, spec, checked?.camera);
-      if (phase === 2) bindGameCameraSource(work, checked.camera?.summary);
+      if (phase === 2) {
+        // 仅在本轮冻结前核对重开的创意选择，后续复验只读取已批准的 GDD。
+        const { assertCurrentIdeas } = await import('./product-expansion.mjs');
+        assertCurrentIdeas(repo, workItem, work);
+        bindGameCameraSource(work, checked.camera?.summary);
+      }
       work.gameStageRefs[phase] = { path: file.relative, sha256: digest(bytes) };
       work.stageId = PROJECT_STAGES[phase] ?? work.stageId;
       work.globalState = phase === PROJECT_STAGES.length ? 'COMPLETE' : 'INTAKE';
@@ -502,7 +505,6 @@ export function bindGameArchitecture(repo, work, { source, mount }) {
   if (project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE') throw new WorkflowError('阶段 3 技术方案完成后才能绑定游戏工程');
   const { monetizationId, channels, languages, plan, camera } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
   work.gameProjectRef = { path: repoPath(repo, matches[0].path, '游戏项目方案').relative, sha256: projectBindingHash(project, work) };
-  bindExpansion(work, project);
   if (work.workItemType === 'FOUNDATION' && work.workflowMode === 'light') throw new WorkflowError('从零游戏的阶段 4 基础工程使用标准模式');
   if (work.workItemType === 'SCENE') {
     work.gameMount = mount ?? 'content';
@@ -560,7 +562,6 @@ function currentGameProject(repo, work) {
   bindMonetizationSource(work.gameProjectRef, monetizationId, channels, languages);
   bindGameCameraSource(work, camera);
   contentPlans.set(work.gameProjectRef, plan);
-  bindExpansion(work, project);
   return project;
 }
 
@@ -569,7 +570,7 @@ export function readGameRequirements(repo, work) {
   if (work.gameProjectRef) {
     const project = currentGameProject(repo, work);
     const stage = decode(checkRef(repo, project.gameStageRefs[2], '阶段 2 产品规格').content, '阶段 2 产品规格');
-    return [checkRef(repo, stage.productRef, '产品定义').content.toString('utf8'), expansionMarkdown(boundExpansion(project))].filter(Boolean).join('\n\n');
+    return checkRef(repo, stage.productRef, '产品定义').content.toString('utf8');
   }
   if (!work.planningRef) return '';
   const plan = decode(checkRef(repo, work.planningRef, '实施计划').content, '实施计划');

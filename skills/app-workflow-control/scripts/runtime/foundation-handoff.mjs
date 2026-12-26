@@ -20,7 +20,7 @@ function startModule(work) {
       ? '服务端按首条业务路径建立非视觉 MODULE。'
       : '按首条核心业务路径选择 PAGE、DISPLAY_LAYER 或非视觉 MODULE。';
   return '在已授权的项目范围内，本轮自动进入阶段 5（scene-production），无需再问是否继续。'
-    + (inherited ? '按阶段 3 分工继承阶段 2.5 已选创意。V0 只深化当前模块，不重复确认已选创意。'
+    + (inherited ? '沿用已确认的 GDD 或 PRD 和阶段 3 模块分工。V0 只深化当前模块，不重复分析全局需求。'
       : '先读取 explore-requirements --scope project 的 V0 记录。首次交接按 skills/app-workflow-control/references/requirement-exploration.md 用简短流程图展示推荐开发顺序，用勾选清单列出建议和理由。已有结论直接沿用，有未决建议时等待用户修改确认，只带入明确采纳项。')
     + scope
     + '先核对同项目、同技术栈、同一方案下的工作项，已有对应模块就从实际进度续作，已完成的范围不重复创建。'

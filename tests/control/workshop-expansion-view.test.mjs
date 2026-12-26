@@ -5,9 +5,9 @@ import { runInNewContext } from 'node:vm';
 import { advanceExpansion, expansionState } from '../../skills/app-workflow-control/scripts/runtime/product-expansion-record.mjs';
 
 const script = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-expansion.js', import.meta.url), 'utf8');
-const current = { projectId: 'game', path: 'project.json', type: 'PROJECT', stageId: 'global-baseline', state: 'ACTIVE' };
+const current = { projectId: 'game', path: 'project.json', type: 'PROJECT', stageId: 'requirements-scope', state: 'ACTIVE' };
 const scope = { projectPath: 'D:/game', projectId: current.projectId, workItemPath: current.path };
-const source = { identity: 'a'.repeat(64), game: true };
+const source = { identity: 'a'.repeat(64), product: { sha256: 'c'.repeat(64) }, game: true };
 const input = '锁链锁住，倒计时\n锁定方向';
 
 /** 在真实的版本校验和草稿规则上驱动界面，覆盖跨组依赖、乱序父子和核心冲突。 */
@@ -75,6 +75,7 @@ function view(record, client = {}) {
     const { version, request, draft, skip } = args;
     const action = {
       request_product_expansion: { action: 'request', request },
+      reopen_product_expansion: { action: 'reopen' },
       save_product_expansion_draft: { action: 'draft', draft },
       confirm_product_expansion: { action: skip ? 'skip' : 'confirm', userMessageRef: '用户点击确认' },
     }[name];
@@ -130,7 +131,7 @@ function view(record, client = {}) {
 
 test('仅在途项目加载创意拓展，切换工作项后忽略迟到的旧快照', async () => {
   const { mount, root, calls, service, all } = view();
-  for (const item of [null, { ...current, stageId: 'requirements-scope' }, { ...current, state: 'COMPLETE' }, { ...current, state: 'BLOCKED' },
+  for (const item of [null, { ...current, stageId: 'global-baseline' }, { ...current, state: 'COMPLETE' }, { ...current, state: 'BLOCKED' },
     { ...current, type: 'MODULE' }, { ...current, type: undefined, workItemType: 'MODULE' }]) {
     await mount(item);
     assert.equal(root.hidden, true);
@@ -146,12 +147,28 @@ test('仅在途项目加载创意拓展，切换工作项后忽略迟到的旧�
   late.resolve(expansionState(source));
   await first;
   assert.equal(root.hidden, false);
-  assert.equal(all('h2', '阶段 2.5 创意拓展').length, 1);
+  assert.equal(all('h2', '阶段 2 · 创意拓展').length, 1);
   assert.equal(all('h3', '机关').length, 1);
   assert.deepEqual(calls, [{ name: 'read_product_expansion', ...scope },
     { name: 'read_product_expansion', ...scope, workItemPath: 'other.json' }]);
   await mount(null);
   assert.equal(root.children.length, 0);
+});
+
+test('定位生效才开放入口，重开保留已选创意并明确清空后果', async () => {
+  const { mount, root, click, service, field, content, board } = view(review());
+  service.beforeRead = () => ({ status: 'inactive' });
+  await mount();
+  assert.equal(root.hidden, true);
+  service.beforeRead = undefined;
+  await mount();
+  assert.equal(root.hidden, false);
+  await click('确认选择');
+  await click('补充创意');
+  assert.equal(field('锁链锁住').checked, true);
+  assert.match(content(), /清空已选创意并继续/);
+  await click('清空已选创意并继续');
+  assert.equal(board().skipped, true);
 });
 
 test('先登记多行输入再独立发送短指令，失败仅重试消息，等待时禁止覆盖且可取消', async () => {
@@ -385,7 +402,7 @@ test('版本冲突保留本地勾选，显式放弃后重读；切换批准稿�
   assert.equal(field('锁链锁住').checked, false);
   await type('输入关键词或一段描述', '原批准稿的想法');
   service.record = undefined;
-  service.source = { identity: 'b'.repeat(64), game: false };
+  service.source = { identity: 'b'.repeat(64), product: { sha256: 'd'.repeat(64) }, game: false };
   await mount();
   assert.equal(field('输入关键词或一段描述').value, '');
   assert.doesNotMatch(content(), /锁链锁住|倒计时/);

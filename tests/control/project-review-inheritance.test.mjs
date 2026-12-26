@@ -41,8 +41,10 @@ async function project(t, stack) {
   async function confirm(kind, selectionDetails = chineseOnly) {
     const card = await show(kind);
     assert.equal(card.decision, 'PENDING');
-    return callStage2ReviewTool(repo, 'submit_stage2_review', { token: card.token, decision: 'APPROVED',
+    const result = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: card.token, decision: 'APPROVED',
       ...(kind === 'monetization' && { selectedId: 'none', selectionDetails }) });
+    if (kind === 'prd-positioning') await confirmExpansion(repo, workPath);
+    return result;
   }
   return { ...fixture, rows, original, reset, show, confirm };
 }
@@ -107,7 +109,6 @@ test('盈利模式和语言不变时，两个分组、定稿和技术路线沿�
   }
   const decisionRef = groups['prd-release-scope'];
   await advanceProjectReviewStage(repo, { ...scope, decisionRef });
-  await confirmExpansion(repo, scope.workItemPath);
   await continueWith({ review: 'stage3_review', architecturePath });
   const applied = await technical();
   const resumed = await claimWorkshopContinuation(repo, previousReview);
@@ -133,7 +134,6 @@ test('盈利模式和语言不变时，两个分组、定稿和技术路线沿�
   // 再次回退时只修改候选定义，技术方案正文与产品文档均保持不变。
   await reset('prd-release-scope');
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: (await confirm('prd-release-scope')).decisionRef });
-  await confirmExpansion(repo, scope.workItemPath);
   goal.recommendationReason = '新版本优先使用离线缓存';
   await putJson(repo, 'docs/routes.json', { technicalRoutes: [goal] });
   assert.equal((await technical()).decision, 'PENDING');
@@ -166,7 +166,6 @@ test('游戏立项原稿重新签署后沿用已复核的产品、技术与生�
   // 阶段 2、3 直接提交原有规格文件，原卡身份和签署引用必须仍然有效。
   for (const stage of [1, 2, 3]) {
     await advanceGameStage({ repo, workItem: workPath, specPath: refs[stage].path, loadWork });
-    if (stage === 2) await confirmExpansion(repo, workPath);
   }
   assert.doesNotThrow(() => assertGameProjectBinding(repo, consumer));
 });
@@ -181,7 +180,6 @@ test('产品规则先改稿再重审，只有基础工程可沿用原绑定，�
   assert.equal(pending.decision, 'PENDING');
   await callStage2ReviewTool(repo, 'submit_stage2_review', { token: pending.token, decision: 'APPROVED' });
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: (await show('prd-release-scope')).decisionRef });
-  await confirmExpansion(repo, workPath);
   const kept = await technical();
   assert.equal(kept.decision, 'APPROVED');
   await advance(kept);
@@ -192,7 +190,6 @@ test('产品规则先改稿再重审，只有基础工程可沿用原绑定，�
   await put(repo, path, (await readFile(join(repo, path), 'utf8')).replace('完成任务奖励 10 积分。', '积分写入新增的共享存档字段。'));
   await confirm('prd-user-journey');
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: (await show('prd-release-scope')).decisionRef });
-  await confirmExpansion(repo, workPath);
   await advance(await technical());
   assert.throws(() => assertProductProjectReady(repo, consumer), /重新绑定/);
 });
@@ -204,7 +201,6 @@ test('仅改写盈利说明时沿用生产绑定，发布和已授权动作仍�
   await confirm('monetization');
   const { decisionRef } = await show('prd-release-scope');
   await advanceProjectReviewStage(repo, { ...scope, decisionRef });
-  await confirmExpansion(repo, scope.workItemPath);
   await advance(await technical());
   assert.doesNotThrow(() => assertProductProjectReady(repo, consumer));
   assert.throws(() => assertProductProjectReady(repo, { ...consumer, workItemType: 'RELEASE' }), /重新绑定/);
@@ -225,7 +221,6 @@ test('游戏盈利说明改写后重新提交实际规格，GDD、试玩和技�
   spec.approval = (await show('core-loop', { briefPath: undefined, briefText: '试玩采矿', prototypePath: 'prototype.html' })).approval;
   await putJson(repo, specPath, spec);
   await advanceGameStage({ repo, workItem: workPath, specPath, loadWork });
-  await confirmExpansion(repo, workPath);
   await advance(await technical());
   assert.doesNotThrow(() => assertGameProjectBinding(repo, consumer));
 });
@@ -236,7 +231,6 @@ test('仅语言变化也会阻止正文未变的产品分组继承和原生产�
   await confirm('monetization', { languages: ['en'], defaultLanguage: 'en', allowLanguageSwitch: false });
   for (const kind of ['prd-positioning', 'prd-user-journey', 'prd-release-scope']) await confirm(kind);
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: (await show('prd-release-scope')).decisionRef });
-  await confirmExpansion(repo, scope.workItemPath);
   await advance(await technical());
   assert.throws(() => assertProductProjectReady(repo, consumer), /重新绑定/);
 });

@@ -2,7 +2,7 @@
 
 先读[持续运营](../game-live-operations.md)，复用当前工作项、平台能力与线上规则。活动经济查 app-game-balance，产品范围查 app-product-planning。
 
-受派[阶段 2.5 创意拓展](../../../app-workflow-control/references/product-expansion.md)时，结合游戏玩法和本次请求，提出可供选择的活动或内容组合。每条给标题和一句玩法描述，不默认添加次数或统计，不制作配置、不执行运营操作。
+阶段 2 定位通过后受派[创意拓展](../../../app-workflow-control/references/product-expansion.md)时，结合已确认的产品定位和本次请求，提出可供选择的活动或内容组合。每条给标题和一句玩法描述，不默认添加次数或统计，不制作配置、不执行运营操作。
 
 ## 制作与决策
 
