@@ -5,6 +5,7 @@ import { createReviewReader } from './stage5-review-records.mjs';
 import { validateVisualOverflow } from './target-layout.mjs';
 import { validateDialogLayout } from './dialog-backdrop.mjs';
 import { assetLayer, canvas, checkBox, PIXEL_LIMIT } from './target-preview-assets.mjs';
+import { layerFontFile, textOrigin } from './target-layer-metrics.mjs';
 
 /** XML 只用于技术标注和字体排版，外部文案不得变成 SVG 元素或 Pango 指令。 */
 function escapeLabel(value) {
@@ -18,8 +19,8 @@ function checkColor(color, label) {
   }
 }
 
-/** 文字使用系统字体原字号排版，尺寸不足时阻止生产，避免自动缩小掩盖布局问题。 */
-async function textLayer(sharp, text, box, label) {
+/** 用已登记的字体或系统字体原字号排版，尺寸不足时阻止生产，避免自动缩小掩盖布局问题。 */
+async function textLayer(sharp, read, repo, text, box, label) {
   const { value, fontSize, fontFamily, color, align = 'center' } = text ?? {};
   checkColor(color, label);
   if (typeof value !== 'string' || !value.trim() || value.length > 4096 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(value)
@@ -29,12 +30,11 @@ async function textLayer(sharp, text, box, label) {
   }
   const alpha = parseInt(color.slice(7) || 'ff', 16) * 257;
   const markup = '<span foreground="' + color.slice(0, 7) + '" alpha="' + alpha + '">' + escapeLabel(value) + '</span>';
-  const image = sharp({ text: { text: markup, font: fontFamily + ' ' + fontSize, dpi: 72, rgba: true, align } });
+  const fontfile = layerFontFile(repo, read, text, label);
+  const image = sharp({ text: { text: markup, font: fontFamily + ' ' + fontSize, fontfile, dpi: 72, rgba: true, align } });
   const { width, height } = await image.metadata();
   if (width > box.width || height > box.height) throw new WorkflowError(label + ' 文字超出布局，请调整字号或尺寸');
-  const spare = box.width - width;
-  const left = align === 'center' ? Math.floor(spare / 2) : align === 'right' ? spare : 0;
-  return { input: await image.png().toBuffer(), left: box.x + left, top: box.y + Math.floor((box.height - height) / 2) };
+  return { input: await image.png().toBuffer(), ...textOrigin(box, width, height, align) };
 }
 
 /** 生产组、拆解组件、素材清单三方必须指向同一资源，禁止通过换路径复用另一目标的记录。 */
@@ -45,7 +45,7 @@ async function renderLayer(sharp, read, options, { component, node }) {
   const label = 'V2.4 组件 ' + id;
   const group = groups.find(item => item.id === groupId);
   if (!group) throw new WorkflowError(label + ' 未绑定生产组');
-  if (role === 'text') return textLayer(sharp, component.text, box, label);
+  if (role === 'text') return textLayer(sharp, read, repo, component.text, box, label);
   const matches = group.art?.filter(entry => entry.target === artTarget) ?? [];
   const [art] = matches;
   if (!artTarget || matches.length !== 1 || art.kind !== role) throw new WorkflowError(label + ' 缺少唯一匹配的美术来源');
@@ -124,7 +124,7 @@ async function annotate(sharp, assembled, active, viewport, safeArea, { width, h
   return canvas(sharp, { width, height }).composite([{ input: assembled, left: 0, top: 0 }, { input: Buffer.from(svg) }]).png().toBuffer();
 }
 
-/** 只绘制代表状态，节点的绝对框必须与拆解一致；父级、重叠和参照关系由 V2.2 先行推导。 */
+/** 各状态节点的绝对框必须与拆解一致；父级、重叠和参照关系由 V2.2 先行推导。 */
 function activeNodes({ viewport, safeArea, stateId, components, nodes }) {
   if (![viewport?.width, viewport?.height].every(n => Number.isSafeInteger(n) && n > 0 && n <= 16384)
     || viewport.width * viewport.height > PIXEL_LIMIT) throw new WorkflowError('V2.4 视口尺寸无效或过大');
@@ -179,22 +179,37 @@ export async function compositeLayers(sharp, viewport, layers, loadLayer) {
   return assembled;
 }
 
-/** 从同一批已验摘要的正式资源生成预览与标注；仅返回 PNG 字节，由控制器统一写入并冻结。 */
-export async function renderTargetPreview(options) {
+/** 从同一批已验摘要的正式资源生成预览与标注。正式装配可同步收集混合前的独立图层证据。 */
+export async function renderTargetPreview(options, measureLayer) {
   const active = activeNodes(options);
   const layers = active.filter(entry => entry.component.role !== 'container');
   if (!layers.length) throw new WorkflowError('V2.4 代表状态缺少可绘制组件');
   const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
   const read = createReviewReader();
   const { viewport, safeArea } = options;
-  // 不为每种状态重复拼图，仍需用实际字体核对仅在差异状态出现的文案是否放得下。
+  /** 量取的就是即将送入合成器的内容，保留选帧、裁切、补边及文字对齐后的真实偏移。 */
+  async function loadLayer(entry) {
+    const layer = await renderLayer(sharp, read, options, entry);
+    if (measureLayer) await measureLayer(sharp, entry.component, layer);
+    return layer;
+  }
+  // 同一组件的排版与装配方式由 V2.2 固定。差异态只渲染新出现的组件，不重复拼整屏。
+  const rendered = new Set(active.map(({ component }) => component.id));
+  for (const stateId of options.variantStateIds ?? []) {
+    for (const entry of activeNodes({ ...options, stateId })) {
+      const { component } = entry;
+      if (component.role === 'container' || rendered.has(component.id)) continue;
+      await loadLayer(entry);
+      rendered.add(component.id);
+    }
+  }
   for (const component of options.components) {
-    if (component.role === 'text' && !component.stateIds.includes(options.stateId)) {
-      await textLayer(sharp, component.text, component.bounds, 'V2.4 差异状态文字 ' + component.id);
+    if (component.role === 'text' && !rendered.has(component.id)) {
+      await textLayer(sharp, read, options.repo, component.text, component.bounds, 'V2.4 差异状态文字 ' + component.id);
     }
   }
   const panel = annotationSize(viewport, active.length);
-  const assembled = await compositeLayers(sharp, viewport, layers, entry => renderLayer(sharp, read, options, entry));
+  const assembled = await compositeLayers(sharp, viewport, layers, loadLayer);
   // 与控制器的 PNG 回读上限一致，禁止保存之后才发现无法在 V4 加载。
   const annotation = await annotate(sharp, assembled, active, viewport, safeArea, panel);
   if (Math.max(assembled.length, annotation.length) > 16 * 1024 * 1024) {

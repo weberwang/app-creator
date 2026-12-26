@@ -1,3 +1,5 @@
+import { saveMeasurements } from './target-measurements.mjs';
+import { repairStep } from './target-repair.mjs';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { checkGenerationSize } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
@@ -82,6 +84,8 @@ function returnArchive(repo, work) {
 /** 只要返修直接或联动修改显示组，就不能把造型变化藏在“几何不变”的判断里。 */
 function changedDesignSource(repo, work) {
   const revision = work.moduleRevision;
+  if (revision?.repairCause === 'design') return true;
+  if (repairStep(work)) return false;
   const archive = revision ? undefined : returnArchive(repo, work);
   if (changesDisplay((revision ?? archive?.impact)?.assessment)
       || work.moduleChanges?.some(row => row.status === 'pending' && row.kind === 'design')) return true;
@@ -296,7 +300,7 @@ export async function acceptDesign(repo, work, plan, brief, briefRef, spec, dire
   if (brief.mode === 'reuse') {
     if (spec !== undefined) throw new WorkflowError('复用已有设计时禁止替换原稿');
     const original = readTargetJson(repo, brief.sourceGroupsRef, '原稿生产组').visualTarget;
-    return { masterRef: original.masterRef, designMapping: original.designMapping, variants: original.variants.filter(variant =>
+    return { masterRef: original.masterRef, measurementsRef: original.measurementsRef, designMapping: original.designMapping, variants: original.variants.filter(variant =>
       plan.entries.some(row => row.kind === 'state' && row.id === variant.stateId)), sourceGroupsRef: brief.sourceGroupsRef };
   }
   verifyRecord(repo, work, spec, brief, briefRef);
@@ -327,7 +331,9 @@ export async function acceptDesign(repo, work, plan, brief, briefRef, spec, dire
       imageRef: await saveTargetPng(repo, directory + '/design/variants/' + variants.length + '.png', bytes) });
   }
   const recordRef = await saveTargetJson(repo, directory + '/design/source.json', spec);
-  return { masterRef, designMapping, variants, recordRef };
+  const design = { masterRef, designMapping, variants, recordRef };
+  const measurementsRef = await saveMeasurements(repo, brief, design, directory, spec);
+  return { ...design, measurementsRef };
 }
 
 /** 冻结后读取控制器保存的原始字节，不依赖生图工具临时输出目录。 */

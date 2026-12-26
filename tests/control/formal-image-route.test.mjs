@@ -44,7 +44,10 @@ test('V2 只为冻结生产合同中的直接生图项发起候选，跨状态�
   assert.deepEqual(formalImageGenerationTargets(document).map(item => item.id), ['icon']);
   const scope = { projectPath: repo, workItemPath, stageId: 'scene-production', visualStage: 'V2' };
   const binding = { repo, workItem: workItemPath };
-  const master = await targetStep(binding, 'master', await targetBrief(binding, { scope: 'scene' }));
+  const source = await targetBrief(binding, { scope: 'scene' });
+  source.measurements.regions = ['icon', 'reuse', 'svg-to-png', 'animation-frame', 'artist-export'].map((id, i) =>
+    ({ id, stateId: 'ready', role: 'asset', bounds: { x: 60 * i, y: 24, width: 48, height: 48 } }));
+  const master = await targetStep(binding, 'master', source);
   await reviewTarget(binding, master);
   // 仅主稿还不能派发零件。V2.2 在同一份组件清单里明确每种素材的生产路线。
   assert.deepEqual((await callAppWorkshopTool('read_workshop_images', scope)).imageGeneration.targets, []);

@@ -178,6 +178,9 @@
         "layoutRef": {"$ref": "#/$defs/ref"},
         "tasksRef": {"$ref": "#/$defs/ref"},
         "manifestRef": {"$ref": "#/$defs/ref"},
+        "measurementsRef": {"$ref": "#/$defs/ref"},
+        "layerMetricsRef": {"$ref": "#/$defs/ref"},
+        "fidelityRef": {"$ref": "#/$defs/ref"},
         "assembledPreviewRef": {"$ref": "#/$defs/ref"},
         "annotationRef": {"$ref": "#/$defs/ref"},
         "backgroundPreviews": {"type": "array", "minItems": 1, "items": {
@@ -201,7 +204,7 @@
       "if": {"properties": {"mode": {"const": "exempt"}}},
       "then": {"required": ["reason", "basisRef"], "maxProperties": 3},
       "else": {
-        "required": ["scope", "stateId", "viewport", "safeArea", "briefRef", "masterRef", "designMapping", "reviewManifestRef", "designDecisionRef", "variants", "decompositionRef", "layoutRef", "tasksRef", "manifestRef", "assembledPreviewRef", "annotationRef", "previewStepRef"],
+        "required": ["scope", "stateId", "viewport", "safeArea", "briefRef", "masterRef", "designMapping", "reviewManifestRef", "designDecisionRef", "variants", "decompositionRef", "layoutRef", "tasksRef", "manifestRef", "measurementsRef", "layerMetricsRef", "fidelityRef", "assembledPreviewRef", "annotationRef", "previewStepRef"],
         "properties": {"reason": false, "basisRef": false},
         "if": {"properties": {"mode": {"const": "new"}}},
         "then": {"required": ["recordRef"], "properties": {"sourceGroupsRef": false}},

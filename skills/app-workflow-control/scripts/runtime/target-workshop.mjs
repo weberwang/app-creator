@@ -1,3 +1,4 @@
+import { isRepairedTarget } from './target-repair.mjs';
 import { APP_FRAME_RULE, APP_STYLE_STACKS, GAME_FRAME_RULE, GAME_STACKS, GAME_VISIBLE_STATE_RULE } from './constants.mjs';
 import { UI_LAYOUT_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { targetContext, frozenTargetGroups } from './target-gate.mjs';
@@ -91,7 +92,7 @@ export function visualWorkshopTargets(repo, work, policy) {
         + UI_LAYOUT_RULE + frameFocus(work.stack, plan, stateId),
     }, brief.visualStandards)];
   }
-  if (brief.mode === 'reuse' || policy.formalImageMethod === 'svg-to-png') return [];
+  if ((brief.mode === 'reuse' && !isRepairedTarget(repo, work)) || policy.formalImageMethod === 'svg-to-png') return [];
   const { tasksRef } = steps.layout.result;
   // 局部返修不再向仅复验的组派图，它们继续沿用原生产或复用记录。
   const editable = work.moduleRevision && revisionEditIds(work.moduleRevision);
@@ -150,6 +151,9 @@ export function visualWorkshopOutputs(repo, work) {
       [imageRef, 'V2.4 底图裁切 · ' + componentId + ' · ' + viewport.width + '×' + viewport.height]),
     ...(design?.variants ?? []).map(variant => [variant.imageRef, '状态差异 · ' + variant.stateId]),
     [steps.brief.result.briefRef, '视觉设计简报'],
+    [design?.measurementsRef, '原稿独立测量'],
+    [preview?.layerMetricsRef, '正式图层可见范围'],
+    [preview?.fidelityRef, '还原偏差报告'],
     [steps.layout?.result.decompositionRef, '组件拆解'],
     [steps.layout?.result.layoutRef, '布局推理'],
     [steps.layout?.result.tasksRef, '组件参考任务'],

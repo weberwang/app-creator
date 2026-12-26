@@ -15,6 +15,12 @@
 .comparison-sheet img { display: block; width: 100%; height: 100%; object-fit: contain; position: absolute; inset: 0; }
 .comparison-sheet span { position: absolute; outline: 2px solid Highlight; box-shadow: 0 0 0 3px Canvas; pointer-events: none; }
 #comparison-repairs { font-size: .9rem; }
+#comparison-fidelity { margin-block: 8px; font-size: .9rem; font-variant-numeric: tabular-nums; }
+#comparison-fidelity summary { cursor: pointer; padding-block: 5px; font-weight: 600; }
+#comparison-fidelity :is(ul, ol) { margin: 0; padding: 0; list-style: none; max-height: 16rem; overflow: auto; }
+#comparison-fidelity li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 5px 3px; border-top: 1px solid var(--review-edge, GrayText); }
+#comparison-fidelity li span { flex: 1 1 18rem; margin: 0; }
+#comparison-fidelity button { max-width: 100%; overflow-wrap: anywhere; }
 .design-modes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block: 8px; }
 .design-modes .meta { margin: 0; font-size: .85rem; }
 .design-modes select { font: inherit; color: CanvasText; background: Canvas; padding: 4px; max-width: 100%; }

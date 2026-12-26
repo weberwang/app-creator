@@ -11,7 +11,7 @@ description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项�
 
 阶段 5 必做 V0。[流程图与盈利建议](references/requirement-exploration.md)有待选项用 `v0_review` 送审，未确认不送审或冻结 V1。自动[生产分析](references/content-production.md)，复用有效记录。[评估影响](references/change-impact.md)后直做，[沿用确认](references/review-reuse.md)。显示变化先确认设计稿。清理或疑似重复时[先建议，逐项确认](references/stage5-review-cards.md)。
 
-阶段 5 V1–V3 用持续模式。首次 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 核验交付。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
+阶段 5 V1–V3 用持续模式。首次 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，交稿前保存[独立原稿测量](references/visual-fidelity.md)，纠错按根因保留有效批准。按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 核验交付。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
 
 - 控制器管理[阶段](../app-creator-workflow/references/workflow.md#七阶段)、状态与证据。PROJECT 管立项、需求与基线，MODULE 管功能，INTEGRATION 分 `feature` 跨模块集成和 `final` 整体验收。阶段 8 用 RELEASE，上线单独授权。
 - F0–F4 分别记录范围、规格、领域质量、工程验证及受保护动作的明确授权。只以当前范围内的真实决定和证据登记通过。执行真机、外部写入、签名、上传、付费、破坏性操作或发布前使用 `check-action` 核对动作、对象、用户消息和 F4。

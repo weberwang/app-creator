@@ -134,7 +134,8 @@ function productionStep(repo, work) {
     const next = TARGET_STEPS.find(step => !steps[step]);
     if (next === 'master') {
       const brief = readTargetJson(repo, steps.brief.result.briefRef, 'V2.1 设计简报');
-      return { target: { next }, masterGuide: masterGuidance(work.stack, brief) };
+      return { target: { next }, masterGuide: masterGuidance(work.stack, brief)
+        + (brief.mode === 'new' ? '交稿按 references/visual-fidelity.md 提供独立原稿 measurements，禁止从布局反推。' : '') };
     }
     return { target: next ? { next } : { next: 'V3', productionGroupsRef: steps.freeze.result.productionGroupsRef } };
   } catch (error) {
@@ -293,8 +294,8 @@ export function response({ status, work = null, changed = false, blocking = [], 
           + masterGuide
           + (target.next === 'layout' ? ASSET_LAYERING_RULE + (isGame ? GAME_BACKGROUND_RULE : '') : '')));
     } else if (visual && needsVisualTarget(work) && ['V3', 'V4'].includes(phase)) {
-      composition.push(phase === 'V3' ? '在 module-runtime.visualRestoration 写入实际采样和 runtime-capture，核对几何与逐态素材消费。'
-        : '并排核对设计稿、素材预览与实际运行，按偏差来源返修设计、生产或工程实现。');
+      composition.push(phase === 'V3' ? '在 module-runtime.visualRestoration 写入实际采样和 runtime-capture，按 visual-fidelity.md 补 visibleBounds 和差异稿 variantNodes，核对几何与逐态素材消费。'
+        : '并排核对设计稿、素材预览与实际运行，按偏差来源填写 repairCause。原稿正确时保留批准，从测量、拆解、素材、预览或工程恢复。');
     }
   }
   // 自检属于起草收尾。恢复到已送审的方案时只处理原卡与差异，不再发起开放式优化。

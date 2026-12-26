@@ -96,6 +96,8 @@ test('已批控件规范随简报交接，主稿与差异稿分别向实际使�
   await assert.rejects(recordWorkshopImage(repo, { ...scope, requestId, path: copy, status: 'completed' }), /视觉规范/);
   const master = { kind: 'visual-master', briefRef: issued.briefRef, requestId: issued.requestId, stateId: spec.stateId,
     workItemId: work.workItemId, objectId: work.visual.objectId, method: brief.method, artReferences: brief.artReferences,
+    measurements: { source: 'annotation', regions: [spec.stateId, 'busy'].map(stateId =>
+      ({ id: 'panel', stateId, role: 'asset', bounds: safeArea })) },
     prompt: '合成面板', imageRef: await image('master'), visualCategory: 'composition',
     visualSettings: [{ kind: 'controls', scope: 'object', values: { spacing: 18 } }],
     variants: [{ stateId: 'busy', difference: '展示进度', imageRef: await image('busy'), visualCategory: 'ui',

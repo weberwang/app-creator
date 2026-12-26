@@ -1,3 +1,4 @@
+import { repairStep } from './target-repair.mjs';
 import { STAGES } from './constants.mjs';
 import { v0ReviewRecord } from './v0-review.mjs';
 import { WorkflowError } from './io.mjs';
@@ -49,7 +50,8 @@ function originalRevisionSource({ repo, workItemPath }, record) {
 /** V4 的设计偏差需要先交新稿。仅生产范围的正式返修可以从终审退到 V2.1。 */
 export function isDesignRevision(entry, node, work) {
   return entry.intent === 'revise' && entry.node === 'scene-production/V4/runtime-acceptance'
-    && node === 'scene-production/V2/formal-design' && work.visual?.stage === 'V2' && work.moduleRevision?.scope === 'production';
+    && node === 'scene-production/V2/formal-design' && work.visual?.stage === 'V2' && work.moduleRevision?.scope === 'production'
+    && !repairStep(work);
 }
 
 /** 决定领取、原凭据续领及完成回执都必须引用当前批次，返修回执则核对实际替换它的新版本。 */

@@ -1,3 +1,4 @@
+import { repairHistory } from './target-repair.mjs';
 import { currentImpactPlan } from './impact-recheck.mjs';
 import { changeImpactPlan } from './impact-plan.mjs';
 import { productionIdentity } from './production-scope.mjs';
@@ -758,6 +759,15 @@ export function assessChange({ repo, workItem, spec }) {
   const impact = buildChangeScope(repo, workItem, work, plan, changeGroups(repo, work));
   impact.impactPlan = changeImpactPlan(repo, work, impact, plan);
   const next = ['核对关联组、使用方和未登记依赖，区分保留、复验与修改，写清判断依据。'];
+  if (impact.repairCause) {
+    const previous = repairHistory(repo, work).at(-1);
+    if (previous?.cause === impact.repairCause) {
+      next.push('连续返修同一环节。上轮原因是“' + previous.reason + '”。先对照原稿标注、布局、字库和共享素材核查上游，再决定是否仍从本环节重做。');
+    }
+    next.push('填写 assessment 并执行 revise-module，从 ' + impact.nextStep + ' 继续。'
+      + (impact.repairCause === 'design' ? '新设计稿须重新确认。' : '仅修正已有偏差，保留原稿和批准，改变设计须按 design 另行评估。'));
+    return response({ repo, work, status: 'PASS', metadata: { impact }, next });
+  }
   if (impact.displayRequired) next.push('核对宿主和同级控件，逐项判断布局、尺寸、位置、输入、适配和可见内容与外观。新增或修改显示物体，先在所属模块 V2 出设计稿并确认。');
   if (impact.route) return response({ repo, work, status: 'PASS', metadata: { impact }, next: [...next, changeInstruction(impact.route)] });
   const phase = currentModuleStage(work);
@@ -874,6 +884,10 @@ export async function reviseModule({ repo, workItem, spec }) {
   const apply = () => withWorkLock(repo, workItem, async () => {
     const work = loadWork(repo, workItem);
     assertLevelRelease(repo, work);
+    if (plan.repairCause !== undefined && (plan.changes !== undefined || plan.productionAnalysisQuality !== undefined
+        || plan.analysisBasis !== undefined)) {
+      throw new WorkflowError('repairCause 不得与需求变更或生产评分混用');
+    }
     if (plan.productionAnalysisQuality !== undefined || plan.analysisBasis !== undefined) {
       await rateProductionAnalysis(repo, work, plan);
       return response({ repo, work, changed: true, status: 'PASS', metadata: { analysisBasis: plan.analysisBasis } });

@@ -4,6 +4,8 @@
 
 V1 同时核对[共享资产与 V2.0 专项设定](art-direction.md#阶段-5-的共享美术资产)。按需先确认本批新设定，原样复用的图源不重复确认。V2.1 简报和正式交稿使用同一份 `artReferences`。主稿、差异稿、独立资产和 V4 运行对照均可使用[本地视觉精调](art-direction.md#本地视觉精调)，调整稿按原审阅流程重新确认。
 
+设计目标未变，仅纠正原稿测量、拆解、素材或合成错误时，按[同稿纠错](visual-fidelity.md#同稿纠错)保留批准，不重画原稿。
+
 动笔前先按[内容生产与差异审阅](content-production.md)区分界面母稿、独有对象与配置。**任何新增或修改的显示物体，都必须先出覆盖本次变化的设计稿。** 一处文案、按钮换色、状态切换、模板内换件、原生控件和临时原型都适用。先在原稿上改或制作新稿，主稿未展示的变化补局部差异稿或关键帧，合并送审。用户确认后再拆解、制作资源、搭建和实现。没有显示变化的纯数据或逻辑调整不另出图。
 
 V1 确认功能、玩法、操作和显示需求。V2、V3 使用[持续模式](../../app-creator-workflow/references/workflow.md#stage5-persistent)，V2.1 先提交一套推荐方案，由用户一次确认主稿和全部必要差异图。确认后自动完成 V2.2 至 V3。V4 由用户集中查看设计与实际体验，决定是否修改或验收。
@@ -77,7 +79,7 @@ flowchart LR
 
 主稿和视口须同方向。按原图宽高比相对目标比例的绝对偏差判断。至多 0.5% 正常送审，超过 0.5% 且不超过 2% 提醒核对边缘，超过 2% 只能作参考。等比放大超过 1.5 倍时提示人工检查清晰度。卡内切换原始稿与目标视口，只改变预览。视口采用等比居中完整显示，禁止拉伸或裁掉内容。一次整卡确认同时冻结原件和 `designMapping`（实际尺寸、视口、缩放和偏移等），不生成缩放副本，不另开确认。仅设备输出倍率或分辨率变化，设计坐标、构图与安全区不变时复用决定。实际构图或布局变化按影响范围处理。
 
-交稿记录包含 `kind: "visual-master"`、`briefRef`、简报中的 `requestId`、`workItemId`、`objectId`、`method`、`stateId` 和实际 `imageRef`。生图附实际 `prompt`。直接 Figma 设计使用 `figma-direct` 和实际节点来源 `figmaDesignRef`，无需填写提示词。使用工坊工具时，简报编号对应 `designRequestId`，回填请求编号单独使用。独立视觉差异才加 `variants: [{stateId,difference,imageRef}]`，互斥状态不拼入同一张主稿。单图上限 16 MiB。首次登记的新稿和新素材必须在各自简报和制作任务签发之后产出。冻结后按摘要核对，检出时间不影响复验。
+交稿前按[原稿独立测量](visual-fidelity.md)记录 `measurements`。控制器在 V2.1 保存 `measurementsRef`，禁止从下游布局反填。交稿记录包含 `kind: "visual-master"`、`briefRef`、简报中的 `requestId`、`workItemId`、`objectId`、`method`、`stateId` 和实际 `imageRef`。生图附实际 `prompt`。直接 Figma 设计使用 `figma-direct` 和实际节点来源 `figmaDesignRef`，无需填写提示词。使用工坊工具时，简报编号对应 `designRequestId`，回填请求编号单独使用。独立视觉差异才加 `variants: [{stateId,difference,imageRef}]`，互斥状态不拼入同一张主稿。单图上限 16 MiB。首次登记的新稿和新素材必须在各自简报和制作任务签发之后产出。冻结后按摘要核对，检出时间不影响复验。
 
 简报有 `controlSpecs` 时，按[控件交稿示例](monetization-placements.md)分别核对主稿和差异状态。生图仅绘制当态 `presentation`，逐稿保留 `generationInputs`、`prompt` 和按清单位置顺序独立记录的成稿全部文字 `observedVisibleText`（含额外文字，无字传 `[]`），多字、缺字或错字须修复后再送审，直接设计用 `figmaDesignRef` 回读实际可见节点，仅与已有画面显示完全相同的状态可在 `stateControls` 说明。V2.2 拆解的文字组件按状态绑定同一控件。倍率、权益类型或读屏不符时修正原项再送审。
 
@@ -104,7 +106,7 @@ flowchart LR
 - 每个组件有 `id`、`name`、`groupId`、`elementIds`、`stateIds`、`role` 和目标视口左上原点的整数 `bounds`。仅主稿可只提供原图像素 `referenceBounds`，此时控制器按冻结映射换算并逐边取整。全屏背景和蒙版显式填写完整视口框。覆盖 V1 全部 element。已确认的 V1 没有 element 时用现有 function 标识。共用组件只列一次。主稿上不可见的对象必须先有差异设计稿，用对应的 `referenceStateId` 指向可见状态。例如只有锁定态设计稿时不能直接制作解锁后的道具图标。
 - 弹窗蒙版组件标记 `dialogBackdrop: "modal"` 或 `"non-modal"`，按[弹窗蒙版校验](../../app-ui-layout/references/target-layout.md#弹窗蒙版校验)以完整视口为根。模态弹窗各显示状态都要覆盖。
 - `solid` 和 `asset` 的 `artTarget` 对应显示组中的唯一美术目标。`text` 写 `text: {value,fontFamily,fontSize,color,align}`，`container` 记录层级和约束，数据容器的 `sizePolicy` 用 `dynamic`，其 `dynamic.source` 对应组内 `dynamic.dataSource`。
-- `asset` 另写 `production: {method,width,height,transparent,material,lighting,state}`。`method` 选 `direct-image-generation`、`svg-to-png`、`artist-export`、`animation-frame` 或 `reuse`，遵守项目冻结路线。工坊只向直接生图项派发生成请求。默认由目标 `bounds` 反推原图像素区域，向外取整且排除视口留白。使用不同参考区域时填 `referenceBounds`，使用局部差异稿时用 `referenceStateId` 和对应图片内的区域。控制器把这些字段与完整主稿、全局美术规范写入 `tasksRef`。
+- `asset` 另写 `production: {method,width,height,transparent,material,lighting,state}`。`method` 选 `direct-image-generation`、`svg-to-png`、`artist-export`、`animation-frame` 或 `reuse`，遵守项目冻结路线。工坊只向直接生图项派发生成请求。素材参考区域取独立原图标注并向外取整。填写 `referenceBounds` 时必须与该区域相同。局部差异稿使用 `referenceStateId` 指明来源。控制器把这些字段与完整主稿、全局美术规范写入 `tasksRef`。
 - 原样复用时 `master`、`layout` 和 `assets` 均省略 `--spec`，`assets` 仍须传 `--groups`。禁止通过复用增删、替换或移动组件。新稿提交完整拆解，超出原评估范围先重新执行 `assess-change`。
 
 <a id="asset-layering"></a>
@@ -252,7 +254,7 @@ V3 在各消费组与状态的 `observations[].nineSlices` 逐组件提交实测
 
 ### V2.4 与 V2.5
 
-控制器使用正式素材和推理布局生成组合预览及独立标注图。检查摘要、原件与选帧尺寸、透明边缘、层级、越界、重叠、裁切和动态模板。标注层不进入正式画面。组合命令不接收外部预览图。冻结前复算布局并核对[生产组结构](../schemas/production-groups.schema.json)、导入和全链引用。文件换版、跳步、改名、使用失效引用均不能进入 V3。
+控制器使用正式素材和推理布局生成组合预览及独立标注图。按[可见边界与偏差校验](visual-fidelity.md)冻结 `layerMetricsRef` 和 `fidelityRef`。检查摘要、原件与选帧尺寸、透明边缘、层级、越界、重叠、裁切和动态模板。标注层不进入正式画面。组合命令不接收外部预览图。冻结前复算布局并核对[生产组结构](../schemas/production-groups.schema.json)、导入和全链引用。文件换版、跳步、改名、使用失效引用均不能进入 V3。
 
 ## 运行还原与终审
 
@@ -262,14 +264,14 @@ V3 在各消费组与状态的 `observations[].nineSlices` 逐组件提交实测
 
 V3 从正式入口触发代表状态。用当前证据目录的独立 PNG 在证据清单登记一项 `category: "runtime-capture"` 的 PASS 文件。它与设计稿、组合图和布局标注各有独立来源。按[原生观察合同](version-visual-gate.md#实现验收与返工)逐态记录实际消费，每个出现美术的状态都绑定该状态的资源或纯色值。切换状态时检查共用层保留、互斥层退出、实时文字显隐和更新。`observations[].art` 只登记当态实际显示的目标，预加载资源不计入。
 
-`module-runtime` 补 `visualRestoration`，写 `source: "runtime-capture"`，原样绑定 `stateId`、`viewport`、`safeArea`、`masterRef`、`layoutRef`、`assembledPreviewRef`，以及 `runtimeImageRef` 和实测 `runtimeNodes: [{id,parentId,zOrder,bounds}]`。动态节点补 `itemCount`。先换算到同一目标设备的设计坐标，核对代表状态下的实际父子、数量、尺寸和位置。其他设备按适配规则复验。不得把设计值直接复制为实测值。
+`module-runtime` 补 `visualRestoration`，写 `source: "runtime-capture"`，原样绑定 `stateId`、`viewport`、`safeArea`、`masterRef`、`layoutRef`、`assembledPreviewRef`，以及 `runtimeImageRef` 和实测 `runtimeNodes: [{id,parentId,zOrder,bounds}]`。动态节点补 `itemCount`。另按[跨栈采样约定](visual-fidelity.md)采集 `visibleBounds`、实际字体和 `variantNodes`。先换算到同一目标设备的设计坐标，核对代表状态下的实际父子、数量、尺寸和位置。其他设备按适配规则复验。不得把设计值直接复制为实测值。
 
 V4 [审阅卡](stage5-review-cards.md#用户决定与现有门禁)提供主稿、组合预览和实际运行画面，可并排、切换、同步放大、定位组件与重置。机器仅核对文件、结构、几何、消费与来源链。视觉效果由用户检查，不自动分析截图，不自动发起真机验收。
 
 | 用户指出的偏差 | 先评估，再处理 |
 | --- | --- |
 | 设计目标、整体风格或整体布局 | 回到对应基线或 V2.1，重做受影响的设计 |
-| 布局、素材、状态差异或切片 | 生产修订回 V2.1，先出覆盖变化的设计稿并确认，再拆解、制作和冻结 |
+| 原稿正确，测量、拆解、素材或组合有误 | 按[同稿纠错](visual-fidelity.md#同稿纠错)填写 `repairCause`，保留批准并从根因所在步骤重做 |
 | 工程坐标、适配或实际消费 | 仅工程实现变化回 V3，保留有效 V2，更新运行证据 |
 
 修改前按[修改影响](change-impact.md)核对父级、邻组、定位参照、热区、字体、适配和复用方。回到 V4 后只确认新版本。

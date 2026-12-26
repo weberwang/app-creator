@@ -42,7 +42,7 @@ import { attachVisualStandards } from './visual-standards.mjs';
 import { saveVisualTuning, visualTuningTool, artPanelFields } from './visual-tuning.mjs';
 import { assertPlacementPeers, assertPlacementPlan } from './module-placements.mjs';
 import { productionIdentity, validateProductionScope } from './production-scope.mjs';
-import { comparisonPng, readTargetComparison } from './target-comparison.mjs';
+import { comparisonPanel, comparisonPng, readTargetComparison } from './target-comparison.mjs';
 import { readTargetSteps, targetPng } from './target-records.mjs';
 import { targetContext } from './target-gate.mjs';
 import { assertFrozenModulePlan } from './module-stages.mjs';
@@ -249,16 +249,6 @@ function panelState(binding, content, slot, token) {
     ...(decision?.inheritedFrom && { inheritedFrom: decision.inheritedFrom, manifestRef: binding.manifestRef }),
     ...(decision && { userMessageRef: decision.userMessageRef, decisionRef: slot.decisionRef,
       decisionSource: reviewDecisionSource(decision.userMessageRef) }) };
-}
-
-/** 对照图只向前端公开逻辑标识与布局，文件名、摘要和生产记录保留在服务端。 */
-function comparisonPanel({ stateId, viewport, designMapping, views, components }) {
-  return {
-    stateId, designMapping, viewport: { width: viewport.width, height: viewport.height },
-    views: views.map(({ id, label }) => ({ id, label })),
-    components: components.map(({ id, name, bounds: { x, y, width, height }, groupId, role }) =>
-      ({ id, name, bounds: { x, y, width, height }, groupId, role })),
-  };
 }
 
 /** 回读已确认的动画时仍须验证图集和适配器，避免交接过期的工件。 */

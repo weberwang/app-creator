@@ -1,10 +1,12 @@
 import { createReviewReader } from './stage5-review-records.mjs';
+import { revisionEditIds } from './change-assessment.mjs';
 import { ASSET_METHODS } from './target-components.mjs';
 import { WorkflowError } from './io.mjs';
 import { loadProfile, requireOneOf, requireText } from './validation.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { assetLayer, checkBackgroundOptions, PIXEL_LIMIT } from './target-preview-assets.mjs';
 import { renderTargetPreview } from './target-preview.mjs';
+import { buildTargetLayerMetrics, measureTargetLayer, layerFontFile } from './target-layer-metrics.mjs';
 import { checkSliceAsset } from './target-nine-slice.mjs';
 import { renderBackgroundPreviews } from './target-background-previews.mjs';
 import { assertProducedAfter, readTargetJson, requireEqual, saveTargetJson, saveTargetPng } from './target-records.mjs';
@@ -109,9 +111,41 @@ export function checkTargetAssets(repo, work, data, layout, tasksRef, rows, opti
   }
 }
 
+/** 字库是 V2.3 正式资源。只向临时渲染副本绑定已验文件，避免改写 V2.2 的文字和排版决策。 */
+export function bindTargetFonts(repo, work, layout, fonts = []) {
+  if (!Array.isArray(fonts)) throw new WorkflowError('fonts 须为正式字体清单');
+  const files = new Map();
+  const read = createReviewReader();
+  for (const row of fonts) {
+    if (!row?.fontRef || files.has(row.componentId)) throw new WorkflowError('正式字体缺少 fontRef 或组件重复');
+    files.set(row.componentId, row.fontRef);
+  }
+  const revision = work.moduleRevision;
+  let prior, editable;
+  if (revision?.scope === 'production') {
+    const previous = readTargetJson(repo, revision.previousGroupsRef, '修订前分组');
+    const manifest = readTargetJson(repo, previous.visualTarget.manifestRef, '修订前字库来源');
+    prior = new Map((manifest.fonts ?? []).map(row => [row.componentId, row.fontRef]));
+    editable = revisionEditIds(revision);
+  }
+  const components = layout.components.map(component => {
+    if (component.role !== 'text') return component;
+    const fontRef = files.get(component.id);
+    if (editable && !editable.has(component.groupId)) requireEqual(fontRef, prior.get(component.id), '未授权改动的字体');
+    if (!fontRef) return component;
+    files.delete(component.id);
+    const text = { ...component.text, fontRef };
+    layerFontFile(repo, read, text, component.id);
+    return { ...component, text };
+  });
+  if (files.size) throw new WorkflowError('正式字体须绑定已有文字组件');
+  return { ...layout, components };
+}
+
 /** 在提交清单时检查全部原件尺寸。仅差异态出现的资产也必须能按正式规则装配。 */
-export async function saveTargetAssets(repo, work, directory, data, layout, tasksRef, spec, stateId) {
-  const { assets } = spec;
+export async function saveTargetAssets(repo, work, directory, data, layout, tasksRef, spec) {
+  const { assets, fonts = [] } = spec;
+  bindTargetFonts(repo, work, layout, fonts);
   checkTargetAssets(repo, work, data, layout, tasksRef, assets, { registering: true });
   if (assets.length) {
     const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
@@ -130,11 +164,12 @@ export async function saveTargetAssets(repo, work, directory, data, layout, task
       if (source.width !== task.production.width || source.height !== task.production.height) {
         throw new WorkflowError(task.name + ' 实际素材或选帧尺寸与制作任务不符');
       }
-      if (!component.stateIds.includes(stateId)) await assetLayer(sharp, read, repo, row, component.bounds, component.name);
+      // 代表态也在登记时解码，避免空图、透明留白或选帧问题拖到冻结时才暴露。
+      await assetLayer(sharp, read, repo, row, component.bounds, component.name, task.production);
     }
   }
   const groupsRef = await saveTargetJson(repo, directory + '/assets/groups.json', data);
-  const manifestRef = await saveTargetJson(repo, directory + '/assets/manifest.json', { tasksRef, groupsRef, assets });
+  const manifestRef = await saveTargetJson(repo, directory + '/assets/manifest.json', { tasksRef, groupsRef, assets, fonts });
   return { manifestRef, groupsRef };
 }
 
@@ -143,11 +178,20 @@ export async function assembleTarget(repo, directory, context) {
   const { brief, layout, data, assets } = context;
   const { viewport, safeArea, stateId } = brief;
   const { components, nodes } = layout;
+  const variantStateIds = context.design?.variants?.map(row => row.stateId) ?? [];
+  const samples = [];
+  /** 分批合成时只保留各轴的透明度投影，不缓存每层位图。 */
+  async function measure(sharp, component, layer) {
+    samples.push(await measureTargetLayer(sharp, component, layer));
+  }
   const { assembled, annotation } = await renderTargetPreview({
-    repo, viewport, safeArea, components, nodes, groups: data.groups, stateId, assets,
-  });
+    repo, viewport, safeArea, components, nodes, groups: data.groups, stateId, assets, variantStateIds,
+  }, measure);
+  const assembledPreviewRef = await saveTargetPng(repo, directory + '/preview/assembled.png', assembled);
+  const metrics = buildTargetLayerMetrics(context, assembledPreviewRef, samples);
   return {
-    assembledPreviewRef: await saveTargetPng(repo, directory + '/preview/assembled.png', assembled),
+    assembledPreviewRef,
+    layerMetricsRef: await saveTargetJson(repo, directory + '/preview/layer-metrics.json', metrics),
     annotationRef: await saveTargetPng(repo, directory + '/preview/layout-annotation.png', annotation),
     ...await renderBackgroundPreviews(repo, directory, layout, assets),
   };

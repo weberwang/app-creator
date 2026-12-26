@@ -106,6 +106,11 @@ test('游戏底图从制作简报、额外画幅预览一直绑定到 V3 各状�
   const brief = await readWork(repo, briefRef.path);
   const imageRef = await frozenReview(repo, await put(repo, 'art/master.png', syntheticDesignPng('full', 640, 960)));
   const master = await run('master', { kind: 'visual-master', briefRef, requestId: brief.requestId, method: brief.method,
+    measurements: { source: 'annotation', regions: [
+      { id: 'forest', role: 'asset', stateId: 'ready', bounds: { x: 0, y: 0, width: 640, height: 960 } },
+      { id: 'branch', role: 'asset', stateId: 'ready', bounds: { x: 608, y: 928, width: 32, height: 32 },
+        visibleBounds: { x: 608, y: 930, width: 2, height: 2 } },
+    ] },
     stateId: 'ready', objectId: work.visual.objectId, workItemId: work.workItemId, imageRef, prompt: '山谷场景' });
   assertDesignMapping(master.designMapping, 640);
   await reviewTarget({ repo, workItem: workPath }, master);
@@ -187,6 +192,11 @@ test('游戏底图从制作简报、额外画幅预览一直绑定到 V3 各状�
     viewport: { width: 320, height }, zOrder: 1, bounds: { x: 304, y: height - 16, width: 16, height: 16 } })) }));
   const comparison = assertVisualRestoration(repo, current, plan, { items }, report);
   assert.deepEqual(comparison.designMapping, master.designMapping);
+  const branchSample = report.visualRestoration.runtimeNodes.find(node => node.id === 'branch');
+  const actual = branchSample.visibleBounds;
+  branchSample.visibleBounds = branchSample.bounds;
+  assert.throws(() => assertVisualRestoration(repo, current, plan, { items }, report), /branch.*可见区域/);
+  branchSample.visibleBounds = actual;
   // 只读合成 PNG 的文件头核对尺寸。原稿保留双倍像素，组合与运行证据严格使用逻辑视口。
   assert.deepEqual(comparison.views.map(view => {
     const bytes = comparisonPng(repo, comparison, view);
@@ -311,6 +321,9 @@ test('工坊按状态派发控件，主稿与差异稿分别核对，未独立�
     return { imageRef, stateId, generationInputs, observedVisibleText: [label], prompt: prepareGenerationPrompt(generationInputs).prompt };
   }
   const master = { kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId, requestId,
+    measurements: { source: 'annotation', frames: [{ stateId: 'loading', bounds: { x: 80, y: 160, width: 160, height: 160 } }],
+      regions: ['ready', 'loading'].map(stateId => ({ id: 'more', role: 'text', stateId, value: stateId === 'ready' ? 'x2' : '提交中',
+        bounds: { x: 40, y: 64, width: 80, height: 32 } })) },
     method: 'host-tool', briefRef, ...await source('ready', '激励广告图标紧邻倍率。', 'x2',
       { placementId: 'coin.extra', iconMeaning: '激励广告', benefitType: '金币', accessibleName: '观看广告，领取双倍金币' }) };
   const loading = { difference: '收起入口，只保留提交反馈',
@@ -369,6 +382,8 @@ test('V2.1 主稿与差异稿整批等待人工确认，重连可打开，换稿
   /** 两张图独立生成测试字节，内容只用于区分文件身份。 */
   const image = async name => frozenReview(repo, await put(repo, 'art/' + name + '.png', syntheticDesignPng(name, 320, 480)));
   const source = { kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId,
+    measurements: { source: 'annotation', regions: ['ready', 'loading'].map(stateId =>
+      ({ id: 'main', role: 'solid', stateId, bounds: { x: 0, y: 0, width: 320, height: 480 } })) },
     requestId, method: 'host-tool', stateId: 'ready', briefRef, prompt: '代表态', imageRef: await image('main'),
     variants: [{ stateId: 'loading', difference: '只改变提交区域', imageRef: await image('loading') }] };
   const master = await run('master', source);
@@ -455,6 +470,8 @@ test('工坊显式要求精确尺寸时，同画幅双倍像素主稿也不能�
   const completion = { requestId: request.requestId, path, status: 'completed' };
   await assert.rejects(call('record_workshop_image', completion), /视口尺寸|像素/);
   const source = { kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId,
+    measurements: { source: 'annotation', regions: [{ id: 'paper', role: 'asset', stateId: brief.stateId,
+      bounds: { x: 0, y: 0, width: 320, height: 480 } }] },
     requestId, method: brief.method, stateId: brief.stateId, briefRef, prompt: '纸张背景，内容区居中' };
   await assert.rejects(run('master', { ...source, imageRef: await frozenReview(repo, path) }), /视口尺寸|像素/);
   // 使用原请求重试，排除因任务本身无效而误报拒收。
@@ -493,6 +510,8 @@ test('工坊拒绝过期或画幅错误的主稿，轻微偏差保留原稿送�
   const source = {
     kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId,
     requestId: target.designRequestId, method: target.method, stateId: target.stateId, briefRef: target.briefRef,
+    measurements: { source: 'annotation', regions: [{ id: 'paper', role: 'asset', stateId: 'ready',
+      bounds: { x: 60, y: 96, width: 512, height: 768 } }] },
     prompt: '纸张背景，内容区居中',
   };
   // 312×480 仍然是竖屏，比例偏差 2.5%；横屏反转另测，避免只校验方向。
@@ -528,7 +547,7 @@ test('工坊拒绝过期或画幅错误的主稿，轻微偏差保留原稿送�
   const asset = await request('assets');
   assert.deepEqual(asset.target.tasksRef, layout.tasksRef);
   assert.deepEqual(asset.target.masterRef, master.masterRef);
-  // 反算原稿像素时须先减去视口内两单位的横向留白，再除以缩放系数。
+  // 原稿标注直接提供像素区域。映射到设计视口后，横向另有两个单位的居中留白。
   assert.deepEqual(asset.target.region.bounds, { x: 60, y: 96, width: 512, height: 768 });
   assert.deepEqual(asset.target.production, production);
   assert.match(asset.promptInstructions, /禁止仅凭文字/);
@@ -611,6 +630,16 @@ async function prepareButtons(t, withVariant) {
   /** 只检查设计稿身份、状态和派发记录，不判断图像内容。 */
   const image = async id => frozenReview(repo, await put(repo, 'art/' + id + '.png', syntheticDesignPng(id, 320, 480)));
   const master = await run('master', { kind: 'visual-master', workItemId: work.workItemId, objectId: work.visual.objectId,
+    measurements: { source: 'annotation', regions: [
+      { id: 'base', stateId: 'ready', role: 'asset', bounds: { x: 28, y: 40, width: 120, height: 100 } },
+      { id: 'settings', stateId: 'ready', role: 'asset', bounds: { x: 204, y: 40, width: 80, height: 80 } },
+      { id: 'lock', stateId: 'ready', role: 'asset', bounds: { x: 64, y: 48, width: 48, height: 48 } },
+      ...withVariant ? [
+        { id: 'icon', stateId: 'loading', role: 'asset', bounds: { x: 64, y: 48, width: 48, height: 48 } },
+        { id: 'count', stateId: 'loading', role: 'text', value: '12', pendingReason: '合成数字需要核对实际墨迹',
+          bounds: { x: 56, y: 102, width: 64, height: 30 } },
+      ] : [],
+    ] },
     requestId, method: 'host-tool', stateId: 'ready', briefRef, prompt: '锁定的道具与设置齿轮', imageRef: await image('locked'),
     variants: withVariant ? [{ stateId: 'loading', difference: '解锁后显示道具图标和数量', imageRef: await image('unlocked') }] : [] });
   await reviewTarget({ repo, workItem: workPath }, master);

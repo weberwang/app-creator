@@ -53,6 +53,7 @@
       "required": ["reason", "scope", "groupIds", "stateIds", "previousGroupsRef", "archiveRef", "assessment"],
       "properties": {
         "reason": {"$ref": "#/$defs/text"}, "scope": {"enum": ["implementation", "production"]},
+        "repairCause": {"enum": ["measurement", "layout", "assets", "preview", "implementation", "capture", "design"]},
         "groupIds": {"$ref": "#/$defs/impactIds", "minItems": 1},
         "stateIds": {"$ref": "#/$defs/impactIds"},
         "previousGroupsRef": {"$ref": "#/$defs/visualFileIdentity"}, "archiveRef": {"$ref": "#/$defs/visualFileIdentity"},

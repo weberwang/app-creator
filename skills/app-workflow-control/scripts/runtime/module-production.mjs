@@ -19,6 +19,8 @@ import { requireOneOf, requireText, validateWork } from './validation.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { assertNativeModule } from '../../../app-domain-toolkit/scripts/visual/module-contract.mjs';
 import { assertVisualTarget } from './target-gate.mjs';
+import { repairPlan, repairStep, rewindTarget } from './target-repair.mjs';
+import { invalidateSingleDomainEvidence } from './visual-domain-invalidation.mjs';
 import { assertModuleVisualDesign } from './module-visual-design.mjs';
 import { assertEnvironmentPlan } from './world3d-environment.mjs';
 
@@ -201,25 +203,42 @@ export function verifyModuleRun(repo, work, manifest, options) {
 
 /** 在工作项锁内开启局部修订。归档旧执行轮次，保留原决定和反馈供再次审阅。 */
 export async function reviseModuleLocked(repo, workItem, work, spec, confirmed) {
-  if (currentModuleStage(work) !== 'V4' || work.globalState !== 'VALIDATING') throw new WorkflowError('仅 V4 待审阅时可发起局部修改');
-  requireOneOf(spec?.scope, ['implementation', 'production'], '修订范围');
+  const repair = repairPlan(work, spec);
+  if (!repair && (currentModuleStage(work) !== 'V4' || work.globalState !== 'VALIDATING')) throw new WorkflowError('仅 V4 待审阅时可发起局部修改');
+  requireOneOf(repair?.scope ?? spec?.scope, ['implementation', 'production'], '修订范围');
   requireText(spec.reason, '修改意见');
+  if (repair && ['PASSED', 'COMPLETE'].includes(work.globalState)) {
+    assertModuleDecision(repo, work, 'V4', 'runtime-acceptance', work.moduleAcceptanceRef);
+  }
   const data = confirmed?.data ?? readProduction(repo, work).data;
   const { impact, preview } = confirmed ?? confirmRevisionImpact(repo, workItem, work, spec, data);
   preview.impactPlan ??= changeImpactPlan(repo, work, preview, spec);
   if (preview.route && preview.route.action !== 'revise') throw new WorkflowError('局部修订不能代替模块方案或上游决定');
-  const stage = spec.scope === 'production' ? 'V2' : 'V3';
+  const stage = impact.scope === 'production' ? 'V2' : 'V3';
+  const from = work.globalState + '/' + currentModuleStage(work);
   const revision = work.revision + 1;
   const archive = work.evidenceRoot + '/revision-' + revision + '.json';
   // 归档实际来源、完整判断和上一轮工作项。后续复验仍以修改前的依据为准。
   const retained = retainedSources(repo, data, impact, preview);
   await atomicWriteJson(repo, archive, { work, preview, impact, retainedSources: retained });
   work.moduleRevision = { ...impact, archiveRef: changeFileIdentity(repo, archive) };
+  const first = repairStep(work);
+  if (repair) {
+    // 原稿仍在，作废范围从实际返修点开始。运行采集、验收和交付门则每次都要重走。
+    rewindTarget(repo, work, impact);
+    const domain = { layout: 'LAYOUT', assets: 'ASSETS', preview: 'V3' }[first] ?? stage;
+    invalidateSingleDomainEvidence(repo, work, work.invalidatedRefs ??= [], domain);
+    for (const key of ['moduleRuntimeRef', ...(stage === 'V2' ? ['versionDesignSnapshotRef', 'levelAssemblySnapshotRef'] : [])]) {
+      const ref = work.visual[key];
+      if (ref?.path) work.invalidatedRefs.push({ path: ref.path, state: key === 'moduleRuntimeRef' ? 'V3' : 'V2' });
+    }
+    work.gateStatus.F4 = 'NOT_RUN';
+  }
   if (work.visual) {
     work.visual.stage = stage;
     delete work.visual.moduleRuntimeRef;
     if (stage === 'V2') {
-      if (work.visual.targetProgressRef) {
+      if (!first && work.visual.targetProgressRef) {
         (work.invalidatedRefs ??= []).push({ path: work.visual.targetProgressRef.path, state: 'V2' });
         delete work.visual.targetProgressRef;
       }
@@ -238,7 +257,7 @@ export async function reviseModuleLocked(repo, workItem, work, spec, confirmed) 
   }
   if (stage === 'V2') delete work.productionGroupsRef;
   if (work.reviewStageRoots) {
-    for (const phase of stage === 'V2' ? ['V2', 'V3'] : ['V3']) delete work.reviewStageRoots[phase];
+    for (const phase of stage === 'V2' && !first ? ['V2', 'V3'] : ['V3']) delete work.reviewStageRoots[phase];
   }
   delete work.moduleRunRef;
   delete work.moduleAcceptanceRef;
@@ -249,9 +268,10 @@ export async function reviseModuleLocked(repo, workItem, work, spec, confirmed) 
   work.gateStatus.F2 = work.gateStatus.F3 = 'NOT_RUN';
   work.globalState = 'PROPOSAL';
   work.revision = revision;
-  (work.transitionHistory ??= []).push({ from: 'VALIDATING/V4', to: 'PROPOSAL/' + stage, revision });
+  (work.transitionHistory ??= []).push({ from, to: 'PROPOSAL/' + stage, revision,
+    ...(repair && { repairRef: work.moduleRevision.archiveRef }) });
   if (preview.route) registerChanges(work, preview, work.moduleRevision.archiveRef);
   validateWork(work, { repo });
   await atomicWriteJson(repo, workItem, work);
-  return { impact, impactPlan: preview.impactPlan };
+  return { impact, impactPlan: preview.impactPlan, ...(repair && { nextStep: repair.nextStep }) };
 }

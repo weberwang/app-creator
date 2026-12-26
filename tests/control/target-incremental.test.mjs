@@ -96,11 +96,13 @@ test('原样回读动态容器，允许仅增加逻辑组，拒绝变更模板�
     templates: [{ templateId: 'item', collection: '/items', itemKey: 'id' }] };
   panel.art = [{ kind: 'solid', target: '底色', color: '#123456' }];
   data.groups[1].art = [];
-  const refs = await decomposeTarget(repo, work, plan, fresh, design, fixtureLayout(plan, data), 'panel');
+  const baseline = { regions: new Map(['shell-content', 'tools-content'].map((id, i) =>
+    [JSON.stringify(['ready', id]), { sourceBounds: { x: 0, y: i * 240, width: 320, height: 240 } }])) };
+  const refs = await decomposeTarget(repo, work, plan, fresh, design, fixtureLayout(plan, data), 'panel', baseline);
   const sourceGroupsRef = await saveTargetJson(repo, 'panel/frozen.json', { ...data, visualTarget: refs });
   const brief = { ...fresh, mode: 'reuse', sourceGroupsRef };
-  const copied = await decomposeTarget(repo, work, plan, brief, design, resolveTargetLayout(repo, brief), 'copy');
-  const layout = loadTargetLayout(repo, work, plan, brief, design, copied);
+  const copied = await decomposeTarget(repo, work, plan, brief, design, resolveTargetLayout(repo, brief), 'copy', baseline);
+  const layout = loadTargetLayout(repo, work, plan, brief, design, copied, baseline);
   data.groups.push({ id: 'logic', kind: 'logic', stateIds: ['ready'], feedbackEvents: [{ channels: ['audio'] }] });
   panel.dependsOn.push('logic');
   panel.sourceRef.sha256 = 'a'.repeat(64);
@@ -123,8 +125,8 @@ test('原样回读动态容器，允许仅增加逻辑组，拒绝变更模板�
   // 用有效的新引用模拟整套重写后的步骤，回读必须在进入素材生产前发现组件变化。
   const changed = resolveTargetLayout(repo, brief);
   changed.components.at(-1).text.value = '改字';
-  const other = await decomposeTarget(repo, work, plan, fresh, design, changed, 'other');
-  assert.throws(() => loadTargetLayout(repo, work, plan, brief, design, other), /mode=new/);
+  const other = await decomposeTarget(repo, work, plan, fresh, design, changed, 'other', baseline);
+  assert.throws(() => loadTargetLayout(repo, work, plan, brief, design, other, baseline), /mode=new/);
 });
 
 test('自动生成复用记录，区域、资源、选帧或装配参数变化须先出新稿', async t => {

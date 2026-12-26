@@ -1,3 +1,7 @@
+import { needsRemeasure, repairStep } from './target-repair.mjs';
+import { saveMeasurements } from './target-measurements.mjs';
+import { assertFidelity, fidelityChecks, previewFidelity } from './target-fidelity.mjs';
+import { checkTargetLayerMetrics } from './target-layer-metrics.mjs';
 import { atomicWriteJson, readJson, WorkflowError } from './io.mjs';
 import { checkVisualDraft, loadWork } from './workflow.mjs';
 import { withWorkLock } from './work-lock.mjs';
@@ -104,8 +108,8 @@ async function collectAssets(repo, work, plan, context, spec, groups, directory)
   checkLayoutChange(repo, work, context.brief, data, context.layout);
   checkComponentCoverage(data, context.layout);
   const { tasksRef } = context.steps.layout.result;
-  const resolved = await resolveTargetAssets(repo, work, directory, context.brief, context.layout, tasksRef, data, spec);
-  return saveTargetAssets(repo, work, directory, data, context.layout, tasksRef, resolved, context.brief.stateId);
+  const resolved = repairStep(work) ? spec : await resolveTargetAssets(repo, work, directory, context.brief, context.layout, tasksRef, data, spec);
+  return saveTargetAssets(repo, work, directory, data, context.layout, tasksRef, resolved);
 }
 
 /** 单次只写一个可重试的生产步骤，若上游发生变化，下一次必须从变化点顺序恢复。 */
@@ -118,12 +122,32 @@ async function executeStep(repo, work, plan, step, context, spec, groups, direct
       const draft = await acceptDesign(repo, work, plan, brief, briefRef, spec, directory);
       return prepareTargetReview(repo, work, brief, briefRef, draft, directory);
     }
+    case 'remeasure': {
+      // 审批卡只绑定原稿与交稿记录。更正另签收据，任何旧布局、素材和预览都不再挂在新链上。
+      const measurementsRef = await saveMeasurements(repo, brief, design, directory, spec, context.baseline, work.revision + 1);
+      return { ...design, measurementsRef };
+    }
     case 'layout': {
-      const layout = await decomposeTarget(repo, work, plan, brief, design, resolveTargetLayout(repo, brief, spec), directory);
+      const parts = repairStep(work) ? spec : resolveTargetLayout(repo, brief, spec);
+      const layout = await decomposeTarget(repo, work, plan, brief, design, parts, directory, context.baseline);
+      const { components } = readTargetJson(repo, layout.decompositionRef, '本轮组件拆解');
+      assertFidelity(fidelityChecks(context.baseline, components, brief.stateId, 'V2.2'));
       return { ...layout, designDecisionRef: context.review.designDecisionRef };
     }
     case 'assets': return collectAssets(repo, work, plan, context, spec, groups, directory);
-    case 'preview': return assembleTarget(repo, directory, context);
+    case 'preview': {
+      const preview = await assembleTarget(repo, directory, context);
+      const { layers } = checkTargetLayerMetrics(repo, context, preview);
+      const report = previewFidelity(context, preview, layers);
+      const fidelityRef = await saveTargetJson(repo, directory + '/preview/fidelity.json', report);
+      try { assertFidelity(report.checks); }
+      catch (error) {
+        // 留给返修方检查完整报告与组合效果，不将失败批次写入有效生产链。
+        if (error.fidelity) Object.assign(error.fidelity, { fidelityRef, assembledPreviewRef: preview.assembledPreviewRef });
+        throw error;
+      }
+      return { ...preview, fidelityRef };
+    }
     case 'freeze': {
       const data = frozenTargetGroups(context);
       validateProductionData(repo, work, plan, data, { producing: true });
@@ -134,10 +158,10 @@ async function executeStep(repo, work, plan, step, context, spec, groups, direct
 
 /** CLI 和测试共用唯一入口。工作项是链头，失败步骤的临时文件不能变成下一步的依据。 */
 export async function visualTarget({ repo, workItem, step, spec, groups, dryRun = false }) {
-  requireOneOf(step, [...TARGET_STEPS, 'migrate'], '--step');
+  requireOneOf(step, [...TARGET_STEPS, 'migrate', 'remeasure'], '--step');
   if (dryRun !== false && (dryRun !== true || step !== 'migrate')) throw new WorkflowError('仅 migrate 支持无参数 --dry-run');
   if (groups !== undefined && step !== 'assets') throw new WorkflowError('仅 assets 允许指定 --groups 底稿');
-  if (spec !== undefined && !['brief', 'master', 'layout', 'assets'].includes(step)) throw new WorkflowError('本步骤不接收 --spec');
+  if (spec !== undefined && !['brief', 'master', 'layout', 'assets', 'remeasure'].includes(step)) throw new WorkflowError('本步骤不接收 --spec');
   return withWorkLock(repo, workItem, async () => {
     const work = loadWork(repo, workItem);
     if (step === 'migrate') return migrateTarget(repo, workItem, work, dryRun);
@@ -145,10 +169,21 @@ export async function visualTarget({ repo, workItem, step, spec, groups, dryRun 
     checkVisualDraft({ repo, workItem });
     assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
     const plan = assertFrozenModulePlan(repo, work);
-    const steps = readTargetSteps(repo, work, step);
+    const first = repairStep(work);
+    const remeasure = step === 'remeasure';
+    if (first && (remeasure ? work.moduleRevision.repairCause !== 'measurement'
+        : TARGET_STEPS.indexOf(step) < TARGET_STEPS.indexOf(first))) {
+      throw new WorkflowError('同稿返修不允许修改已保留的上游，请从 ' + first + ' 继续');
+    }
+    const steps = readTargetSteps(repo, work, remeasure ? 'layout' : step);
     const context = targetContext(repo, work, plan, steps);
     // 未通过时连布局底稿都不读取，避免先派发拆解任务、最后再补签。
-    if (step === 'layout') requireDesignApproval(context.review);
+    if (step === 'layout' || remeasure) requireDesignApproval(context.review);
+    if (step === 'layout' && needsRemeasure(repo, work, context.design)) throw new WorkflowError('本轮须先执行 remeasure 再拆解');
+    if (remeasure && !first && (context.brief.mode === 'reuse' || readTargetSteps(repo, work).freeze)) {
+      throw new WorkflowError('原样复用或已冻结的测量不能在本轮直接改写，请评估 measurement 返修');
+    }
+    if (remeasure || (first && ['layout', 'assets'].includes(step))) requireText(spec, '--spec');
     if (step === 'brief' || (['master', 'layout', 'assets'].includes(step) && context.brief.mode === 'new')) requireText(spec, '--spec');
     const input = spec === undefined ? undefined : readJson(repo, spec, 'V2 ' + step + ' 输入');
     if (spec !== undefined && (!input || typeof input !== 'object' || Array.isArray(input))) {
@@ -156,9 +191,10 @@ export async function visualTarget({ repo, workItem, step, spec, groups, dryRun 
     }
     const directory = newStepDirectory(work);
     const result = await executeStep(repo, work, plan, step, context, input, groups, directory);
-    const index = TARGET_STEPS.indexOf(step);
+    const receiptStep = remeasure ? 'master' : step;
+    const index = TARGET_STEPS.indexOf(receiptStep);
     const previous = steps[TARGET_STEPS[index - 1]]?.ref;
-    const progress = await recordTargetStep(repo, work, directory, step, previous, result);
+    const progress = await recordTargetStep(repo, work, directory, receiptStep, previous, result);
     work.visual.targetProgressRef = progress;
     work.revision += 1;
     validateWork(work, { repo });

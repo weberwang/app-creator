@@ -1,3 +1,4 @@
+import { needsRemeasure } from './target-repair.mjs';
 import { visualSettings } from './visual-settings.mjs';
 import { WorkflowError } from './io.mjs';
 import { getWorkSource } from './work-source.mjs';
@@ -168,5 +169,6 @@ export function targetReviewProgress(repo, work, steps = readTargetSteps(repo, w
   const brief = readTargetJson(repo, briefRef, 'V2.1 设计简报');
   const review = readTargetReview(repo, work, brief, briefRef, steps.master.result);
   const next = { PENDING: 'review', APPROVED: 'layout', REJECTED: 'master' }[review.decision];
+  if (next === 'layout' && needsRemeasure(repo, work, steps.master.result)) return { next: 'remeasure', ...review };
   return { next, ...review };
 }

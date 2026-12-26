@@ -4,6 +4,7 @@ import { buildChangeScope, checkActionScope, checkImpactFields, impactActions, i
 import { fileIdentityKey, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { changeInstruction } from './module-change-policy.mjs';
+import { verifyRepair } from './target-repair.mjs';
 
 /** 适用于新结论和已冻结的归档。仅修复实现偏差时，原布局目标继续有效。 */
 function checkAssessment(repo, work, revision, preview, data) {
@@ -47,7 +48,8 @@ export function confirmRevisionImpact(repo, workItem, work, spec, data) {
     throw new WorkflowError('修改依据已变化或影响范围扩大，请重新执行 assess-change 并核对新增影响');
   }
   const impact = {
-    reason: spec.reason, scope: spec.scope ?? preview.route?.scope, groupIds: preview.groupIds, stateIds: preview.stateIds,
+    reason: spec.reason, scope: preview.scope ?? spec.scope ?? preview.route?.scope, groupIds: preview.groupIds, stateIds: preview.stateIds,
+    ...(preview.repairCause && { repairCause: preview.repairCause }),
     previousGroupsRef: preview.route?.newModule ? undefined : work.productionGroupsRef,
     assessment: { decisions: [], relatedWorkItems: [], ...spec.assessment, directGroupIds: preview.directGroupIds },
   };
@@ -64,15 +66,15 @@ export function revisionEditIds(revision) {
 /** 在后续生产、复验和工坊展示时核对原判断，不以修改后的文件重新推断历史范围。 */
 export function readRevisionImpact(repo, work) {
   const revision = work.moduleRevision;
-  // 当前证据轮次从 V4 局部修订开启时，删除整个 moduleRevision 也不能跳过修改边界。
-  const recent = work.transitionHistory?.findLast?.(row => row.from === 'VALIDATING/V4' && /^PROPOSAL\/V[23]$/.test(row.to));
+  // 局部修订从 V3 或 V4 开启，删除整个 moduleRevision 或返修归档指针也不能跳过修改边界。
+  const recent = work.transitionHistory?.findLast?.(row => /\/V[34]$/.test(row.from) && /^PROPOSAL\/V[23]$/.test(row.to));
   if (revision === undefined) {
     if (recent && new RegExp('-return-' + Number(recent.revision) + '(?:-V3-r[0-9]+)?$').test(work.evidenceRoot)) {
       throw new WorkflowError('当前修订缺少已冻结的修改影响评估');
     }
     return;
   }
-  checkImpactFields(revision, ['reason', 'scope', 'groupIds', 'stateIds', 'previousGroupsRef', 'archiveRef', 'assessment'], '模块修改');
+  checkImpactFields(revision, ['reason', 'scope', 'groupIds', 'stateIds', 'previousGroupsRef', 'archiveRef', 'assessment', 'repairCause'], '模块修改');
   const { archiveRef, ...impact } = revision;
   const archive = readJson(repo, productionIdentity(repo, archiveRef, '修改影响归档'), '修改影响归档');
   const before = archive?.work;
@@ -89,12 +91,13 @@ export function readRevisionImpact(repo, work) {
   if (!before || !allowedRoot || work.invalidatedRefs?.some(row => row.path === archiveRef.path)
     || ['workItemId', 'projectId', 'stack', 'workItemType'].some(field => before[field] !== work[field])
     || ['objectId', 'hostId', 'layerType'].some(field => before.visual?.[field] !== work.visual?.[field])
-    || (before.visual?.stage ?? before.moduleStage) !== 'V4' || before.globalState !== 'VALIDATING'
+    || (revision.repairCause === undefined && ((before.visual?.stage ?? before.moduleStage) !== 'V4' || before.globalState !== 'VALIDATING'))
     || !Number.isInteger(before.revision) || before.revision >= work.revision
     || archiveRef.path !== before.evidenceRoot + '/revision-' + (before.revision + 1) + '.json'
     || (revision.scope === 'implementation' && !isDeepStrictEqual(work.productionGroupsRef, revision.previousGroupsRef))
     || !isDeepStrictEqual(before.productionGroupsRef, revision.previousGroupsRef)
     || !isDeepStrictEqual(before.modulePlanDecisionRef, work.modulePlanDecisionRef)
+    || !isDeepStrictEqual(before.moduleIncrementRef, work.moduleIncrementRef)
     || !isDeepStrictEqual(archive.impact, impact)) {
     throw new WorkflowError('修改影响归档与当前工作项、原方案或评估结论不一致');
   }
@@ -102,6 +105,7 @@ export function readRevisionImpact(repo, work) {
   const known = new Set(original?.groups?.map(group => group.id));
   const states = new Set(original?.states?.map(state => state.stateId));
   checkAssessment(repo, work, revision, preview, original);
+  verifyRepair(repo, work, archive);
   if (original.workItemId !== work.workItemId || revision.groupIds.some(id => !known.has(id))
     || revision.stateIds.some(id => !states.has(id))) throw new WorkflowError('修改影响归档超出原分组或状态范围');
   return revision;

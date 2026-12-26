@@ -48,6 +48,7 @@ export async function targetBrief(binding, args = {}) {
   const imageRef = await frozenReview(repo, await put(repo, work.evidenceRoot + '/test-design.png',
     syntheticDesignPng('master-' + brief.requestId, viewport.width, viewport.height)));
   return { kind: 'visual-master', briefRef, requestId: brief.requestId, stateId, method: brief.method,
+    measurements: { source: 'annotation', regions: [{ id: 'main-content', stateId, role: 'solid', bounds: safeArea }] },
     objectId: work.visual.objectId, workItemId: work.workItemId, prompt: '合成完整设计交稿', imageRef };
 }
 
@@ -88,6 +89,13 @@ export async function freezeTarget(binding, groups) {
   const data = await readWork(repo, groups);
   // 生产返修与首制一样走本轮正式稿，不能沿用旧审阅票。
   const spec = await targetBrief(binding);
+  // 每种合成稿按场景约定的等分画布准备原图标注，先交稿，再进入正式拆解。
+  const groupsToDraw = data.groups.filter(row => ['ui', 'hud', 'world'].includes(row.kind));
+  const height = Math.floor(viewport.height / groupsToDraw.length);
+  spec.measurements.regions = groupsToDraw.map((group, index) => ({
+    id: group.id + '-content', stateId: spec.stateId, bounds: { x: 0, y: index * height, width: viewport.width, height },
+    ...(group.art[0] ? { role: group.art[0].kind } : { role: 'text', value: 'UI', pendingReason: '合成稿无字体标注' }),
+  }));
   const master = await targetStep(binding, 'master', spec);
   await reviewTarget(binding, master);
   const layout = fixtureLayout(plan, data);
@@ -115,6 +123,17 @@ export async function fixtureRestoration(repo, work, target, items) {
     .map(({ id, parentId, bounds, zOrder, sizePolicy }) => ({
       id, parentId, bounds, zOrder, ...(sizePolicy === 'dynamic' && { itemCount: 2 }),
     }));
-  return { visualRestoration: { source: 'runtime-capture', stateId, viewport, safeArea, masterRef, layoutRef,
+  // 运行夹具模拟原生可见范围与差异状态，生产端不得用冻结值回填。
+  const { layers } = await readWork(repo, target.layerMetricsRef.path);
+  const { measurements } = await readWork(repo, target.measurementsRef.path);
+  const variantNodes = [];
+  for (const layer of layers) {
+    const { id, stateId: state, visibleBounds } = layer;
+    if (state === stateId) runtimeNodes.find(row => row.id === id).visibleBounds = visibleBounds;
+    else if (measurements.regions.some(region => region.id === id && region.stateId === state)) {
+      variantNodes.push({ id, stateId: state, visibleBounds, bounds: nodes.find(row => row.id === id).bounds });
+    }
+  }
+  return { visualRestoration: { variantNodes, source: 'runtime-capture', stateId, viewport, safeArea, masterRef, layoutRef,
     assembledPreviewRef, runtimeImageRef: await frozenReview(repo, path), runtimeNodes } };
 }

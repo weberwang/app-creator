@@ -87,14 +87,14 @@ export function checkReusedAssets(repo, brief, layout, data, assets) {
       requireNewDesign('复用稿的素材或装配参数已变化');
     }
   }
-  return { rows: manifest.assets, sourceRef: origin.manifestRef };
+  return { rows: manifest.assets, sourceRef: origin.manifestRef, fonts: manifest.fonts ?? [] };
 }
 
 /** 自动生成本轮复用依据，不接受手填新资产或局部替换。 */
 export async function resolveTargetAssets(repo, work, directory, brief, layout, tasksRef, data, spec) {
   if (brief.mode !== 'reuse') return spec;
   if (spec !== undefined) requireNewDesign('复用时禁止通过 --spec 替换素材');
-  const { rows, sourceRef } = checkReusedAssets(repo, brief, layout, data);
+  const { rows, sourceRef, fonts } = checkReusedAssets(repo, brief, layout, data);
   const assets = [];
   for (const [index, old] of rows.entries()) {
     const recordRef = await saveTargetJson(repo, directory + '/assets/references/reuse-' + index + '.json', {
@@ -103,5 +103,5 @@ export async function resolveTargetAssets(repo, work, directory, brief, layout, 
     });
     assets.push({ ...old, recordRef });
   }
-  return { assets };
+  return { assets, fonts };
 }

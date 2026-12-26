@@ -3,6 +3,7 @@ import { readJson, fileIdentityKey } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { readRevisionImpact } from './change-assessment.mjs';
 import { changeImpactPlan, impactPlan } from './impact-plan.mjs';
+import { repairStep } from './target-repair.mjs';
 
 /** 保留判断只适用于评估时的关联项，来源变化不能继续显示为无需处理。 */
 function currentAssessment(repo, preview, assessment) {
@@ -54,6 +55,7 @@ export function currentImpactPlan(repo, work, stage) {
   }
   if (!rows.length) return;
   const pendingInput = rows.some(row => row.action === 'pending');
+  if (!pendingInput && stage === 'V2' && repairStep(work)) return impactPlan(rows, '按原批准稿修正偏差，重新冻结受影响的生产资料并复验。');
   return impactPlan(rows, pendingInput ? '先重新核对变化或缺失的关联输入，保留无关进度。'
     : ({ V1: '补齐变化的模块方案并同步当前文档。', V2: '先确认新增或修改的显示设计，再进入实现。', V3: '按已确认范围实施并复验。', V4: '核对实际交付与验收证据，已确认的方案无需重复批准。' })[stage]);
 }

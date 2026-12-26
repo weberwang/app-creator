@@ -1,3 +1,6 @@
+import { readMeasurements } from './target-measurements.mjs';
+import { runtimeSamples, fidelityChecks, assertFidelity } from './target-fidelity.mjs';
+import { repairHistory } from './target-repair.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { assertVisualTarget } from './target-gate.mjs';
 import { verifiedMasterPng } from './target-design-size.mjs';
@@ -74,7 +77,9 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
   if (report.observations.some(row => row.controls?.some(control => control.placementId))) {
     assertRewardIcons(readTargetJson(repo, target.briefRef, 'V2 设计简报'), components, report.observations);
   }
-  validateRuntimeLayout({ nodes, runtimeNodes: restoration.runtimeNodes, viewport, safeArea, components, stateId,
+  const baseline = readMeasurements(repo, target, target);
+  const { runtimeNodes, variantNodes } = runtimeSamples(restoration, target, baseline);
+  validateRuntimeLayout({ nodes, runtimeNodes, viewport, safeArea, components, stateId,
     layerType: work.visual.layerType, observations: report.observations });
   validateDialogObservations(components, nodes, report.observations, viewport, safeArea);
   validateBackgroundObservations(components, nodes, report.observations);
@@ -82,7 +87,13 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
     const { assets } = readTargetJson(repo, target.manifestRef, 'V2.3 九宫格素材清单');
     validateSliceObservations(components, assets, report.observations, restoration);
   }
-  return { stateId, viewport, designMapping: target.designMapping, views: [
+  const preview = readTargetJson(repo, target.fidelityRef, 'V2 还原偏差报告');
+  const checks = [...preview.checks, ...fidelityChecks(baseline, components, stateId, 'V3', [...runtimeNodes, ...variantNodes])];
+  assertFidelity(checks);
+  const repairs = repairHistory(repo, work);
+  repairs.push(...baseline.history);
+  repairs.sort((left, right) => left.revision - right.revision);
+  return { stateId, viewport, fidelity: { checks, repairs }, designMapping: target.designMapping, views: [
     { id: 'master', label: '原始设计稿', image: target.masterRef },
     { id: 'assembled', label: '素材组合预览', image: target.assembledPreviewRef },
     { id: 'runtime', label: '实际运行画面', image: runtimeImageRef },
@@ -119,4 +130,19 @@ export function readTargetComparison(repo, work) {
     if (view.id === 'runtime') requireEqual(frozen.evidence.find(ref => ref.path === view.image.path), view.image, 'V4 运行画面');
   }
   return comparison;
+}
+
+/** 只向卡片公开定位、偏差和返修摘要，文件路径、摘要值与原始证据留在服务端。 */
+export function comparisonPanel({ stateId, viewport, designMapping, views, components, fidelity }) {
+  return {
+    stateId, designMapping, viewport: { width: viewport.width, height: viewport.height },
+    views: views.map(({ id, label }) => ({ id, label })),
+    components: components.map(({ id, name, bounds: { x, y, width, height }, groupId, role }) =>
+      ({ id, name, bounds: { x, y, width, height }, groupId, role })),
+    ...(fidelity && { fidelity: {
+      checks: fidelity.checks.map(({ id, stateId, stage, metric, expected, actual, delta, status, reason }) =>
+        ({ id, stateId, stage, metric, expected, actual, delta, status, ...(reason && { reason }) })),
+      repairs: fidelity.repairs.map(({ cause, reason, revision }) => ({ cause, reason, revision })),
+    } }),
+  };
 }

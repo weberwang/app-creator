@@ -64,11 +64,13 @@ export function changeImpactPlan(repo, work, preview, spec) {
     else rows.push(step('execution', target, 'modify', row.reason));
   }
   if (route?.newModule) rows.push(step('execution', '原工作项 · ' + work.workItemId, 'keep', '新增独立模块，保留来源进度和验收'));
-  const phase = route?.phase ?? ({ production: 'V2', implementation: 'V3' })[spec.scope];
+  const phase = route?.phase ?? ({ production: 'V2', implementation: 'V3' })[preview.scope ?? spec.scope];
   if (work.stageId === 'scene-production' && !route?.upstream.length && phase) {
     if (phase > 'V1') rows.push(step('review', 'V1 模块方案', 'keep', '未改变已确认的方案决定'));
     if (work.visual && phase === 'V3') rows.push(step('review', 'V2 设计稿', 'keep', '仅限按已确认稿实现，改变显示物体须先回 V2 出稿'));
-    if (phase === 'V2' && preview.displayRequired) rows.push(step('review', 'V2 显示设计', 'review', '新增或修改显示物体须先出稿并确认，沿用未变的独立设计'));
+    if (phase === 'V2' && preview.repairCause && preview.repairCause !== 'design') {
+      rows.push(step('review', 'V2 设计稿', 'keep', '核对原稿与原批准，从 ' + preview.nextStep + ' 修正偏差并重验下游'));
+    } else if (phase === 'V2' && preview.displayRequired) rows.push(step('review', 'V2 显示设计', 'review', '新增或修改显示物体须先出稿并确认，沿用未变的独立设计'));
     rows.push(step('acceptance', 'V4 交付验收', 'verify', '实际交付须复验，人工验收和外部操作仍需授权'));
   }
   if (!rows.length) rows.push(step('dependency', STAGE_LABELS[work.stageId], 'pending', '仅凭路径无法确定改变了哪些决定，需核对改前与改后内容'));

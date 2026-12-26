@@ -319,7 +319,9 @@ test('Codex 独立卡与内嵌卡对照三图，组件定位和偏差标记沿�
     get('comparison-plus').dispatch('click');
     assert.equal(get('comparison-scale').textContent, '800%');
     get('item-nav').children[1].dispatch('click');
-    get('comparison-repairs').children[2].dispatch('click');
+    const repairButtons = get('comparison-repairs').children;
+    assert.ok(repairButtons.some(node => node.textContent === '布局拆解 · V2.2'));
+    repairButtons.find(node => node.textContent === '工程还原 · V3').dispatch('click');
     assert.match(get('feedback').value, /工程还原 · V3 · 首关 · 猫咪 · pet/);
     get('comparison-reset').dispatch('click');
     assert.equal(get('comparison-scale').textContent, '100%');

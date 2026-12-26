@@ -120,6 +120,72 @@ window.stage5DesignImage = function stage5DesignImage(root, mapping, make, frame
   }
 };
 
+/** 只展示已记录的测量值，空值不推算为零，待人工核对的项目不参与视觉判断。 */
+function stage5Fidelity(root, { stateId, components, fidelity }, make, locate) {
+  const { checks = [], repairs = [] } = fidelity ?? {};
+  root.replaceChildren();
+  root.hidden = !checks.length && !repairs.length;
+  if (root.hidden) return;
+  const labels = new Map([['block', '阻断'], ['warn', '告警'], ['pending', '待人工核对'], ['pass', '指标通过']]);
+  const names = new Map(components.map(({ id, name }) => [id, name]));
+  const results = make('div');
+  root.append(results);
+  if (repairs.length) {
+    const causes = new Map([
+      ['measurement', '测量'], ['layout', '布局'], ['assets', '素材'], ['preview', '组合预览'],
+      ['implementation', '工程还原'], ['capture', '运行取证'], ['design', '设计稿'],
+    ]);
+    const history = make('details');
+    const list = make('ol');
+    for (const { cause, reason, revision } of repairs) {
+      list.append(make('li', '', '修订 ' + revision + ' · ' + (causes.get(cause) ?? cause) + ' · ' + reason));
+    }
+    history.append(make('summary', '', '返修记录 · ' + repairs.length), list);
+    root.append(history);
+  }
+
+  /** 完整画面展示全部状态；切换组件后限定当前状态，避免同名节点跨状态错位。 */
+  function show(component) {
+    const rows = component ? checks.filter(row => row.stateId === stateId && row.id === component.id) : checks;
+    if (!rows.length) {
+      if (checks.length) results.replaceChildren(make('p', 'meta', '当前组件暂无核对记录。'));
+      return;
+    }
+    const details = make('details');
+    const summary = [component ? component.name : '还原核对'];
+    const list = make('ul');
+    // 优先展示需要关注的项目。只有当前三图对应的状态才有可靠的组件坐标。
+    for (const [status, label] of labels) {
+      const entries = rows.filter(row => row.status === status);
+      if (!entries.length) continue;
+      summary.push(label + ' ' + entries.length);
+      if (status !== 'pass' || component) details.open = true;
+      for (const row of entries) {
+        const item = make('li');
+        const local = row.stateId === stateId && names.has(row.id);
+        if (!component && local) {
+          const button = make('button', '', '定位 ' + names.get(row.id));
+          button.type = 'button';
+          button.addEventListener('click', () => locate(row.id));
+          item.append(button);
+        }
+        const { expected, actual, delta } = row;
+        const fields = [label, row.stage, row.stateId + ' / ' + row.id, row.metric];
+        if ([expected, actual, delta].some(Number.isFinite)) {
+          fields.push('目标 ' + (expected ?? '—'), '实测 ' + (actual ?? '—'), '偏差 ' + (delta ?? '—'));
+        }
+        if (row.reason) fields.push(row.reason);
+        item.append(make('span', status === 'pass' ? '' : 'design-warning', fields.join(' · ')));
+        list.append(item);
+      }
+    }
+    details.append(make('summary', '', summary.join(' · ')), list);
+    results.replaceChildren(details);
+  }
+  show();
+  return show;
+}
+
 /** 三个视图共用设计坐标，只移动浏览器视口，不取样、分析或判定运行截图。 */
 window.createStage5Comparison = function createStage5Comparison(data, { make, images, appendReviewMark, renderStatus }) {
   const { stateId, viewport: { width, height }, views, components, designMapping } = data;
@@ -231,6 +297,7 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, im
   /** 自动定位时给选区留出相邻内容，以便检查边缘和遮挡。 */
   function focusComponent() {
     component = components.find(({ id }) => id === selector.value);
+    showFidelity?.(component);
     const box = component?.bounds;
     center = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : { x: width / 2, y: height / 2 };
     scale = box ? Math.max(1, Math.min(maxScale, .8 * width / box.width, .8 * height / box.height)) : 1;
@@ -242,6 +309,13 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, im
     option.value = id;
     selector.append(option);
   }
+  const showFidelity = stage5Fidelity(get('fidelity'), data, make, id => {
+    if (disposed) return;
+    selector.value = id;
+    focusComponent();
+    // 定位后列表会重建，把焦点交还给同一选区的固定控件。
+    selector.focus?.();
+  });
   listen(selector, 'change', focusComponent);
   listen(get('minus'), 'click', () => { scale = Math.max(1, scale / 2); render(); });
   listen(get('plus'), 'click', () => { scale = Math.min(maxScale, scale * 2); render(); });
@@ -264,7 +338,8 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, im
   });
 
   // 仅在用户主动标记后写入草稿。建议的返修节点随现有反馈提交，不自动改动工程或回退阶段。
-  const repairs = ['设计稿 · V2.1', '布局与素材 · V2.2–V2.4', '工程还原 · V3'].map((label) =>
+  const repairs = ['设计稿 · V2.1', '原稿测量 · V2.1', '布局拆解 · V2.2',
+    '素材与字体 · V2.3', '组合预览 · V2.4', '工程还原 · V3', '运行采集 · V3'].map((label) =>
     button(get('repairs'), label, () => appendReviewMark([label, stateId,
       component ? component.name + ' · ' + component.id : '完整画面'].join(' · '))));
 
@@ -309,7 +384,7 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, im
       disposed = true;
       root.hidden = true;
       for (const remove of listeners) remove();
-      for (const node of [get('panes'), get('modes'), design]) node.replaceChildren();
+      for (const node of [get('panes'), get('modes'), get('fidelity'), design]) node.replaceChildren();
       selector.replaceChildren(...defaults);
       selector.value = '';
       get('repairs').replaceChildren(...captions);

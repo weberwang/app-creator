@@ -1,7 +1,11 @@
+import { readMeasurements } from './target-measurements.mjs';
+import { assertFidelity, fidelityChecks, previewFidelity } from './target-fidelity.mjs';
+import { checkTargetLayerMetrics } from './target-layer-metrics.mjs';
+import { assertRepairContent, isRepairedTarget } from './target-repair.mjs';
 import { WorkflowError } from './io.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { requireText } from './validation.mjs';
-import { checkTargetAssets } from './target-assets.mjs';
+import { bindTargetFonts, checkTargetAssets } from './target-assets.mjs';
 import { checkBackgroundPreviews } from './target-background-previews.mjs';
 import { checkComponentCoverage, checkLayoutChange, loadTargetLayout } from './target-components.mjs';
 import { checkDesign, loadDesignBrief } from './target-design.mjs';
@@ -20,11 +24,14 @@ export function targetContext(repo, work, plan, steps, options = {}) {
   const design = steps.master.result;
   checkDesign(repo, work, brief, steps.brief.result.briefRef, design);
   context.design = design;
+  context.baseline = readMeasurements(repo, brief, design);
   context.review = readTargetReview(repo, work, brief, steps.brief.result.briefRef, design);
   if (!steps.layout) return context;
   requireEqual(steps.layout.result.designDecisionRef, requireDesignApproval(context.review), 'V2.2 所用设计稿的人工确认');
-  const layout = loadTargetLayout(repo, work, plan, brief, design, steps.layout.result);
+  const layout = loadTargetLayout(repo, work, plan, brief, design, steps.layout.result, context.baseline);
   context.layout = layout;
+  context.layoutChecks = fidelityChecks(context.baseline, layout.components, brief.stateId, 'V2.2');
+  assertFidelity(context.layoutChecks);
   if (!steps.assets) return context;
   const { groupsRef, manifestRef } = steps.assets.result;
   const data = readTargetJson(repo, groupsRef, 'V2.3 生产分组底稿');
@@ -32,10 +39,14 @@ export function targetContext(repo, work, plan, steps, options = {}) {
   requireEqual(manifest.groupsRef, groupsRef, '素材分组来源');
   requireEqual(manifest.tasksRef, steps.layout.result.tasksRef, '素材任务来源');
   // 原稿确认范围在 V3、V4 仍然有效，此时工作项上的修订记录可能已经换成新一轮实施任务。
-  if (brief.mode === 'reuse') checkReusedAssets(repo, brief, layout, data, manifest.assets);
-  else if (work.visual.stage === 'V2') checkLayoutChange(repo, work, brief, data, layout);
+  assertRepairContent(repo, work, layout.components, data);
+  if (brief.mode === 'reuse' && !isRepairedTarget(repo, work)) {
+    const prior = checkReusedAssets(repo, brief, layout, data, manifest.assets);
+    requireEqual(manifest.fonts, prior.fonts, '原样复用的正式字体');
+  } else if (work.visual.stage === 'V2') checkLayoutChange(repo, work, brief, data, layout);
   checkComponentCoverage(data, layout);
   checkTargetAssets(repo, work, data, layout, manifest.tasksRef, manifest.assets, options);
+  context.layout = bindTargetFonts(repo, work, layout, manifest.fonts);
   context.data = data;
   context.assets = manifest.assets;
   if (!steps.preview) return context;
@@ -43,6 +54,10 @@ export function targetContext(repo, work, plan, steps, options = {}) {
   targetPng(repo, assembledPreviewRef, 'V2.4 实际素材组合预览', brief.viewport);
   targetPng(repo, annotationRef, 'V2.4 布局标注');
   checkBackgroundPreviews(repo, layout, steps.preview.result.backgroundPreviews, steps.preview.result.backgroundLayerPreviews);
+  const { layers } = checkTargetLayerMetrics(repo, context);
+  const fidelity = previewFidelity(context, steps.preview.result, layers);
+  requireEqual(readTargetJson(repo, steps.preview.result.fidelityRef, '还原偏差报告'), fidelity, '还原偏差报告');
+  assertFidelity(fidelity.checks);
   return context;
 }
 

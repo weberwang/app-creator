@@ -1,3 +1,5 @@
+import { regionKey } from './target-measurements.mjs';
+import { assertRepairContent, isRepairedTarget } from './target-repair.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { mapDesignRect } from '../../../app-domain-toolkit/scripts/visual/design-size.mjs';
 import { hasDraftMarker } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
@@ -25,21 +27,14 @@ function resolveComponentBounds(component, brief, mapping) {
   return { ...component, bounds: { x, y, width: Math.round(rect.x + rect.width) - x, height: Math.round(rect.y + rect.height) - y } };
 }
 
-/** 从视口反推原稿参考区。只截去预览留边，不把留边当成可提取的图像内容。 */
-function sourceBounds(bounds, mapping) {
-  const { sourceSize, offsetX, offsetY, scale, viewport } = mapping;
-  if (bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > viewport.width
-      || bounds.y + bounds.height > viewport.height) return;
-  // 向外取整保留边缘像素，先消除浮点反算引入的整数边界误差。
-  const x = Math.max(0, Math.floor((bounds.x - offsetX) / scale + 1e-8));
-  const y = Math.max(0, Math.floor((bounds.y - offsetY) / scale + 1e-8));
-  const right = Math.min(sourceSize.width, Math.ceil((bounds.x + bounds.width - offsetX) / scale - 1e-8));
-  const bottom = Math.min(sourceSize.height, Math.ceil((bounds.y + bounds.height - offsetY) / scale - 1e-8));
-  return { x, y, width: right - x, height: bottom - y };
+/** 素材裁片只取独立设计标注，亚像素标注向外取整以保留边缘。 */
+function sourceRegion(measured) {
+  const { x, y, width, height } = measured;
+  return { x: Math.floor(x), y: Math.floor(y), width: Math.ceil(x + width) - Math.floor(x), height: Math.ceil(y + height) - Math.floor(y) };
 }
 
 /** 用完整主稿或差异图的区域提供视觉依据，区域采用对应原图的像素坐标。 */
-function componentRegion(repo, brief, design, component) {
+function componentRegion(repo, brief, design, component, baseline) {
   const stateId = component.referenceStateId ?? brief.stateId;
   // 互斥前景不能共用截图中的同一块位置。纯布局容器没有独立的可见外观。
   if (component.role !== 'container' && !component.stateIds.includes(stateId)) {
@@ -55,8 +50,12 @@ function componentRegion(repo, brief, design, component) {
     width = bytes.readUInt32BE(16);
     height = bytes.readUInt32BE(20);
   }
-  const bounds = component.referenceBounds ?? (stateId === brief.stateId
-    ? sourceBounds(component.bounds, design.designMapping) : component.bounds);
+  // 纯容器只提供层级关系，不把它的布局框伪装成有独立图形的原稿标注。
+  if (component.role === 'container') return { imageRef, stateId };
+  const region = baseline.regions.get(regionKey(stateId, component.id));
+  if (!region) throw new WorkflowError(component.id + ' 缺少独立原稿测量');
+  const bounds = sourceRegion(region.sourceBounds);
+  if (component.referenceBounds) requireEqual(component.referenceBounds, bounds, component.id + ' 原稿参考区');
   if (![bounds?.x, bounds?.y, bounds?.width, bounds?.height].every(Number.isSafeInteger)
       || bounds.x < 0 || bounds.y < 0 || bounds.width <= 0 || bounds.height <= 0
       || bounds.x + bounds.width > width || bounds.y + bounds.height > height) {
@@ -85,7 +84,7 @@ function assetTask(component, region, brief, design, layering) {
 }
 
 /** 元素和状态双向覆盖，容器保留模板，不要求每一个关卡单元单独拆解。 */
-function buildTasks(repo, plan, brief, design, components, layers) {
+function buildTasks(repo, plan, brief, design, components, layers, baseline) {
   const missing = new Set(plan.entries.filter(row => row.kind === 'element').map(row => row.id));
   // 部分已确认的 V1 只登记功能和状态。沿用已确认条目作为设计来源，无需重新发起 V1 审批。
   const elements = missing.size ? new Set(missing) : new Set(plan.entries.filter(row => row.kind === 'function').map(row => row.id));
@@ -104,7 +103,7 @@ function buildTasks(repo, plan, brief, design, components, layers) {
       spec.interactive !== false && item.stateIds.includes(spec.stateId) && item.elementIds.includes(spec.id))) {
       throw new WorkflowError(item.id + ' 背景不能承载交互控件，请将控件单独装配');
     }
-    const region = componentRegion(repo, brief, design, item);
+    const region = componentRegion(repo, brief, design, item, baseline);
     sources.push({ componentId: item.id, ...region });
     if (item.role === 'asset' || item.role === 'solid') requireText(item.artTarget, item.id + ' 美术目标');
     else if (item.artTarget !== undefined) throw new WorkflowError('文字和布局容器不能代替正式美术 ' + item.id);
@@ -114,6 +113,7 @@ function buildTasks(repo, plan, brief, design, components, layers) {
       requireText(item.text?.value, item.id + ' 代表文案');
       if (hasDraftMarker(item.text.value)) throw new WorkflowError(item.id + ' 的 text.value 须使用正式方案文案');
       requireText(item.text?.fontFamily, item.id + ' 字体');
+      if (item.text.fontRef !== undefined) throw new WorkflowError('字体文件请在 V2.3 的 fonts 按组件登记');
     }
   }
   if (missing.size) throw new WorkflowError('V2.2 未覆盖 V1 要素 ' + [...missing].join('、'));
@@ -125,14 +125,15 @@ function buildTasks(repo, plan, brief, design, components, layers) {
 }
 
 /** 冻结双向锚点等语义决定和程序复算值，生产者与运行端读取同一份布局。 */
-export async function decomposeTarget(repo, work, plan, brief, design, spec, directory) {
+export async function decomposeTarget(repo, work, plan, brief, design, spec, directory, baseline) {
   const { decisions } = spec;
   const components = Array.isArray(spec.components)
     ? spec.components.map(item => resolveComponentBounds(item, brief, design.designMapping)) : spec.components;
   const { viewport, safeArea } = brief;
   const { nodes, layers } = buildTargetLayout({ stack: work.stack, layerType: work.visual.layerType, viewport, safeArea, components, decisions });
-  if (brief.mode === 'reuse') checkReusedLayout(repo, brief, { components, decisions, nodes });
-  const { tasks, sources } = buildTasks(repo, plan, brief, design, components, layers);
+  assertRepairContent(repo, work, components);
+  if (brief.mode === 'reuse' && !isRepairedTarget(repo, work)) checkReusedLayout(repo, brief, { components, decisions, nodes });
+  const { tasks, sources } = buildTasks(repo, plan, brief, design, components, layers, baseline);
   const decompositionRef = await saveTargetJson(repo, directory + '/decomposition/components.json', {
     masterRef: design.masterRef, designMapping: design.designMapping, components, sources,
   });
@@ -146,21 +147,22 @@ export async function decomposeTarget(repo, work, plan, brief, design, spec, dir
 }
 
 /** 生产、冻结和交接共用相同的复算，防止修改决策以外的派生布局值。 */
-export function loadTargetLayout(repo, work, plan, brief, design, refs) {
+export function loadTargetLayout(repo, work, plan, brief, design, refs, baseline) {
   const decomposition = readTargetJson(repo, refs.decompositionRef, 'V2.2 组件拆解');
   const layout = readTargetJson(repo, refs.layoutRef, 'V2.2 语义布局');
   const record = readTargetJson(repo, refs.tasksRef, 'V2.2 组件参考任务');
   const { components } = decomposition;
   const { nodes, decisions } = layout;
   const { viewport, safeArea } = brief;
-  if (brief.mode === 'reuse') checkReusedLayout(repo, brief, { components, decisions, nodes });
+  assertRepairContent(repo, work, components);
+  if (brief.mode === 'reuse' && !isRepairedTarget(repo, work)) checkReusedLayout(repo, brief, { components, decisions, nodes });
   requireEqual(decomposition.masterRef, design.masterRef, '拆解主稿');
   requireEqual(decomposition.designMapping, design.designMapping, '拆解主稿坐标映射');
   requireEqual(layout.decompositionRef, refs.decompositionRef, '布局组件表');
   requireEqual(layout.viewport, viewport, '布局视口');
   requireEqual(layout.safeArea, safeArea, '布局安全区');
   const { layers } = validateTargetLayout({ stack: work.stack, layerType: work.visual.layerType, viewport, safeArea, components, decisions, nodes });
-  const { tasks, sources, compact } = buildTasks(repo, plan, brief, design, components, layers);
+  const { tasks, sources, compact } = buildTasks(repo, plan, brief, design, components, layers, baseline);
   requireEqual(decomposition.sources, sources, '显示组件设计来源');
   requireEqual(record, { workItemId: work.workItemId, decompositionRef: refs.decompositionRef, layoutRef: refs.layoutRef, tasks },
     '组件任务与设计来源');
@@ -210,7 +212,8 @@ function checkAssessedGeometry(revision, before, after) {
 
 /** 原稿审批只覆盖原样显示。已出新稿的局部返修仍须符合原先评估的组和几何范围。 */
 export function checkLayoutChange(repo, work, brief, data, layout) {
-  if (brief.mode === 'reuse') return checkReusedLayout(repo, brief, layout, data);
+  assertRepairContent(repo, work, layout.components, data);
+  if (brief.mode === 'reuse' && !isRepairedTarget(repo, work)) return checkReusedLayout(repo, brief, layout, data);
   if (!work.moduleRevision) return;
   const previous = readTargetJson(repo, work.moduleRevision.previousGroupsRef, '修改前分组');
   const old = previous.visualTarget;

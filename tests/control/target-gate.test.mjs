@@ -133,6 +133,7 @@ test('V2 缺稿、无依据豁免、跳步、挪用功能图、摘要错误和�
   await assert.rejects(targetStep(binding, 'master', current), /早于本轮任务/);
   await utimes(join(repo, current.imageRef.path), new Date(), new Date());
   await assert.rejects(targetStep(binding, 'master', { ...current, variants: [null] }), /差异状态/);
+  await assert.rejects(targetStep(binding, 'master', { ...current, measurements: undefined }), /独立 measurements/);
   const master = await targetStep(binding, 'master', current);
   const { masterRef } = master;
   const layout = fixtureLayout(plan, data);
@@ -144,6 +145,11 @@ test('V2 缺稿、无依据豁免、跳步、挪用功能图、摘要错误和�
   const unmapped = structuredClone(layout);
   unmapped.components[0].elementIds = ['unknown'];
   await assert.rejects(targetStep(binding, 'layout', unmapped), /V1/);
+  // 即使自身锚点、边界都能复算，整体错位也不能通过原稿校验。
+  const shifted = structuredClone(layout);
+  shifted.components[0].bounds = { x: 0, y: 50, width: 320, height: 430 };
+  await assert.rejects(targetStep(binding, 'layout', shifted), error =>
+    error.code === 'VISUAL_FIDELITY' && error.fidelity.checks[0].delta === 50);
   await targetStep(binding, 'layout', layout);
   const modified = structuredClone(data);
   modified.groups[0].art[0].target = '另一个组件';
@@ -162,7 +168,7 @@ test('V2 缺稿、无依据豁免、跳步、挪用功能图、摘要错误和�
   const schema = JSON.parse(await readFile(new URL('../../skills/app-workflow-control/schemas/production-groups.schema.json', import.meta.url)));
   const validate = new Ajv2020({ strict: false }).compile(schema);
   assert.ok(validate(official), JSON.stringify(validate.errors));
-  for (const field of ['designDecisionRef', 'reviewManifestRef', 'designMapping']) {
+  for (const field of ['designDecisionRef', 'reviewManifestRef', 'designMapping', 'measurementsRef', 'layerMetricsRef', 'fidelityRef']) {
     const missing = structuredClone(official);
     delete missing.visualTarget[field];
     assert.equal(validate(missing), false);
