@@ -1,10 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "阶段 2.5 探索、独立审查、可行性评估及用户决定",
+  "title": "阶段 2.5 产品全景拓展与首版规划",
   "oneOf": [
     {"type":"object","additionalProperties":false,"required":["action","version","space"],"properties":{"action":{"const":"explore"},"version":{"$ref":"#/$defs/hash"},"space":{"$ref":"#/$defs/batch"}}},
-    {"type":"object","additionalProperties":false,"required":["action","version","patch"],"properties":{"action":{"const":"extend"},"version":{"$ref":"#/$defs/hash"},"patch":{"$ref":"#/$defs/batch"}}},
+    {"type":"object","additionalProperties":false,"required":["action","version","patch"],"properties":{"action":{"const":"extend"},"draftVersion":{"$ref":"#/$defs/hash"},"version":{"$ref":"#/$defs/hash"},"patch":{"$ref":"#/$defs/batch"},"redesign":{"$ref":"#/$defs/redesign"}}},
     {"type":"object","additionalProperties":false,"required":["action","version"],"properties":{"action":{"const":"submit-space"},"version":{"$ref":"#/$defs/hash"},"resolutions":{"type":"array","minItems":0,"items":{"$ref":"#/$defs/resolution"}}}},
+    {"type":"object","additionalProperties":false,"required":["action","version","prediction"],"properties":{"action":{"const":"predict"},"version":{"$ref":"#/$defs/hash"},"prediction":{"$ref":"#/$defs/prediction"}}},
     {"type":"object","additionalProperties":false,"required":["action","version","audit"],"properties":{"action":{"const":"assess"},"version":{"$ref":"#/$defs/hash"},"audit":{"$ref":"#/$defs/audit"}}},
     {"type":"object","additionalProperties":false,"required":["action","version","selection"],"properties":{"action":{"const":"estimate"},"version":{"$ref":"#/$defs/hash"},"selection":{"$ref":"#/$defs/estimates"}}},
     {"type":"object","additionalProperties":false,"required":["action","version","selection"],"properties":{"action":{"const":"propose"},"version":{"$ref":"#/$defs/hash"},"selection":{"$ref":"#/$defs/estimates"}}},
@@ -12,11 +13,16 @@
     {"type":"object","additionalProperties":false,"required":["action","version","draft","draftVersion"],"properties":{"action":{"const":"draft"},"version":{"$ref":"#/$defs/hash"},"draft":{"$ref":"#/$defs/draft"},"draftVersion":{"$ref":"#/$defs/hash"}}}
   ],
   "$defs": {
+    "shortLabel": {"type":"string","minLength":1,"maxLength":48,"pattern":"^[^\\r\\n\\u2028\\u2029]+$"},
+    "outcome": {"type":"object","additionalProperties":false,"required":["choice","outcome"],"properties":{"choice":{"$ref":"#/$defs/shortLabel"},"outcome":{"$ref":"#/$defs/shortLabel"}}},
+    "prediction": {"type":"object","additionalProperties":false,"required":["sourceId","spaceHash","reviewer","mature","objects","adjacent","growth","combinations"],"properties":{"sourceId":{"$ref":"#/$defs/hash"},"spaceHash":{"$ref":"#/$defs/hash"},"reviewer":{"$ref":"#/$defs/text"},"mature":{"$ref":"#/$defs/text"},"objects":{"$ref":"#/$defs/text"},"adjacent":{"$ref":"#/$defs/text"},"growth":{"$ref":"#/$defs/text"},"combinations":{"$ref":"#/$defs/text"}}},
+    "directionReview": {"type":"object","additionalProperties":false,"required":["id","finding"],"properties":{"id":{"$ref":"#/$defs/key"},"finding":{"$ref":"#/$defs/text"}}},
+    "redesign": {"type":"object","additionalProperties":false,"required":["targetId","reason"],"properties":{"targetId":{"$ref":"#/$defs/key"},"reason":{"$ref":"#/$defs/text"}}},
     "text": {"type":"string","minLength":1,"maxLength":8000},
     "key": {"type":"string","maxLength":80,"minLength":1},
     "hash": {"type":"string","pattern":"^[0-9a-f]{64}$"},
     "flow": {"type":"array","minItems":2,"items":{"$ref":"#/$defs/text"}},
-    "link": {"type":"object","additionalProperties":false,"required":["to","label"],"properties":{"to":{"$ref":"#/$defs/key"},"label":{"$ref":"#/$defs/text"}}},
+    "link": {"type":"object","additionalProperties":false,"required":["to","label"],"properties":{"to":{"$ref":"#/$defs/key"},"label":{"$ref":"#/$defs/text"},"group":{"$ref":"#/$defs/key"},"choice":{"$ref":"#/$defs/shortLabel"},"outcome":{"$ref":"#/$defs/shortLabel"},"feedback":{"type":"boolean"}}},
     "system": {"type":"object","additionalProperties":false,"required":["id","title","existing","flow","links"],"properties":{"id":{"$ref":"#/$defs/key"},"title":{"$ref":"#/$defs/text"},"existing":{"type":"boolean"},"flow":{"$ref":"#/$defs/flow"},"links":{"type":"array","minItems":0,"items":{"$ref":"#/$defs/link"}}}},
     "question": {"type":"object","additionalProperties":false,"required":["question","answer"],"properties":{"question":{"$ref":"#/$defs/text"},"answer":{"$ref":"#/$defs/text"}}},
     "element": {
@@ -161,6 +167,7 @@
         "systemIds"
       ],
       "properties": {
+        "stages": {"type":"array","items":{"$ref":"#/$defs/shortLabel"},"minItems":4,"maxItems":4},
         "id": {
           "$ref": "#/$defs/key"
         },
@@ -271,6 +278,10 @@
         "branch"
       ],
       "properties": {
+        "benefit": {"enum":["object","ability","choice","outcome","scale","information"]},
+        "purpose": {"$ref":"#/$defs/text"},
+        "stop": {"enum":["repeat","detail","feedback","constraint"]},
+        "paths": {"type":"array","items":{"$ref":"#/$defs/outcome"},"minItems":1,"uniqueItems":true},
         "id": {
           "$ref": "#/$defs/key"
         },
@@ -350,6 +361,7 @@
         "gaps"
       ],
       "properties": {
+        "directions": {"type":"array","items":{"$ref":"#/$defs/directionReview"}},
         "spaceHash": {
           "$ref": "#/$defs/hash"
         },
@@ -391,6 +403,7 @@
             "stopping"
           ],
           "properties": {
+            "graphs": {"$ref":"#/$defs/text"},
             "prototype": {
               "$ref": "#/$defs/text"
             },
@@ -573,7 +586,8 @@
     },
     "choice": {"type":"object","additionalProperties":false,"required":["id","scope"],"properties":{"id":{"$ref":"#/$defs/key"},"scope":{"$ref":"#/$defs/scope"},"adjustment":{"$ref":"#/$defs/text"}}},
     "edit": {"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"$ref":"#/$defs/key"},"scope":{"$ref":"#/$defs/scope"},"adjustment":{"type":"string","maxLength":8000}}},
-    "draft": {"type":"object","additionalProperties":false,"required":["edits"],"properties":{"plan":{"$ref":"#/$defs/planId"},"edits":{"type":"array","minItems":0,"items":{"$ref":"#/$defs/edit"}}}},
+    "request": {"type":"object","additionalProperties":false,"required":["targetType","targetId","action"],"properties":{"targetType":{"enum":["item","system"]},"targetId":{"$ref":"#/$defs/key"},"action":{"enum":["继续拓展","重新设计"]},"note":{"$ref":"#/$defs/text"}}},
+    "draft": {"type":"object","additionalProperties":false,"required":["edits"],"properties":{"request":{"$ref":"#/$defs/request"},"plan":{"$ref":"#/$defs/planId"},"edits":{"type":"array","minItems":0,"items":{"$ref":"#/$defs/edit"}}}},
     "space": {
       "type": "object",
       "additionalProperties": false,
@@ -589,6 +603,7 @@
         "perspectives"
       ],
       "properties": {
+        "coreTitle": {"$ref":"#/$defs/shortLabel"},
         "flow": {
           "$ref": "#/$defs/flow"
         },
@@ -679,6 +694,7 @@
       "additionalProperties": false,
       "required": [],
       "properties": {
+        "coreTitle": {"$ref":"#/$defs/shortLabel"},
         "flow": {
           "$ref": "#/$defs/flow"
         },
@@ -796,6 +812,10 @@
               "id"
             ],
             "properties": {
+              "benefit": {"enum":["object","ability","choice","outcome","scale","information"]},
+              "purpose": {"$ref":"#/$defs/text"},
+              "stop": {"enum":["repeat","detail","feedback","constraint"]},
+              "paths": {"type":"array","items":{"$ref":"#/$defs/outcome"},"minItems":1,"uniqueItems":true},
               "id": {
                 "$ref": "#/$defs/key"
               },
@@ -879,6 +899,7 @@
               "id"
             ],
             "properties": {
+              "stages": {"type":"array","items":{"$ref":"#/$defs/shortLabel"},"minItems":4,"maxItems":4},
               "id": {
                 "$ref": "#/$defs/key"
               },

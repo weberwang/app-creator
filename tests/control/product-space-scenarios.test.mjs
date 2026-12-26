@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { put } from './controller-fixture.mjs';
-import { expansionAudit, expansionProposal, splitExpansion, stageProposal } from './product-expansion-fixture.mjs';
+import { expansionAudit, prepareAudit, expansionProposal, splitExpansion, stageProposal } from './product-expansion-fixture.mjs';
 import { routeFixture } from './stage3-route-fixture.mjs';
 import { productExpansion } from '../../skills/app-workflow-control/scripts/runtime/product-expansion.mjs';
 import { advanceExpansion, expansionMarkdown, expansionState } from '../../skills/app-workflow-control/scripts/runtime/product-expansion-record.mjs';
@@ -154,6 +154,9 @@ test('模拟经营的余货产生新原料，预订由此衍生，商业反馈�
   await assert.rejects(run(answer(p, ['optional', 'required'])), /依赖/);
   const result = await run(answer(p, ['required', 'required']));
   assert.deepEqual(result.scope.required.find(row => row.id === fork.id).requires, [root.id]);
+  assert.deepEqual(result.scope.required.find(row => row.id === fork.id).paths,
+    [{ choice: fork.branch.choice, outcome: fork.branch.output }]);
+  assert.equal(result.scope.strategy.stages.length, 4);
   assert.match(expansionMarkdown(result.scope), /余货再制[\s\S]*社区预订/);
 });
 
@@ -169,8 +172,8 @@ test('纠正产品定位或推荐路线时重新评估全部候选，保留用�
     const draft = { edits: [{ id: p.items[1].id, scope: 'reject' }] };
     await run({ action: 'draft', draftVersion: original.draftVersion, draft });
     await run({ action: 'extend', patch });
-    const frozen = await run({ action: 'submit-space' });
-    const ready = await run({ action: 'assess', audit: expansionAudit(frozen.spaceHash) });
+    const frozen = await prepareAudit(run);
+    const ready = await run({ action: 'assess', audit: expansionAudit(frozen.spaceHash, frozen.reviewIds) });
     assert.deepEqual(ready.draft, draft);
     assert.deepEqual(ready.estimates.items, []);
     // 即使候选没有改名，缺少新评估也不能直接恢复原来的三档去向。
@@ -239,10 +242,10 @@ test('工具应用通过结构校验后仍可因高价值反例退修，补充�
   const { space, selection } = splitExpansion(p, (await run()).sourceId);
   const [root, fork] = space.items;
   await run({ action: 'explore', space });
-  const auditing = await run({ action: 'submit-space' });
+  const auditing = await prepareAudit(run);
   assert.equal(auditing.status, 'auditing');
   await assert.rejects(run({ action: 'propose', selection }));
-  const pass = expansionAudit(auditing.spaceHash);
+  const pass = expansionAudit(auditing.spaceHash, auditing.reviewIds);
   const audit = { ...pass, verdict: 'revise', counterexamples: ['文档摘要格式合格但内部引文必须逐字保留'],
     summary: '试验台遗漏用户不愿改写的引用区，需继续推演', gaps: [{ targetId: fork.id,
     reason: '样本文档只覆盖普通段落，盲目批量应用会破坏引用格式', action: '让用户决定哪些特殊段落不参与归纳' }] };
@@ -253,10 +256,10 @@ test('工具应用通过结构校验后仍可因高价值反例退修，补充�
   const design = '在试验台标记不可改写的引用区，预演时对照保留区和可编辑区';
   await run({ action: 'extend', patch: { items: [{ id: fork.id, design }] } });
   await assert.rejects(run({ action: 'submit-space' }));
-  const checked = await run({ action: 'submit-space', resolutions: [{ index: 0, change: '新增引用区保护与预演对照' }] });
+  const checked = await prepareAudit(run, { resolutions: [{ index: 0, change: '新增引用区保护与预演对照' }] });
   assert.notEqual(checked.spaceHash, auditing.spaceHash);
   await assert.rejects(run({ action: 'assess', audit: pass }));
-  const ready = await run({ action: 'assess', audit: expansionAudit(checked.spaceHash) });
+  const ready = await run({ action: 'assess', audit: expansionAudit(checked.spaceHash, checked.reviewIds) });
   assert.equal(ready.status, 'ready');
   const review = await run({ action: 'propose', selection });
   assert.equal(review.proposal.items[1].design, design);
@@ -286,8 +289,8 @@ test('业务流程按部门分批探索，超过 24 个系统和 40 项设计后
   const initial = await run({ action: 'explore', space: { ...space, systems: space.systems.slice(0, 15), items: space.items.slice(0, 26) } });
   await run({ action: 'extend', patch: { systems: space.systems.slice(15), items: space.items.slice(26) } });
   await assert.rejects(run({ action: 'extend', version: initial.version, patch: { items: [{ id: root.id, design: '过期修改' }] } }));
-  const audit = await run({ action: 'submit-space' });
-  await run({ action: 'assess', audit: expansionAudit(audit.spaceHash) });
+  const audit = await prepareAudit(run);
+  await run({ action: 'assess', audit: expansionAudit(audit.spaceHash, audit.reviewIds) });
   // 故意先评估末批，再补第一批，确保评估结果按稳定 ID 关联。
   await run({ action: 'estimate', selection: { items: selection.items.slice(26) } });
   const review = await run({ action: 'propose', selection: { ...selection, items: selection.items.slice(0, 26) } });
@@ -316,13 +319,55 @@ test('跨批次引用可在解析前纠错，已建立的依赖与系统联动�
   await assert.rejects(run({ action: 'extend', patch: { items: [{ id: fork.id, requires: [] }] } }), /必需依赖/);
   const linked = space.systems.find(row => row.links.length);
   await assert.rejects(run({ action: 'extend', patch: { systems: [{ id: linked.id, links: [] }] } }), /已有系统联动/);
-  assert.equal((await run({ action: 'submit-space' })).status, 'auditing');
+  assert.equal((await run({ action: 'submit-space' })).status, 'blind');
+});
+
+test('重新设计只允许替换指定绑定，复审沿用其他方向的真实证据', async () => {
+  const p = scenario(cases.tool);
+  const run = session(p, false);
+  await stageProposal(run, p);
+  const patch = { items: [{ id: 'fork', requires: [], design: '可以从外部导入样本并预演' }] };
+  await assert.rejects(run({ action: 'extend', patch, redesign: { targetId: 'history', reason: '更改外部输入' } }));
+  await run({ action: 'extend', patch, redesign: { targetId: 'fork', reason: '外部样本也能进入试验台' } });
+  const pack = await prepareAudit(run);
+  assert.deepEqual(pack.reviewIds, ['fork']);
+  const ready = await run({ action: 'assess', audit: expansionAudit(pack.spaceHash, pack.reviewIds) });
+  assert.deepEqual(ready.estimates.items.map(item => item.id), ['history']);
+});
+
+test('次数和验收不能独立成图，记录类目标需有独立定位依据，真实扩量无需新机制', async () => {
+  const p = scenario(cases.tool);
+  for (const title of ['连续完成三次', '完成指定轮次', '验证升级是否生效', '对比两次操作结果', '新手引导']) {
+    const invalid = structuredClone(p);
+    invalid.items[0].title = title;
+    await assert.rejects(stageProposal(session(invalid, false), invalid), /规则或验证/);
+  }
+  const run = session(p, false);
+  const { space } = splitExpansion(p, (await run()).sourceId);
+  space.items[0].title = '趋势统计';
+  delete space.items[0].purpose;
+  await run({ action: 'explore', space });
+  await assert.rejects(run({ action: 'submit-space' }), /purpose/);
+  await run({ action: 'extend', patch: { items: [{ id: 'history', purpose: '用户依靠趋势识别排版规则的长期偏差' }] } });
+  await prepareAudit(run);
+  const growth = { ...p.items[0], id: 'more', title: '增加可保存的规则集容量', systemId: 'task',
+    method: 'scale', kind: 'scale', value: '在更多文档之间复用自己的排版规则' };
+  p.items.push(growth);
+  assert.equal((await stageProposal(session(p, false), p)).status, 'review');
+});
+
+test('仅改变储备或预留不能伪装成首版差异', async () => {
+  const p = scenario(cases.casual);
+  p.items[0].plans = { lean: 'reject', standard: 'reserve', rich: 'later' };
+  p.items[1].plans = { lean: 'later', standard: 'reject', rich: 'reserve' };
+  await assert.rejects(stageProposal(session(p), p), /三档/);
 });
 
 test('充分探索后可以在估算阶段才决定三档都不采用新系统', async () => {
   const p = expansionProposal(false);
   const run = session(p, false);
   p.items[0].plans = { lean: 'reject', standard: 'reject', rich: 'reject' };
+  p.exploration.limitedReason = '只允许用户完成一次操作并退出，无法跨次存储信息。';
   p.reason = '目标用户只需完成一次任务，保存历次结果的验证负担超过复盘价值。';
   const review = await stageProposal(run, p);
   assert.equal(review.status, 'review');

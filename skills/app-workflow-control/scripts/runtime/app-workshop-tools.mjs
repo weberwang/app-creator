@@ -415,8 +415,13 @@ async function readWorkshopView(uri) {
     readFile(new URL('../../assets/workshop-tracking.' + extension, import.meta.url), 'utf8')));
   const [designStyle, designScript] = await Promise.all(['css', 'js'].map(extension =>
     readFile(new URL('../../assets/workshop-designs.' + extension, import.meta.url), 'utf8')));
-  const [expansionStyle, expansionScript] = await Promise.all(['css', 'js'].map(extension =>
-    readFile(new URL('../../assets/workshop-expansion.' + extension, import.meta.url), 'utf8')));
+  const [editorStyle, canvasStyle, plan, canvas, selection, editor] = await Promise.all(
+    ['.css', '-canvas.css', '-plan.mjs', '-canvas.js', '-selection.js', '.js'].map(suffix =>
+      readFile(new URL('../../assets/workshop-expansion' + suffix, import.meta.url), 'utf8')));
+  // 独立编辑器与工坊共用服务端的范围投影，内联脚本不依赖宿主支持模块 URL。
+  const expansionStyle = editorStyle + '\n' + canvasStyle;
+  const planScript = '(() => {\n' + plan.replaceAll('export function ', 'function ') + '\nwindow.expansionPlan = expansionPlan;})();';
+  const expansionScript = [planScript, canvas, selection, editor].join('\n;\n');
   const [historyStyle, historyScript] = await Promise.all(['css', 'js'].map((extension) =>
     readFile(new URL('../../assets/workshop-history.' + extension, import.meta.url), 'utf8')));
   // 构建产物内复用 V2 离线查看器，历史模型无需重新签发审阅令牌。

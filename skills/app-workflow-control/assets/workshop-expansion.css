@@ -7,173 +7,78 @@
   overflow-wrap: anywhere;
   font-size: .9rem;
 }
-#app-workshop .workshop-expansion .expansion-row {
+#app-workshop .workshop-expansion .expansion-row,
+#app-workshop .workshop-expansion .expansion-nav,
+#app-workshop .workshop-expansion .expansion-handoff {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 6px 8px;
 }
-#app-workshop .workshop-expansion .expansion-row > :first-child { margin-right: auto; }
+#app-workshop .workshop-expansion .expansion-row > :first-child:not(button),
+#app-workshop .workshop-expansion .expansion-row > h3 {
+  margin-right: auto;
+}
 #app-workshop .workshop-expansion .expansion-area,
-#app-workshop .workshop-expansion .expansion-handoff,
-#app-workshop .workshop-expansion .expansion-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  margin-top: 8px;
-}
-#app-workshop .workshop-expansion .expansion-area { container-type: inline-size; }
-#app-workshop .workshop-expansion .expansion-graph {
-  --branch: 12px;
-  display: grid;
-  gap: 6px;
-  max-height: 16rem;
-  overflow: auto;
-  background: Canvas;
-  border-radius: 8px;
-  padding: 2px;
-}
-#app-workshop .workshop-expansion .expansion-branches,
-#app-workshop .workshop-expansion .expansion-edge {
-  display: grid;
-  align-items: center;
-  grid-template-columns: 31% minmax(0, 1fr);
-}
-#app-workshop .workshop-expansion .expansion-edge {
-  position: relative;
-  padding: 3px 0 3px var(--branch);
-  grid-template-columns: 54% minmax(0, 1fr);
-}
-#app-workshop .workshop-expansion .expansion-standalone {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-  gap: 8px;
-}
-#app-workshop .workshop-expansion .expansion-vertex {
-  position: relative;
-  display: grid;
-  gap: 2px;
-  padding: 6px;
-  border: 1px solid var(--workshop-line);
-  border-radius: 8px;
-  background: var(--workshop-soft);
-  text-align: center;
-}
-#app-workshop .workshop-expansion [data-domain="candidate"] { border-style: dashed; background: Canvas; }
-#app-workshop .workshop-expansion [data-domain="adopted"] { border-color: var(--workshop-accent); }
-#app-workshop .workshop-expansion [data-domain="planned"] { border-style: dashed; }
-/* 每个来源只画一根分支线，首尾在箭头中线收口，标签换行后仍与目标居中。 */
-#app-workshop .workshop-expansion .expansion-branches > .expansion-vertex::after,
-#app-workshop .workshop-expansion .expansion-edge::before,
-#app-workshop .workshop-expansion .expansion-arrow::before,
-#app-workshop .workshop-expansion .expansion-arrow::after {
-  content: '';
-  position: absolute;
-  background: var(--workshop-accent);
-  top: 50%;
-}
-#app-workshop .workshop-expansion .expansion-branches > .expansion-vertex::after {
-  left: 100%;
-  width: calc(var(--branch) + 2px);
-  height: 1px;
-}
-#app-workshop .workshop-expansion .expansion-edge::before { top: 0; bottom: 0; left: var(--branch); width: 1px; }
-#app-workshop .workshop-expansion .expansion-edge:first-child::before { top: 50%; }
-#app-workshop .workshop-expansion .expansion-edge:last-child::before { bottom: 50%; }
-#app-workshop .workshop-expansion .expansion-arrow {
-  position: relative;
-  text-align: center;
-  padding: 0 12px;
-  font-size: .825rem;
-}
-#app-workshop .workshop-expansion .expansion-arrow::before { height: 1px; left: 0; right: 0; }
-#app-workshop .workshop-expansion .expansion-arrow::after {
-  right: 0;
-  transform: translateY(-50%);
-  width: 8px;
-  height: 9px;
-  clip-path: polygon(0 0, 100% 50%, 0 100%);
-}
-#app-workshop .workshop-expansion .expansion-arrow span {
-  position: relative;
-  display: inline-block;
-  padding-inline: 4px;
-  background: Canvas;
-}
-#app-workshop .workshop-expansion .expansion-systems > div { padding-inline-start: 10px; }
-#app-workshop .workshop-expansion .expansion-category {
-  border-top: 1px solid var(--workshop-line);
-  margin-inline-start: 10px;
-}
-#app-workshop .workshop-expansion .expansion-shortcuts {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-#app-workshop .workshop-expansion .expansion-item p,
-#app-workshop .workshop-expansion .expansion-handoff p { margin: 0; }
-#app-workshop .workshop-expansion .expansion-primary:disabled { opacity: .55; cursor: not-allowed; }
-#app-workshop .workshop-expansion .expansion-systems details > strong { display: block; margin-top: 10px; }
-#app-workshop .workshop-expansion .expansion-owner { font-size: .85rem; }
+#app-workshop .workshop-expansion .expansion-inspector,
 #app-workshop .workshop-expansion .expansion-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  gap: 8px;
+}
+#app-workshop .workshop-expansion .expansion-area {
+  container-type: inline-size;
+  margin-block: 10px;
+}
+#app-workshop .workshop-expansion .expansion-nav {
+  border-bottom: 1px solid var(--workshop-line);
+  padding-bottom: 10px;
 }
 #app-workshop .workshop-expansion .expansion-content > button { justify-self: start; }
-#app-workshop .workshop-expansion .expansion-include {
+#app-workshop .workshop-expansion .expansion-primary,
+#app-workshop .workshop-expansion :is(.expansion-nav, .expansion-row) button[aria-pressed=true] {
+  border-color: var(--workshop-accent);
+  background: var(--workshop-soft);
+  font-weight: 600;
+}
+#app-workshop .workshop-expansion .expansion-primary:disabled { opacity: .55; cursor: not-allowed; }
+#app-workshop .workshop-expansion .expansion-nav > button {
+  min-width: 0;
+  flex: 1 0 auto;
+}
+#app-workshop .workshop-expansion .expansion-inspector {
+  background: var(--workshop-soft);
+  border-radius: 8px;
+  padding: 12px;
+  align-content: start;
+  max-height: min(64vh, 620px);
+  overflow: auto;
+}
+/* 宽屏并排审阅，窄屏让详情停靠在画布下方，避免遮挡当前选择。 */
+#app-workshop .workshop-expansion .expansion-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+@container (min-width: 830px) {
+  #app-workshop .workshop-expansion .expansion-workspace:has(.expansion-inspector:not(:empty)) {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 32%);
+  }
+}
+#app-workshop .workshop-expansion .expansion-batch {
   display: inline-flex;
+  gap: 6px;
   align-items: center;
-  gap: 5px;
   cursor: pointer;
 }
-#app-workshop .workshop-expansion .expansion-include input {
+#app-workshop .workshop-expansion .expansion-batch input {
   margin: 0;
   width: 1.1em;
   height: 1.1em;
   accent-color: var(--workshop-accent);
 }
-@container (max-width: 400px) {
-  #app-workshop .workshop-expansion .expansion-graph { --branch: 6px; }
-  #app-workshop .workshop-expansion .expansion-vertex { padding: 4px; }
-  #app-workshop .workshop-expansion .expansion-arrow { padding-inline: 6px 10px; }
-  #app-workshop .workshop-expansion .expansion-arrow span { padding-inline: 1px; }
-}
-#app-workshop .workshop-expansion .expansion-plans {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-@container (max-width: 610px) {
-  #app-workshop .workshop-expansion .expansion-plans { grid-template-columns: minmax(0, 1fr); }
-}
-#app-workshop .workshop-expansion .expansion-plans label {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-content: start;
-  gap: 4px 8px;
-  padding: 9px;
-  border: 1px solid var(--workshop-line);
-  border-radius: 8px;
-  cursor: pointer;
-}
-#app-workshop .workshop-expansion .expansion-plans label:has(:checked),
-#app-workshop .workshop-expansion .expansion-primary {
-  border-color: var(--workshop-accent);
-  background: var(--workshop-soft);
-}
-#app-workshop .workshop-expansion .expansion-plans input {
-  margin: 0;
-  align-self: center;
-  accent-color: var(--workshop-accent);
-}
-#app-workshop .workshop-expansion .expansion-plans span { grid-column: 1 / -1; white-space: pre-wrap; }
-#app-workshop .workshop-expansion .expansion-item {
-  padding: 10px;
-  background: var(--workshop-soft);
-  border-radius: 8px;
-}
-#app-workshop .workshop-expansion summary { padding-block: 5px; font-weight: 600; cursor: pointer; }
+#app-workshop .workshop-expansion :is(p, h3) { margin: 0; }
+#app-workshop .workshop-expansion summary { padding-block: 6px; font-weight: 600; cursor: pointer; }
 #app-workshop .workshop-expansion dl {
   display: grid;
   grid-template-columns: minmax(4em, 25%) minmax(0, 1fr);
@@ -183,33 +88,15 @@
 #app-workshop .workshop-expansion dt { color: var(--workshop-muted); }
 #app-workshop .workshop-expansion dd { margin: 0; }
 #app-workshop .workshop-expansion textarea { display: block; width: 100%; resize: vertical; }
-#app-workshop .workshop-expansion select { max-width: 100%; }
+#app-workshop .workshop-expansion select { min-width: 0; max-width: 100%; }
 #app-workshop .workshop-expansion p,
-#app-workshop .workshop-expansion dd,
-#app-workshop .workshop-expansion code { white-space: pre-wrap; }
-#app-workshop .workshop-expansion code { user-select: all; max-height: 12rem; overflow: auto; }
-#app-workshop .workshop-expansion .expansion-handoff > button { justify-self: start; }
-#app-workshop .workshop-expansion .workshop-notice:empty { display: none; }
-/* 分页、联动图和改写状态均依赖 hidden，避免展示样式覆盖浏览器的折叠语义。 */
-#app-workshop .workshop-expansion [hidden] { display: none; }
-#app-workshop .workshop-expansion .expansion-page {
-  display: grid;
-  gap: 6px;
-  grid-template-columns: minmax(0, 1fr);
+#app-workshop .workshop-expansion dd { white-space: pre-wrap; }
+/* 隐藏的交接字段仅用于隔离附件，避免表单布局覆盖原生隐藏语义。 */
+#app-workshop .workshop-expansion [hidden],
+#app-workshop .workshop-expansion :is(.expansion-content, .expansion-inspector, .expansion-area, .workshop-notice):empty {
+  display: none;
 }
-#app-workshop .workshop-expansion .expansion-pages { min-width: 0; }
-#app-workshop .workshop-expansion .expansion-pages > .expansion-row { padding-block: 6px; }
-#app-workshop .workshop-expansion .expansion-tree {
-  padding: 6px 10px;
-  border-inline-start: 2px solid var(--workshop-accent);
-  display: grid;
-  gap: 4px;
+@container (max-width: 380px) {
+  #app-workshop .workshop-expansion .expansion-nav > button { flex: 1 0 42%; }
+  #app-workshop .workshop-expansion .expansion-inspector { padding: 8px; }
 }
-#app-workshop .workshop-expansion .expansion-tree > button { justify-self: start; text-align: start; }
-#app-workshop .workshop-expansion .expansion-tree[data-depth="2"] { margin-inline-start: 4%; }
-#app-workshop .workshop-expansion .expansion-tree[data-depth="3"] { margin-inline-start: 8%; }
-#app-workshop .workshop-expansion .expansion-tree[data-depth="4"] { margin-inline-start: 12%; }
-#app-workshop .workshop-expansion input[type="search"] { width: 100%; min-width: 0; margin-block: 6px; }
-#app-workshop .workshop-expansion .expansion-vertex { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-#app-workshop .workshop-expansion .expansion-vertex:hover { border-color: var(--workshop-accent); }
-#app-workshop .workshop-expansion .expansion-area > p { margin: 0; }

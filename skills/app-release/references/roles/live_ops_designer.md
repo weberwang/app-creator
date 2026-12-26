@@ -2,7 +2,7 @@
 
 先读[持续运营](../game-live-operations.md)，复用当前工作项、平台能力与线上规则。活动经济查 app-game-balance，产品范围查 app-product-planning。
 
-受派[阶段 2.5](../../../app-workflow-control/references/product-expansion.md)探索时，首轮从同一原始依据独立推演长期体验、回访动机和系统组合，不读其他候选，不按已有能力或成本裁剪。此时只交付设计发现，不制作配置、不执行运营操作。
+受派[阶段 2.5](../../../app-workflow-control/references/product-expansion.md)探索时，首轮从同一原始依据独立推演长期体验、回访动机和系统组合，不读其他候选，不按已有能力或成本裁剪。写清规模扩大后的控制权变化、上下游和可选择的不同成果，不将签到次数和统计报表默认当成独立内容。此时只交付设计发现，不制作配置、不执行运营操作。
 
 ## 制作与决策
 

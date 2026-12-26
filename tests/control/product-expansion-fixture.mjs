@@ -81,8 +81,22 @@ export function expansionProposal(game = true) {
 export function splitExpansion(proposal, sourceId) {
   const { items, plans, recommended, reason, roadmap, ...space } = structuredClone(proposal);
   const selection = { plans, recommended, reason, roadmap, items: [] };
+  // 各品类夹具使用自己的起点、业务传递和愿景，封卷前补齐绘图所需的短语。
+  space.coreTitle ??= space.flow?.[0];
+  for (const row of space.visions) row.stages ??= [space.coreTitle, row.behavior + '入门', row.trajectory, row.goal];
+  for (const system of space.systems) {
+    for (const link of system.links) {
+      link.group ??= [system.id, link.to].sort().join('-');
+      link.choice ??= system.flow[0];
+      link.outcome ??= space.systems.find(row => row.id === link.to)?.flow.at(-1) || '待关联结果';
+      link.feedback ??= link.to === space.systems[0].id;
+    }
+  }
   space.items = items.map(({ moduleIds, assets, scale, parameters, cost, risk, assessment, plans, ...idea }) => {
     selection.items.push({ id: idea.id, moduleIds, assets, scale, parameters, cost, risk, assessment, plans });
+    idea.benefit ??= idea.kind === 'scale' ? 'scale' : 'choice';
+    idea.stop ??= 'feedback';
+    idea.purpose ??= '让用户根据自己定义的参照选择下一步策略。';
     return idea;
   });
   space.perspectives = space.perspectives.map(row => ({ ...row, sourceId }));
@@ -90,10 +104,11 @@ export function splitExpansion(proposal, sourceId) {
 }
 
 /** 仅用于测试身份与状态流转的独立审查样本，不作产品质量结论。 */
-export function expansionAudit(spaceHash) {
-  return { spaceHash, reviewer: '独立产品审查者', verdict: 'pass', gaps: [],
+export function expansionAudit(spaceHash, ids = []) {
+  return { spaceHash, directions: ids.map(id => ({ id, finding: '已对照方向 ' + id + ' 的输入、成长路径与选择结果。' })), reviewer: '独立产品审查者', verdict: 'pass', gaps: [],
     summary: '已将独立决策与提示项分开，保留实际验证问题。', counterexamples: ['若不保存历史，依然可以通过改变行动顺序创造价值。'],
     checks: {
+      graphs:'独立分支图已表达原路径和新增结果，联动图显示上下游选择。',
       prototype:'新增对照已超出单次原型', existing:'未沿用原始页面作为划分上限', cost:'允许讨论并未实现的能力',
       elements:'时间与反馈可以互相说明', systems:'考虑独立的记录使用场景', recursion:'回顾后还能带来再尝试的需求',
       combinations:'比较结果与重试产生回路', alternatives:'创作与专注方向提出了不同目标', choices:'能改变基准和选择',
@@ -101,13 +116,27 @@ export function expansionAudit(spaceHash) {
     } };
 }
 
+/** 模拟与策划隔离的审查者按原始依据提交独立推演。 */
+export function predictExpansion({ version, spaceHash, sourceId }) {
+  return { action: 'predict', version, prediction: { spaceHash, sourceId, reviewer: '独立产品审查者',
+    mature: '用户能够自主组织任务与目标', objects: '任务对象允许分组、共享与扩充',
+    adjacent: '跨任务用户需要转交成果和集中管理', growth: '个人操作逐渐演进为批量调度', combinations: '将历史决策作为新目标的判断依据' } };
+}
+
+/** 先封卷再独立推演，禁止读测试稿后直接提交通过。 */
+export async function prepareAudit(run, options) {
+  const frozen = await run({ action: 'submit-space', ...options });
+  assert.equal(frozen.status, 'blind');
+  return run(predictExpansion(frozen));
+}
+
 /** 每一步使用上一步的真实版本及摘要，避免测试跳过正式门禁。 */
 export async function stageProposal(run, proposal) {
   const initial = await run();
   const { space, selection } = splitExpansion(proposal, initial.sourceId);
   const opened = await run(initial.status === 'missing' ? { action: 'explore', space } : { action: 'extend', patch: space });
-  const review = await run({ action: 'submit-space', version: opened.version });
-  const ready = await run({ action: 'assess', version: review.version, audit: expansionAudit(review.spaceHash) });
+  const review = await prepareAudit(run, { version: opened.version });
+  const ready = await run({ action: 'assess', version: review.version, audit: expansionAudit(review.spaceHash, review.reviewIds) });
   return run({ action: 'propose', version: ready.version, selection });
 }
 
@@ -122,7 +151,8 @@ export async function confirmExpansion(repo, workItem) {
   assert.equal(current.status, 'review');
   const choices = current.proposal.items.map(({ id }) => ({ id, scope: 'reject' }));
   const confirmed = await productExpansion({ repo, workItem, input: {
-    action: 'confirm', version: current.version, plan: 'lean', choices, userMessageRef: '测试用户确认保持原范围',
+    // 阶段 2 换版可能带回仍有效的未签署选择，必须与工坊一样复核草稿版本。
+    action: 'confirm', version: current.version, draftVersion: current.draftVersion, plan: 'lean', choices, userMessageRef: '测试用户确认保持原范围',
   } });
   assert.equal(confirmed.status, 'confirmed');
   return confirmed;

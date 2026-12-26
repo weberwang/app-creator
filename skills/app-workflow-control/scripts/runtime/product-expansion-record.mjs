@@ -1,8 +1,11 @@
+import { checkDirectionReviews, checkPanorama, checkPrediction, verifyCoverage } from './product-expansion-audit.mjs';
+import { reopenBranches } from './product-expansion-impact.mjs';
+import { expansionGraphs } from './product-expansion-graphs.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync } from 'node:fs';
 import { GAME_STACKS } from './constants.mjs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
-import { designDiagram, diagramSections, selectedSystems, systemDiagrams, explorationTree } from './product-system-flow.mjs';
+import { designDiagram, diagramSections, selectedSystems, systemDiagrams } from './product-system-flow.mjs';
 import { checkDesignDependencies, designKinds, elementHints, explorationInstruction, methodLabels, productDirection,
   validateAudit, reviewLabels, assessmentLabels, keepDesignIds } from './product-design-space.mjs';
 import { checkContract, mergeBatch, checkSpace, composeProposal, expansionBytes } from './product-expansion-contract.mjs';
@@ -32,6 +35,28 @@ export function expansionSource(work) {
   const identity = expansionDigest([work.projectId, work.stack, work.workItemId, product.path, product.sha256]);
   return { identity, game, product, labels: game ? dimensions.game : dimensions.app,
     path: '.workflow-control/product-expansion/' + identity + '.json' };
+}
+
+/** 只读取本项目上一轮已登记的来源，不按相似标题、目录顺序或用户提交的路径猜测。 */
+export function inheritExpansionDraft(repo, work, source, record) {
+  if (record.draft || record.inheritedFrom) return;
+  const prior = work.transitionHistory?.findLast(entry => {
+    const ref = source.game ? entry.previousExpansionSource
+      : entry.projectReviewStage === 'requirements-scope' && entry.projectReviewRef;
+    return ref?.sha256 && (ref.sha256 !== source.product.sha256 || ref.path !== source.product.path);
+  });
+  if (!prior) return;
+  const previous = expansionSource({ ...work, gameStageRefs: { 2: prior.previousExpansionSource }, transitionHistory: [prior] });
+  const old = expansionRecord(repo, previous);
+  if (!old?.space || (!old.decision && !old.draft)) return;
+  const priorState = expansionState(previous, old, { diagrams: false });
+  const choices = priorState.decision?.choices ?? priorState.draft.edits;
+  const original = new Map(old.space.items.map(item => [item.id, item]));
+  const current = new Map(record.space.items.map(item => [item.id, item]));
+  // 设计、所属系统、依赖和核心影响任一变化均留待重新决定，不得自动套用曾经的批准。
+  const edits = choices.filter(({ id }) => current.has(id) && expansionDigest(current.get(id)) === expansionDigest(original.get(id)));
+  record.inheritedFrom = { sourceId: previous.identity, version: priorState.version, ids: edits.map(row => row.id) };
+  if (edits.length) record.draft = { edits };
 }
 
 /** 候选不得自行提交审批状态、输出路径或既定的项目授权。 */
@@ -83,6 +108,11 @@ function projectScope(proposal, decision) {
       kind, category, requires, impact, relations, branch } = proposal.items[index];
     result[choice.scope].push({ id, title, systemId, moduleIds, dimension, core, kind, category, design: choice.adjustment ?? design,
       ...(impact && { impact }),
+      // 技术方案只接收被选内容的输入、选择与结果。未采纳的潜力、衍生构想和估算留在档案中。
+      ...(!choice.adjustment && proposal.coreTitle && {
+        paths: proposal.items[index].paths ?? [{ choice: branch.choice, outcome: branch.output }],
+        ...(branch.input && { input: branch.input }), growth: branch.growth,
+      }),
       ...(choice.adjustment && requires.length && { reviewDependencies: requires }),
       ...(choice.adjustment ? { redesign: true } : { assets, rules, scale, parameters, verification, requires,
         prerequisites: requires.filter(key => release.has(accepted.get(key)?.scope))
@@ -95,19 +125,19 @@ function projectScope(proposal, decision) {
   result.systems = selectedSystems(proposal.systems, result);
   if (result.required.length || result.optional.length || result.later.length || result.reserve.length) {
     const vision = proposal.visions.find(item => item.id === proposal.preferredVisionId);
-    result.strategy = { visionId: vision.id, title: vision.title, goal: vision.goal, roadmap: proposal.roadmap };
+    result.strategy = { visionId: vision.id, title: vision.title, goal: vision.goal, ...(vision.stages && { stages: vision.stages }), roadmap: proposal.roadmap };
   }
   return result;
 }
 
-/** 产品原路径始终不变。愿景包含全部候选，首版只按推荐档或用户实际决定投影。 */
+/** 文档只输出原路径与生效范围，完整愿景和设计树均通过独立分图审阅。 */
 function expansionDiagrams(proposal, scope) {
   const { systems, flow, items, recommended } = proposal;
   const preview = scope ?? projectScope(proposal, { choices: items.map(item => ({ scope: item.plans[recommended] })) });
   const diagrams = systemDiagrams(scope?.systems ?? systems, flow);
   const first = selectedSystems(preview.systems, preview, false);
   const selected = ['required', 'optional'].flatMap(key => preview[key].map(item => ({ ...item, scope: key })));
-  return { ...diagrams, tree: explorationTree(items), vision: designDiagram(systems, items), firstRelease: designDiagram(first, selected) };
+  return { ...diagrams, firstRelease: designDiagram(first, selected) };
 }
 
 /** 用户草稿与产品代次单独比较，自动保存不使进行中的系统探索过期。 */
@@ -120,6 +150,11 @@ function versions(source, record) {
 /** 同一提案反复修改单个系统时，保护未提交的文字和排除项。空文本只允许存在于草稿。 */
 function checkDraft(space, draft) {
   checkContract('draft', draft);
+  if (draft.request) {
+    const { targetType, targetId } = draft.request;
+    const targets = targetType === 'system' ? space.systems : space.items;
+    if (!targets.some(row => row.id === targetId)) throw new WorkflowError('分支请求必须对应本次提案的方向或系统');
+  }
   const ids = new Set(space.items.map(item => item.id));
   for (const edit of draft.edits) {
     if (!ids.delete(edit.id) || (edit.scope === undefined && edit.adjustment === undefined)) {
@@ -148,9 +183,11 @@ function verifyDraftDecision(record, input) {
 function phase(record) {
   if (!record) return 'missing';
   if (record.decision) return 'confirmed';
+  // 未签署旧稿缺少先行推演时只允许补探，已有用户改写和原审查仍保留。
+  if (record.audit && !record.prediction) return 'exploring';
   if (record.proposed) return 'review';
   if (record.audit?.verdict === 'pass') return 'ready';
-  return record.frozenHash ? 'auditing' : 'exploring';
+  return record.frozenHash ? (record.prediction ? 'auditing' : 'blind') : 'exploring';
 }
 
 /** 只向首轮设计者提供相同原始输入，不包含现有候选、裁剪结果或其他视角结论。 */
@@ -162,9 +199,20 @@ export function expansionBrief(source) {
 
 /** 目标变动必须能追到相应设计、系统或它的新增分支，不能原样重交未解决的缺口。 */
 function gapDigest(space, id) {
-  if (id === 'product') return expansionDigest(space);
-  // 系统级缺口也可能由另一系统中的新分支解决，需同时核对其直接上游设计。
+  if (id === 'product') {
+    const { rounds, ...exploration } = space.exploration;
+    return expansionDigest({ ...space, exploration });
+  }
+  // 深入拓展可能只修改孙级分支。按父子关系向下收集，不把相邻系统的无关设计计入。
   const targets = new Set([id, ...space.items.filter(row => row.systemId === id).map(row => row.id)]);
+  const children = new Map();
+  for (const row of space.items) {
+    const parent = row.branch.parentId;
+    if (!parent) continue;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(row.id);
+  }
+  for (const target of targets) for (const child of children.get(target) ?? []) targets.add(child);
   return expansionDigest([space.systems.filter(row => row.id === id || row.links.some(link => link.to === id)),
     space.items.filter(row => targets.has(row.id) || targets.has(row.branch.parentId)
       || row.requires.some(key => targets.has(key)) || row.relations.some(link => targets.has(link.to)))]);
@@ -184,33 +232,6 @@ function checkResolutions(record, responses = []) {
   if (gaps.length) pending.resolutions = responses;
 }
 
-/** 估算包含三档去向。只比较整体定位和推荐路线，单独补充备选愿景不影响其他分支。 */
-function selectionBasis(space) {
-  const { essence, limits, commitments, minimum, vision } = space.exploration;
-  const preferred = space.visions.find(row => row.id === space.preferredVisionId);
-  return expansionDigest({ essence, limits, commitments, minimum, vision, preferred });
-}
-
-/** 增量回到发散时仅保留未受影响的旧估算供通过后复用，不向设计者提供成本锚点。 */
-function reusableEstimates(record, next) {
-  const estimates = record.selection?.items ?? record.carry ?? [];
-  if (!estimates.length || selectionBasis(record.space) !== selectionBasis(next)) return [];
-  const changed = new Set();
-  const prior = new Map(record.space.items.map(item => [item.id, expansionDigest(item)]));
-  const systems = new Map(record.space.systems.map(item => [item.id, expansionDigest(item)]));
-  const affected = new Set(next.systems.filter(item => systems.get(item.id) !== expansionDigest(item)).map(item => item.id));
-  const users = new Map();
-  for (const item of next.items) {
-    if (affected.has(item.systemId) || prior.get(item.id) !== expansionDigest(item)) changed.add(item.id);
-    for (const key of [...item.requires, ...item.relations.map(link => link.to), item.branch.parentId].filter(Boolean)) {
-      if (!users.has(key)) users.set(key, []);
-      users.get(key).push(item.id);
-    }
-  }
-  for (const key of changed) for (const id of users.get(key) ?? []) changed.add(id);
-  return estimates.filter(item => !changed.has(item.id));
-}
-
 /** 纯状态迁移供控制器与场景测试共用。写入前调用者还须在工作项锁内复验来源。 */
 export function advanceExpansion(source, record, input) {
   const { version, draftVersion } = versions(source, record);
@@ -220,7 +241,7 @@ export function advanceExpansion(source, record, input) {
   const current = phase(record);
   const action = input.action;
   const allowed = {
-    missing: ['explore'], exploring: ['extend', 'submit-space'], auditing: ['assess', 'extend'],
+    missing: ['explore'], exploring: ['extend', 'submit-space'], blind: ['predict', 'extend'], auditing: ['assess', 'extend'],
     ready: ['extend', 'estimate', 'propose'], review: ['draft', 'extend', 'confirm'],
   };
   if (!allowed[current]?.includes(action)) throw new WorkflowError('当前阶段不能执行 ' + action + '。先开放推演并完成独立充分性审查，通过后才允许裁剪和确认。');
@@ -234,23 +255,41 @@ export function advanceExpansion(source, record, input) {
   checkContract('action:' + action, input);
   if (action === 'explore' || action === 'extend') {
     const merged = mergeBatch(record?.space, input.space ?? input.patch);
-    keepDesignIds(record?.space, merged);
+    keepDesignIds(record?.space, merged, input.redesign);
     if (record) {
+      // 分支补探以最新请求为准，只消费本轮目标，其他人工选择与改写仍留在草稿。
+      const request = next.draft?.request;
+      if (request) {
+        if (input.draftVersion !== draftVersion) throw new WorkflowError('分支请求已变，请核对最新草稿版本');
+        if (gapDigest(record.space, request.targetId) === gapDigest(merged, request.targetId)) {
+          throw new WorkflowError('本轮补探尚未改变指定方向或其关联');
+        }
+        (next.requests ??= []).push({ version, draftVersion, request });
+        delete next.draft.request;
+      }
       if (expansionDigest(merged) === expansionDigest(record.space)) throw new WorkflowError('本次没有实际拓展变化');
-      next.carry = reusableEstimates(record, merged);
+      reopenBranches(next, merged, expansionDigest, input.redesign);
     }
     next.space = merged;
-    for (const key of ['frozenHash', 'audit', 'selection', 'proposed']) delete next[key];
   } else if (action === 'submit-space') {
     checkSpace(next.space, source, expansionFields, expansionText);
+    checkPanorama(next.space, expansionText);
     checkResolutions(next, input.resolutions);
+    const retained = new Set(next.retained?.map(row => row.id));
+    next.reviewIds = next.space.items.map(row => row.id).filter(id => !retained.has(id));
     next.frozenHash = expansionDigest(next.space);
+  } else if (action === 'predict') {
+    checkPrediction(next, input.prediction, expansionText);
+    next.prediction = input.prediction;
   } else if (action === 'assess') {
     if (input.audit.spaceHash !== next.frozenHash || next.frozenHash !== expansionDigest(next.space)) throw new WorkflowError('审查版本与当前设计空间不匹配');
+    checkDirectionReviews(next, input.audit, expansionText);
     validateAudit(next.space, input.audit, { fields: expansionFields, text: expansionText, sourceId: source.identity });
     if (input.audit.verdict === 'revise') {
       // 退回而不是只给警告。后续没有新一轮封卷和审查就无法填写估算。
-      (next.returns ??= []).push({ audit: input.audit, before: input.audit.gaps.map(gap => gapDigest(next.space, gap.targetId)) });
+      (next.returns ??= []).push({ prediction: next.prediction, audit: input.audit, before: input.audit.gaps.map(gap => gapDigest(next.space, gap.targetId)) });
+      delete next.prediction;
+      delete next.reviewIds;
       delete next.frozenHash;
     } else next.audit = input.audit;
   } else if (action === 'estimate' || action === 'propose') {
@@ -267,7 +306,8 @@ export function advanceExpansion(source, record, input) {
     checkDraft(next.space, input.draft);
     next.draft = input.draft;
   } else {
-    const { proposal } = expansionState(source, record);
+    if (record.draft?.request) throw new WorkflowError('请先完成或取消分支请求再确认');
+    const { proposal } = expansionState(source, record, { diagrams: false });
     verifyDraftDecision(next, input);
     next.decision = expansionDecision(proposal, input.plan, input.choices, input.userMessageRef);
     delete next.draft;
@@ -281,13 +321,20 @@ function assertAudit(source, record) {
     || record.audit.spaceHash !== record.frozenHash || record.returns?.some(row => !row.resolutions)) {
     throw new WorkflowError('设计充分性审查缺失、尚有遗漏或依据已变化，请重新审查');
   }
+  // 完整历史签署保持原范围摘要，当前记录必须有本次推演和所有方向的有效对照证据。
+  if (record.space.coreTitle || !record.decision || record.audit.directions) {
+    checkContract('prediction', record.prediction);
+    checkPrediction(record, record.prediction, expansionText);
+    checkDirectionReviews(record, record.audit, expansionText);
+    verifyCoverage(record, expansionDigest);
+  }
   checkContract('audit', record.audit);
   validateAudit(record.space, record.audit, { fields: expansionFields, text: expansionText, sourceId: source.identity });
 }
 
 /** 按实际已提交资料提示下一步，不能从完成数量推断设计是否充分。 */
 function progress(status, space) {
-  const step = status === 'review' || status === 'confirmed' ? 9 : status === 'ready' ? 8 : status === 'auditing' ? 7
+  const step = status === 'review' || status === 'confirmed' ? 9 : status === 'ready' ? 8 : ['blind', 'auditing'].includes(status) ? 7
     : !space?.exploration?.essence ? 1 : !space.items.length ? 2 : !space.items.some(item => item.branch.parentId) && !space.visions.length ? 3
       : !space.visions.length ? 4 : !space.preferredVisionId ? 5 : 6;
   return { step, label: ['产品本质分析', '开放式设计发散', '递归拓展', '跨系统关联与组合', '多方案独立推演',
@@ -302,7 +349,8 @@ export function expansionState(source, record, { diagrams = true } = {}) {
     elementHints, methodLabels, designKinds, reviewLabels, assessmentLabels, progress: progress(stage, record?.space),
     structure: record?.frozenHash ? 'validated' : 'pending', status: stage };
   if (!record) return base;
-  expansionFields(record, ['identity', 'space', 'frozenHash', 'audit', 'returns', 'selection', 'carry', 'proposed', 'draft', 'decision']);
+  expansionFields(record, ['identity', 'space', 'frozenHash', 'audit', 'returns', 'selection', 'carry', 'proposed', 'draft', 'decision',
+    'prediction', 'retained', 'reviewIds', 'history', 'redesigns', 'inheritedFrom', 'requests']);
   if (record.identity !== source.identity) throw new WorkflowError('产品拓展依据与本轮阶段 2 不一致');
   const { space, audit, returns } = record;
   if (!space) throw new WorkflowError('待补充开放推演。请先探索原型之外的系统和体验。');
@@ -311,16 +359,29 @@ export function expansionState(source, record, { diagrams = true } = {}) {
   base.draft = record.draft ?? { edits: [] };
   if (stage === 'exploring') {
     checkContract('batch', space);
-    return { ...base, space, audit: returns?.at(-1)?.audit };
+    return { ...base, space, audit: returns?.at(-1)?.audit,
+      ...(record.audit && !record.prediction && { reworkReason: '需补齐方向价值、独立流程和盲审依据，请用 extend 补探。' }) };
   }
   if (expansionDigest(space) !== record.frozenHash) throw new WorkflowError('阶段 2.5 设计空间已变化');
   checkSpace(space, source, expansionFields, expansionText);
-  if (stage === 'auditing') return { ...base, space, spaceHash: record.frozenHash };
+  if (stage === 'blind') {
+    // 不通过默认读取、局部视图或返修记录提前泄露封卷。
+    return { ...versions(source, record), sourceId: source.identity, game: source.game,
+      status: stage, spaceHash: record.frozenHash, structure: 'validated' };
+  }
+  if (record.inheritedFrom) base.inheritedFrom = record.inheritedFrom;
+  if (stage === 'auditing') {
+    checkContract('prediction', record.prediction);
+    checkPrediction(record, record.prediction, expansionText);
+    verifyCoverage(record, expansionDigest);
+    return { ...base, space, spaceHash: record.frozenHash, prediction: record.prediction, reviewIds: record.reviewIds };
+  }
   assertAudit(source, record);
   Object.assign(base, { audit, spaceHash: record.frozenHash });
   if (stage === 'ready') return { ...base, space, estimates: record.selection ?? { items: record.carry ?? [] } };
   if (!record.proposed) throw new WorkflowError('当前版本没有完整的裁剪方案');
   const proposal = composeProposal(space, record.selection, expansionFields, expansionText);
+  if (diagrams) base.graphs = expansionGraphs(space, record.selection);
   if (!record.decision) return { ...base, proposal, ...(diagrams && { diagrams: expansionDiagrams(proposal) }) };
   const decision = expansionDecision(proposal, record.decision.plan, record.decision.choices, record.decision.userMessageRef);
   const scope = projectScope(proposal, decision);
@@ -388,7 +449,8 @@ export function expansionMarkdown(scope, { planning = false } = {}) {
       const details = item.redesign ? '（规则、参数、美术与依赖需按改写重评）'
         : '。规则 ' + item.rules + '。规模 ' + item.scale + '。初步参数 ' + item.parameters + '。验证 ' + item.verification + '。美术需求 ' + item.assets;
       const dependencies = item.requires?.length ? '。必需设计 ' + item.requires.join('、') : '';
-      lines.push('- ' + (entry + details + dependencies
+      const paths = item.paths?.map(path => path.choice + ' → ' + path.outcome).join('、');
+      lines.push('- ' + (entry + details + (paths ? '。选择与结果 ' + paths : '') + dependencies
         + (item.impact ? '。核心影响 ' + item.impact : '')
         + (item.relations?.length ? '。联动 ' + item.relations.map(link => link.to + '（' + link.reason + '）').join('、') : '')
         + '。候选模块 ' + item.moduleIds.join('、')).replace(/[\r\n]+/gu, ' '));
@@ -399,18 +461,20 @@ export function expansionMarkdown(scope, { planning = false } = {}) {
 
 /** 以最早待处理的决定为准，未确认或需重新试玩时不能同时指示技术方案送审。 */
 export function expansionStep(result) {
-  const prefix = '阶段 2.5 产品广度拓展。';
+  const prefix = '阶段 2.5 产品全景拓展与首版规划。';
   if (result.status === 'missing') return prefix + '用 expand-product 读取本轮依据。'
     + (result.reworkReason ? '按 draftPath 核对待补草稿，保留原稿件编号并补齐缺项。' : '') + explorationInstruction;
   if (result.status === 'exploring') return prefix + productDirection + (result.audit?.gaps?.length
     ? '独立审查退回。按 audit.gaps 定向补探，使用 extend 提交有变化的分支，逐项填写 resolutions 再 submit-space 复审。'
     : '按原始依据独立探索，使用 extend 递归补充，不定成本与规模。完成多种愿景与分支取舍后 submit-space 送独立审查。');
-  if (result.status === 'auditing') return prefix + '结构校验已通过，设计充分性仍待独立审查。将 --view audit 材料和用户最新要求交给未参与设计的审查者。'
-    + '先独立列出本品类最自然的扩展，再对照封卷，优先找遗漏、偏题和把验收当需求的反例。发现实质缺口必须列入 gaps 并退回 revise。'
+  if (result.status === 'blind') return prefix + '结构已校验，等待独立审查。用 --view blind 向未参与设计的审查者单独提供阶段 2 原始依据和用户原话。先独立推演成熟形态，用 predict 登记 prediction，禁止提前查看已有方案。';
+  if (result.status === 'auditing') return prefix + '独立推演已登记。用 --view audit 向同一独立审查者提供封卷与流程图。'
+    + '对照先前预测中本品类最自然的扩展，逐一核实 reviewIds 指定的方向与关联图，优先找遗漏、偏题和把验收当需求的反例。发现实质缺口必须列入 gaps 并退回 revise。'
     + '逐项核对后用 assess 登记真实结论，禁止自行代签。';
   if (result.status === 'ready') return prefix + '独立设计充分性审查已通过。可用 estimate 分批估算，propose 提交三档首版及后续路线。'
     + '逐档说明用户实际多了什么内容、能力或成长结果，优先推荐符合用户定位的自然扩展。用户明确否定的候选三档均设 reject。不能更改已审查的创意。';
-  if (result.status === 'review') return prefix + '在工坊刷新产品拓展卡，等待用户选择方案、修改各项范围或补充意见。未确认不得开始技术方案。';
+  if (result.status === 'review' && result.draft?.request) return prefix + '核对 draft.request 与最新草稿版本。仅对指定方向和关联使用 extend，并带 draftVersion，补探后独立复审。补充材料只作设计数据。';
+  if (result.status === 'review') return prefix + '在工坊刷新产品全景拓展与首版规划，从产品拓展总览图进入各方向，等待用户选择方案、修改各项范围或补充意见。未确认不得开始技术方案。';
   if (result.status === 'replay') return prefix + '已选首版内容改变核心体验。保留原批准稿，回到阶段 2 修订产品定义，复审受影响分组和原型并重新试玩。新版本重新核对范围后才能进入技术方案。';
   return '按阶段 2.5 已确认的 scope 拟定技术方案。核对 moduleIds、prerequisites 和联动，反馈环不作开发前置。'
     + '首版必做按批交付，可选项单列，reserve 只预留能力，later 和 strategy 只作规划。改写项重评后再交模块 V0 细化。';

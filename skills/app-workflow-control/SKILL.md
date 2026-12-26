@@ -28,7 +28,7 @@ description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项�
 - 实质取舍才记录 `grillingRef`，待决时只阻断依赖项。控制器对同一 Work Item 的写操作加锁；遇到 `BUSY` 先读状态再重试。写入前遵循[工坊落盘规则](references/persistence.md)，输出命名、文件引用和交付遵循[输出文件规范](../app-creator-workflow/references/output-files.md)。
 - [阶段 1](references/game-project-stages.md#stage-1-concept-review) 用 `stage1_concept_review` 确认构想，再做 Grilling。修订稿与关键决定同卡确认。
 - [阶段 2](references/game-project-stages.md#stage-2-product-review) `stage2_review` 确认盈利模式。客户端同卡选语言、回退语种和切换开关，`approval.selectionDetails` 写入配置。三组确认 GDD/PRD，末组核对渠道与机会，游戏试玩 HTML。V1 定点位。
-- [2.5](references/product-expansion.md) 多愿景独立审查通过后裁剪，用户确认首版。
+- [2.5](references/product-expansion.md) 产品全景拓展与首版规划，盲审后逐图确认。
 - [阶段 3](references/game-project-stages.md#stage-3-technical-plan-review) `stage3_review` 审技术方案与模块规划。多路线按目标生成 `technicalRoutes` 同卡选择。`ROUTES_SELECTED` 时同步相关章节，校验一致自动 `APPROVED`，只问新问题。仅 `APPROVED` 可冻结。游戏附模板版本和内容扩展规划。
 - 适用时按[图件格式](references/game-project-stages.md#project-review-diagrams)随正文确认阶段 2 核心流程图和阶段 3 跨模块或异步交接设计图。
 - 标准阶段 4 的 FOUNDATION 在实施前按 [D10 全局数据走查与空清单判定](references/foundation-data.md#foundation-data-walkthrough)记录流程、共享实体或无实体理由。清单非空时先核对 [D11 全局实体定义完整性](references/foundation-data.md#global-entity-completeness)。有实体或已有当轮审阅记录时核对统一确认，使用 `show_app_workshop`（`review: "stage4_global_entities"`） 审阅。进入实施时冻结清单，后续模块引用实际消费的冻结实体。

@@ -32,6 +32,7 @@ export const reviewLabels = {
   longevity: '中后期与长期用户还能追求什么？',
   potential: '什么机会可能改变产品的体验上限？',
   stopping: '每条重要分支为何停止，还有什么不确定性？',
+  graphs: '逐方向核对图能否独立说明新增能力、成长分支、选择及后果，联动图和各愿景是否遗漏真实取舍？',
 };
 
 /** 审查通过后再权衡各候选，价值、协同与交付负担分开记录。 */
@@ -44,9 +45,11 @@ export const assessmentLabels = {
 
 /** 主代理、独立构思和断点续作共用定位要求，避免原型的验收动作取代产品目标。 */
 export const productDirection = '先从用户最新要求与已确认原稿提炼品类、主题、用户身份、核心活动和长期成果，区分明确要求与推测。'
-  + '先沿同一场景的核心对象、自然配套、上下游和规模成长展开，说明新增什么、谁使用、怎样改变原有选择或结果。'
+  + '依次拓展核心对象、同品类内容与自然配套、上下游、递归分支、跨系统组合、规模成长、自动化与控制权，最后再考虑创新。'
+  + '对每个新方向追问还能增加什么、不同形态、配套、衍生需求、可组合系统、扩张后的变化、用户新选择和成果。'
+  + '有独立价值就继续推演，规模扩充可以独立成立。只有重复、参数或实现细节、须实测或明确硬约束才停。'
   + '先比较同一定位下的不同发展路线。跨界设想单列，不能挤掉本品类的自然扩展。'
-  + '验收步骤、重复次数、统计和复盘默认只作验证或辅助，除非它们本身就是用户追求的成果。';
+  + '验收步骤、重复次数、升级验证、简单对比、提示和改名调数归入规则或验证。记录、统计和复盘须有独立用户目标与定位依据。';
 
 /** 初次提案与定向补探共享同一时序，避免在开放推演时暗示交付规模。 */
 export const explorationInstruction = '按 skills/app-workflow-control/references/product-expansion.md 先探索完整产品，独立审查通过后才评估可行性、裁剪首版。'
@@ -54,7 +57,7 @@ export const explorationInstruction = '按 skills/app-workflow-control/reference
   + '区分原型事实、交付下限、已确认承诺、明确限制、未探索空间和创新机会。遵守权益、安全和平台硬限制，用户未提及不代表禁止。'
   + '从产品本质提出具体问题，检查要素与推演方向并按需补充。不以原型、模块、技术、资产、进度、复用或成本封顶。'
   + '以相同原始依据独立构思，再合并去重。把新系统与衍生需求继续作为起点，探索跨系统组合，记录各分支停止依据和不确定性。'
-  + '比较实质不同的发展方向，给出推荐完整愿景，单列核心影响。提交独立反例审查，发现缺口先返回相应分支补探。'
+  + '比较实质不同的发展方向，给出推荐完整愿景，单列核心影响。先由独立审查者只看原始需求推演成熟形态，登记 predict 后对照各方向流程图审查，发现缺口先返回相应分支补探。'
   + '通过后逐项权衡，提交三档首版与后续路线。用户纠正整体方向时重审受影响的愿景、候选和推荐，明确否定的候选保留 ID、三档均设 reject。'
   + '沿用稳定 ID 和用户选择，不代选、不覆盖已确认决定。';
 
@@ -77,7 +80,8 @@ function checkStop(value, name, text) {
   const key = evidence(value, name, text).replace(/^(?:因为|由于)?(?:已经|已)?/u, '')
     .replace(/(?:所以)?(?:可以停止|停止探索|停止推演)$/u, '').replace(/[\d零一二两三四五六七八九十百千万亿]+/gu, '#');
   // 只拦截单独充当依据的配额或首版状态，允许在具体收益分析中提及轮次和数量。
-  if (/^(?:完成|达到|满足|做完|做了|推演了?)?(?:最低|规定|要求的|足够的|至少)?(?:推演|探索)?(?:#轮|轮数|轮次)(?:推演|探索)?(?:已?足够|够了|已?达标|已满)?$/u.test(key)
+  if (/^(?:达到|完成|已有|共|已|规定|递归|探索|拓展|深度|固定|有|系统数|系统数量|已达|了)*(?:#(?:个)?系统|#层|#级)(?:递归|深度|达标|足够|已满)?$/u.test(key)
+    || /^(?:完成|达到|满足|做完|做了|推演了?)?(?:最低|规定|要求的|足够的|至少)?(?:推演|探索)?(?:#轮|轮数|轮次)(?:推演|探索)?(?:已?足够|够了|已?达标|已满)?$/u.test(key)
     || /^(?:达到|满足|生成|提出|提供|产出|有)?了?(?:足够(?:数量)?的?|#(?:项|个|条)?)?候选(?:数量|数|方案|设计|项)?(?:已?足够了?|够了|已?达标|已满)?$/u.test(key)
     || /^(?:能|能够|可以|足够|足以)(?:开始)?(?:做|制作|开发|交付|实现)(?:首版|第#版|mvp)了?$/u.test(key)) {
     throw new WorkflowError(name + '不能仅以推演轮数、候选数量或能做首版为依据');
@@ -175,7 +179,7 @@ function validateVisions(space, { fields, text }) {
   const experiences = new Set();
   const aspects = ['focus', 'behavior', 'trajectory', 'value', 'goal'];
   for (const vision of visions) {
-    fields(vision, ['id', 'title', 'systemIds', ...aspects]);
+    fields(vision, ['id', 'title', 'systemIds', 'stages', ...aspects]);
     const id = designKey(vision.id, '愿景 ID');
     if (ids.has(id)) throw new WorkflowError('愿景 ID 不能重复');
     ids.add(id);
@@ -315,7 +319,7 @@ export function validateSpace(space, helpers) {
 
 /** 独立审查是另一次提交。发现缺口时须明确退回目标及补探动作，不能带着缺口签发通过。 */
 export function validateAudit(space, audit, { fields, text, sourceId }) {
-  fields(audit, ['verdict', 'reviewer', 'summary', 'counterexamples', 'gaps', 'checks', 'spaceHash']);
+  fields(audit, ['verdict', 'reviewer', 'summary', 'counterexamples', 'gaps', 'checks', 'spaceHash', 'directions']);
   if (!sourceId || space.perspectives.some(entry => entry.sourceId !== sourceId)) {
     throw new WorkflowError('充分性审查须基于相同的阶段 2 来源 sourceId');
   }
@@ -334,6 +338,7 @@ export function validateAudit(space, audit, { fields, text, sourceId }) {
   }
   fields(audit.checks, Object.keys(reviewLabels));
   for (const [key, label] of Object.entries(reviewLabels)) {
+    if (key === 'graphs' && !audit.directions && !audit.checks.graphs) continue;
     const result = evidence(audit.checks[key], '独立审查 ' + label, text).replace(/\p{N}+/gu, '#');
     if (result === normalized(label) || findings.has(result)) throw new WorkflowError('独立审查各项须分别判断，不能重复填充：' + label);
     findings.add(result);
@@ -392,10 +397,13 @@ export function validateFeasibility(proposal, { fields, text }) {
   for (const { id } of plans) {
     const choices = items.map(item => ({ id: item.id, scope: item.plans[id] }));
     checkDesignDependencies(items, choices);
-    differences.add(choices.map(choice => choice.scope).join(','));
+    // 只改变预留、后续或排除的去向不会改变首版体验。
+    differences.add(choices.map(choice => !proposal.coreTitle || ['required', 'optional'].includes(choice.scope) ? choice.scope : '-').join(','));
   }
   const unchanged = items.every(item => plans.every(({ id }) => item.plans[id] === 'reject'));
-  const limited = differences.size === 1 && (unchanged || exploration.limitedReason);
+  // 已签署原件不因新分档规则失效，新封卷必须提交核心标题和受限依据。
+  const limited = differences.size === 1 && (!items.length || (proposal.coreTitle
+    ? unchanged && exploration.limitedReason : unchanged || exploration.limitedReason));
   if (new Set(plans.map(plan => normalized(plan.summary))).size !== plans.length || (!limited && differences.size !== plans.length)) {
     throw new WorkflowError('三档方案须分别说明体验差异，去向组合不能相同，确实只能维持精简时须说明依据');
   }
@@ -403,7 +411,7 @@ export function validateFeasibility(proposal, { fields, text }) {
 }
 
 /** 跨批次只追加身份与关联，描述可修订。保留原分支和有效依赖，避免局部补探破坏其他用户选择。 */
-export function keepDesignIds(previous, next) {
+export function keepDesignIds(previous, next, redesign) {
   checkAcyclic(next.items, item => item.requires, '必需设计', true);
   checkAcyclic(next.items, item => item.branch.parentId === undefined ? [] : [item.branch.parentId], '拓展分支', true);
   if (!previous) return;
@@ -417,12 +425,14 @@ export function keepDesignIds(previous, next) {
   }
   // 保护已经解析的联动，允许更正前一批尚未落地的编号及重述传递内容。
   for (const system of previous.systems) {
+    if (redesign?.targetId === system.id) continue;
     const targets = new Set(systems.get(system.id).links.map(link => link.to));
     if (system.links.some(link => link.to !== system.id && priorSystems.has(link.to) && !targets.has(link.to))) {
       throw new WorkflowError('继续拓展须保留已有系统联动：' + system.id);
     }
   }
   for (const item of previous.items) {
+    if (redesign?.targetId === item.id) continue;
     const current = items.get(item.id);
     const requires = new Set(current.requires);
     const relations = new Set(current.relations.map(entry => entry.type + ':' + entry.to));

@@ -30,12 +30,12 @@ export function validateSystems(systems, { fields, text, flow }) {
     if (!Array.isArray(system.links)) throw new WorkflowError('系统联动 links 须为数组');
     const links = new Set();
     for (const link of system.links) {
-      fields(link, ['to', 'label']);
+      fields(link, ['to', 'label', 'group', 'choice', 'outcome', 'feedback']);
       const reason = text(link.label, '系统传递内容', 160);
       if (!ids.has(link.to) || link.to === system.id || /[\r\n\u2028\u2029]/u.test(reason)) {
         throw new WorkflowError('系统联动须指向另一个存在的系统，并说明传递内容');
       }
-      const key = JSON.stringify([link.to, reason]);
+      const key = JSON.stringify([link.to, reason, link.group, link.choice, link.outcome]);
       if (links.has(key)) throw new WorkflowError('系统间相同的关系只需标明一次');
       links.add(key);
       connected.add(system.id);

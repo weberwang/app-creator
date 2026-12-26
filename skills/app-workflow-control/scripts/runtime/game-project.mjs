@@ -42,6 +42,11 @@ export function planGameProjectReturn(repo, work, returnTo, reason) {
     throw new WorkflowError('回退须指定当前或更早的游戏阶段和真实原因');
   }
   const nextWork = structuredClone(work);
+  // 阶段 2 换版后只按旧签署依据寻找用户意图，绝不复用旧技术方案批准。
+  if (returnTo <= 2 && work.gameStageRefs?.[2]) {
+    (nextWork.transitionHistory ??= []).push({ from: work.globalState, to: 'RETURN', revision: work.revision + 1,
+      previousExpansionSource: work.gameStageRefs[2], reason });
+  }
   for (let id = returnTo; id <= PROJECT_STAGES.length; id += 1) delete nextWork.gameStageRefs[id];
   nextWork.stageId = PROJECT_STAGES[returnTo - 1];
   nextWork.globalState = 'RETURN';
