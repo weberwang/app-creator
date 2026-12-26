@@ -7,15 +7,16 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { STACKS } from '../packages/installer/install-project-skills.mjs';
+import { installerSource } from './helpers/installer-fixture.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const INSTALLER = join(ROOT, 'packages/installer/install-project-skills.mjs');
 
 /** 仅在独占临时项目中运行一次性 CLI，不启动开发服务或接触真实用户项目。 */
-function invoke(t, args, project) {
+function invoke(t, args, project, installer = INSTALLER) {
   const target = project ?? mkdtempSync(join(tmpdir(), 'app-creator-cli-'));
   if (!project) t.after(() => rmSync(target, { recursive: true, force: true }));
-  const result = spawnSync(process.execPath, [INSTALLER, target, ...args], {
+  const result = spawnSync(process.execPath, [installer, target, ...args], {
     encoding: 'utf8', timeout: 30000, windowsHide: true,
   });
   assert.equal(result.error, undefined, result.error?.message);
@@ -46,9 +47,10 @@ test('CLI 支持全部单栈、多栈组合以及显式 all', (t) => {
 
 /** 重复安装和追加栈沿用内容判定，用户可以从 CLI 观察实际跳过与新增结果。 */
 test('CLI 可先装 Flutter 再追加 Unity，同版本重复执行无变更', (t) => {
-  const first = invoke(t, ['--stack', 'flutter']);
+  const installer = join(installerSource(t, ['flutter', 'unity']), 'packages/installer/install-project-skills.mjs');
+  const first = invoke(t, ['--stack', 'flutter'], undefined, installer);
   assert.equal(first.status, 0, first.stderr);
-  const repeated = invoke(t, ['--stack', 'flutter'], first.project);
+  const repeated = invoke(t, ['--stack', 'flutter'], first.project, installer);
   assert.equal(repeated.status, 0, repeated.stderr);
   const repeatedReport = JSON.parse(repeated.stdout);
   assert.equal(repeatedReport.changed, false);
@@ -56,7 +58,7 @@ test('CLI 可先装 Flutter 再追加 Unity，同版本重复执行无变更', (
   assert.equal(repeatedReport.workflow.status, 'same-version');
   assert.equal(repeatedReport.workflow.upgradePrompt, null);
   assert.ok(repeatedReport.skipped.includes('grilling'));
-  const appended = invoke(t, ['--stack', 'unity'], first.project);
+  const appended = invoke(t, ['--stack', 'unity'], first.project, installer);
   assert.equal(appended.status, 0, appended.stderr);
   const appendedReport = JSON.parse(appended.stdout);
   assert.ok(appendedReport.installed.includes('app-stack-unity'));

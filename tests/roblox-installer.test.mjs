@@ -12,6 +12,7 @@ import { CORE_SKILLS } from '../packages/installer/capability-map.mjs';
 import { installRemoteSkills } from '../packages/installer/remote-install/install.mjs';
 import { runGitHubNpxInstaller } from '../packages/installer/github-npx-install.mjs';
 import { runRemoteBootstrap } from '../install.mjs';
+import { installerSource } from './helpers/installer-fixture.mjs';
 
 const REPOSITORY = 'example/roblox-skills';
 const REVISION = 'a'.repeat(40);
@@ -149,16 +150,17 @@ test('Roblox 独立安装后可读取全部声明的原生模式', async (t) => 
 /** 比较追加前后真实文件，确认安装事务保持已有栈内容。 */
 test('追加 Roblox 保留现有栈与公共内容，同版本重装无需覆盖', (t) => {
   const project = temporaryProject(t);
-  installSkills({ projectRoot: project, stacks: ['flutter'] });
+  const sourceRoot = installerSource(t, ['flutter', 'roblox']);
+  installSkills({ projectRoot: project, sourceRoot, stacks: ['flutter'] });
   const skillsRoot = join(project, '.agents', 'skills');
   const flutterBefore = readFileSync(join(skillsRoot, 'app-stack-flutter/SKILL.md'));
   const commonBefore = readFileSync(join(skillsRoot, 'app-creator-workflow/SKILL.md'));
-  const result = installSkills({ projectRoot: project, stacks: ['roblox'] });
+  const result = installSkills({ projectRoot: project, sourceRoot, stacks: ['roblox'] });
   assert.equal(result.changed, true);
   assert.deepEqual(readFileSync(join(skillsRoot, 'app-stack-flutter/SKILL.md')), flutterBefore);
   assert.deepEqual(readFileSync(join(skillsRoot, 'app-creator-workflow/SKILL.md')), commonBefore);
   assert.ok(result.entries.some((entry) => entry.name === 'app-creator-workflow' && entry.action === 'skip'));
-  assert.equal(installSkills({ projectRoot: project, stacks: ['roblox'] }).changed, false);
+  assert.equal(installSkills({ projectRoot: project, sourceRoot, stacks: ['roblox'] }).changed, false);
 });
 
 /** 调用真实 GitHub 包入口，核对预览、安装和拒绝无效栈。 */

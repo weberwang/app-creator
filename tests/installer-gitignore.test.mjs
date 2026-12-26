@@ -8,6 +8,7 @@ import { basename, dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { installSkills } from '../packages/installer/install-project-skills.mjs';
+import { installerSource } from './helpers/installer-fixture.mjs';
 
 /** 仅回收本用例在系统临时目录中独占创建的项目。 */
 function temporaryProject(t) {
@@ -61,45 +62,48 @@ test('真实 Git 安装忽略根级 .agents 并保留原有规则和业务文件
 /** 同一有效规则不重复追加，安装结果仅在实际修复忽略文件时改变。 */
 test('有效规则幂等，全部技能跳过时仍修复缺失规则', (t) => {
   const project = temporaryProject(t);
+  const sourceRoot = installerSource(t, ['flutter']);
   const ignore = join(project, '.gitignore');
   const original = '/.agents/\n*.log\n!important.txt\n';
   writeFileSync(ignore, original);
-  installSkills({ projectRoot: project, stacks: ['flutter'] });
+  installSkills({ projectRoot: project, sourceRoot, stacks: ['flutter'] });
   assert.equal(readFileSync(ignore, 'utf8'), original);
-  assert.equal(installSkills({ projectRoot: project, stacks: ['flutter'] }).changed, false);
+  assert.equal(installSkills({ projectRoot: project, sourceRoot, stacks: ['flutter'] }).changed, false);
   unlinkSync(ignore);
-  const repaired = installSkills({ projectRoot: project, stacks: ['flutter'] });
+  const repaired = installSkills({ projectRoot: project, sourceRoot, stacks: ['flutter'] });
   assert.equal(repaired.changed, true);
   assert.ok(repaired.entries.every((entry) => entry.action === 'skip'));
   assert.equal(readFileSync(ignore, 'utf8'), '/.agents/\n');
-  assert.equal(installSkills({ projectRoot: project, stacks: ['flutter'] }).changed, false);
+  assert.equal(installSkills({ projectRoot: project, sourceRoot, stacks: ['flutter'] }).changed, false);
 });
 
 /** 后续否定规则会覆盖忽略时，追加一次有效规则并保持内容不变。 */
 test('后续放行规则被覆盖且不会反复添加', (t) => {
   const project = temporaryProject(t);
+  const sourceRoot = installerSource(t, ['flutter']);
   const ignore = join(project, '.gitignore');
   const original = '/.agents/\n!*/\n';
   writeFileSync(ignore, original);
-  installSkills({ projectRoot: project, stacks: ['flutter'] });
+  installSkills({ projectRoot: project, sourceRoot, stacks: ['flutter'] });
   const first = readFileSync(ignore, 'utf8');
   assert.equal(first, `${original}/.agents/\n`);
-  assert.equal(installSkills({ projectRoot: project, stacks: ['flutter'] }).changed, false);
+  assert.equal(installSkills({ projectRoot: project, sourceRoot, stacks: ['flutter'] }).changed, false);
   assert.equal(readFileSync(ignore, 'utf8'), first);
 });
 
 /** Git 忽略大小写时，大写的否定规则也不能重新放行根目录。 */
 test('大小写不敏感的 Git 否定规则仍被覆盖', (t) => {
   const project = temporaryProject(t);
+  const sourceRoot = installerSource(t, ['flutter']);
   git(project, 'init', '-q');
   git(project, 'config', 'core.ignoreCase', 'true');
   const ignore = join(project, '.gitignore');
   const original = '/.agents/\n!/.AGENTS/\n';
   writeFileSync(ignore, original);
-  assert.equal(installSkills({ projectRoot: project, stacks: ['flutter'] }).changed, true);
+  assert.equal(installSkills({ projectRoot: project, sourceRoot, stacks: ['flutter'] }).changed, true);
   assert.equal(readFileSync(ignore, 'utf8'), `${original}/.agents/\n`);
   assert.match(git(project, 'check-ignore', '--no-index', '.agents/skills/app-stack-flutter/SKILL.md'), /^\.agents\//);
-  assert.equal(installSkills({ projectRoot: project, stacks: ['flutter'] }).changed, false);
+  assert.equal(installSkills({ projectRoot: project, sourceRoot, stacks: ['flutter'] }).changed, false);
 });
 
 /** 转义字符也可能参与 Git 模式匹配，不能忽略后续否定规则。 */

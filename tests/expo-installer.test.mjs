@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { installSkills } from '../packages/installer/install-project-skills.mjs';
 import { parseNpxArgs } from '../packages/cli/cli.mjs';
+import { installerSource } from './helpers/installer-fixture.mjs';
 
 /** 只移除本用例在系统临时目录独占创建的目标。 */
 function createProject(t) {
@@ -22,11 +23,12 @@ function createProject(t) {
 
 test('Expo 预览、独立安装、重复安装和混合安装保持边界', async (t) => {
   const project = createProject(t);
-  const preview = installSkills({ projectRoot: project, stacks: ['expo'], dryRun: true });
+  const sourceRoot = installerSource(t, ['expo', 'nodejs']);
+  const preview = installSkills({ projectRoot: project, sourceRoot, stacks: ['expo'], dryRun: true });
   assert.equal(preview.changed, false);
   assert.equal(existsSync(join(project, '.agents')), false);
   assert.equal(existsSync(join(project, '.gitignore')), false);
-  assert.equal(installSkills({ projectRoot: project, stacks: ['expo'] }).changed, true);
+  assert.equal(installSkills({ projectRoot: project, sourceRoot, stacks: ['expo'] }).changed, true);
   const skills = join(project, '.agents', 'skills');
   const profile = JSON.parse(readFileSync(join(skills, 'app-stack-expo', 'profile.json'), 'utf8'));
   assert.equal(profile.id, 'expo');
@@ -43,8 +45,8 @@ test('Expo 预览、独立安装、重复安装和混合安装保持边界', asy
     assert.equal(result.documents.find((document) => document.kind === 'native')?.section, route.section);
     assert.ok(result.documents.every((document) => !/^app-stack-(unity|cocos|phaser|threejs|flutter|esp32|nodejs)\//.test(document.path)));
   }
-  assert.equal(installSkills({ projectRoot: project, stacks: ['expo'] }).changed, false);
-  assert.equal(installSkills({ projectRoot: project, stacks: ['nodejs'] }).changed, true);
+  assert.equal(installSkills({ projectRoot: project, sourceRoot, stacks: ['expo'] }).changed, false);
+  assert.equal(installSkills({ projectRoot: project, sourceRoot, stacks: ['nodejs'] }).changed, true);
   assert.ok(existsSync(join(skills, 'app-stack-expo', 'SKILL.md')));
   assert.ok(existsSync(join(skills, 'app-stack-nodejs', 'SKILL.md')));
   assert.equal(existsSync(join(skills, 'app-stack-flutter')), false);

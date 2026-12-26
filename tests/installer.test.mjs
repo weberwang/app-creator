@@ -1,12 +1,13 @@
 /** 验证安装选择、更新备份和冲突时的无写入行为。 */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { COMMON_SKILLS, installSkills, planInstallation, SOURCE_ROOT } from '../packages/installer/install-project-skills.mjs';
+import { COMMON_SKILLS, installSkills, planInstallation } from '../packages/installer/install-project-skills.mjs';
+import { installerSource } from './helpers/installer-fixture.mjs';
 
 /** 建立并在测试结束后回收隔离项目。 */
 function project(t) {
@@ -28,13 +29,14 @@ test('只安装公共技能和选定技术栈，预演不写入', (t) => {
 /** 追加第二个技术栈时只复制新增目录，完全相同的公共目录保持原样。 */
 test('追加技术栈会跳过字节相同的公共目录并保留已装技术栈', (t) => {
   const root = project(t);
-  installSkills({ projectRoot: root, stacks: ['unity'] });
+  const sourceRoot = installerSource(t, ['unity', 'flutter']);
+  installSkills({ projectRoot: root, sourceRoot, stacks: ['unity'] });
   const skills = join(root, '.agents', 'skills');
   const shared = join(skills, 'grilling');
   const before = statSync(shared).mtimeMs;
-  const plan = planInstallation({ projectRoot: root, stacks: ['flutter'] });
+  const plan = planInstallation({ projectRoot: root, sourceRoot, stacks: ['flutter'] });
   assert.equal(plan.entries.find((entry) => entry.name === 'grilling').action, 'skip');
-  const added = installSkills({ projectRoot: root, stacks: ['flutter', 'flutter'] });
+  const added = installSkills({ projectRoot: root, sourceRoot, stacks: ['flutter', 'flutter'] });
   assert.equal(added.changed, true);
   assert.equal(statSync(shared).mtimeMs, before);
   assert.ok(existsSync(join(skills, 'app-stack-unity', 'SKILL.md')));
@@ -45,10 +47,11 @@ test('追加技术栈会跳过字节相同的公共目录并保留已装技术�
 /** 所有已安装目录都匹配时保持无操作，不创建新的安装备份事务。 */
 test('同版本重复安装是无写入操作', (t) => {
   const root = project(t);
-  installSkills({ projectRoot: root, stacks: ['flutter'] });
+  const sourceRoot = installerSource(t, ['flutter']);
+  installSkills({ projectRoot: root, sourceRoot, stacks: ['flutter'] });
   const backups = join(root, '.agents', 'skills-backups');
   const before = readdirSync(backups).sort();
-  const result = installSkills({ projectRoot: root, stacks: ['flutter'] });
+  const result = installSkills({ projectRoot: root, sourceRoot, stacks: ['flutter'] });
   assert.equal(result.changed, false);
   assert.equal(result.backup, null);
   assert.ok(result.entries.every((entry) => entry.action === 'skip'));
@@ -63,14 +66,7 @@ test('同字节执行位差异会冲突并由替换更新', (t) => {
   }
 
   const root = project(t);
-  const sourceEntries = planInstallation({ projectRoot: root, stacks: ['flutter'] }).entries;
-  const sourceRoot = project(t);
-  mkdirSync(join(sourceRoot, 'skills'), { recursive: true });
-  mkdirSync(join(sourceRoot, 'packages', 'installer'), { recursive: true });
-  copyFileSync(join(SOURCE_ROOT, 'packages', 'installer', 'catalog.json'), join(sourceRoot, 'packages', 'installer', 'catalog.json'));
-  for (const entry of sourceEntries) {
-    cpSync(entry.source, join(sourceRoot, 'skills', entry.name), { recursive: true, errorOnExist: true, force: false });
-  }
+  const sourceRoot = installerSource(t, ['flutter']);
 
   const sourceFile = join(sourceRoot, 'skills', 'app-skill-runtime', 'direct-entry.mjs');
   const installedFile = join(root, '.agents', 'skills', 'app-skill-runtime', 'direct-entry.mjs');
