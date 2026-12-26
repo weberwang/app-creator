@@ -822,8 +822,7 @@ test('提交失败后请求修复只发送脱敏定位，不重发决定或释�
     const { params } = calls[1];
     const text = params.content[0].text;
     assert.deepEqual(params, { role: 'user', content: [{ type: 'text', text }] });
-    assert.match(text, /修复/);
-    // 固定提示也提及文件占用，须核对定位数据，避免分类丢失时仍然通过。
+    assert.match(text, /^请优先修复.*验证/);
     const scope = JSON.parse(text.slice(text.indexOf('{')));
     assert.equal(scope.workItemPath, owner.path);
     assert.equal(scope.reviewId, 'original-entry');
@@ -865,6 +864,7 @@ test('其他故障可补充描述，取消后不会发送或误触发旧确认',
   const scope = JSON.parse(text.slice(text.indexOf('{')));
   assert.equal(scope.detail, description);
   assert.ok(scope.failure);
+  assert.doesNotMatch(text, /文件占用|遗留锁|强制解锁/);
   assert.doesNotMatch(scope.failure, /占用/);
   assert.doesNotMatch(text, /private-error|draft-token|不能带出的意见|尚未确认的说明/);
 });
@@ -937,7 +937,7 @@ test('工坊断连后手动复制修复请求，不重发消息', async () => {
   ui.find('workshop-repair-detail').value = '切回页面后仍无法提交';
   await copy.dispatch('click');
   const [text] = ui.copied;
-  assert.match(text, /修复/);
+  assert.match(text, /^请优先修复.*验证/);
   const scope = JSON.parse(text.slice(text.indexOf('{')));
   assert.equal(scope.reviewId, 'original-entry');
   assert.equal(scope.detail, '切回页面后仍无法提交');
