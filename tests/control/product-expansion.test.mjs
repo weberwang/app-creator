@@ -10,7 +10,7 @@ import { miningPlan } from './stage2-gdd-fixture.mjs';
 import { put, putJson } from './controller-fixture.mjs';
 import { withWorkshopMcp } from './workshop-mcp-fixture.mjs';
 import { productExpansion } from '../../skills/app-workflow-control/scripts/runtime/product-expansion.mjs';
-import { expansionSource, expansionMarkdown } from '../../skills/app-workflow-control/scripts/runtime/product-expansion-record.mjs';
+import { expansionSource, expansionMarkdown, expansionState } from '../../skills/app-workflow-control/scripts/runtime/product-expansion-record.mjs';
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
 import { initializeWork, inspect, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertRequirementExploration, exploreRequirements } from '../../skills/app-workflow-control/scripts/runtime/requirement-exploration.mjs';
@@ -91,6 +91,111 @@ for (const stack of ['phaser', 'flutter']) {
     assert.equal(inspect(target).status, 'BLOCKED');
   });
 }
+
+/** 只使用输入要素与系统关系，验证没有预置品类也能提出独立系统和跨系统组合。 */
+function mixedProposal() {
+  const proposal = expansionProposal();
+  const base = proposal.items[0];
+  proposal.exploration = { ...proposal.exploration, essence: '通过改变回声次序探索不可见的通路',
+    baseline: '目前只有一段可重复的节奏', minimum: '玩家能完成一轮回声匹配',
+    elements: [{ name: '相位偏移', opportunity: '不同轮次的回声叠合能开启新的岔路' }],
+    vision: '利用过去的声音构造另一条行进路径' };
+  proposal.flow = ['发出声音', '匹配回声'];
+  proposal.systems = [
+    { id: 'echo', existing: true, title: '回声', flow: proposal.flow, links: [{ to: 'memory', label: '采集片段' }] },
+    { id: 'memory', existing: false, title: '声音记忆', flow: ['选取片段', '保存相位'], links: [{ to: 'weave', label: '提供片段' }] },
+    { id: 'weave', existing: false, title: '时间编织', flow: ['重排片段', '开启新路'], links: [{ to: 'echo', label: '反馈新节奏' }] },
+  ];
+  proposal.items = [
+    { ...base, id: 'clip', systemId: 'memory', moduleIds: ['new-memory'], category: '声音创作',
+      title: '采样轨', design: '从已完成的节奏截取片段', plans: { lean: 'reject', standard: 'required', rich: 'required' } },
+    { ...base, id: 'reshape', systemId: 'weave', moduleIds: ['new-weave'], category: '空间变化',
+      title: '重构通路', method: 'combination', design: '将多个记忆片段叠放并改变通路', requires: ['clip'],
+      plans: { lean: 'reject', standard: 'later', rich: 'optional' } },
+    { ...base, id: 'length', systemId: 'echo', moduleIds: ['echo'], kind: 'scale', title: '延长节奏',
+      design: '提供多种长度的回声', plans: { lean: 'reject', standard: 'optional', rich: 'required' } },
+  ];
+  return proposal;
+}
+
+test('原创混合玩法先画完整愿景再裁剪首版，原型数量和模块列表不成为上限', async t => {
+  const { run } = await setup(t, 'phaser');
+  const initial = await run();
+  assert.equal(initial.elementHints.length, 14);
+  assert.equal(Object.keys(initial.methodLabels).length, 6);
+  assert.match(initial.instruction, /完整产品.*裁剪首版.*新系统/);
+  const proposal = mixedProposal();
+  const draft = await run({ action: 'propose', proposal });
+  assert.equal(draft.sourceId, initial.sourceId);
+  assert.doesNotMatch(draft.diagrams.journey, /声音记忆|时间编织/);
+  assert.match(draft.diagrams.vision, /时间编织[\s\S]*重构通路[\s\S]*必需/);
+  assert.match(draft.diagrams.firstRelease, /采样轨 · 必做[\s\S]*延长节奏 · 可选/);
+  assert.doesNotMatch(draft.diagrams.firstRelease, /重构通路|时间编织/);
+  const answer = { action: 'confirm', plan: 'lean', userMessageRef: '独立选择组合',
+    choices: [{ id: 'clip', scope: 'optional' }, { id: 'reshape', scope: 'required' }, { id: 'length', scope: 'reject' }] };
+  await assert.rejects(run(answer), /必需依赖/);
+  answer.choices[0].scope = 'required';
+  const decided = await run(answer);
+  assert.match(decided.diagrams.firstRelease, /重构通路/);
+  assert.doesNotMatch(decided.diagrams.firstRelease, /延长节奏/);
+  assert.match(expansionMarkdown(decided.scope), /必需设计 clip。候选模块 new-weave/);
+  assert.doesNotMatch(expansionMarkdown(decided.scope), /延长节奏|相位偏移/);
+});
+
+test('无新增系统须说明取舍，极简产品允许保留原型，禁止空洞推演和无效依赖', () => {
+  const source = { game: true, identity: 'prototype', labels: expansionProposal().dimensions.map(row => row.label) };
+  /** 每个反例独立变更一份输入。 */
+  function check(change) {
+    const proposal = mixedProposal();
+    change(proposal);
+    return expansionState(source, { identity: source.identity, proposal });
+  }
+  assert.throws(() => check(p => { delete p.exploration; }), /开放推演/);
+  assert.throws(() => check(p => { delete p.exploration.directions.reverse; }), /逆向/);
+  assert.throws(() => check(p => { p.exploration.rounds.pop(); }), /初步推演/);
+  assert.throws(() => check(p => { p.items[2].kind = 'hint'; }), /新增系统/);
+  assert.throws(() => check(p => { p.items[0].requires = ['reshape']; }), /循环依赖/);
+  assert.throws(() => check(p => { p.items[1].requires = ['ghost']; }), /不存在/);
+  assert.throws(() => check(p => { p.items[1].plans.lean = 'required'; }), /必需依赖/);
+  assert.throws(() => check(p => { for (const item of p.items) item.plans.rich = item.plans.standard; }), /三档方案/);
+  /** 单系统可以只增量，也可以完全不加，均须交代原因。 */
+  function minimal(p) {
+    p.systems = [{ ...p.systems[0], links: [] }];
+    p.items = p.items.slice(2);
+  }
+  assert.throws(() => check(minimal), /noNewSystemReason/);
+  const result = check(p => {
+    minimal(p);
+    p.items = [];
+    p.exploration.noNewSystemReason = '单次听觉实验以辨识相位为唯一目标，新系统会干扰测量。';
+  });
+  assert.equal(result.proposal.items.length, 0);
+  assert.match(result.diagrams.firstRelease, /回声/);
+});
+
+test('待补草稿能按已有版本重新推演，持续拓展保留设计身份并拦截过期操作', async t => {
+  const { run, repo, work, show } = await setup(t, 'flutter');
+  const source = expansionSource(work);
+  const partial = expansionProposal(false);
+  delete partial.exploration;
+  await putJson(repo, source.path, { identity: source.identity, proposal: partial });
+  const missing = await run();
+  assert.match(missing.reworkReason, /开放推演/);
+  assert.equal(missing.draftPath, source.path);
+  await assert.rejects(show(), /2\.5/);
+  const proposal = expansionProposal(false);
+  const first = await run({ action: 'propose', version: missing.version, proposal });
+  proposal.items[0].id = 'lost';
+  await assert.rejects(run({ action: 'propose', proposal }), /保留原系统和设计 ID/);
+  proposal.items[0].id = 'history';
+  proposal.items.push({ ...proposal.items[0], id: 'batch', title: '并行比较', category: '自定义任务对照',
+    method: 'reverse', kind: 'extend', systemId: 'task', moduleIds: ['compare-batches'] });
+  const second = await run({ action: 'propose', proposal });
+  assert.notEqual(first.version, second.version);
+  assert.equal(first.sourceId, second.sourceId);
+  await assert.rejects(run({ action: 'confirm', version: first.version }), /已变化/);
+  assert.equal(second.status, 'review');
+});
 
 test('五种范围分别交接，储备与预留不进入首版正文，拒绝项不产出', async t => {
   const { run } = await setup(t, 'flutter');

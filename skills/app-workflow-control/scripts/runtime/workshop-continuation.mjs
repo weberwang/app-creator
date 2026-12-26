@@ -209,7 +209,7 @@ function continuationAction(entry, work, record) {
     }
     if (entry.intent === 'advance' && ['core-loop', 'prd-release-scope'].includes(kind)) {
       return '读取已确认的产品与试玩决定，' + (game ? '提交 game-stage 的阶段 2 记录。' : '用 advance_workshop_project_review 登记 PRD 末组。')
-        + '先用 expand-product 核对阶段 2.5 产品深度拓展，按 skills/app-workflow-control/references/product-expansion.md 展示系统联动与各系统流程图，提交系统设计、十维分析和三档建议，等待用户确认后才做技术方案。';
+        + '先用 expand-product 核对阶段 2.5 产品广度拓展，按 skills/app-workflow-control/references/product-expansion.md 从核心体验多轮推演完整愿景，探索原型之外的新系统，再裁剪首版。展示系统联动与各系统流程图，提交三档建议，等待用户确认后才做技术方案。';
     }
     if (kind === 'content-plan') {
       if (entry.intent === 'advance' && record?.selectedId === 'approve') return '本批范围已确认。按制作依赖分别在 module-plan 中确认各模块增量，避免重复送审共同范围。';

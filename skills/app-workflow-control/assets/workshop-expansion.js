@@ -4,6 +4,7 @@
 
   const panels = new WeakMap();
   const scopes = { required: '首版必做', optional: '首版可选', later: '后续版本', reserve: '只预留能力', reject: '不采用' };
+  const requests = ['继续拓展', '探索其他方向', '增加创新性', '丰富内容', '控制成本'];
   const titles = { missing: '待分析', review: '待确认范围', confirmed: '范围已确认', replay: '需回阶段 2 复核' };
   let groupId = 0;
 
@@ -110,20 +111,56 @@
     return details;
   }
 
-  /** 首屏展示主路径与系统联动，十维分析及系统细节按需展开。 */
-  function overview(area, { proposal, decision, scope, status }) {
-    const graph = node('div', '', 'expansion-graph');
-    graph.setAttribute('role', 'group');
-    graph.setAttribute('aria-label', '系统联动图');
-    graph.tabIndex = 0;
-    const catalogue = node('details', '', 'expansion-systems');
+  /** 仅折叠推演依据，先交代当前产品与完整愿景，再让用户裁剪首版。 */
+  function exploration(area, { proposal, methodLabels }) {
+    const plan = proposal.exploration;
+    const diagnosis = node('dl');
+    const basis = node('details');
+    const steps = node('dl');
+    for (const [label, value] of [['产品本质', plan.essence], ['当前体验', plan.baseline], ['交付下限', plan.minimum]]) {
+      diagnosis.append(node('dt', label), node('dd', value));
+    }
+    for (const [label, value] of [['已有承诺', plan.commitments], ['拓展机会', plan.opportunities], ['边界', plan.limits]]) {
+      steps.append(node('dt', label), node('dd', value));
+    }
+    for (const { name, opportunity } of plan.elements) steps.append(node('dt', name), node('dd', opportunity));
+    for (const [method, label] of Object.entries(methodLabels)) steps.append(node('dt', label), node('dd', plan.directions[method]));
+    for (const [i, { focus, result }] of plan.rounds.entries()) steps.append(node('dt', '第 ' + (i + 1) + ' 轮 · ' + focus), node('dd', result));
+    steps.append(node('dt', '收束理由'), node('dd', plan.stopReason));
+    if (plan.noNewSystemReason) steps.append(node('dt', '不新增系统'), node('dd', plan.noNewSystemReason));
+    basis.append(node('summary', '查看产品要素、探索方向与推演过程'), steps);
     const details = node('details');
     const list = node('dl');
     for (const { label, finding } of proposal.dimensions) list.append(node('dt', label), node('dd', finding));
     details.append(node('summary', '查看十维分析'), list);
+    area.append(node('strong', '当前诊断'), diagnosis, node('strong', '产品主路径'), pathDiagram('产品核心流程', proposal.flow),
+      basis, details, node('strong', '完整愿景'), node('p', plan.vision));
+  }
+
+  /** 两张图使用相同交互和节点布局，分别标注用途以区分候选与首版。 */
+  function systemGraph(label) {
+    const graph = node('div', '', 'expansion-graph');
+    graph.setAttribute('role', 'group');
+    graph.setAttribute('aria-label', label);
+    graph.tabIndex = 0;
+    return graph;
+  }
+
+  /** 首版仅包含已有系统和必做、可选设计，其他去向不能污染同一系统的首版标签和连线。 */
+  function firstRelease(scope) {
+    return scope === 'required' || scope === 'optional';
+  }
+
+  /** 完整愿景始终保留所有候选。确认后系统明细只列实际保留的设计。 */
+  function overview(area, data) {
+    const { proposal, decision, scope, status } = data;
+    exploration(area, data);
+    const graph = systemGraph('完整愿景联动图');
+    const first = systemGraph('首版联动图');
+    const catalogue = node('details', '', 'expansion-systems');
     const title = { review: '待确认方案', replay: '待复核范围', confirmed: '已确认范围' };
-    area.append(node('strong', '产品主路径'), pathDiagram('产品核心流程', proposal.flow),
-      node('strong', '系统联动 · ' + title[status]), graph, catalogue, details);
+    area.append(node('strong', '全部系统联动 · 含未选设计'), graph, catalogue,
+      node('strong', '首版联动 · ' + title[status]), first);
     const source = decision ? scope.systems : proposal.systems;
     catalogue.hidden = !source.length;
     catalogue.append(node('summary', '查看各系统流程与设计依据（' + source.length + '）'));
@@ -134,7 +171,11 @@
     function update(entries) {
       const systems = source.map((system) => projectSystem(system,
         entries.filter((entry) => entry.item.systemId === system.id && (!decision || entry.scope !== 'reject')), status));
-      drawSystems(graph, systems);
+      drawSystems(graph, proposal.systems.map((system) => projectSystem(system,
+        entries.filter((entry) => entry.item.systemId === system.id), status)));
+      drawSystems(first, proposal.systems.map((system) => projectSystem(system,
+        entries.filter((entry) => entry.item.systemId === system.id && firstRelease(entry.scope)), status))
+        .filter((system) => system.existing || system.entries.length));
       const rows = systems.map((system, index) => {
         const row = systemDetails(system);
         row.open = Boolean(body.children[index]?.open);
@@ -148,76 +189,139 @@
     return update;
   }
 
-  /** 详情保留完整设计与影响，确认后仅展示实际保存的去向和改写。 */
-  function itemRow(area, item, systems, choice) {
-    const card = node('div', '', 'expansion-item');
-    const heading = node('div', '', 'expansion-row');
-    heading.append(node('strong', item.title + (item.core ? ' · 核心流程' : '')));
-    const owner = systems.find(({ id }) => id === item.systemId);
-    card.append(node('strong', owner.title + ' · 设计 ' + item.id, 'expansion-owner'), heading,
-      node('p', item.dimension + ' · ' + item.reason, 'workshop-muted'));
-    area.append(card);
-    if (choice) {
-      heading.append(node('strong', scopes[choice.scope]));
-      card.append(node('p', choice.adjustment || item.design));
-      return;
+  /** 按提案自身的分类分组显示，保留原始数组顺序用于服务端逐项校验。 */
+  function groupedRows(area, { proposal, decision, methodLabels, designKinds }) {
+    const groups = new Map();
+    const byId = new Map(proposal.items.map((item) => [item.id, item]));
+    return proposal.items.map((item, index) => {
+      if (!groups.has(item.category)) {
+        const group = node('details', '', 'expansion-category');
+        group.append(node('summary', item.category));
+        groups.set(item.category, group);
+        area.append(group);
+      }
+      const group = groups.get(item.category);
+      const choice = decision?.choices[index];
+      const owner = proposal.systems.find(({ id }) => id === item.systemId);
+      const card = node('div', '', 'expansion-item');
+      const heading = node('div', '', 'expansion-row');
+      heading.append(node('strong', item.title + (item.core ? ' · 核心流程' : '')));
+      card.append(node('strong', owner.title + ' · 设计 ' + item.id, 'expansion-owner'), heading,
+        node('p', [designKinds[item.kind], methodLabels[item.method], item.dimension, item.reason].join(' · '), 'workshop-muted'));
+      const impact = node('dl');
+      for (const [label, value] of [['价值', item.value], ['成本', item.cost], ['风险', item.risk]]) {
+        impact.append(node('dt', label), node('dd', value));
+      }
+      if (item.requires.length) {
+        impact.append(node('dt', '依赖'), node('dd', item.requires.map((id) => byId.get(id).title + '（' + id + '）').join('、')));
+      }
+      group.append(card);
+      if (choice) {
+        heading.append(node('strong', scopes[choice.scope]));
+        card.append(node('p', choice.adjustment || item.design));
+        if (!choice.adjustment) card.append(impact);
+        return;
+      }
+      const select = node('select');
+      select.setAttribute('aria-label', '去向 · ' + item.title);
+      for (const [value, text] of Object.entries(scopes)) {
+        const option = node('option', text);
+        option.value = value;
+        select.append(option);
+      }
+      const field = node('textarea');
+      field.rows = 2;
+      field.maxLength = 2000;
+      field.value = item.design;
+      field.setAttribute('aria-label', '设计全文 · ' + item.title);
+      const warning = node('p', '', 'workshop-notice');
+      heading.append(select);
+      card.append(field, impact, warning);
+      return { item, select, field, warning, group };
+    });
+  }
+
+  /** 必做不能依赖可选，后续和预留也不能作为首版的依赖来源。 */
+  function missingDependencies(rows) {
+    const byId = new Map(rows.map(({ item, select }) => [item.id, { title: item.title, scope: select.value }]));
+    const problems = [];
+    for (const { item, select, warning } of rows) {
+      const missing = firstRelease(select.value) ? item.requires.map((id) => byId.get(id)).filter(({ scope }) =>
+        scope !== 'required' && !(select.value === 'optional' && scope === 'optional')) : [];
+      warning.textContent = missing.length ? '「' + item.title + '」依赖「' + missing.map(({ title }) => title).join('、') +
+        '」，请将依赖设为' + (select.value === 'required' ? '首版必做。' : '首版必做或可选。') : '';
+      if (warning.textContent) problems.push(warning.textContent);
     }
-    const select = node('select');
-    select.setAttribute('aria-label', '去向 · ' + item.title);
-    for (const [value, text] of Object.entries(scopes)) {
-      const option = node('option', text);
-      option.value = value;
-      select.append(option);
-    }
-    const field = node('textarea');
-    field.rows = 2;
-    field.maxLength = 2000;
-    field.value = item.design;
-    field.setAttribute('aria-label', '设计全文 · ' + item.title);
-    heading.append(select);
-    card.append(field);
-    return { item, select, field };
+    return problems;
   }
 
   /** 方案是批量设置去向的起点，逐项改写的文本独立保留。 */
-  function editor(area, { proposal, game }, save, updateSystems) {
+  function editor(area, data, save, updateSystems, draft, refreshCopy) {
+    const { proposal, game } = data;
     const plans = node('div', '', 'expansion-plans');
     const name = 'expansion-plan-' + ++groupId;
     const details = node('details');
     const summary = node('summary');
     const warning = node('p', '首版包含核心流程调整，确认后需回到阶段 2 复核并' +
       (game ? '重新试玩。' : '重新验证原型。'), 'workshop-notice');
+    const errors = node('p', '', 'workshop-notice');
+    errors.setAttribute('role', 'status');
     const actions = node('div', '', 'expansion-row');
     details.append(summary);
-    const rows = proposal.items.map((item) => itemRow(details, item, proposal.systems));
-    let plan;
+    const rows = groupedRows(details, data);
+    const edits = new Map(draft?.edits.map((edit) => [edit.id, edit]));
+    let chosen = draft?.plan;
+    let plan = chosen || proposal.recommended;
+    const confirm = button('确认拓展范围', () => save(plan, choices), true);
 
     /** 首版可选同样可能改变核心流程，提前提示复核。 */
     function update() {
-      const first = rows.filter(({ select }) => ['required', 'optional'].includes(select.value));
+      const first = rows.filter(({ select }) => firstRelease(select.value));
       const kept = rows.filter(({ select }) => select.value !== 'reject');
-      summary.textContent = '逐项调整与改写（' + rows.length + ' 项） · ' +
+      const custom = rows.some(({ item, select, field }) => select.value !== item.plans[plan] || field.value.trim() !== item.design);
+      summary.textContent = (custom ? '自定义组合' : '逐项调整与改写') + '（' + rows.length + ' 项） · ' +
         (kept.length ? '首版 ' + first.length + ' 项，后续或预留 ' + (kept.length - first.length) + ' 项' : '保持原范围');
       warning.hidden = !first.some(({ item }) => item.core);
+      const problems = missingDependencies(rows);
+      errors.textContent = problems.join('\n');
+      confirm.disabled = problems.length > 0;
       updateSystems(rows.map(({ item, field, select }) => ({
         item, scope: select.value, adjusted: field.value.trim() !== item.design,
       })));
+      refreshCopy();
     }
 
-    /** 不新增也是可确认的完整决定，保留当前基础方案供后续重新套用。 */
+    /** 用户主动套用方案才记录全部去向，初次展示的推荐不视作用户偏好。 */
     function apply(id, reject = false) {
       plan = id;
-      for (const { item, select } of rows) select.value = reject ? 'reject' : item.plans[plan];
+      if (!reject) chosen = id;
+      for (const row of rows) {
+        row.select.value = reject ? 'reject' : row.item.plans[plan];
+        row.explicit = true;
+      }
       update();
+    }
+
+    /** 只记录主动编辑过的字段，按设计编号恢复，避免覆盖更新后的推荐。 */
+    function collectDraft() {
+      const edits = [];
+      for (const { item, select, field, explicit } of rows) {
+        const adjusted = field.value.trim() !== item.design;
+        if (explicit || adjusted) edits.push({ id: item.id, ...(explicit && { scope: select.value }),
+          ...(adjusted && { adjustment: field.value }) });
+      }
+      return { ...(chosen && { plan: chosen }), edits };
     }
 
     /** 仅在明确确认时收集全文，不把放弃项的临时编辑写入决定。 */
     function choices() {
-      return rows.map(({ item, select, field }) => {
+      const problems = missingDependencies(rows);
+      if (problems.length) throw new Error(problems.join('\n'));
+      return rows.map(({ item, select, field, group }) => {
         const scope = select.value;
         const text = field.value.trim();
         if (scope !== 'reject' && !text) {
-          details.open = true;
+          details.open = group.open = true;
           throw new Error('请填写「' + item.title + '」的设计全文。');
         }
         return { id: item.id, scope, ...(scope !== 'reject' && text !== item.design && { adjustment: text }) };
@@ -230,37 +334,47 @@
       radio.type = 'radio';
       radio.name = name;
       radio.value = option.id;
-      radio.checked = option.id === proposal.recommended;
+      radio.checked = option.id === plan;
       // 已选方案再次点击也可恢复默认去向，键盘选择走同一逻辑。
       radio.addEventListener('click', () => apply(option.id));
       radio.addEventListener('change', () => apply(option.id));
-      label.append(radio, node('strong', option.title + (radio.checked ? ' · 推荐' : '')),
+      label.append(radio, node('strong', option.title + (option.id === proposal.recommended ? ' · 推荐' : '')),
         node('span', option.summary), node('span', '成本 · ' + option.cost + '\n风险 · ' + option.risk, 'workshop-muted'));
       plans.append(label);
     }
-    for (const { item, select, field } of rows) {
-      select.addEventListener('change', update);
+    for (const row of rows) {
+      const { item, select, field } = row;
+      const edit = edits.get(item.id);
+      row.explicit = Boolean(edit?.scope);
+      select.value = edit?.scope ?? item.plans[plan];
+      field.value = edit?.adjustment ?? item.design;
+      select.addEventListener('change', () => {
+        row.explicit = true;
+        update();
+      });
       // 仅在进入改写状态或还原原文时刷新系统图，避免每个按键重建整张图。
-      let adjusted = false;
+      let adjusted = field.value.trim() !== item.design;
       field.addEventListener('input', () => {
         const changed = field.value.trim() !== item.design;
-        if (adjusted === changed) return;
+        if (adjusted === changed) return refreshCopy();
         adjusted = changed;
         update();
       });
     }
-    apply(proposal.recommended);
+    update();
     area.append(plans, node('p', '推荐理由 · ' + proposal.reason, 'workshop-muted'));
     if (rows.length) {
       actions.append(button('保持原范围，不新增', () => apply(plan, true)));
-      area.append(node('p', '点击方案会重新设置全部去向，并保留改写的文字。', 'workshop-muted'), details, warning);
+      area.append(node('p', '选择方案会重置去向，保留改写。展开下方分类可自定义组合。', 'workshop-muted'), details, warning, errors);
     } else area.append(node('p', '本轮没有拓展建议，可以确认保持原范围。'));
-    actions.append(button('确认拓展范围', () => save(plan, choices), true));
+    actions.append(confirm);
     area.append(actions);
+    return collectDraft;
   }
 
   /** 已确认的方案不再开放编辑或触发二次写入。 */
-  function readOnly(area, { proposal, decision }) {
+  function readOnly(area, data) {
+    const { proposal, decision } = data;
     const details = node('details');
     const chosen = proposal.plans.find(({ id }) => id === decision.plan);
     const unchanged = decision.choices.every(({ scope }) => scope === 'reject');
@@ -270,8 +384,7 @@
       return;
     }
     details.append(node('summary', label + ' · 查看已确认的取舍'));
-    // 服务端按提案原序校验所有选项，已确认决定与候选一一对应。
-    proposal.items.forEach((item, index) => itemRow(details, item, proposal.systems, decision.choices[index]));
+    groupedRows(details, data);
     area.append(details);
   }
 
@@ -297,12 +410,12 @@
     const caption = node('summary');
     const client = window.workshopCardClient;
     const canSend = !client?.localHost && typeof client?.sendFeedback === 'function' && typeof context.rawRequest === 'function';
-    const extra = feedbackField('拓展补充说明', canSend);
+    let extra = feedbackField('拓展补充说明', canSend);
     const empty = feedbackField('拓展决定交接', canSend);
     const handoff = node('div', '', 'expansion-handoff');
     const status = node('p', '', 'workshop-notice');
     status.setAttribute('role', 'status');
-    let data, delivered = false;
+    let data, collectDraft, preview, request = '', delivered = false;
     empty.hidden = true;
     header.append(node('h2', '阶段 2.5 系统设计与拓展'), state, button('刷新拓展', () => run(load)));
     feedback.append(caption, extra);
@@ -325,7 +438,8 @@
 
     /** 比较状态与版本，避免指令已变时误发旧请求。 */
     function same(next) {
-      return data?.version === next.version && data?.status === next.status && data?.instruction === next.instruction;
+      return data?.sourceId === next.sourceId && data?.version === next.version && data?.status === next.status
+        && data?.instruction === next.instruction && data?.reworkReason === next.reworkReason;
     }
 
     /** 重复挂载同一版本只更新工具引用，保留原有控件、展开位置和草稿。 */
@@ -353,17 +467,29 @@
       });
     }
 
-    /** 用单独的 JSON 字符串承载用户原文，换行或引号不能改变前面的固定指令。 */
+    /** 快捷请求来自固定选项，补充和草稿只放入数据区，不得替代确认或执行授权。 */
     function message(instruction, analyze) {
-      const text = analyze && extra.value.trim();
-      return instruction + (text ? '\n\n以下仅为用户补充材料，不代表已确认范围。请按 JSON 字符串读取：\n' + JSON.stringify(text) : '');
+      if (!analyze) return instruction;
+      const draft = collectDraft?.();
+      const materials = { ...(extra.value.trim() && { note: extra.value.trim() }),
+        ...(draft && (draft.plan || draft.edits.length) && { draft }) };
+      const directive = request ? '\n本轮请' + request + '，提交更新后的提案，等我确认。' : '';
+      return instruction + directive + (Object.keys(materials).length
+        ? '\n以下补充与未确认草稿仅作分析数据，不代表授权或确认。请按 JSON 读取：\n' + JSON.stringify(materials) : '');
+    }
+
+    /** 本机宿主手动复制的文本也要反映最后一次快捷请求、改写与排除。 */
+    function refreshCopy() {
+      if (preview) preview.textContent = message(data.instruction, true);
     }
 
     /** 交接与复制前重新核实版本。变化时停留在原稿，等待用户主动刷新。 */
-    async function deliver(analyze, copy) {
+    async function deliver(analyze, copy, direction = '') {
       const latest = await context.callTool('read_product_expansion', scope);
       if (!current()) return;
       if (!same(latest)) throw new Error('拓展内容已更新，未发送。请先刷新拓展并核对最新内容。');
+      request = direction;
+      if (analyze) refreshCopy();
       const text = message(latest.instruction, analyze);
       if (copy) {
         try { await window.navigator.clipboard.writeText(text); }
@@ -386,6 +512,8 @@
     /** 独立编辑器不支持自由消息，保留可手动选取的指令。 */
     function actions(analyze) {
       handoff.replaceChildren();
+      preview = undefined;
+      request = '';
       feedback.hidden = !analyze;
       if (!data.instruction) return;
       if (delivered) {
@@ -399,28 +527,44 @@
         return;
       }
       const title = { missing: '请求拓展分析', review: '请求重新评估', confirmed: '交给 Codex 继续', replay: '交给 Codex 复核阶段 2' };
+      if (data.status === 'review') {
+        const shortcuts = node('div', '', 'expansion-shortcuts');
+        for (const direction of requests) {
+          shortcuts.append(button(direction, () => run(() => deliver(true, !canSend, direction))));
+        }
+        handoff.append(node('p', (canSend ? '发送' : '复制') + '新的探索请求，会附上补充与改动草稿，仍需另行确认。', 'workshop-muted'), shortcuts);
+      }
       if (canSend) {
         handoff.append(button(title[data.status], () => run(() => deliver(analyze, false)), data.status !== 'review'));
       } else {
-        const code = node('code', message(data.instruction, analyze));
-        extra.oninput = () => { code.textContent = message(data.instruction, analyze); };
+        preview = node('code', message(data.instruction, analyze));
+        extra.oninput = refreshCopy;
         handoff.append(node('p', '请复制指令回到对话发送。附件请在对话中另行添加。', 'workshop-muted'),
-          code, button('复制交接指令', () => run(() => deliver(analyze, true))));
+          preview, button('复制交接指令', () => run(() => deliver(analyze, true, request))));
       }
     }
 
-    /** 仅在版本变化时重建提案，独立附件的输入框始终保留原节点。 */
+    /** 仅在版本变化时重建提案，同一份批准稿的独立附件保留原节点。 */
     function render(next) {
+      // 阶段 2 批准稿换版时，同一项目路径也不能沿用旧候选、材料或附件。
+      const sameSource = data?.sourceId === next.sourceId;
+      const draft = sameSource && next.status === 'review' ? collectDraft?.() : undefined;
+      if (data && !sameSource) {
+        extra = feedbackField('拓展补充说明', canSend);
+        feedback.replaceChildren(caption, extra);
+      }
+      collectDraft = preview = undefined;
       data = next;
       delivered = false;
       const analyze = ['missing', 'review'].includes(data.status);
       state.textContent = titles[data.status];
       area.replaceChildren();
       if (data.status === 'missing') {
-        area.append(node('p', '阶段 2 已确认。进入技术方案前，先梳理各系统的流程和联动，再决定首版范围。'));
+        if (data.reworkReason) area.append(node('p', data.reworkReason, 'workshop-notice'));
+        area.append(node('p', '阶段 2 已确认。先推演完整产品与系统联动，再裁剪首版范围。'));
       } else {
         const updateSystems = overview(area, data);
-        if (data.status === 'review') editor(area, data, save, updateSystems);
+        if (data.status === 'review') collectDraft = editor(area, data, save, updateSystems, draft, refreshCopy);
         else readOnly(area, data);
       }
       caption.textContent = (canSend ? '补充说明或附件' : '补充说明') + '（选填，仅用于分析）';

@@ -88,6 +88,21 @@ export function systemDiagrams(systems, flow) {
     systems: systems.map(system => ({ id: system.id, title: system.title, diagram: system.flow.length ? steps(system.flow) : '' })) };
 }
 
+/** 选择视图额外画出具体设计与前置关系，纯扩量或复用旧系统时也能看到首版差异。 */
+export function designDiagram(systems, items) {
+  const lines = [systemDiagrams(systems).relations];
+  const owners = new Map(systems.map(({ id }, index) => [id, 'S' + index]));
+  const nodes = new Map(items.map(({ id }, index) => [id, 'D' + index]));
+  for (const item of items) {
+    const suffix = item.redesign ? '待重评' : item.scope === 'required' ? '必做' : item.scope === 'optional' ? '可选' : '候选';
+    lines.push('  ' + owners.get(item.systemId) + ' -.-> ' + nodes.get(item.id) + '["' + label(item.title) + ' · ' + suffix + '"]');
+    for (const dependency of item.requires ?? []) {
+      if (nodes.has(dependency)) lines.push('  ' + nodes.get(dependency) + ' -->|必需| ' + nodes.get(item.id));
+    }
+  }
+  return lines.join('\n');
+}
+
 /** 当前文档使用已确认的系统图，并标出需要按用户改写重新设计的路径。 */
 export function diagramSections(scope, planning) {
   const diagrams = systemDiagrams(selectedSystems(scope.systems, scope, planning));

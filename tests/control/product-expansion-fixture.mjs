@@ -4,6 +4,20 @@ import { productExpansion } from '../../skills/app-workflow-control/scripts/runt
 /** 每次创建独立提案，游戏结算与应用任务完成后都可选做结果回顾。 */
 export function expansionProposal(game = true) {
   return {
+    exploration: {
+      essence: '让执行者逐次发现更合适的处理方式。', baseline: '已完成一次任务并查看结果。',
+      minimum: '能独立完成并重新开始。', commitments: '保留直接重开的入口。',
+      opportunities: '尝试后缺少选择下一次策略的依据。', limits: '记录不离开本机。',
+      vision: '每次尝试都能形成下一次决策的参考。',
+      elements: [{ name: '反馈', opportunity: '把单次结果转为跨次对照。' }, { name: '时间', opportunity: '允许回到上一次尝试。' }],
+      directions: {
+        horizontal: '在任务外探索复盘工具。', vertical: '允许逐步增加记录跨度。', combination: '把结果反馈到下一步策略。',
+        causal: '连续失败需要找出差异。', reverse: '从调整策略反推需要保留哪些数据。', innovation: '让用户选择自己的参照而非固定排名。',
+      },
+      rounds: [{ focus: '直接推演', result: '任务结果可成为独立的回顾入口。' },
+        { focus: '关联与收敛', result: '将回顾与下一次选择相连，单机保存即可。' }],
+      stopReason: '跨设备共享超出已确认的单机约束。',
+    },
     flow: ['选取任务', '执行操作', '查看结果', '再次开始'],
     systems: [
       { id: 'task', title: '任务系统', existing: true, flow: ['选取任务', '执行操作', '提交结果'], links: [{ to: 'report', label: '传递结果' }] },
@@ -29,6 +43,8 @@ export function expansionProposal(game = true) {
     recommended: 'standard',
     reason: '只保留上一次结果就能支持连续两次对照，存储成本可控。',
     items: [{
+      category: '复盘与决策', kind: 'newSystem', method: 'horizontal', requires: [],
+      value: '改变下一轮的策略选择。', cost: '增加本地存储与对照视图。', risk: '历史数据量需要控制。',
       id: 'history', title: '结果回顾', design: '从结果页打开上次记录，标注本次变化。', reason: '帮助用户判断下一次如何调整。',
       systemId: 'report', moduleIds: ['result', 'orders'], core: false, dimension: '内容规模', assets: '沿用结果页样式，新增变化方向图标。',
       rules: '完成后才能比较，首次只展示本次', scale: '首版只覆盖结果页', parameters: '初步只保存最近一条记录',

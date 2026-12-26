@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync } from 'node:fs';
 import { GAME_STACKS } from './constants.mjs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
-import { designKey, diagramSections, selectedSystems, systemDiagrams, validateSystems } from './product-system-flow.mjs';
+import { designDiagram, designKey, diagramSections, selectedSystems, systemDiagrams, validateSystems } from './product-system-flow.mjs';
+import { checkDesignDependencies, designKinds, elementHints, explorationInstruction, methodLabels,
+  validateDesignItem, validateDesignSpace } from './product-design-space.mjs';
 
 /** 运营与盈利各自评估，不能仅用可售卖内容数量说明产品深度。 */
 const dimensions = {
@@ -55,7 +57,8 @@ function checkFlow(flow) {
 
 /** 三档共用系统和设计编号，模块映射用于后续分工，不能代替本阶段的系统规则。 */
 export function validateExpansion(proposal, source) {
-  expansionFields(proposal, ['flow', 'systems', 'dimensions', 'plans', 'recommended', 'reason', 'items']);
+  expansionFields(proposal, ['flow', 'systems', 'dimensions', 'plans', 'recommended', 'reason', 'items', 'exploration']);
+  if (!proposal.exploration) throw new WorkflowError('待补充开放推演。请先探索原型之外的系统和玩法，再比较首版方案。');
   const { flow, systems, dimensions: analysis, plans: variants, recommended, items } = proposal;
   checkFlow(flow);
   const systemIds = validateSystems(systems, { fields: expansionFields, text: expansionText, flow: checkFlow });
@@ -80,9 +83,10 @@ export function validateExpansion(proposal, source) {
   const ids = new Set();
   for (const item of items) {
     expansionFields(item, ['id', 'title', 'systemId', 'moduleIds', 'dimension', 'design', 'reason', 'core', 'assets',
-      'rules', 'scale', 'parameters', 'verification', 'plans']);
+      'rules', 'scale', 'parameters', 'verification', 'plans', 'kind', 'category', 'method', 'value', 'cost', 'risk', 'requires']);
     designKey(item.id, '设计 ID');
     if (!systemIds.has(item.systemId)) throw new WorkflowError('设计须指向已声明的系统 ID');
+    validateDesignItem(item, systems.find(system => system.id === item.systemId), expansionText);
     if (!Array.isArray(item.moduleIds) || !item.moduleIds.length || item.moduleIds.length > 24
       || new Set(item.moduleIds).size !== item.moduleIds.length) throw new WorkflowError('请列出不重复的候选模块 ID');
     for (const id of item.moduleIds) designKey(id, '候选模块 ID');
@@ -99,6 +103,7 @@ export function validateExpansion(proposal, source) {
   if (systems.some(system => !system.existing && !items.some(item => item.systemId === system.id))) {
     throw new WorkflowError('新增系统须有可独立选择的设计');
   }
+  validateDesignSpace(proposal, { fields: expansionFields, text: expansionText });
   return proposal;
 }
 
@@ -116,6 +121,7 @@ export function expansionDecision(proposal, plan, choices, userMessageRef) {
       expansionText(choice.adjustment, '改写后的完整设计', 2000);
     }
   }
+  checkDesignDependencies(proposal.items, choices);
   return { plan, choices, userMessageRef };
 }
 
@@ -127,29 +133,40 @@ function projectScope(proposal, decision) {
       result.excludedIds.push(choice.id);
       continue;
     }
-    const { id, title, systemId, moduleIds, dimension, design, assets, core, rules, scale, parameters, verification } = proposal.items[index];
-    result[choice.scope].push({ id, title, systemId, moduleIds, dimension, core, design: choice.adjustment ?? design,
-      ...(choice.adjustment ? { redesign: true } : { assets, rules, scale, parameters, verification }) });
+    const { id, title, systemId, moduleIds, dimension, design, assets, core, rules, scale, parameters, verification,
+      kind, category, requires } = proposal.items[index];
+    result[choice.scope].push({ id, title, systemId, moduleIds, dimension, core, kind, category, design: choice.adjustment ?? design,
+      ...(choice.adjustment ? { redesign: true } : { assets, rules, scale, parameters, verification, requires }) });
   }
   result.systems = selectedSystems(proposal.systems, result);
   return result;
+}
+
+/** 产品原路径始终不变。愿景包含全部候选，首版只按推荐档或用户实际决定投影。 */
+function expansionDiagrams(proposal, scope) {
+  const { systems, flow, items, recommended } = proposal;
+  const preview = scope ?? projectScope(proposal, { choices: items.map(item => ({ scope: item.plans[recommended] })) });
+  const diagrams = systemDiagrams(scope?.systems ?? systems, flow);
+  const first = selectedSystems(preview.systems, preview, false);
+  const selected = ['required', 'optional'].flatMap(key => preview[key].map(item => ({ ...item, scope: key })));
+  return { ...diagrams, vision: designDiagram(systems, items), firstRelease: designDiagram(first, selected) };
 }
 
 /** 从原始答复重新投影，避免手改派生列表跳过核心体验复审。 */
 export function expansionState(source, record) {
   const { identity, game, labels: dimensionLabels } = source;
   const version = expansionDigest([identity, record]);
-  const base = { version, game, dimensionLabels };
+  const base = { version, sourceId: identity, game, dimensionLabels, elementHints, methodLabels, designKinds };
   if (!record) return { ...base, status: 'missing' };
   expansionFields(record, ['identity', 'proposal', 'decision']);
   if (identity !== record.identity) throw new WorkflowError('产品拓展依据与本轮阶段 2 不一致');
   const proposal = validateExpansion(record.proposal, source);
-  if (!record.decision) return { ...base, status: 'review', proposal, diagrams: systemDiagrams(proposal.systems, proposal.flow) };
+  if (!record.decision) return { ...base, status: 'review', proposal, diagrams: expansionDiagrams(proposal) };
   const decision = expansionDecision(proposal, record.decision.plan, record.decision.choices, record.decision.userMessageRef);
   const scope = projectScope(proposal, decision);
   const replay = [...scope.required, ...scope.optional].some(item => item.core);
   return { ...base, status: replay ? 'replay' : 'confirmed', proposal, decision, scope, scopeHash: expansionDigest(scope),
-    diagrams: systemDiagrams(scope.systems, proposal.flow) };
+    diagrams: expansionDiagrams(proposal, scope) };
 }
 
 /** 只读已批准的当前产品版本，产品重审换版后旧决定不会自动迁移。 */
@@ -159,7 +176,15 @@ export function readExpansion(repo, work) {
   if (existsSync(file)) {
     const stat = lstatSync(file);
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > 1024 * 1024) throw new WorkflowError('产品拓展记录文件异常');
-    return expansionState(source, readJson(repo, source.path, '阶段 2.5 产品拓展'));
+    const record = readJson(repo, source.path, '阶段 2.5 产品拓展');
+    try { return expansionState(source, record); }
+    catch (error) {
+      // 尚未签署的缺项草稿允许按原版本补全。已确认、来源不符或带未知字段的记录不得被覆盖。
+      if (record?.identity !== source.identity || !record.proposal || Object.hasOwn(record, 'decision') || !(error instanceof WorkflowError)) throw error;
+      expansionFields(record, ['identity', 'proposal']);
+      return { ...expansionState(source), version: expansionDigest([source.identity, record]),
+        reworkReason: error.message, draftPath: source.path };
+    }
   }
   return expansionState(source);
 }
@@ -194,10 +219,11 @@ export function expansionMarkdown(scope, { planning = false } = {}) {
     if (!scope[key].length) continue;
     lines.push('### ' + labels[key]);
     for (const item of scope[key]) {
-      const entry = item.systemId + ' / ' + item.id + ' · ' + item.title + ' — ' + item.design;
+      const entry = item.systemId + ' / ' + item.id + ' · ' + item.title + '（' + item.category + ' · ' + designKinds[item.kind] + '） — ' + item.design;
       const details = item.redesign ? '（规则、参数、美术与依赖需按改写重评）'
         : '。规则 ' + item.rules + '。规模 ' + item.scale + '。初步参数 ' + item.parameters + '。验证 ' + item.verification + '。美术需求 ' + item.assets;
-      lines.push('- ' + (entry + details + '。候选模块 ' + item.moduleIds.join('、')).replace(/[\r\n]+/gu, ' '));
+      const dependencies = item.requires?.length ? '。必需设计 ' + item.requires.join('、') : '';
+      lines.push('- ' + (entry + details + dependencies + '。候选模块 ' + item.moduleIds.join('、')).replace(/[\r\n]+/gu, ' '));
     }
   }
   return lines.length ? ['## 阶段 2.5 · 产品范围补充', ...lines].join('\n\n') : '';
@@ -205,8 +231,9 @@ export function expansionMarkdown(scope, { planning = false } = {}) {
 
 /** 以最早待处理的决定为准，未确认或需重新试玩时不能同时指示技术方案送审。 */
 export function expansionStep(result) {
-  const prefix = '阶段 2.5 产品深度拓展。';
-  if (result.status === 'missing') return prefix + '按 skills/app-workflow-control/references/product-expansion.md 和 expand-product 核对产品与试玩结论。输出产品主流程图、系统联动图和各系统流程图，按稳定设计 ID 写明规则、规模、初步参数及验证目标，完成十维分析和三档推荐，等待用户确认。';
+  const prefix = '阶段 2.5 产品广度拓展。';
+  if (result.status === 'missing') return prefix + '用 expand-product 读取本轮依据。'
+    + (result.reworkReason ? '按 draftPath 核对待补草稿，保留原稿件编号并补齐缺项。' : '') + explorationInstruction;
   if (result.status === 'review') return prefix + '在工坊刷新产品拓展卡，等待用户选择方案、修改各项范围或补充意见。未确认不得开始技术方案。';
   if (result.status === 'replay') return prefix + '已选首版内容改变核心体验。保留原批准稿，回到阶段 2 修订产品定义，复审受影响分组和原型并重新试玩。新版本重新核对范围后才能进入技术方案。';
   return '按阶段 2.5 已确认的 scope 拟定技术方案。首版必做按批交付，可选项单列，reserve 只预留能力，later 只作后续储备。';

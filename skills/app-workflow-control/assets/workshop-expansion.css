@@ -101,6 +101,18 @@
   background: Canvas;
 }
 #app-workshop .workshop-expansion .expansion-systems > div { padding-inline-start: 10px; }
+#app-workshop .workshop-expansion .expansion-category {
+  border-top: 1px solid var(--workshop-line);
+  margin-inline-start: 10px;
+}
+#app-workshop .workshop-expansion .expansion-shortcuts {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#app-workshop .workshop-expansion .expansion-item p,
+#app-workshop .workshop-expansion .expansion-handoff p { margin: 0; }
+#app-workshop .workshop-expansion .expansion-primary:disabled { opacity: .55; cursor: not-allowed; }
 #app-workshop .workshop-expansion .expansion-systems details > strong { display: block; margin-top: 10px; }
 #app-workshop .workshop-expansion .expansion-owner { font-size: .85rem; }
 @container (max-width: 400px) {
@@ -157,6 +169,6 @@
 #app-workshop .workshop-expansion p,
 #app-workshop .workshop-expansion dd,
 #app-workshop .workshop-expansion code { white-space: pre-wrap; }
-#app-workshop .workshop-expansion code { user-select: all; }
+#app-workshop .workshop-expansion code { user-select: all; max-height: 12rem; overflow: auto; }
 #app-workshop .workshop-expansion .expansion-handoff > button { justify-self: start; }
 #app-workshop .workshop-expansion .workshop-notice:empty { display: none; }
