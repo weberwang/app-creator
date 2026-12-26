@@ -19,6 +19,7 @@ import { createFixture, frozenReview, projectGrillingFixture, put, putJson, read
 import { approveGdd, approveMonetization, chineseOnly, gddText, miningPlan, prdSections, prototypeHtml, scopeFixture } from './stage2-gdd-fixture.mjs';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
 import { withChatMcp } from './workshop-mcp-fixture.mjs';
+import { confirmExpansion } from './product-expansion-fixture.mjs';
 import { appWorkshopTools, callAppWorkshopTool, PROJECT_WORKSHOP_UI } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { callScopedWorkshopEditor, workshopEditorScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 
@@ -353,6 +354,7 @@ test('项目完成后仅重置所选 PRD 分组及定稿，保留技术方案供
   const sibling = await approve(2, { kind: 'prd-user-journey', briefPath });
   const oldFinal = await approve(2, final);
   await advance(oldFinal);
+  await confirmExpansion(repo, workPath);
   const oldTechnical = await approve(3, technical);
   await advance(oldTechnical);
   // 单独重审立项时，后续卡没有消费该票。复核原稿后仍使用同一份产品与技术决定。
@@ -362,6 +364,7 @@ test('项目完成后仅重置所选 PRD 分组及定稿，保留技术方案供
   const checked = await approve(1, { conceptText: '处理待办' });
   await advance(checked, await projectGrillingFixture(repo, workPath, checked));
   await advance(oldFinal);
+  await confirmExpansion(repo, workPath);
   await advance(oldTechnical);
   const reuse = loadWork(repo, workPath).transitionHistory.at(-1).baselineReuse;
   assert.equal(reuse.bindingHash, prior.bindingHash);
@@ -376,6 +379,7 @@ test('项目完成后仅重置所选 PRD 分组及定稿，保留技术方案供
   await assert.rejects(approve(2, final), /前置分组/);
   await approve(2, section);
   await advance(await approve(2, final, {}, oldFinal.approval));
+  await confirmExpansion(repo, workPath);
   await assert.rejects(advance(oldTechnical), /当前轮次/);
   await advance(await approve(3, technical, {}, oldTechnical.approval));
   assert.equal(loadWork(repo, workPath).globalState, 'COMPLETE');
@@ -396,6 +400,7 @@ test('回退游戏 GDD 分组只联动定稿、试玩和后续待审方案，旧
     gddReviews, monetizationReview, approval: (await approve(2, loop)).approval,
     gameLoop: { start: '进场', action: '采矿', resolution: '离场', feedback: '提示', result: '结算', next: '重玩' } };
   await gameStage(2, spec);
+  await confirmExpansion(repo, workPath);
   const technical = { architecturePath: await put(repo, 'docs/architecture.md', miningPlan) };
   const previous = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, ...technical });
   const work = await reset('gdd-game-loop', ['gdd-game-loop', 'gdd-release-scope', 'core-loop', 'technical-plan']);
@@ -406,6 +411,7 @@ test('回退游戏 GDD 分组只联动定稿、试玩和后续待审方案，旧
   gddReviews['gdd-game-loop'] = (await approve(2, { kind: 'gdd-game-loop', briefPath })).approval;
   gddReviews['gdd-release-scope'] = (await approve(2, { kind: 'gdd-release-scope', briefPath }, {}, gddReviews['gdd-release-scope'])).approval;
   await gameStage(2, { ...spec, approval: (await approve(2, loop, {}, spec.approval)).approval });
+  await confirmExpansion(repo, workPath);
   await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: previous.token, decision: 'APPROVED' }), /已变化/);
   await approve(3, technical);
 });

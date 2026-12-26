@@ -6,6 +6,7 @@ import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/s
 import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, projectGrillingFixture, put, putJson } from './controller-fixture.mjs';
+import { confirmExpansion } from './product-expansion-fixture.mjs';
 import { approveGdd, approveMonetization, gddText, prdSections, prototypeHtml, scopeFixture } from './stage2-gdd-fixture.mjs';
 
 /** 两种实际实现可在不同目标下复用局部 ID，验证按目标独立保存。 */
@@ -25,7 +26,7 @@ export function routeGoal(id = 'delivery', affectedSections = []) {
 }
 
 /** 通过真实审阅链到达阶段 3，令牌、标签、历史与续作状态只保存在临时项目中。 */
-export async function routeFixture(t, stack = 'flutter') {
+export async function routeFixture(t, stack = 'flutter', { expand = true } = {}) {
   const { repo, workPath } = await createFixture({ stack, type: 'PROJECT' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   for (const key of ['STAGE1_CONCEPT_REVIEW_TOKENS_DIR', 'STAGE2_REVIEW_TOKENS_DIR', 'STAGE3_REVIEW_TOKENS_DIR',
@@ -68,6 +69,8 @@ export async function routeFixture(t, stack = 'flutter') {
     await approve(2, { kind: 'prd-user-journey', briefPath });
     await finish(2, await approve(2, { kind: 'prd-release-scope', briefPath }));
   }
+  // 门禁用例可停在阶段 2 定稿后，验证未经用户确认无法送审技术方案。
+  if (expand) await confirmExpansion(repo, workPath);
   /** 只引用工坊返回的最终正文摘要，严禁根据当前磁盘文件重新构造批准。 */
   async function advance(card) {
     if (!game) return finish(3, card);

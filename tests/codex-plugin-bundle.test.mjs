@@ -421,7 +421,8 @@ test('完整 Codex 插件保留全部技能与 MCP 入口，能从独立项目�
   for (const name of ['submit_v1_entity_panel', 'submit_production_sketch_review', 'submit_stage5_review', 'read_stage5_review_image',
     'preview_workshop_item_deletion', 'apply_workshop_item_deletion',
     'save_stage5_visual_tuning', 'read_stage5_review_model', 'read_production_animation_frame', 'export_production_animation_atlas', 'submit_stage2_review',
-    'read_workshop_tracking', 'save_workshop_tracking']) {
+    'read_workshop_tracking', 'save_workshop_tracking', 'read_workshop_designs', 'save_workshop_design',
+    'read_product_expansion', 'confirm_product_expansion']) {
     assert.deepEqual(tools.find((item) => item.name === name)._meta.ui.visibility, ['app']);
   }
   const [stage3View] = replies.find(({ id }) => id === 12).result.contents;

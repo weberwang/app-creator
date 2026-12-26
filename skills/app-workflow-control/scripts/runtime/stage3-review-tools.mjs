@@ -7,6 +7,7 @@ import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { withWorkshopTabSubmission } from './workshop-review-tabs.mjs';
 import { readTechnicalRoutes } from './stage3-technical-routes.mjs';
 import { routeDraftTool, routeSelectionDetails } from './stage3-route-review.mjs';
+import { requireExpansion } from './product-expansion-record.mjs';
 
 /** 阶段 3 技术方案卡片的工具入口和资源地址。 */
 export const SHOW_STAGE3_REVIEW = 'show_stage3_review';
@@ -36,11 +37,13 @@ const config = {
   variant(_args, { root, work }) {
     if (!isGameProject(work)) {
       return { kind: 'technical-plan', label: '技术方案', confirmText: '确认技术方案',
-        basis: { technologyStack: work.stack, prdDecisionRef: frozenPrdDecision(root, work) } };
+        basis: { technologyStack: work.stack, prdDecisionRef: frozenPrdDecision(root, work),
+          productExpansionHash: requireExpansion(root, work).scopeHash } };
     }
     const { template, sha256 } = gameArchitectureTemplate(root, work.stack);
     return { kind: 'technical-plan', label: '游戏技术方案', confirmText: '确认技术方案',
-      basis: { templateVersion: template.templateVersion, templateSha256: sha256, productStageSha256: work.gameStageRefs[2].sha256 } };
+      basis: { templateVersion: template.templateVersion, templateSha256: sha256, productStageSha256: work.gameStageRefs[2].sha256,
+        productExpansionHash: requireExpansion(root, work).scopeHash } };
   },
   selectionDetails: routeSelectionDetails,
   draftTool: routeDraftTool.name,

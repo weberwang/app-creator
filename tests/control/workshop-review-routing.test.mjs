@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { approveMonetization, scopeFixture } from './stage2-gdd-fixture.mjs';
+import { confirmExpansion } from './product-expansion-fixture.mjs';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -155,6 +156,7 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
   await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: scopeDecision.decisionRef }), /审阅决定/);
   await put(repo, briefPath, revision);
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: scopeDecision.decisionRef });
+  await confirmExpansion(repo, workPath);
   let technical = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
   assert.equal(technical.templateVersion, undefined);
   assert.equal(technical.reviewDiagram.sourceRef.path, architectureSource);

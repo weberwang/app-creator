@@ -354,14 +354,14 @@ test('阶段 5 编辑器直接确认所选 V 阶段，仅重置 V4 时提示回�
 });
 
 /** 从真实工坊资源取出已注册的 V0 片段，在内存宿主同时运行需求拓展和生产分析。 */
-async function explorationView({ localHost = false, project = {}, module = {}, analysis = {} } = {}) {
+async function explorationView({ localHost = false, project = {}, module = {}, analysis = {}, feedback = {} } = {}) {
   const { contents } = await readAppWorkshopResource(PROJECT_WORKSHOP_UI.resourceUri);
   const script = [...contents[0].text.matchAll(/<script>([\s\S]*?)<\/script>/gu)]
     .find(([, source]) => source.includes('function renderWorkshopRequirementExploration('));
   assert.ok(script, '工坊必须装配需求拓展脚本');
   const reads = [], messages = [];
   /** 只记录对话请求，不向真实宿主投递。 */
-  const client = { localHost, forward: async (_, message) => { messages.push(message); } };
+  const client = { localHost, ...feedback, forward: async (_, message) => { messages.push(message); } };
   const quality = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-quality.js', import.meta.url), 'utf8');
   const { get, mount, wait } = await createProjectView({ workshopCardClient: client }, script[1] + '\n' + quality);
   const work = { projectId: 'project', path: 'work/a.json', stageId: 'scene-production', title: '导入', visualStage: 'V2' };
@@ -520,6 +520,46 @@ test('V0 分范围发起和继续对话，只传定位与版本，不发送建�
   assert.equal(messages.length, 2);
   assert.deepEqual(reads.map(row => row.visualStage), [undefined, 'V0', 'V0', 'V0']);
   assert.ok(reads.every(row => row.name === 'read_app_workshop_stage'));
+});
+
+test('V0 补充想法和附件按范围独立投递，没有建议也能补充，失败和过期保留草稿', async () => {
+  const sent = [];
+  const feedback = { hasAttachments: field => field.attached,
+    /** 记录传给文件组件的具体字段，失败时原附件应仍可用。 */
+    async sendFeedback(_, field, text) {
+      sent.push({ field, text });
+      if (sent.length === 1) return { isError: true };
+      field.attached = false;
+    } };
+  const v = await explorationView({ feedback, project: { basisSha256: 'global' } });
+  const [project, module] = v.elements.filter(node => node.attributes?.get('data-workshop-attachments') === 'isolated');
+  const send = v.button('发送模块补充').listeners.get('click');
+  await send();
+  assert.match(v.text(), /请填写想法或添加附件/);
+  project.attached = true;
+  module.value = '只想试两关\n<修改奖励>';
+  await v.button('确认模块建议').listeners.get('click')();
+  assert.deepEqual(v.messages, []);
+  assert.match(v.text(), /还有补充内容未发送/);
+  v.fresh.module.revision++;
+  await send();
+  assert.equal(sent.length, 0);
+  v.fresh.module.revision--;
+  await send();
+  assert.equal(module.disabled, false);
+  assert.equal(module.value, '只想试两关\n<修改奖励>');
+  await Promise.all([send(), send()]);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].field, module);
+  assert.equal(JSON.parse(sent[1].text.split('\n')[1]).feedback, '只想试两关\n<修改奖励>');
+  assert.doesNotMatch(sent[1].text, /choices|撤销导入|内部推荐消息/);
+  assert.equal(module.value, '');
+  assert.equal(project.attached, true);
+  await v.button('发送项目补充').listeners.get('click')();
+  assert.equal(sent[2].field, project);
+  assert.equal(JSON.parse(sent[2].text.split('\n')[1]).scope, 'project');
+  const local = await explorationView({ localHost: true, feedback });
+  assert.equal(local.button('发送项目补充'), undefined);
 });
 
 test('V0 首屏按两级实际顺序画流程，推荐和分析折叠，无建议不要求确认', async () => {

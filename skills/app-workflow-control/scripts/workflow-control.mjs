@@ -18,6 +18,9 @@ import { checkStage4StyleDraft } from './runtime/stage4-style-review-tools.mjs';
 import { visualTarget } from './runtime/target-command.mjs';
 import { currentRequirements } from './runtime/current-requirements.mjs';
 import { exploreRequirements } from './runtime/requirement-exploration.mjs';
+import { projectDesigns } from './runtime/project-designs.mjs';
+import { productExpansion } from './runtime/product-expansion.mjs';
+import { expansionStep } from './runtime/product-expansion-record.mjs';
 import { listProjectArt } from './runtime/module-art-direction.mjs';
 import { exportCurrentRequirements } from './runtime/current-requirements-export.mjs';
 import { verifyFoundation } from './runtime/artifacts.mjs';
@@ -31,6 +34,8 @@ const OPTIONS = Object.freeze({
   'git-commit': ['repo', 'work-item'],
   'assess-change': ['repo', 'work-item', 'spec'],
   'explore-requirements': ['repo', 'work-item', 'scope', 'spec'],
+  'design-idea': ['repo', 'work-item', 'id', 'spec'],
+  'expand-product': ['repo', 'work-item', 'spec'],
   'art-library': ['repo', 'work-item'],
   'current-requirements': ['repo', 'work-item', 'write'],
   'revise-module': ['repo', 'work-item', 'spec'],
@@ -136,6 +141,21 @@ export async function main(argv = process.argv.slice(2)) {
     const work = loadWork(repo, args['work-item']);
     return output({ status: 'PASS', stage: work.stageId, changed: false, blocking: [], next: [],
       metadata: { artLibrary: listProjectArt(repo, work) } });
+  }
+  if (command === 'expand-product') {
+    if (args.spec !== undefined) requireText(args.spec, '--spec');
+    const result = await productExpansion({ repo, workItem: args['work-item'], spec: args.spec });
+    return output({ status: 'PASS', stage: 'requirements-scope/2.5', changed: Boolean(args.spec),
+      blocking: [], next: [expansionStep(result)], metadata: { productExpansion: result } });
+  }
+  if (command === 'design-idea') {
+    if (args.id !== undefined) requireText(args.id, '--id');
+    if (args.spec !== undefined) requireText(args.spec, '--spec');
+    const designs = await projectDesigns({ repo, workItem: args['work-item'], id: args.id, spec: args.spec });
+    const next = designs.handoff?.next ?? (designs.ideas[0]?.status === 'review'
+      ? '在工坊设计清单刷新影响卡，等待用户勾选、改写并确认去向。'
+      : '按 skills/app-workflow-control/references/project-designs.md 核对当前编号和选择，未确认不得开工。');
+    return output({ status: 'PASS', stage: 'design-idea', changed: Boolean(args.spec), blocking: [], next: [next], metadata: { designs } });
   }
   if (command === 'explore-requirements') {
     if (args.spec !== undefined) requireText(args.spec, '--spec');

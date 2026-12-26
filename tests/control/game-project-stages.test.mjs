@@ -12,7 +12,7 @@ import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runti
 import { listProjectWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { bindGameArchitecture, readGameRequirements, assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectReady, freezeGameGrilling, gameArchitectureTemplate } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
-import { inspectWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { inspect, inspectWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { getWorkGameCamera } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
 import { commitWorkshopReset, planWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
 import { assertGameIntegrationCoverage } from '../../skills/app-workflow-control/scripts/runtime/integration-system-sources.mjs';
@@ -25,6 +25,7 @@ import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/s
 import { bindImplementation, prepareExploration, prepareGlobalVisualFixture, putFoundationDataFixture, submitPassingUnits } from './controller-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 import { withModuleRules } from './module-rules-fixture.mjs';
+import { confirmExpansion } from './product-expansion-fixture.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { approveGdd, approveMonetization, gddText, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
@@ -229,8 +230,12 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.equal(extra.view, '等距');
   assert.equal(extra.controls, '拖动查看矿道');
   assert.equal(extra.settings.显示范围, '整条矿道');
-  assert.match(technicalStage.next[0], /多条可行路线.*technicalRoutes.*直接送 stage3_review 同卡选择/u);
-  assert.ok(technicalStage.next.some((step) => step.includes('一套推荐技术方案')));
+  assert.equal(technicalStage.metadata.productExpansion.status, 'missing');
+  assert.match(technicalStage.next[0], /阶段 2\.5 产品深度拓展/u);
+  await confirmExpansion(repo, projectPath);
+  const expanded = inspect({ repo, workItem: projectPath });
+  assert.match(expanded.next[0], /多条可行路线.*technicalRoutes.*直接送 stage3_review 同卡选择/u);
+  assert.ok(expanded.next.some((step) => step.includes('一套推荐技术方案')));
 
   const { template, sha256 } = gameArchitectureTemplate(repo, 'phaser');
   const architecturePath = 'docs/architecture.md';
@@ -565,6 +570,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   });
   const samePlaytest = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: sameLoop.token, decision: 'APPROVED' });
   passed(submit('same-product', { ...definition, approval: samePlaytest.approval }));
+  await confirmExpansion(repo, projectPath);
   passed(submit('same-camera-architecture', { ...architecture, approval: (await confirmArchitecture()).approval }));
   assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));
   assert.deepEqual(getWorkGameCamera(foundation).cameraDecisionRef, sameCamera.decisionRef);
@@ -582,6 +588,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   });
   assert.equal(playtest.decision, 'APPROVED');
   passed(submit('economy', { ...definition, approval: playtest.approval }));
+  await confirmExpansion(repo, projectPath);
   const preserved = await callStage3ReviewTool(repo, 'read_stage3_review', architectureTarget);
   assert.equal(preserved.decision, 'APPROVED');
   assert.deepEqual(preserved.inheritedFrom, decisions.find(row => row.kind === 'technical-plan').reviewRef);
@@ -625,6 +632,9 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     approval: loop.approval }));
   assert.equal(loadWork(repo, projectPath).gameReturnReason, '核心循环变更');
   assert.match(submit('old-architecture-approval', accepted).stderr, /当前阶段 2 产品基线/);
+  // 原型已换版，原来的 2.5 选择不得自动绑定到新产品。
+  assert.equal(inspect({ repo, workItem: projectPath }).metadata.productExpansion.status, 'missing');
+  await confirmExpansion(repo, projectPath);
   passed(submit('architecture-v2', { ...architecture, approval: (await confirmArchitecture()).approval }));
   assert.equal(loadWork(repo, projectPath).gameReturnReason, undefined);
   assert.throws(() => assertGameProjectReady(repo, foundation), /阶段 1–3 基线已变更/);

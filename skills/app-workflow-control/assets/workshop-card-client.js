@@ -2,6 +2,8 @@
   'use strict';
 
   const attachments = new Map();
+  // 独立意见按节点而非标签归属，节点销毁后附件可一并释放，整卡交接也无法枚举它们。
+  const isolatedAttachments = new WeakMap();
   const attachmentField = 'textarea[data-workshop-attachments], input[type="text"][data-workshop-attachments]';
   const mounted = new WeakSet();
   const fieldRenderers = new WeakMap();
@@ -240,6 +242,11 @@
     return [...attachments.values()].filter((entry) => entry.files.length);
   }
 
+  /** 只有明确标记的多行意见框可以单独发送附件。 */
+  function isIsolated(field) {
+    return field?.tagName === 'TEXTAREA' && field.getAttribute('data-workshop-attachments') === 'isolated';
+  }
+
   /** 文件增减时通知各审阅卡重新计算提交条件。 */
   function changed() {
     if (typeof window.CustomEvent === 'function') window.dispatchEvent(new CustomEvent('workshop-attachments-changed'));
@@ -258,8 +265,13 @@
     if (mounted.has(field)) return;
     const anchor = field.closest?.('label') || field;
     if (!anchor.parentNode) return;
+    const identity = fieldIdentity(field);
+    const isolated = isIsolated(field) ? { label: identity.label, files: [] } : undefined;
+    if (isolated) isolatedAttachments.set(field, isolated);
+    const refresh = isolated ? render : renderAttachments;
     /** 在当前选中的章节或条目下读取独立的附件草稿。 */
     function currentEntry() {
+      if (isolated) return isolated;
       const identity = fieldIdentity(field);
       let entry = attachments.get(identity.key);
       if (!entry) {
@@ -268,7 +280,6 @@
       }
       return entry;
     }
-    const identity = fieldIdentity(field);
     const root = document.createElement('span');
     root.className = 'workshop-card-attachment';
     const chooser = document.createElement('input');
@@ -310,18 +321,20 @@
         remove.setAttribute('aria-label', `移除附件${file.name}`);
         remove.disabled = add.disabled || sending;
         remove.addEventListener('click', () => {
+          // 发送锁可能在上次渲染之后才取得，避免序列化期间删除文件。
+          if (sending) return;
           entry.files.splice(index, 1);
-          renderAttachments();
+          refresh();
           changed();
         });
         item.append(name, remove);
         return item;
       }));
     }
-    /** 选择和粘贴使用同一份草稿与整卡限额。发送期间保持已提交的附件集合稳定。 */
+    /** 选择与粘贴共用限额，独立意见按单个输入框计数，其余按整卡计数。 */
     function addFiles(selected) {
       if (!selected.length || field.disabled || field.readOnly || field.hidden || sending || inspecting) return false;
-      const existing = entries().flatMap((item) => item.files);
+      const existing = isolated ? isolated.files : entries().flatMap((item) => item.files);
       const total = existing.reduce((size, file) => size + file.size, 0)
         + selected.reduce((size, file) => size + file.size, 0);
       if (total > 10 * 1024 * 1024) status.textContent = '附件总大小不能超过 10 MiB。';
@@ -330,7 +343,7 @@
         currentEntry().files.push(...selected);
         markEditing();
         status.textContent = '';
-        renderAttachments();
+        refresh();
         changed();
       }
       return true;
@@ -349,7 +362,8 @@
       if (addFiles(selected)) event.preventDefault();
     });
     render.root = root;
-    activeRenderers.add(render);
+    // 独立框不随标签切换，避免全局渲染集合强引用已卸载的节点与文件。
+    if (!isolated) activeRenderers.add(render);
     fieldRenderers.set(field, render);
     render();
   }
@@ -362,9 +376,9 @@
   }
 
   /** 将字节编码为 MCP 内容块，附带文件名和来源字段供对话识别。 */
-  async function contentBlocks() {
+  async function contentBlocks(selected) {
     const blocks = [];
-    for (const entry of entries()) {
+    for (const entry of selected) {
       for (const file of entry.files) {
         const bytes = new Uint8Array(await file.arrayBuffer());
         let binary = '';
@@ -690,8 +704,19 @@
     return response.result;
   }
 
+  /** 独立意见只允许发送本卡已挂载的输入框，字段引用与消息参数分开传递。 */
+  async function sendFeedback(rawRequest, field, text) {
+    if (localHost) throw new Error('请在对话中发送意见。');
+    if (!isIsolated(field) || !isolatedAttachments.has(field) || field.isConnected === false || typeof text !== 'string') {
+      throw new Error('无法核对当前意见输入框或消息内容。');
+    }
+    return request(rawRequest, 'ui/message', {
+      role: 'user', content: [{ type: 'text', text }], _workshopFeedbackOnly: true,
+    }, field);
+  }
+
   /** 所有卡片的工具调用和对话交接共用防重复与附件序列化。 */
-  async function request(rawRequest, method, params) {
+  async function request(rawRequest, method, params, feedbackField) {
     if (method !== 'ui/message') {
       let result;
       try {
@@ -737,11 +762,12 @@
     sending = true;
     // 附件编码可能晚于点击事件结束，先记住本次发送的真实入口。
     if (clicked) handoffOrigin = clicked;
+    const isolated = isolatedAttachments.get(feedbackField);
     // 仅转发意见时复用发送锁和附件处理，不借用旧决定的续作身份。
     let current = !_workshopFeedbackOnly && pendingDelivery ? continuation : undefined;
     let target = identity(current);
     try {
-      const content = _workshopForwarded ? [] : await contentBlocks();
+      const content = _workshopForwarded ? [] : await contentBlocks(isolated ? [isolated] : entries());
       const original = Array.isArray(params?.content) ? params.content : [];
       if (!target && !_workshopFeedbackOnly && (localHost || editorId)) {
         const text = original.find((item) => item.type === 'text')?.text;
@@ -760,11 +786,12 @@
       if (!target && (/^\$app-creator-workshop:/u.test(instruction) || /调用 read_platform_release_request/u.test(instruction))) {
         throw new Error('工坊续作尚未绑定，请刷新当前卡片后重试。');
       }
-      showStatus(localHost ? 'queuing' : 'delivering');
+      // 独立意见由输入框自己提示结果，不覆盖进行中的审阅状态或草稿保护。
+      if (!isolated) showStatus(localHost ? 'queuing' : 'delivering');
       const message = target && typeof current.message === 'string'
         ? [{ type: 'text', text: current.message }, ...original.slice(1)] : original;
       const payload = { ...messageParams, content: [...message, ...content],
-        ...(localHost && _workshopFeedbackOnly && { _workshopFeedbackOnly: true }),
+        ...(localHost && _workshopFeedbackOnly && !isolated && { _workshopFeedbackOnly: true }),
         ...(localHost && current ? { workshopContinuation: current } : {}) };
       let result;
       if (target && !localHost) {
@@ -777,6 +804,15 @@
       } else {
         result = await rawRequest(method, payload);
         if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '宿主未接收消息。');
+        if (isolated) {
+          if (result?.error) throw new Error(result.error.message || result.error);
+          // 父卡按剩余草稿决定是否释放编辑占用，后续新输入需要重新通知父卡。
+          editing = false;
+          isolated.files.length = 0;
+          fieldRenderers.get(feedbackField)();
+          changed();
+          return result;
+        }
         showStatus('waiting');
       }
       editing = false;
@@ -791,7 +827,7 @@
       return result;
     } catch (error) {
       checkTransport(error);
-      if (!target || localHost) showStatus('');
+      if (!isolated && (!target || localHost)) showStatus('');
       throw error;
     } finally {
       sending = false;
@@ -803,9 +839,12 @@
   window.workshopCardClient = {
     /** 本地编辑器只能发送获准的交接，阶段概览据此关闭自由消息。 */
     get localHost() { return localHost; },
-    request, open, submitProjectReview, reconnectProjectReview, deliver, reviewHandoffText, markEditing, setDisconnected, trackAction,
+    sendFeedback, open, submitProjectReview, reconnectProjectReview, deliver, reviewHandoffText, markEditing, setDisconnected, trackAction,
+    /** 普通请求不接收独立字段引用，只有 sendFeedback 可以指定输入框。 */
+    request: (rawRequest, method, params) => request(rawRequest, method, params),
     forward: (rawRequest, params) => request(rawRequest, 'ui/message', { ...params, _workshopForwarded: true }),
-    hasAttachments: () => entries().length > 0,
+    /** 独立字段即使还未挂载，也不能误用普通审阅草稿的附件状态。 */
+    hasAttachments: (field) => isIsolated(field) ? Boolean(isolatedAttachments.get(field)?.files.length) : entries().length > 0,
     /** 无文字但提供附件时，审阅决定仍须进入修改处理。 */
     attachmentFeedback: () => entries().length ? '请结合本次提交的附件处理对应字段。' : '',
   };

@@ -16,6 +16,7 @@ import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts
 import { createFixture, projectGrillingFixture, put, readWork } from './controller-fixture.mjs';
 import { approveMonetization, chineseOnly, prdSections, prototypeHtml, scopeFixture } from './stage2-gdd-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
+import { confirmExpansion } from './product-expansion-fixture.mjs';
 
 /** 三个阶段都通过正式工具提交，便于校验重审后实际冻结的决定和历史。 */
 const stages = ['commercial-initiation', 'requirements-scope', 'global-baseline'];
@@ -139,6 +140,7 @@ async function completedProject(t) {
     approvals[kind] = await approve(2, card);
     if (final) await advanceProjectReviewStage(repo, { workItemPath, decisionRef: approvals[kind].decisionRef });
   }
+  await confirmExpansion(repo, workItemPath);
   const architecturePath = await put(repo, 'architecture.md', '接口与状态。' + diagram);
   const technical = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
   const original = await approve(3, technical);
@@ -197,6 +199,7 @@ test('完成后只改盈利说明，模式和语言不变时自动沿用 PRD、�
   }
   const decisionRef = sections[groups[2]];
   await advanceProjectReviewStage(repo, { workItemPath, decisionRef });
+  await confirmExpansion(repo, workItemPath);
   assert.equal(readAppWorkshop(repo, { workItemPath }).stages[2].status, 'current');
   await assert.rejects(advanceProjectReviewStage(repo, { workItemPath, decisionRef: original.decisionRef }), WorkflowError);
   const replacement = await callStage3ReviewTool(repo, 'read_stage3_review', { ...scope, architecturePath });

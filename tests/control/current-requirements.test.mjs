@@ -18,6 +18,9 @@ import { bindEvidence, bindImplementation, createFixture, frozenReview, prepareE
 import { moduleDecision, prepareImplementation } from './module-phase-fixture.mjs';
 import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { miningPlan } from './stage2-gdd-fixture.mjs';
+import { expansionProposal } from './product-expansion-fixture.mjs';
+import { productExpansion } from '../../skills/app-workflow-control/scripts/runtime/product-expansion.mjs';
+import { requirementExploration } from '../../skills/app-workflow-control/scripts/runtime/requirement-exploration.mjs';
 import { routeFixture } from './stage3-route-fixture.mjs';
 
 /** 用真实增量冻结入口登记点位和实体。改变产品承诺的指令必须和本轮同步记录一致。 */
@@ -46,8 +49,14 @@ async function freezeReward(repo, workItem) {
 
 /** 用签署的原稿和实际基础工程进入正式阶段 5，游戏另需固定入口及显示挂载的回读。 */
 async function registeredModule(t, stack) {
-  const { repo, scope, advance } = await routeFixture(t, stack);
+  const { repo, scope, advance } = await routeFixture(t, stack, { expand: false });
   const game = stack === 'phaser';
+  // 用确实采纳且改写过的内容贯穿技术方案、基础工程、V0 与当前文档。
+  const base = { repo, workItem: scope.workItemPath };
+  const initial = await productExpansion(base);
+  const reviewScope = await productExpansion({ ...base, input: { action: 'propose', version: initial.version, proposal: expansionProposal(game) } });
+  await productExpansion({ ...base, input: { action: 'confirm', version: reviewScope.version, plan: 'standard',
+    choices: [{ id: 'history', scope: 'required', adjustment: '只对照最近一次记录' }], userMessageRef: '测试用户确认最近一次记录' } });
   const body = '订单状态由业务模块独立维护。\n\n' + (game ? miningPlan : '## 接口\n本地读取订单');
   const architecturePath = await put(repo, 'docs/architecture.md', body);
   const review = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
@@ -102,6 +111,10 @@ for (const stack of ['flutter', 'phaser']) {
     const { markdown } = snapshot.metadata;
     assert.deepEqual(Object.keys(markdown), [product, 'architecture', 'dataDictionary', 'design']);
     assert.ok(markdown[product].includes(original));
+    assert.match(markdown[product], /阶段 2\.5[\s\S]*只对照最近一次记录/);
+    const v0 = requirementExploration(repo, loadWork(repo, workItem), workItem, { resolvePlan: true });
+    assert.equal(v0.productExpansion.required[0].design, '只对照最近一次记录');
+    assert.deepEqual(v0.handoff, []);
     assert.ok(markdown[product].includes(stack === 'phaser' ? '采矿' : '待办'));
     assert.ok(markdown.architecture.includes(body));
     assert.match(markdown.dataDictionary, /测试场景无需单独共享实体/);

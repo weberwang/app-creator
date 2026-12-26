@@ -19,6 +19,7 @@ import { collectIntegrationSystemSources } from '../../skills/app-workflow-contr
 import { productFinalSections, PRD_FINAL_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/product-spec-review.mjs';
 import { createFixture, put, putJson, projectGrillingFixture } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
+import { confirmExpansion } from './product-expansion-fixture.mjs';
 
 test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工作项失效', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'PROJECT' });
@@ -60,6 +61,7 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
     const result = await approve(2, callStage2ReviewTool, { kind, briefPath });
     if (kind === PRD_FINAL_REVIEW) await advanceProjectReviewStage(repo, { ...scope, decisionRef: result.decisionRef });
   }
+  await confirmExpansion(repo, workPath);
   const architecturePath = await put(repo, 'architecture.md', '接口与状态');
   const technical = await approve(3, callStage3ReviewTool, { architecturePath });
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: technical.decisionRef });

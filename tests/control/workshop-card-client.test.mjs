@@ -551,6 +551,134 @@ test('纯文字返修不领取续作，附带用户上传的参考且不泄漏�
   assert.equal(api.hasAttachments(), false);
 });
 
+/** 两个同名、无 ID 的输入框与普通审阅共存，模拟同一面板内的多份意见。 */
+async function feedbackClient() {
+  const spec = { tag: 'textarea', 'aria-label': '补充意见', 'data-workshop-attachments': 'isolated' };
+  const state = await client([spec, spec]);
+  const { children } = state.root;
+  const [first, second] = children.filter(node => node['data-workshop-attachments'] === 'isolated');
+  /** 按紧跟当前字段的控件定位，避免用标签误选另一个同名输入框。 */
+  function controls(field) { return children[children.indexOf(field) + 1].children; }
+  return { ...state, first, second, controls };
+}
+
+/** 用含有非 ASCII 字节的样本核对选择、粘贴与重试时的完整载荷。 */
+function feedbackFile(name, type = 'image/png') {
+  return { name, type, size: 3,
+    /** 每次读取都返回相同的原始字节。 */
+    async arrayBuffer() { return Uint8Array.of(0, 128, 255).buffer; } };
+}
+
+test('同名独立字段分开发送，转发和整卡交接均不读取或清空其附件', async () => {
+  const { api, field, first, second, controls } = await feedbackClient();
+  const [, chooser, list] = controls(second);
+  chooser.files = [feedbackFile('乙.pdf', 'application/pdf')];
+  chooser.dispatch('change');
+  assert.equal(api.hasAttachments(first), false);
+  assert.equal(api.hasAttachments(second), true);
+  assert.equal(api.hasAttachments(), false);
+  assert.equal(api.attachmentFeedback(), '');
+  const calls = [];
+  /** 记录真实宿主载荷，且只允许正式交接领取原始续作。 */
+  async function raw(method, params) {
+    if (method === 'ui/message') { calls.push(params); return {}; }
+    if (params.name === 'begin_workshop_continuation_delivery') {
+      return { structuredContent: { ...continuation(), canSend: true, deliveryId: 'ticket' } };
+    }
+    assert.equal(params.name, 'finish_workshop_continuation_delivery');
+    return { structuredContent: { ...continuation(), status: 'waiting' } };
+  }
+  api.open({ editorSession: 'editor', workshopContinuation: continuation() }, raw);
+  paste(field, { files: [feedbackFile('整卡.png')] });
+  assert.equal(api.hasAttachments(first), false);
+  assert.equal(paste(first, { items: [{ kind: 'file', getAsFile: () => feedbackFile('甲.png') }] }), true);
+  await api.forward(raw, { role: 'user', content: [{ type: 'text', text: '原文' }], _workshopFeedbackOnly: true });
+  assert.equal(calls[0].content.length, 1);
+  await api.sendFeedback(raw, first, '仅发送甲');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1])), { role: 'user', content: [
+    { type: 'text', text: '仅发送甲' }, { type: 'text', text: '字段「补充意见」的附件：甲.png' },
+    { type: 'image', mimeType: 'image/png', data: 'AID/' },
+  ] });
+  assert.equal(api.hasAttachments(first), false);
+  assert.equal(controls(first)[2].children.length, 0);
+  assert.equal(api.hasAttachments(), true);
+  assert.equal(api.hasAttachments(second), true);
+  await api.sendFeedback(raw, first, '纯文字');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[2])), { role: 'user', content: [{ type: 'text', text: '纯文字' }] });
+  await api.request(raw, 'ui/message', { role: 'user', content: [{ type: 'text', text: '继续' }] });
+  assert.equal(calls[3].content[0].text, continuation().message);
+  assert.equal(calls[3].content.length, 3);
+  assert.match(calls[3].content[1].text, /整卡\.png/u);
+  assert.equal(api.hasAttachments(), false);
+  assert.equal(api.hasAttachments(second), true);
+  await api.sendFeedback(raw, second, '发送乙');
+  assert.equal(calls[4].content[2].resource.name, '乙.pdf');
+  assert.equal(calls[4].content[2].resource.blob, 'AID/');
+  assert.equal(list.children.length, 0);
+});
+
+test('独立发送复用防重锁，宿主拒绝、返回错误或抛错均保留原始附件以便重试', async () => {
+  const { api, first, second, controls } = await feedbackClient();
+  paste(first, { files: [feedbackFile('意见.png')] });
+  const errors = [{ isError: true }, { error: { message: '发送失败' } }, new Error('超时')];
+  const messages = [];
+  /** 前三次分别返回三种失败，最后一次才确认接收。 */
+  async function raw(method, params) {
+    assert.equal(method, 'ui/message');
+    messages.push(params);
+    const error = errors.shift();
+    if (error instanceof Error) throw error;
+    return error ?? {};
+  }
+  for (const reason of [/未接收/u, /发送失败/u, /超时/u]) {
+    const pending = api.sendFeedback(raw, first, '意见');
+    const duplicate = api.sendFeedback(raw, second, '另一个意见');
+    controls(first)[2].children[0].children[1].dispatch('click');
+    await Promise.all([assert.rejects(duplicate, /正在发送/u), assert.rejects(pending, reason)]);
+    assert.equal(api.hasAttachments(first), true);
+  }
+  await api.sendFeedback(raw, first, '意见');
+  assert.equal(messages.length, 4);
+  assert.deepEqual(messages.map(message => message.content[2].data), Array(4).fill('AID/'));
+  assert.equal(api.hasAttachments(first), false);
+});
+
+test('选择、粘贴和移除按独立字段分别计算 20 个文件与 10 MiB 限额', async () => {
+  const { first, second, field, controls } = await feedbackClient();
+  const files = Array.from({ length: 20 }, (_, index) => ({ name: index + '.png', size: 1 }));
+  paste(field, { files });
+  const [, chooser, list, status] = controls(first);
+  chooser.files = files;
+  chooser.dispatch('change');
+  assert.equal(list.children.length, 20);
+  paste(first, { files: [feedbackFile('超数.png')] });
+  assert.match(status.textContent, /20 个/u);
+  list.children[0].children[1].dispatch('click');
+  paste(first, { files: [feedbackFile('补充.png')] });
+  assert.equal(list.children.length, 20);
+  assert.equal(list.children.at(-1).children[0].textContent, '补充.png');
+  paste(second, { files: [{ name: '足额.png', size: 10 * 1024 * 1024 }] });
+  paste(second, { files: [feedbackFile('超量.png')] });
+  assert.match(controls(second)[3].textContent, /10 MiB/u);
+  assert.equal(controls(second)[2].children.length, 1);
+});
+
+test('独立意见拒绝普通字段、其他卡的同名节点、非文字正文和本机编辑器请求', async () => {
+  const { api, field, first } = await feedbackClient();
+  const other = await feedbackClient();
+  const calls = [];
+  /** 本机仅允许初始化，不能接收自由意见。 */
+  async function raw(method) { calls.push(method); return { hostInfo: { name: 'App 制作工坊' } }; }
+  paste(first, { files: [feedbackFile('保留.png')] });
+  await assert.rejects(api.sendFeedback(raw, field, '正文'), /输入框/u);
+  await assert.rejects(api.sendFeedback(raw, other.first, '正文'), /输入框/u);
+  await assert.rejects(api.sendFeedback(raw, first, field), /消息内容/u);
+  await api.request(raw, 'ui/initialize', {});
+  await assert.rejects(api.sendFeedback(raw, first, '正文'), /对话/u);
+  assert.equal(api.hasAttachments(first), true);
+  assert.deepEqual(calls, ['ui/initialize']);
+});
+
 test('字段附件随受控续作作为完整内容块发送', async () => {
   const { api, root } = await client();
   const chooser = root.controls.children[1];

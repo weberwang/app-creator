@@ -13,6 +13,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
 import { isGameProject } from './game-project.mjs';
+import { expansionStep, readExpansion } from './product-expansion-record.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
@@ -640,7 +641,9 @@ export async function advanceProjectReviewStage(repo, { workItemPath, decisionRe
     if (phase === 2) reconcileProjectBaseline(root, work);
     await atomicWriteJson(root, source, work);
     if (phase < 2) await reconcileReviewStage(root, source, work, signal);
+    const expansion = phase === 1 && readExpansion(root, work);
     return { stageId: work.stageId, state: work.globalState, changed: true,
+      ...(expansion && { productExpansion: expansion, next: [expansionStep(expansion)] }),
       ...progressCleanup(root, source, work, projectReviewStage) };
   }, { name: 'advanceProjectReviewStage', signal });
 }

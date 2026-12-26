@@ -24,13 +24,30 @@ export async function prepareExploration(repo, workItem) {
     const args = { repo, workItem, scope, loadWork };
     const { metadata } = await exploreRequirements(args);
     const current = metadata.requirementExploration[scope];
-    if (current.analysis) continue;
+    if (current.state === 'inherited' || current.analysis) continue;
     const analysis = scope === 'project' ? '按已确定目标先交付核心操作，再验证跨模块联动和数据恢复。'
       : work.objective + '。覆盖入口、正常结果和失败重试，验证重复操作不会重复提交。';
     const recommendation = scope === 'project' ? '建议先验证主要操作，再接入依赖模块，便于隔离故障。'
       : '建议保留操作结果和重试入口，避免中断后丢失进度。';
     const spec = await putJson(repo, 'fixtures/v0-' + work.workItemId + '-' + scope + '.json',
       { action: 'analyze', analysis, recommendation, assistantMessageRef: '夹具推荐记录 ' + work.workItemId,
+        // 通用游戏夹具没有玩家数据，先验证已有操作，不能凭样例数量虚构扩量结论。
+        ...(current.playDepthRequired && { liveOps: { target: 'prototype', plan: 'none', recommendation: '原型暂不开放活动',
+          reason: '先确认操作反馈是否清楚', metric: '观察玩家能否自主再试一轮' }, playDepth: {
+          type: 'other', boundary: 'prototype', source: 'design', choice: 'unknown', coverage: 'unknown',
+          genres: ['arcade'], dimensions: {
+            core: { status: 'unknown', finding: '尚未观察首次操作反馈' },
+            strategy: { status: 'unknown', finding: '需要验证操作时机的取舍' },
+            content: { status: 'unknown', finding: '首轮还未完成体验验证' },
+            growth: { status: 'na', finding: '独立挑战没有角色培养' },
+            goals: { status: 'na', finding: '本轮只验证单次完成' },
+            replay: { status: 'unknown', finding: '尚无连续挑战记录' },
+            monetization: { status: 'enough', finding: '基础挑战没有付费门槛' },
+            retention: { status: 'unknown', finding: '尚未观察回访动机' },
+          },
+          baseline: '当前只覆盖首轮操作及结果', gap: '还不清楚玩家能否独立选择下一步', evidence: '仅有本批设计说明，尚未试玩',
+          arc: ['识别行动目标', '选择操作时机', '根据反馈调整'], verification: '第二轮撤去提示后观察能否自主调整操作',
+        } }),
         monetization: { recommendation: '沿用当前权益，不新增入口', reason: '核心任务应能按现有承诺完成' },
         flow: scope === 'project' ? ['验证核心操作', '联调依赖模块', '验证数据恢复'] : ['进入模块', '执行操作', '核对结果', '失败重试'],
         basisSha256: current.basisSha256 });

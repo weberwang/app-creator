@@ -14,6 +14,8 @@ import { hasModulePlanReview } from './stage5-review-records.mjs';
 import { loadingIdeation, loadingComponents } from './stage4-sketch-directions.mjs';
 import { levelGuidance } from './level-production.mjs';
 import { contentGuidance } from './game-content-review.mjs';
+import { gameLiveOpsStep } from './game-live-ops.mjs';
+import { expansionStep, readExpansion } from './product-expansion-record.mjs';
 import { productionAnalysis } from './content-production.mjs';
 import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 
@@ -166,6 +168,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const persistent = status === 'PASS' && !pendingBatch && persistentModuleInstruction(work);
   const task = pendingBatch ? null : sceneDesignTask(work);
   const isGame = GAME_STACKS.includes(work?.stack);
+  // 沿用八个阶段的存储编号。产品定稿后的第一步先收敛范围，不能同时指示送审技术方案。
+  const expansion = repo && status === 'PASS' && work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline'
+    && work.globalState !== 'COMPLETE' ? readExpansion(repo, work) : undefined;
   const gameCamera = isGame && getWorkGameCamera(work);
   const isApp = APP_STYLE_STACKS.includes(work?.stack);
   const direct = work?.visual?.designSource?.kind === 'figma-direct';
@@ -195,6 +200,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const contentOnly = levelTask?.plan?.kind === 'content';
   // 扩关等内容批次也必须完成本批 V0，已分析的范围不自动重开讨论。
   const exploration = requirementExploration(repo, work, metadata.workItemPath);
+  const operations = isGame && status === 'PASS' && gameLiveOpsStep(work, exploration);
   // 待用户确认时只给一个明确的下一步，避免同时提示直接冻结或自动推进。
   const waiting = status === 'PASS' && pendingExploration(exploration);
   const explore = !waiting && status === 'PASS' && !pendingBatch && !metadata.impact
@@ -317,7 +323,8 @@ export function response({ status, work = null, changed = false, blocking = [], 
     stage: work ? `${work.stageId}/${work.globalState}` : null,
     changed,
     blocking,
-    next: waiting ? [waiting] : artStep ? [artStep] : content?.pending ? [content.instruction] : levelTask?.pending ? [levelTask.instruction] : [
+    next: expansion && expansion.status !== 'confirmed' ? [expansionStep(expansion)]
+      : waiting ? [waiting] : artStep ? [artStep] : content?.pending ? [content.instruction] : levelTask?.pending ? [levelTask.instruction] : [
       ...(uniTask?.warning && !blocking.includes(uniTask.warning) ? [uniTask.warning] : []),
       ...(explore ? [explore] : []),
       ...(metadata.visualStandards?.length ? ['按 metadata.visualStandards 中的对象和范围读取 artRef、technicalRef 与 settingsRef。当前对象优先于模块、同类和全项目。同一属性只取首个适用值，沿用精调稿，不重复调色。V3 回写实际工程参数，V4 用真实运行结果复验。'] : []),
@@ -326,6 +333,8 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
         ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。已决定的路线直接沿用。有多条可行路线且仍待决定时，按推荐实现编写正文，引用 [技术路线](./technical-routes.json) 的 technicalRoutes，直接送 stage3_review 同卡选择，无需先在聊天提问。ROUTES_SELECTED 时仅按已选实现同步 routeSyncRequired 对应章节并登记 applied，带 previousReview 调用 refresh_app_workshop 的 stage3_review。校验一致后沿用原决定自动 APPROVED，直接推进。仅新增选项、待决问题或超范围改动回原卡询问。只有 APPROVED 可冻结。'] : []),
       ...(projectDraft ? [projectDraft] : []),
+      ...(expansion ? [expansionStep(expansion)] : []),
+      ...(operations ? [operations] : []),
       ...(isGame && drafting && work.stageId === 'requirements-scope'
         ? ['产品定位确认后按 skills/app-workflow-control/references/game-camera.md 处理游戏视角。固定平面豁免随定位确认，其他游戏先确认 game-camera，再送核心玩法与流程。'] : []),
       ...(gameCamera ? ['沿用 metadata.gameCamera 的主视角与 additionalViews 中所有已选视角的操作和实签参数。技术方案、画风、V0 资产范围和 V1–V4 机位与可读性验证保持一致，逐项核对切换与恢复。实质变化先复核受影响的视角决定。'] : []),
@@ -340,6 +349,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
         ...(metadata.documentSyncError ? [metadata.documentSyncError] : []),
     ],
     metadata: {
+      ...(expansion && { productExpansion: expansion }),
       ...(gameCamera && { gameCamera }),
       ...(uniTask && { uniTask }),
       ...(content?.progress && { contentProgress: content.progress }),

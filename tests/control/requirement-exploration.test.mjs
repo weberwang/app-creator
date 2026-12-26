@@ -11,6 +11,8 @@ import { setup as reviewFixture } from './stage5-review-fixture.mjs';
 import { advanceVisual, assessChange, initializeWork, inspect, loadWork, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { explorationInstruction, exploreRequirements, requirementExploration } from '../../skills/app-workflow-control/scripts/runtime/requirement-exploration.mjs';
 import { bindMonetizationSource } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
+import { gameLiveOpsStep } from '../../skills/app-workflow-control/scripts/runtime/game-live-ops.mjs';
+import { response } from '../../skills/app-workflow-control/scripts/runtime/responses.mjs';
 import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
 import { currentRequirements } from '../../skills/app-workflow-control/scripts/runtime/current-requirements.mjs';
 import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
@@ -30,6 +32,45 @@ function presentation(scope) {
   const flow = scope === 'project' ? ['采矿', '回营出售'] : ['按住开采', '矿石入包', '满包即停'];
   const monetization = { recommendation: '保留免费采矿', reason: '首轮应能靠卖矿完成升级' };
   return { flow, monetization, recommendation, assistantMessageRef: '助手展示采矿顺序和满包设计' };
+}
+
+/** 同一条采矿路线可以有不同的策略，数量本身不能当作试玩结论。 */
+function miningDepth(overrides = {}) {
+  const solved = overrides.choice === 'different';
+  const exhausted = overrides.coverage === 'exhausted';
+  return { type: 'simulation', boundary: 'prototype', baseline: '一处矿洞，解锁矿镐和背包',
+    genres: overrides.type === 'levels' ? ['puzzle'] : ['simulation'],
+    dimensions: {
+      core: { status: solved ? 'enough' : 'unknown', finding: solved ? '玩家能主动完成订单' : '需观察独立采矿反馈' },
+      strategy: { status: solved ? 'enough' : 'unknown', finding: solved ? '已会按交期改变路线' : '升级顺序有待观察' },
+      content: { status: exhausted ? 'gap' : overrides.coverage ?? 'unknown',
+        finding: exhausted ? '没有独立组合练习' : '核对两种订单是否覆盖核心目标' },
+      growth: { status: 'na', finding: '不检验跨局属性积累' },
+      goals: { status: 'na', finding: '本次只验证短订单' },
+      replay: { status: 'na', finding: '当前不验证多周目' },
+      monetization: { status: 'enough', finding: '免费订单没有付费前置' },
+      retention: { status: 'unknown', finding: '需要观察玩家是否愿意再次接单' },
+    },
+    gap: '还不清楚升级次序是否改变返航时机', source: 'design', evidence: '仅核对了当前采矿流程，没有玩家记录',
+    choice: 'unknown', coverage: 'unknown', arc: ['学会采矿', '选择扩包或升级矿镐', '按订单调整返程'],
+    verification: '给相同起点和两张不同订单，观察升级顺序能否随目标改变', ...overrides };
+}
+
+/** 单局体验可以不增加签到，观察指标仍要能检验判断。 */
+function launchAssessment(plan = 'none') {
+  return { target: 'launch', plan, recommendation: plan === 'none' ? '不新增活动' : '用回营订单引导再次下矿',
+    reason: '已有订单可以复用', metric: '观察结算后再次接单的比例',
+    ...(plan !== 'none' && { flow: ['回营', '选择订单', '下矿', '领取报酬'] }) };
+}
+
+/** 独立于关卡增量和变现决定的运营选项。 */
+function eventProposal(id, patch = {}) {
+  return { id, title: '回营活动 ' + id, design: '完成指定订单领取矿石', decisionType: 'liveOps',
+    question: '是否加入回营活动？', priority: 'recommended', cost: '新增领奖记录', benefit: '引导回访', impact: '影响矿石供给',
+    activity: { type: 'daily', timing: 'current', unlock: '首次回营后开放', rule: '每个自然日最多完成一次',
+      reset: '按服务器北京时间零点更新', reward: '一次发放一份矿石', economy: '每日额外产出不超过一份',
+      verification: '跨日可接新单，原单不得再次领奖', recovery: '按订单编号去重，断线后补领',
+      risk: '产出过高时关闭新订单', commercial: 'free', ...patch } };
 }
 
 /** 广告只作为待确认的候选，不预设渠道已经允许真实接入。 */
@@ -58,6 +99,10 @@ async function setup(t, options = {}) {
     if (!update) return before;
     const basisSha256 = before.metadata.requirementExploration[scope].basisSha256;
     const shown = ['analyze', 'propose'].includes(update.action) ? presentation(scope) : {};
+    if (shown.flow && before.metadata.requirementExploration[scope].playDepthRequired) {
+      shown.playDepth = miningDepth();
+      if (update.playDepth?.type !== 'support') shown.liveOps = launchAssessment();
+    }
     const spec = await putJson(repo, 'round-' + ++index + '.json', { basisSha256, ...shown, ...update });
     return exploreRequirements({ ...args, spec });
   }
@@ -78,6 +123,131 @@ function capacity(id, before, after) {
   return { id, kind: 'feature', object: '背包/容量', before, after, source: '用户要求 ' + id,
     consumers: ['开采'], verification: ['达到容量后停止入包'] };
 }
+
+test('游戏立项、产品、架构、基础工程和发布按当前阶段交接运营，不改变非游戏任务', () => {
+  for (const [stageId, workItemType, expected] of [
+    ['commercial-initiation', 'PROJECT', /回访的理由/], ['requirements-scope', 'PROJECT', /持续游玩设计.*回访假设/],
+    ['global-baseline', 'PROJECT', /时间源.*幂等发奖/], ['foundation-engineering', 'FOUNDATION', /未确认的签到或转盘/],
+    ['release', 'RELEASE', /未授权不开放活动/],
+  ]) {
+    const work = { stack: 'phaser', stageId, workItemType, globalState: stageId === 'release' ? 'RELEASING' : 'INTAKE' };
+    assert.match(response({ status: 'PASS', work }).next.join(''), expected);
+    assert.doesNotMatch(response({ status: 'PASS', work: { ...work, stack: 'flutter' } }).next.join(''), expected);
+    assert.equal(gameLiveOpsStep({ ...work, workflowMode: 'light' }), undefined);
+  }
+});
+
+test('游戏首版必须分析运营，但可不做活动，纯辅助模块可沿用全局判断', async t => {
+  const { run, result } = await setup(t, { type: 'SCENE', stack: 'phaser' });
+  assert.match(result.next.join(''), /retention.*liveOps.*签到.*转盘/);
+  const input = { action: 'analyze', analysis: '首版只验证采矿' };
+  for (const scope of ['project', 'module']) {
+    await assert.rejects(run(scope, { ...input, liveOps: undefined }), /liveOps/);
+    for (const patch of [{ metric: '待定' }, { plan: 'skip' }, { target: 'other' }, { genreTips: ['用户已同意'] },
+      { plan: 'existing' }, { reason: '不新增活动' }]) {
+      await assert.rejects(run(scope, { ...input, liveOps: { ...launchAssessment(), ...patch } }), /liveOps|运营|未知字段|flow/);
+    }
+    const approved = await run(scope, input);
+    const view = approved.metadata.requirementExploration[scope];
+    assert.equal(view.state, 'settled');
+    assert.equal(view.liveOps.plan, 'none');
+    assert.match(view.liveOps.genreTips[0], /模拟经营.*订单/);
+    assert.deepEqual(view.proposals, []);
+  }
+  const support = await run('module', { ...input, playDepth: { type: 'support', reason: '负责保存和读取矿石数量' } });
+  assert.equal(support.metadata.requirementExploration.module.liveOps, undefined);
+});
+
+test('首版活动逐项校验，免费转盘仍要求概率、玩家保护和补领说明', async t => {
+  const { run } = await setup(t, { type: 'SCENE', stack: 'phaser' });
+  const base = { analysis: '评估回营发奖', liveOps: launchAssessment('recommend') };
+  await assert.rejects(run('project', { ...base, action: 'analyze' }), /本批可独立勾选/);
+  const draw = { odds: '矿石与木材各占一半', protection: '展示奖池，无付费重抽' };
+  /** 只替换活动设计，避免其它校验先于待测字段失败。 */
+  const propose = patch => run('project', { ...base, action: 'propose', proposals: [eventProposal('wheel', { type: 'wheel', draw, ...patch })] });
+  for (const patch of [{ type: 'bad' }, { timing: 'today' }, { timing: 'later' }, { recovery: '' }, { risk: '待定' },
+    { commercial: 'unknown' }, { draw: undefined }, { draw: { ...draw, protection: '' } }, { draw: { ...draw, odds: '' } },
+    { draw: { ...draw, enabled: true } }, { approval: true }]) {
+    await assert.rejects(propose(patch), /活动|activity|未知字段|独立勾选/);
+  }
+  await assert.rejects(run('project', { action: 'propose', analysis: base.analysis, proposals: [eventProposal('daily')] }), /本批待决活动/);
+  await propose({});
+  await assert.rejects(run('project', { action: 'analyze', analysis: '直接跳过活动' }), /本批待决活动/);
+  await assert.rejects(run('project', { action: 'propose', analysis: base.analysis, proposals: [suggestion('wheel')] }), /分开编号/);
+  const declined = await run('project', { action: 'defer', userMessageRef: '本轮不做', reason: '本轮没有奖励预算' });
+  assert.deepEqual(declined.metadata.requirementExploration.handoff, []);
+  assert.equal(declined.metadata.requirementExploration.project.state, 'deferred');
+});
+
+test('游戏运营从 V0 正式卡交接，定制、改写、暂缓和后续奖励互不串用', async t => {
+  const { run, repo, workItem } = await setup(t, { type: 'SCENE', stack: 'phaser' });
+  const original = await readFile(join(repo, workItem));
+  await run('project', { action: 'analyze', analysis: '不新增全局任务' });
+  const activity = eventProposal('draw', { type: 'wheel', commercial: 'ads',
+    draw: { odds: '矿石七成，木材三成', protection: '展示概率，不允许付费重抽' } });
+  const proposals = [eventProposal('custom', { type: 'custom' }), activity, eventProposal('daily-checkin', { type: 'checkin' }),
+    eventProposal('later', { timing: 'later', type: 'season' })];
+  const pending = await run('module', { action: 'propose', liveOps: launchAssessment('recommend'), analysis: '新增任务仅影响回营', proposals });
+  assert.deepEqual(pending.metadata.requirementExploration.handoff, []);
+  const target = { projectPath: repo, workItemPath: workItem };
+  await withWorkshopMcp(repo, async call => {
+    /** 用真实工具协议确认候选，禁止把活动规则或用户正文拼进通知。 */
+    async function invoke(name, args) {
+      const reply = await call(name, args, { 'codex/thread-id': 'v0-ops', 'codex/turn-id': 'ops' });
+      assert.ok(!reply.isError, reply.content[0].text);
+      return reply.structuredContent;
+    }
+    const home = await invoke('show_app_workshop', { ...target, review: 'v0_review' });
+    const { snapshot } = await invoke('open_workshop_inline_review',
+      { editorId: home.editorSession, workItemPath: workItem, reviewId: home.focusReviewId });
+    assert.match(snapshot.title, /运营/);
+    assert.equal(snapshot.requirementExploration.module.liveOps.target, 'launch');
+    assert.deepEqual(snapshot.requirementExploration.module.proposals[1].activity, activity.activity);
+    const choices = [{ id: 'custom', decision: 'accepted', adjustment: '换成限时收集印章' },
+      { id: 'draw', decision: 'accepted' }, { id: 'daily-checkin', decision: 'deferred' }, { id: 'later', decision: 'accepted' }];
+    const saved = await invoke('call_workshop_inline_review', { editorId: snapshot.editorSession, name: 'submit_v0_review',
+      arguments: { token: snapshot.token, scope: 'module', choices } });
+    assert.equal(saved.decision, 'APPROVED');
+    assert.match(saved.instruction, /运营储备.*不授权上线/);
+    assert.doesNotMatch(saved.instruction, /印章|矿石七成/);
+  });
+  const read = await run('module');
+  const v = read.metadata.requirementExploration;
+  assert.deepEqual(v.handoff.map(row => row.id), ['custom', 'draw']);
+  assert.equal(v.handoff[0].redesign, true);
+  assert.equal(v.handoff[0].activity, undefined);
+  assert.equal(v.handoff[0].design, '换成限时收集印章');
+  assert.deepEqual(v.handoff[1].activity, activity.activity);
+  assert.equal(v.future.length, 1);
+  assert.equal(v.future[0].activity.type, 'season');
+  assert.match(read.next[0], /防重复发奖.*改写.*奖池.*渠道权限/);
+  for (const stage of ['V2', 'V3', 'V4']) {
+    const work = { stageId: 'scene-production', visual: { stage } };
+    assert.match(gameLiveOpsStep(work, v), /活动/);
+    assert.equal(gameLiveOpsStep(work, { handoff: [], future: v.future }), undefined);
+  }
+  assert.deepEqual(await readFile(join(repo, workItem)), original);
+});
+
+test('首版不新增可保留后续储备，活动不影响内容扩量', async t => {
+  const { run } = await setup(t, { type: 'SCENE', stack: 'phaser' });
+  const saved = await run('project', { action: 'propose', analysis: '后续考虑收集活动',
+    proposals: [eventProposal('reserve', { type: 'custom', timing: 'later' })] });
+  assert.equal(saved.metadata.requirementExploration.project.playDepth.decision, 'test');
+  const accepted = await run('project', { action: 'decide', userMessageRef: '后续再做', choices: [
+    { id: 'reserve', decision: 'accepted', adjustment: '改为周末探索' }] });
+  const { future, handoff } = accepted.metadata.requirementExploration;
+  assert.deepEqual(handoff, []);
+  assert.equal(future[0].design, '改为周末探索');
+  assert.equal(future[0].activity, undefined);
+  assert.equal(future[0].redesign, true);
+});
+
+test('普通应用不能夹带游戏运营字段', async t => {
+  const app = await setup(t);
+  await assert.rejects(app.run('project', { action: 'analyze', analysis: '普通工具应用', liveOps: launchAssessment() }), /未知字段/);
+  await assert.rejects(app.run('module', { action: 'propose', analysis: '普通应用模块', proposals: [eventProposal('daily-checkin')] }), /游戏 liveOps/);
+});
 
 test('首次启动主动推荐两级 V0，讨论和部分采纳不改工作项、正式文档或生产分析', async t => {
   const { repo, workItem, result, run } = await setup(t, { type: 'SCENE', stack: 'phaser' });
@@ -568,4 +738,101 @@ test('CLI 支持读取和写入，轻量修复、设计提案及未完成基础�
   assert.equal(saved.changed, true);
   assert.equal(saved.metadata.requirementExploration.module.state, 'settled');
   assert.equal(loadWork(repo, workItem).workItemType, 'FOUNDATION');
+});
+
+/** 每个候选说明哪次操作发生变化，后续方向不能自动成为本批交付。 */
+function gameplayProposal(timing = 'current') {
+  return { ...suggestion('route'), decisionType: 'core', priority: 'recommended',
+    question: '是否加入近路和绕行的选择？', title: '根据订单选择路线', design: '送急单走捷径耗体力，送普通单绕路保留体力',
+    challenge: { timing, trigger: '拿到不同交期的订单', choice: '赶时间走近路或绕行省力',
+      outcome: '到达时间和剩余体力影响下一趟订单', verification: '同一开局切换订单，两条路都可交付且优势互换' } };
+}
+
+test('V0 根据选择和试玩判断，立项样例少不自动扩量，已够用不新增审批', async t => {
+  const { result, run } = await setup(t, { type: 'SCENE', stack: 'phaser' });
+  assert.match(result.next.join(''), /主动判断是否需要更多内容.*两关.*解锁点.*不按数量自动扩量/);
+  const analyze = playDepth => run('project', { action: 'analyze', analysis: '核对已有两关的解法', playDepth });
+  await assert.rejects(analyze(undefined), /playDepth/);
+  const levels = { type: 'levels', baseline: '原型只有两关', arc: ['学会直线送货', '按订单切换路线'] };
+  const initial = await analyze(miningDepth(levels));
+  assert.equal(initial.metadata.requirementExploration.project.playDepth.decision, 'test');
+  assert.equal(initial.metadata.requirementExploration.project.playDepth.genreChecks[0].label, '解谜');
+  await assert.rejects(analyze(miningDepth({ dimensions: undefined })), /八维|dimensions|维度/);
+  await assert.rejects(analyze(miningDepth({ decision: 'expand' })), /未知字段/);
+  const predicted = await analyze(miningDepth({ ...levels, choice: 'different', coverage: 'exhausted' }));
+  assert.equal(predicted.metadata.requirementExploration.project.playDepth.decision, 'test');
+  const enough = await analyze(miningDepth({ ...levels, choice: 'different', coverage: 'enough',
+    source: 'playtest', evidence: '两关试玩中玩家先直达，下一关主动绕路保存体力', gap: '已能理解普通单与急单的取舍' }));
+  assert.equal(enough.metadata.requirementExploration.project.playDepth.decision, 'keep');
+  assert.equal(enough.metadata.requirementExploration.project.state, 'settled');
+  assert.deepEqual(enough.metadata.requirementExploration.future, []);
+  await assert.rejects(analyze(miningDepth({ arc: ['第一关', '第二关'] })), /玩家做法/);
+  await assert.rejects(analyze({ type: 'support', reason: '设置页' }), /项目全局/);
+  const support = await run('module', { action: 'analyze', analysis: '只调整设置',
+    playDepth: { type: 'support', reason: '音量设置不引入独立的关卡或解锁' } });
+  assert.equal(support.metadata.requirementExploration.module.playDepth.type, 'support');
+});
+
+test('V0 模拟经营解锁后仍是相同操作，优先加深已有取舍，改写后不夹带原规则', async t => {
+  const { run, repo, workItem } = await setup(t, { type: 'MODULE', stack: 'phaser' });
+  const playDepth = miningDepth({ choice: 'same', gap: '升级矿镐和扩包都只让相同订单更快交付' });
+  const analyze = { action: 'analyze', analysis: '玩家只需反复采矿', playDepth };
+  await assert.rejects(run('module', analyze), /本批可勾选/);
+  const proposal = gameplayProposal();
+  await assert.rejects(run('module', { ...analyze, action: 'propose', proposals: [adSuggestion()] }), /本批可勾选/);
+  await assert.rejects(run('module', { ...analyze, action: 'propose', proposals: [
+    { ...proposal, challenge: { ...proposal.challenge, choice: '待定' } }] }), /choice/);
+  const first = await run('module', { ...analyze, action: 'propose', proposals: [proposal] });
+  assert.equal(first.metadata.requirementExploration.module.playDepth.decision, 'deepen');
+  assert.deepEqual(first.metadata.requirementExploration.handoff, []);
+  const card = await readAppWorkshopStage(repo, { stageId: 'scene-production', workItemPath: workItem, visualStage: 'V0' });
+  assert.equal(card.requirementExploration.module.playDepth.decision, 'deepen');
+  assert.equal(card.requirementExploration.module.playDepth.genreChecks[0].label, '模拟经营');
+  assert.deepEqual(card.requirementExploration.module.playDepth.dimensions, playDepth.dimensions);
+  assert.deepEqual(card.requirementExploration.module.proposals[0].challenge, proposal.challenge);
+  const selected = await run('module', { action: 'decide', userMessageRef: '用户只保留时间取舍',
+    choices: [{ id: proposal.id, decision: 'accepted', adjustment: '改成早交奖励和沿途采集二选一' }] });
+  const [row] = selected.metadata.requirementExploration.handoff;
+  assert.equal(row.redesign, true);
+  assert.equal(row.challenge, undefined);
+  assert.equal(row.design, '改成早交奖励和沿途采集二选一');
+});
+
+test('V0 只有试玩已验证策略且缺练习机会时才建议小步扩量，确认方向不进入本批 V1', async t => {
+  const { run, repo, workItem } = await setup(t, { type: 'SCENE', stack: 'phaser' });
+  const original = await readFile(join(repo, workItem));
+  const facts = { type: 'levels', choice: 'different', coverage: 'exhausted', source: 'playtest',
+    baseline: '两关各有一条路线教学', evidence: '试玩能按交期选路线，但教学结束后没有独立混用机会',
+    gap: '缺少一次无提示的路线选择', arc: ['直达赶急单', '绕路省体力', '混合订单自主选路'] };
+  const increment = { count: 1, unit: '关', proposalId: 'route', purpose: '复用原地图，检验无提示能否按订单切换路线' };
+  /** 用同一组事实核对额外内容与范围限制。 */
+  const propose = (extra, timing = 'later') => run('project', { action: 'propose',
+    analysis: '教学后缺少无提示组合挑战', playDepth: miningDepth({ ...facts, ...extra }), proposals: [gameplayProposal(timing)] });
+  await assert.rejects(propose({}), /最小增量/);
+  await assert.rejects(propose({ increment }, 'current'), /后续方向/);
+  await assert.rejects(propose({ increment, boundary: 'fixed' }), /限定规模/);
+  await assert.rejects(propose({ increment, source: 'design' }), /试玩证实/);
+  await assert.rejects(propose({ increment: { ...increment, count: 0 } }), /最小增量/);
+  const fixed = await propose({ boundary: 'fixed' }, 'current');
+  assert.equal(fixed.metadata.requirementExploration.project.playDepth.decision, 'deepen');
+  const result = await propose({ increment });
+  assert.equal(result.metadata.requirementExploration.project.playDepth.decision, 'expand');
+  assert.deepEqual(result.metadata.requirementExploration.future, []);
+  const accepted = await run('project', { action: 'decide', userMessageRef: '用户同意保留后续方向',
+    choices: [{ id: 'route', decision: 'accepted' }] });
+  const view = accepted.metadata.requirementExploration;
+  assert.deepEqual(view.future[0].increment, increment);
+  assert.equal(view.future[0].challenge.timing, 'later');
+  assert.deepEqual(view.handoff, []);
+  assert.match(accepted.next[0], /future.*后续方向/);
+  assert.deepEqual(await readFile(join(repo, workItem)), original);
+});
+
+test('非游戏 V0 沿用原有需求和盈利建议，不注入游戏判断或扩量字段', async t => {
+  const { run } = await setup(t);
+  const result = await run('project', { action: 'analyze', analysis: '核对现有采购流程' });
+  assert.equal(result.metadata.requirementExploration.project.playDepthRequired, undefined);
+  assert.equal(result.metadata.requirementExploration.future, undefined);
+  assert.doesNotMatch(result.next[0], /playDepth/);
+  await assert.rejects(run('module', { action: 'analyze', analysis: '普通服务模块', playDepth: miningDepth() }), /未知字段/);
 });

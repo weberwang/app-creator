@@ -1,9 +1,9 @@
 <!-- WORKSHOP_STAGE_OVERVIEW -->
 <main id="app-workshop" hidden>
-  <div class="workshop-head">
-    <h1>App 制作工坊</h1>
+  <div class="workshop-head"><h1>App 制作工坊</h1>
     <button id="workshop-refresh" type="button">刷新</button>
   </div>
+  <div id="workshop-designs"></div><div id="workshop-expansion"></div>
   <p id="workshop-connection" class="workshop-notice" role="status" hidden></p>
   <button id="workshop-restart" type="button" hidden>重启工坊</button>
   <button id="workshop-reconnect" type="button" hidden>检查连接</button>
@@ -107,7 +107,7 @@
     const inlineReview = window.mountWorkshopInlineReview?.({ root: document.getElementById('workshop-preview'),
       onImproving: scope => updates?.waitForScore?.(scope), onScored: card => updates?.reviewScored?.(card),
       onDraftReset: (target) => notifyWorkshopDraftReset(callTool, projectPath, target, sendMessage),
-      projectPath, rawRequest, onPrevious: (target) => openReset({ ...target, previous: true }), onClose: async (origin) => {
+      projectPath, rawRequest, callTool, onPrevious: (target) => openReset({ ...target, previous: true }), onClose: async (origin) => {
         await refresh();
         if (!inlineReview?.active) window.workshopReviewShell?.restoreFocus(origin);
       }, onSettled: () => updates?.settled(), onFailure: error => updates?.disconnect?.(error),
@@ -863,10 +863,10 @@
       if (!data.stages?.some((stage) => stage.id === selectedStageId)) selectedStageId = '';
       if (!selectedStageId) diagnosis?.select('', data.current?.path);
       renderStages();
-      const saved = reviewHistory?.dispose();
-      reviewHistory = window.mountWorkshopHistory?.({ root: elements.history, callTool, projectPath, snapshot: data, saved });
-      elements.tracking.replaceChildren();
-      window.mountWorkshopTracking?.({ root: elements.tracking, callTool, projectPath, snapshot: data });
+      reviewHistory = window.mountWorkshopHistory?.({ root: elements.history, callTool, projectPath, snapshot: data, saved: reviewHistory?.dispose() });
+      window.mountWorkshopDesigns?.({ root: document.getElementById('workshop-designs'), callTool, rawRequest, projectPath, snapshot: data });
+      window.mountWorkshopExpansion?.({ root: document.getElementById('workshop-expansion'), callTool, rawRequest, projectPath, snapshot: data });
+      elements.tracking.replaceChildren(); window.mountWorkshopTracking?.({ root: elements.tracking, callTool, projectPath, snapshot: data });
     }
 
     /** 刷新时失效旧的预览请求，避免跨工作项显示过期输出。 */
@@ -971,6 +971,7 @@
     observeWorkshopFlow(elements.flowScroll, revealSelectedStage);
     /** 自动更新静默等待，手动刷新说明保留当前输入的原因。 */
     const busy = (update) => ((resetBusy || resetTarget) && '完成或取消重置后自动刷新。')
+      || (elements.previewContent.querySelector?.('.workshop-v0-exploration')?.pendingSupplement?.() && '请先发送或清空 V0 补充。')
       || ((inlineReview?.blocksRefresh?.(update) ?? inlineReview?.active) && '已保留当前审阅，返回阶段详情后自动刷新。')
       || ((openingVersion !== -1 || elements.refresh.disabled) && '当前操作完成后自动刷新。');
     updates = createWorkshopUpdates({ root, snapshot, projectPath, callTool, refresh, busy, elements, current: () => currentData,

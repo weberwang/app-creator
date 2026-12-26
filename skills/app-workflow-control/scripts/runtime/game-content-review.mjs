@@ -19,7 +19,9 @@ export function contentGuidance(repo, work, levelTask) {
       const instruction = progress.frozen
         ? '本版范围已确认，使用已冻结的生产范围进入跨模块联调和整体验收。'
         : '按 skills/app-workflow-control/references/game-content-plan.md 核对已验收内容和最低目标。先处理已确认但未交付的内容和缺口。'
-          + (progress.reviewCollections.length ? '按 reviewCollections 汇总可扩充项，只询问尚未决定的类别是否完整或继续补充，汇总差异后集中送审。' : '')
+          + (progress.reviewCollections.length ? '按 reviewCollections 汇总可扩充项，结合本批实际试玩复核 V0 玩法深度和 future。'
+            + '先判断是否需要更多内容并给出理由，重复操作先加深玩法，证据不足先验证，已够用建议收尾；确需扩量只提最小一批和停止条件。'
+            + '只询问尚未决定的类别是否完整或继续补充，汇总差异后集中送审。' : '')
           + '用户决定收尾时用 version-scope 确认本版范围。';
       return { progress, instruction };
     }

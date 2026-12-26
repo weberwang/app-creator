@@ -1,6 +1,8 @@
 import { workshopReviewPresentation } from './workshop-review-presentation.mjs';
 import { historyTool, readWorkshopHistory } from './workshop-history.mjs';
 import { trackingTools, callTrackingTool } from './workshop-tracking.mjs';
+import { designTools, callDesignTool } from './workshop-design-tools.mjs';
+import { expansionTools, callExpansionTool } from './product-expansion.mjs';
 import { workshopResourceUri, ENTITY_FILE_URI, ENTITY_FILE_EXTENSION } from './workshop-ui.mjs';
 import { readFile } from 'node:fs/promises';
 import { existsSync, realpathSync, statSync } from 'node:fs';
@@ -59,7 +61,7 @@ export const appWorkshopTools = [
     annotations: { readOnlyHint: true }, _meta: { ui: V0_REVIEW_UI },
   },
   ...workshopDeletionTools,
-  ...trackingTools, historyTool,
+  ...trackingTools, ...designTools, ...expansionTools, historyTool,
   {
     name: SHOW_APP_WORKSHOP,
     title: '打开当前项目的工作流',
@@ -411,13 +413,17 @@ async function readWorkshopView(uri) {
   ]);
   const [trackingStyle, trackingScript] = await Promise.all(['css', 'js'].map((extension) =>
     readFile(new URL('../../assets/workshop-tracking.' + extension, import.meta.url), 'utf8')));
+  const [designStyle, designScript] = await Promise.all(['css', 'js'].map(extension =>
+    readFile(new URL('../../assets/workshop-designs.' + extension, import.meta.url), 'utf8')));
+  const [expansionStyle, expansionScript] = await Promise.all(['css', 'js'].map(extension =>
+    readFile(new URL('../../assets/workshop-expansion.' + extension, import.meta.url), 'utf8')));
   const [historyStyle, historyScript] = await Promise.all(['css', 'js'].map((extension) =>
     readFile(new URL('../../assets/workshop-history.' + extension, import.meta.url), 'utf8')));
   // 构建产物内复用 V2 离线查看器，历史模型无需重新签发审阅令牌。
   const bundle = new URL('../../assets/v4-model-viewer.bundle.js', import.meta.url);
   const viewer = projectView && existsSync(bundle) ? (await readFile(bundle, 'utf8')).replace(/<\/script/gi, '<\\/script') : '';
   const overview = dashboard.replace('<!-- WORKSHOP_PLATFORM_RELEASE -->', () => `<style>${releaseStyle}\n${trackingStyle}\n${historyStyle}</style><script>${viewer}\n${historyScript}\n${trackingScript}\n${cardActions}\n${releaseScript}</script>`)
-    .replace('<!-- WORKSHOP_IMAGE_GENERATION -->', () => `<script>${imageScript}</script>`)
+    .replace('<!-- WORKSHOP_IMAGE_GENERATION -->', () => `<style>${designStyle}\n${expansionStyle}</style><script>${designScript}</script><script>${expansionScript}</script><script>${imageScript}</script>`)
     .replace('<!-- WORKSHOP_STAGE_OVERVIEW -->', () => deletion + stageOverview + exploration + '<script>' + progressActions + '</script>');
   const text = shell.replace('<!-- APP_WORKSHOP_VIEW -->', () => overview)
     .replace('/* ENTITY_FILE_VIEW */ false', String(uri === ENTITY_FILE_URI))
@@ -468,6 +474,8 @@ export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal,
   if (name === SHOW_V0_REVIEW) return v0ReviewSnapshot(readAppWorkshop(root, args));
   if (workshopDeletionTools.some(tool => tool.name === name)) return callWorkshopDeletion(root, name, args, signal, options);
   if (name === historyTool.name) return readWorkshopHistory({ ...args, projectPath: root });
+  if (designTools.some(tool => tool.name === name)) return callDesignTool(root, name, args);
+  if (expansionTools.some(tool => tool.name === name)) return callExpansionTool(root, name, args);
   if (trackingTools.some((tool) => tool.name === name)) return callTrackingTool(name, { ...args, projectPath: root });
   if (name === OPEN_GAME_BALANCE) return openGameBalance(root, args);
   if (name === READ_WORKSHOP_STAGE) return readAppWorkshopStage(root, args);

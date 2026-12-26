@@ -262,7 +262,7 @@
   };
 
   /** 在当前工坊中承载一张已绑定的审阅卡，保留宿主与工具通信边界。 */
-  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, projectPath, rawRequest, onClose, onSettled, onReviewed, onFailure, onPrevious, onDraftReset, onImproving, onScored }) {
+  window.mountWorkshopInlineReview = function mountWorkshopInlineReview({ root, projectPath, rawRequest, callTool, onClose, onSettled, onReviewed, onFailure, onPrevious, onDraftReset, onImproving, onScored }) {
     const panel = document.createElement('section');
     panel.hidden = true;
     panel.className = 'workshop-review-panel';
@@ -663,9 +663,18 @@
       }
       try {
         let result;
+        // 子卡没有总览读取权限。只按父卡已绑定的项目和模块回读 V0，不能透传子卡提供的路径。
+        const v0Feedback = current.snapshot.kind === 'requirement-exploration' && current.snapshot.stage === 'V0'
+          && !current.submitted && window.workshopCardClient?.localHost === false && typeof callTool === 'function';
         if (method === 'ui/initialize') {
-          result = { protocolVersion: '2026-01-26', hostCapabilities: { workshopDelivery: true },
+          result = { protocolVersion: '2026-01-26', hostCapabilities: { workshopDelivery: true, ...(v0Feedback && { workshopV0Feedback: true }) },
             hostInfo: { name: 'Codex', version: '1.0' } };
+        } else if (method === 'workshop/v0-context' && initialized && v0Feedback) {
+          const { projectPath, workItemPath } = current.snapshot;
+          const fresh = await callTool('read_app_workshop_stage', { projectPath, workItemPath, stageId: 'scene-production', visualStage: 'V0' });
+          if (active !== current || current.stale || current.submitted || current.inspecting || panel.inert
+            || fresh.workItemPath !== workItemPath) throw new Error('当前 V0 审阅已变化，请刷新工坊。');
+          result = { stageId: fresh.stageId, visualStage: fresh.visualStage, workItemPath, requirementExploration: fresh.requirementExploration };
         } else if (method === 'tools/call') {
           result = await requestFor(current, method, params);
           if (result?.isError && protectedDraft(current) && (result.structuredContent?.stale
@@ -710,13 +719,15 @@
           const delivered = !result?.error && !result?.isError && (method !== 'workshop/deliver' || Boolean(result?.state));
           // 普通对话消息也会经过此处，只有真实的审阅交接才需要定位下一项。
           const reviewed = current.submitted || current.awaitingDelivery;
-          current.delivered = delivered;
-          if (delivered) {
+          // 补充讨论不代表另一栏已经送达。只用信封上的布尔值保护草稿，不转发该标记或读取表单。
+          const keepDraft = v0Feedback && method === 'ui/message' && event.data.keepDraft === true;
+          current.delivered = delivered && !keepDraft;
+          if (current.delivered) {
             current.awaitingDelivery = false;
             void setEditing(current, false);
           }
           settle(current, delivered);
-          if (delivered && active === current) {
+          if (current.delivered && active === current) {
             onSettled?.();
             onReviewed?.(reviewed ? current.context?.reviewId : undefined);
           }

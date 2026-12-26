@@ -44,6 +44,7 @@ const reviewActions = {
 /** 项目总览允许的确认动作仅从预览与确认的对应表生成。 */
 const confirmations = [...previewActions.values()];
 const projectActions = ['read_workshop_history', 'read_workshop_tracking', 'save_workshop_tracking', 'read_app_workshop', 'read_app_workshop_stage',
+  'read_workshop_designs', 'save_workshop_design', 'read_product_expansion', 'confirm_product_expansion',
   ...previewActions.keys(), ...confirmations, draftReset,
   prepareRepair, 'save_platform_release', 'request_platform_release_action', 'read_platform_materials_archive', 'read_workshop_images', 'request_workshop_image'];
 
@@ -144,6 +145,11 @@ export async function callScopedWorkshopEditor(dispatch, name, args, session) {
       throw new WorkflowError('续作请求超出当前工坊编辑器的范围');
     }
     return dispatch(name, args);
+  }
+  // 设计清单只能从当前工坊已列出的同项目工作项打开，不能通过请求替换来源。
+  if (['read_workshop_designs', 'save_workshop_design', 'read_product_expansion', 'confirm_product_expansion'].includes(name) && (args.projectId !== session.snapshot?.current?.projectId
+    || !session.snapshot?.workItems?.some(row => row.path === args.workItemPath && row.projectId === args.projectId))) {
+    throw new WorkflowError('设计操作超出当前项目范围');
   }
   // 跟踪记录可以在同项目模块间切换，不允许另一个项目复用当前卡片的写入范围。
   if (['read_workshop_tracking', 'save_workshop_tracking'].includes(name) && session.snapshot?.current

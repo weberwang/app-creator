@@ -29,6 +29,24 @@
     let sequence = 0;
     let snapshot;
     let instruction;
+    let feedbackEnabled = false;
+
+    /** 外层本机编辑器不接受自由对话，不能根据子窗口的模拟宿主名判断。 */
+    function canSendWorkshopFeedback() {
+      return feedbackEnabled && !form.disabled && snapshot?.decision === 'PENDING';
+    }
+
+    /** 由父卡按当前审阅的真实路径重新核对版本，子卡不传入路径或令牌。 */
+    function readDiscussion() {
+      return rawRequest('workshop/v0-context', {});
+    }
+
+    /** 只告诉父窗口是否仍有草稿。发送中的输入框已锁定，其附件不会被重复计入另一栏。 */
+    function preserveDraft() {
+      return Boolean(form.querySelector('.workshop-choice input:checked:not(:disabled)'))
+        || [...form.querySelectorAll('.workshop-v0-input textarea:not(:disabled)')]
+          .some(field => field.value.trim() || client.hasAttachments(field));
+    }
 
     /** 标题、建议和状态都来自审阅数据，只作为纯文本插入。 */
     function makeElement(tag, className = '', text = '') {
@@ -50,6 +68,10 @@
     /** 每个请求只消费一次父窗口回执。超时后不自动重放写入。 */
     function rawRequest(method, params) {
       const id = ++sequence;
+      const discussion = method === 'ui/message' && canSendWorkshopFeedback();
+      // 等待宿主回执期间禁止再修改另一栏，以免按发送前的旧状态释放草稿保护。
+      const keepDraft = discussion && preserveDraft();
+      if (discussion) form.inert = true;
       return new Promise((resolve, reject) => {
         const timeout = window.setTimeout(() => {
           pendingCalls.delete(id);
@@ -57,7 +79,9 @@
         }, method === 'tools/call' ? 60000 : 30000);
         pendingCalls.set(id, { resolve, reject, timeout });
         client?.trackAction?.(id, method, params);
-        window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+        window.parent.postMessage({ jsonrpc: '2.0', id, method, params, ...(keepDraft && { keepDraft }) }, '*');
+      }).finally(() => {
+        if (discussion) form.inert = false;
       });
     }
 
@@ -120,7 +144,8 @@
       snapshot = next;
       client.open(snapshot, rawRequest);
       notice.textContent = '';
-      renderWorkshopRequirementExploration(form, snapshot.requirementExploration, snapshot, rawRequest, makeElement, null, submitScope);
+      renderWorkshopRequirementExploration(form, snapshot.requirementExploration, snapshot, rawRequest, makeElement,
+        feedbackEnabled ? readDiscussion : null, submitScope);
     }
 
     /** 父工坊已核对项目和稿件，重连仅替换同一轮的凭据，不刷新表单或自动提交。 */
@@ -142,9 +167,10 @@
     /** 先通过共用客户端登记宿主能力，用户输入才会触发父工坊的草稿保护。 */
     async function initialize() {
       try {
-        await client.request(rawRequest, 'ui/initialize', {
+        const result = await client.request(rawRequest, 'ui/initialize', {
           protocolVersion: '2026-01-26', appInfo: { name: 'App 制作工坊', version: '2.4.2' }, appCapabilities: {},
         });
+        feedbackEnabled = result?.hostCapabilities?.workshopV0Feedback === true;
         if (!snapshot) notice.textContent = '正在等待需求拓展审阅…';
         window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
       } catch {

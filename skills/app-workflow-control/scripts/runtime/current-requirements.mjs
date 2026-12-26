@@ -9,6 +9,7 @@ import { modulePlan } from './module-production.mjs';
 import { samePlanRef } from './module-plan.mjs';
 import { isStandardFoundation } from './foundation-handoff.mjs';
 import { currentDocuments } from './current-documents.mjs';
+import { boundExpansion } from './product-expansion-record.mjs';
 import { sameSharedBaseline } from './module-shared-data.mjs';
 import { assertModuleGlobalData } from './foundation-data.mjs';
 
@@ -141,12 +142,13 @@ export function currentRequirements(repo, workItem, loadWork, verifyFoundation) 
       foundation = currentFoundation(repo, work, loadWork, verifyFoundation, global.foundationWorkItemPath);
     }
   }
-  const baseline = { projectRef, stages, foundation };
+  const expansion = boundExpansion(work);
+  const baseline = { projectRef, stages, foundation, ...(expansion && { productExpansion: expansion }) };
   const modules = working.map(input => input.summary);
   const documents = documentRows(product, inputs);
   const markdown = currentDocuments(repo, work, baseline, inputs, documents);
   const workingDocuments = documentRows(product, working);
-  const workingMarkdown = modules.some(module => module.pending)
+  const workingMarkdown = modules.some(module => module.pending) || expansion?.later.length || expansion?.reserve.length
     ? currentDocuments(repo, work, baseline, working, workingDocuments, { working: true }) : markdown;
   return { status: 'PASS', stage: work.stageId + '/' + work.globalState, changed: false, blocking: [], next: [],
     metadata: { workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, baseline, modules,

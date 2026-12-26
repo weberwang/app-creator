@@ -5,11 +5,11 @@ description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项�
 
 # 统一工作流控制面
 
-参数平铺，`read_workshop` 用 `query` 传查询名。[聊天审阅](references/chat-review.md)先查 `read_workshop_chat`。撤回原卡用 `purpose=revise`。回复、查询不开卡。每轮首次用 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。图示优先，产出附评分，长文折叠。
+参数平铺，`read_workshop` 用 `query`。[聊天审阅](references/chat-review.md)先查 `read_workshop_chat`。撤回原卡用 `purpose=revise`。回复、查询不开卡。每轮首次用 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。图示优先，产出附评分，长文折叠。
 
 ## 状态和边界
 
-阶段 5 必做 V0。[流程图与盈利建议](references/requirement-exploration.md)有待选项用 `v0_review` 送审，未确认不送审或冻结 V1。自动[生产分析](references/content-production.md)，复用有效记录。[评估影响](references/change-impact.md)后直做，[沿用确认](references/review-reuse.md)。显示变化先确认设计稿。清理或疑似重复时[先建议，逐项确认](references/stage5-review-cards.md)。
+[新增设计](references/project-designs.md)。2.5 画系统流程图。阶段 5 必做 [V0 模块深化](references/requirement-exploration.md)，用 `v0_review` 审差异，待决不送审或冻结 V1。[生产分析](references/content-production.md)自动复用。[评估影响](references/change-impact.md)后直做，[沿用确认](references/review-reuse.md)。显示变化先确认设计稿。清理或疑似重复时[先建议，逐项确认](references/stage5-review-cards.md)。
 
 阶段 5 V1–V3 用持续模式。首次 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，交稿前保存[独立原稿测量](references/visual-fidelity.md)，纠错按根因保留有效批准。按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 核验交付。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
 

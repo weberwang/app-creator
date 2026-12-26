@@ -20,6 +20,7 @@ import { freezeProductionDependencies, validateProductionScope } from '../../ski
 import { validateProductionBatchEvidence, validateProductionIntegration } from '../../skills/app-workflow-control/scripts/runtime/production-coverage.mjs';
 import { createFixture, frozenReview, prepareExploration, projectGrillingFixture, put, putJson } from './controller-fixture.mjs';
 import { withChatMcp } from './workshop-mcp-fixture.mjs';
+import { confirmExpansion } from './product-expansion-fixture.mjs';
 import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
 import { approveGdd, approveMonetization, gddText, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
 
@@ -60,6 +61,7 @@ async function game(t, scale = '至少2') {
   await advance(2, { productRef: await frozenReview(repo, briefPath), prototypeRef: await frozenReview(repo, prototypePath),
     gddReviews, monetizationReview, approval: loop.approval,
     gameLoop: { start: '进场', action: '采矿', resolution: '判定', feedback: '提示', result: '结算', next: '重玩' } });
+  await confirmExpansion(repo, workPath);
   const architecturePath = await put(repo, 'architecture.md', miningPlan);
   const { template, sha256 } = gameArchitectureTemplate(repo, stack);
   await advance(3, { architectureRef: await frozenReview(repo, architecturePath), templateVersion: template.templateVersion,
@@ -128,6 +130,10 @@ function progress(repo, work) {
 test('最低目标不拦首批，未验收的首批无法放行增量，旧范围及首批编号不能被篡改', async t => {
   const { repo, base, scope, first, final, batch, save, open, dependencies } = await game(t);
   const { work } = first;
+  // 已签署的整版最低目标与首批交付分开展示，不从首批编号推断玩家已体验完本版。
+  assert.deepEqual(first.result.metadata.requirementExploration.gameContent, [
+    { category: '矿区', scale: '至少2', unlock: '首个默认开放，采矿后解锁第二个', firstIds: ['mine1'] },
+  ]);
   assert.deepEqual(progress(repo, work).batches, [{ batchId: 'first', status: 'APPROVED', contentIds: ['mine1'] }]);
   assert.throws(() => validateProductionScope(repo, final(base)), /矿区 1\/2/);
   const firstItem = { artifacts: [base] };
@@ -181,6 +187,7 @@ test('达到最低数量后仍可补充，分类完整性仅来自当前人工�
   assert.throws(() => loadManifest(repo, next.work, file.path, 'module-plan', true, true), /前置 V4/);
   await decision(next, 'runtime-acceptance');
   assert.deepEqual(progress(repo, next.work).reviewCollections, ['矿区']);
+  assert.match(contentGuidance(repo, next.work).instruction, /实际试玩复核 V0.*判断是否需要更多内容.*最小一批和停止条件/);
   assert.deepEqual(progress(repo, next.work).confirmedCategories, []);
 });
 

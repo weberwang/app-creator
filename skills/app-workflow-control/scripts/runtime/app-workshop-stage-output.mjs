@@ -167,7 +167,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     if (productionAnalysis?.editable && productionAnalysis.quality
       && listWorkshopCardReviews(root, current.path, work, stageId, 'V1')
         .some(row => row.kind === 'module-plan' && row.decision === 'APPROVED')) productionAnalysis.editable = false;
-    const exploration = requirementExploration(root, work, current.path);
+    const exploration = requirementExploration(root, work, current.path, { resolvePlan: true });
     const review = v0ReviewRecord(root, current, work, exploration);
     return { stageId, ...identity, productionAnalysis, ...(exploration && { requirementExploration: exploration }),
       outputs: [], records: [], summaries: [], reviews: review ? [review] : [], unavailableCount: 0 };

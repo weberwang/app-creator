@@ -13,6 +13,7 @@ import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/
 import { productFinalSections, PRD_FINAL_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/product-spec-review.mjs';
 import { createFixture, put, projectGrillingFixture } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
+import { confirmExpansion } from './product-expansion-fixture.mjs';
 
 test('已存在的独立工作项在登记项目后受相同生产门禁约束', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'FOUNDATION' });
@@ -74,6 +75,7 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
       await put(repo, conceptPath, '目标用户与使用场景');
     }
     await advanceProjectReviewStage(repo, { ...scope, decisionRef: result.decisionRef });
+    await confirmExpansion(repo, workPath);
     return result.decisionRef;
   }
   const prototypePath = await put(repo, 'prototype/index.html', prototypeHtml);
