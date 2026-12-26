@@ -115,7 +115,7 @@ function inspectStageUnchecked(repo, work, number, cache) {
       const prd = currentProductReview(work, STAGES[1])?.projectReviewRef;
       if (!prd || record.basis?.prdDecisionRef?.path !== prd.path || record.basis?.prdDecisionRef?.sha256 !== prd.sha256
         || !inspectStage(repo, work, 2, cache)) return false;
-      requireExpansion(repo, work, record.basis);
+      requireExpansion(repo, work, record.basis, text);
     }
     return true;
   } catch { return false; }

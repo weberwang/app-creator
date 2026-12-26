@@ -35,7 +35,7 @@ const OPTIONS = Object.freeze({
   'assess-change': ['repo', 'work-item', 'spec'],
   'explore-requirements': ['repo', 'work-item', 'scope', 'spec'],
   'design-idea': ['repo', 'work-item', 'id', 'spec'],
-  'expand-product': ['repo', 'work-item', 'spec', 'view', 'id', 'offset', 'limit'],
+  'expand-product': ['repo', 'work-item', 'spec'],
   'art-library': ['repo', 'work-item'],
   'current-requirements': ['repo', 'work-item', 'write'],
   'revise-module': ['repo', 'work-item', 'spec'],
@@ -144,9 +144,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
   if (command === 'expand-product') {
     if (args.spec !== undefined) requireText(args.spec, '--spec');
-    const result = await productExpansion({ repo, workItem: args['work-item'], spec: args.spec, view: args.view,
-      id: args.id, offset: args.offset === undefined ? undefined : Number(args.offset),
-      limit: args.limit === undefined ? undefined : Number(args.limit) });
+    const result = await productExpansion({ repo, workItem: args['work-item'], spec: args.spec });
     return output({ status: 'PASS', stage: 'requirements-scope/2.5', changed: Boolean(args.spec),
       blocking: [], next: [result.instruction ?? expansionStep(result)], metadata: { productExpansion: result } });
   }

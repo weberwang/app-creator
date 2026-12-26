@@ -29,7 +29,7 @@
 
 应用、设备 GUI 和无界面服务需要独立策划时，将目标用户或调用方、已确认范围、现有方案和本轮验收交给 `product_planner`。新产品可在立项和需求阶段委派，已有项目可在关键流程、业务规则或服务行为变化时委派。角色使用[产品策划](../../app-product-planning/SKILL.md)与[体验评审](../../app-experience-review/SKILL.md)，交付版本范围、关键路径、业务状态、失败恢复和可观察验收，供交互、架构与 QA 接手。通过代表任务或调用检查结果是否可理解、中断后能否继续，并将实际验证回写规格。
 
-两个策划岗位都按[创意探索与取舍](../../app-product-planning/SKILL.md#planning-creative-exploration)审阅已有方案，并在授权范围内给出创意与可行性判断。
+阶段 2.5 只按请求提供[创意拓展](../../app-workflow-control/references/product-expansion.md)候选。其他阶段两个策划岗位按[创意探索与取舍](../../app-product-planning/SKILL.md#planning-creative-exploration)审阅已有方案，并在授权范围内给出创意与可行性判断。
 
 ## 制作岗位
 

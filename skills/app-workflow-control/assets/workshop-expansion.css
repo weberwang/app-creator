@@ -1,102 +1,124 @@
 #app-workshop .workshop-expansion {
   min-width: 0;
   margin: 12px 0 0;
-  padding: 12px;
+  padding: 14px;
   border: 1px solid var(--workshop-line);
   border-radius: 10px;
   overflow-wrap: anywhere;
   font-size: .9rem;
 }
-#app-workshop .workshop-expansion .expansion-row,
-#app-workshop .workshop-expansion .expansion-nav,
-#app-workshop .workshop-expansion .expansion-handoff {
+#app-workshop .workshop-expansion .expansion-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
 }
-#app-workshop .workshop-expansion .expansion-row > :first-child:not(button),
-#app-workshop .workshop-expansion .expansion-row > h3 {
-  margin-right: auto;
-}
-#app-workshop .workshop-expansion .expansion-area,
-#app-workshop .workshop-expansion .expansion-inspector,
-#app-workshop .workshop-expansion .expansion-content {
+#app-workshop .workshop-expansion .expansion-row > :first-child:not(button) { margin-right: auto; }
+#app-workshop .workshop-expansion :is(.expansion-area, .expansion-editor, .expansion-summary, .expansion-warning) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: 10px;
 }
 #app-workshop .workshop-expansion .expansion-area {
   container-type: inline-size;
   margin-block: 10px;
 }
-#app-workshop .workshop-expansion .expansion-nav {
-  border-bottom: 1px solid var(--workshop-line);
-  padding-bottom: 10px;
+#app-workshop .workshop-expansion :is(textarea, input[type="text"], select) {
+  width: 100%;
+  min-width: 0;
+  background: Canvas;
+  color: CanvasText;
+  border: 1px solid var(--workshop-line);
+  border-radius: 7px;
+  font: inherit;
+  padding: 8px 10px;
 }
-#app-workshop .workshop-expansion .expansion-content > button { justify-self: start; }
-#app-workshop .workshop-expansion .expansion-primary,
-#app-workshop .workshop-expansion :is(.expansion-nav, .expansion-row) button[aria-pressed=true] {
+#app-workshop .workshop-expansion textarea { display: block; resize: vertical; }
+#app-workshop .workshop-expansion input:focus-visible {
+  outline: 2px solid var(--workshop-accent);
+  outline-offset: 3px;
+}
+#app-workshop .workshop-expansion .expansion-primary {
   border-color: var(--workshop-accent);
-  background: var(--workshop-soft);
+  background: color-mix(in srgb, var(--workshop-accent) 12%, Canvas);
   font-weight: 600;
 }
-#app-workshop .workshop-expansion .expansion-primary:disabled { opacity: .55; cursor: not-allowed; }
-#app-workshop .workshop-expansion .expansion-nav > button {
-  min-width: 0;
-  flex: 1 0 auto;
+#app-workshop .workshop-expansion .expansion-group {
+  border-top: 1px solid var(--workshop-line);
+  padding-top: 10px;
 }
-#app-workshop .workshop-expansion .expansion-inspector {
-  background: var(--workshop-soft);
-  border-radius: 8px;
-  padding: 12px;
-  align-content: start;
-  max-height: min(64vh, 620px);
-  overflow: auto;
-}
-/* 宽屏并排审阅，窄屏让详情停靠在画布下方，避免遮挡当前选择。 */
-#app-workshop .workshop-expansion .expansion-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-@container (min-width: 830px) {
-  #app-workshop .workshop-expansion .expansion-workspace:has(.expansion-inspector:not(:empty)) {
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 32%);
-  }
-}
-#app-workshop .workshop-expansion .expansion-batch {
-  display: inline-flex;
-  gap: 6px;
+#app-workshop .workshop-expansion .expansion-group > .expansion-row h3 { margin-right: 0; }
+#app-workshop .workshop-expansion .expansion-group > .expansion-row span { margin-right: auto; }
+#app-workshop .workshop-expansion .expansion-idea {
+  display: flex;
   align-items: center;
+  gap: 4px 10px;
+  margin-inline-start: calc(var(--depth, 0) * 16px);
+  padding-block: 9px;
+}
+#app-workshop .workshop-expansion .expansion-idea + .expansion-idea {
+  border-top: 1px solid var(--workshop-soft);
+}
+#app-workshop .workshop-expansion .expansion-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  flex: 1 1 auto;
   cursor: pointer;
 }
-#app-workshop .workshop-expansion .expansion-batch input {
-  margin: 0;
-  width: 1.1em;
-  height: 1.1em;
+#app-workshop .workshop-expansion .expansion-label:has(input:disabled) { cursor: default; }
+#app-workshop .workshop-expansion input[type="checkbox"] {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  margin: .22em 0 0;
   accent-color: var(--workshop-accent);
 }
-#app-workshop .workshop-expansion :is(p, h3) { margin: 0; }
-#app-workshop .workshop-expansion summary { padding-block: 6px; font-weight: 600; cursor: pointer; }
-#app-workshop .workshop-expansion dl {
+#app-workshop .workshop-expansion .expansion-text {
   display: grid;
-  grid-template-columns: minmax(4em, 25%) minmax(0, 1fr);
-  gap: 6px 12px;
-  margin: 6px 0;
+  gap: 2px;
+  white-space: pre-wrap;
 }
-#app-workshop .workshop-expansion dt { color: var(--workshop-muted); }
-#app-workshop .workshop-expansion dd { margin: 0; }
-#app-workshop .workshop-expansion textarea { display: block; width: 100%; resize: vertical; }
-#app-workshop .workshop-expansion select { min-width: 0; max-width: 100%; }
-#app-workshop .workshop-expansion p,
-#app-workshop .workshop-expansion dd { white-space: pre-wrap; }
-/* 隐藏的交接字段仅用于隔离附件，避免表单布局覆盖原生隐藏语义。 */
-#app-workshop .workshop-expansion [hidden],
-#app-workshop .workshop-expansion :is(.expansion-content, .expansion-inspector, .expansion-area, .workshop-notice):empty {
-  display: none;
+#app-workshop .workshop-expansion .expansion-options { flex: none; }
+#app-workshop .workshop-expansion .expansion-options summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 4px 8px;
+  font-size: 1.15rem;
+  text-align: right;
 }
-@container (max-width: 380px) {
-  #app-workshop .workshop-expansion .expansion-nav > button { flex: 1 0 42%; }
-  #app-workshop .workshop-expansion .expansion-inspector { padding: 8px; }
+#app-workshop .workshop-expansion .expansion-options .expansion-row { gap: 3px; }
+#app-workshop .workshop-expansion .expansion-options button {
+  min-height: 32px;
+  padding: 5px 7px;
+  font-size: .85rem;
+  border-color: transparent;
+}
+#app-workshop .workshop-expansion .expansion-editor {
+  width: 100%;
+  padding: 10px;
+  background: var(--workshop-soft);
+  border-radius: 8px;
+}
+#app-workshop .workshop-expansion .expansion-summary {
+  border-top: 1px solid var(--workshop-line);
+  padding-top: 12px;
+}
+#app-workshop .workshop-expansion .expansion-warning {
+  padding: 10px;
+  background: var(--workshop-soft);
+  border-inline-start: 3px solid #c38b2a;
+}
+#app-workshop .workshop-expansion :is(.expansion-summary > div, .workshop-notice):empty { display: none; }
+/* 行布局和输入框有显式 display，筛选和隐藏交接字段时须优先尊重 hidden。 */
+#app-workshop .workshop-expansion [hidden] { display: none; }
+/* 窄卡仅在展开操作时换行，深层创意仍有足够的正文宽度。 */
+@container (max-width: 530px) {
+  #app-workshop .workshop-expansion .expansion-idea {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    margin-inline-start: calc(var(--depth, 0) * 8px);
+  }
+  #app-workshop .workshop-expansion .expansion-idea > .expansion-label { flex: 1 1 0; min-width: 0; }
+  #app-workshop .workshop-expansion .expansion-options[open] { flex-basis: 100%; }
 }

@@ -18,8 +18,7 @@ import { bindEvidence, bindImplementation, createFixture, frozenReview, prepareE
 import { moduleDecision, prepareImplementation } from './module-phase-fixture.mjs';
 import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { miningPlan } from './stage2-gdd-fixture.mjs';
-import { expansionProposal, stageProposal } from './product-expansion-fixture.mjs';
-import { productExpansion } from '../../skills/app-workflow-control/scripts/runtime/product-expansion.mjs';
+import { confirmIdeas } from './product-expansion-fixture.mjs';
 import { requirementExploration } from '../../skills/app-workflow-control/scripts/runtime/requirement-exploration.mjs';
 import { routeFixture } from './stage3-route-fixture.mjs';
 
@@ -51,16 +50,18 @@ async function freezeReward(repo, workItem) {
 async function registeredModule(t, stack) {
   const { repo, scope, advance } = await routeFixture(t, stack, { expand: false });
   const game = stack === 'phaser';
-  // 用确实采纳且改写过的内容贯穿技术方案、基础工程、V0 与当前文档。
-  const base = { repo, workItem: scope.workItemPath };
-  const initial = await productExpansion(base);
-  const reviewScope = await stageProposal(input => productExpansion({ ...base,
-    input: input && { version: initial.version, ...input } }), expansionProposal(game));
-  await productExpansion({ ...base, input: { action: 'confirm', version: reviewScope.version, plan: 'standard',
-    choices: [{ id: 'history', scope: 'required', adjustment: '只对照最近一次记录' }], userMessageRef: '测试用户确认最近一次记录' } });
-  const body = '订单状态由业务模块独立维护。\n\n' + (game ? miningPlan : '## 接口\n本地读取订单');
-  const architecturePath = await put(repo, 'docs/architecture.md', body);
+  // 技术方案为同一创意分配多个模块，另一个创意只交给结果页，核对 V0 和项目文档的范围。
+  await confirmIdeas(repo, scope.workItemPath, [
+    { id: 'history', title: '个人回顾', description: '只对照最近一次记录' },
+    { id: 'save', title: '保存结果', description: '手动保存本轮结果' },
+  ]);
+  const plan = '订单状态由业务模块独立维护。\n\n' + (game ? miningPlan : '## 接口\n本地读取订单');
+  const architecturePath = await put(repo, 'docs/architecture.md', plan);
+  await assert.rejects(callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath }), /缺少.*history.*save/);
+  const body = '<!-- idea:history modules:orders,result -->\n<!-- idea:save modules:result -->\n\n' + plan;
+  await put(repo, architecturePath, body);
   const review = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
+  assert.doesNotMatch(review.reviewText + review.reviewBodyHtml, /idea:history|idea:save/);
   await advance(await callStage3ReviewTool(repo, 'submit_stage3_review', { token: review.token, decision: 'APPROVED' }));
   const initialized = await initializeWork({ repo, args: { id: 'foundation', stack, type: 'FOUNDATION', objective: '建立公共宿主' } });
   const workPath = initialized.metadata.workItemPath;
@@ -108,15 +109,16 @@ for (const stack of ['flutter', 'phaser']) {
     const snapshot = currentRequirements(repo, workItem, loadWork, verifyFoundation);
     assert.equal(snapshot.changed, false);
     assert.equal(existsSync(join(repo, '.workflow-control/current-requirements')), false);
-    assert.match(snapshot.metadata.workingMarkdown[product], /后续路线（仅规划）/);
-    assert.doesNotMatch(snapshot.metadata.markdown[product], /后续路线（仅规划）/);
+    assert.deepEqual(snapshot.metadata.workingMarkdown, snapshot.metadata.markdown);
     const { markdown } = snapshot.metadata;
     assert.deepEqual(Object.keys(markdown), [product, 'architecture', 'dataDictionary', 'design']);
     assert.ok(markdown[product].includes(original));
-    assert.match(markdown[product], /阶段 2\.5[\s\S]*只对照最近一次记录/);
+    assert.match(markdown[product], /阶段 2\.5[\s\S]*只对照最近一次记录[\s\S]*手动保存本轮结果/);
     const v0 = requirementExploration(repo, loadWork(repo, workItem), workItem, { resolvePlan: true });
-    assert.equal(v0.productExpansion.required[0].design, '只对照最近一次记录');
-    assert.equal(v0.productExpansion.strategy, undefined);
+    assert.deepEqual(v0.productExpansion, snapshot.metadata.baseline.productExpansion);
+    assert.deepEqual(v0.productExpansion.ideas.map(idea => idea.moduleIds), [['orders', 'result'], ['result']]);
+    assert.deepEqual(v0.module.inherited, [v0.productExpansion.ideas[0]]);
+    assert.equal(v0.module.inherited[0].description, '只对照最近一次记录');
     assert.deepEqual(v0.handoff, []);
     assert.ok(markdown[product].includes(stack === 'phaser' ? '采矿' : '待办'));
     assert.ok(markdown.architecture.includes(body));
@@ -181,7 +183,8 @@ for (const stack of ['flutter', 'phaser']) {
     assert.match(awaiting.workingMarkdown.dataDictionary, /护盾发放记录[\s\S]*唯一领取号/);
     assert.equal(await readFile(join(repo, 'docs/product.md'), 'utf8'), original);
     assert.deepEqual(await originals(), before);
-    await put(repo, architecturePath, body + '\n未经批准的修订');
+    // 即使文字没有变化，只改注释里的模块分工也必须使批准失效。
+    await put(repo, architecturePath, body.replace('modules:orders,result', 'modules:result'));
     assert.throws(() => currentRequirements(repo, workItem, loadWork, verifyFoundation), /阶段 3 的确认依据已变化|项目架构方案.*SHA-256 不符/);
   });
 }

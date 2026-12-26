@@ -42,11 +42,6 @@ export function planGameProjectReturn(repo, work, returnTo, reason) {
     throw new WorkflowError('回退须指定当前或更早的游戏阶段和真实原因');
   }
   const nextWork = structuredClone(work);
-  // 阶段 2 换版后只按旧签署依据寻找用户意图，绝不复用旧技术方案批准。
-  if (returnTo <= 2 && work.gameStageRefs?.[2]) {
-    (nextWork.transitionHistory ??= []).push({ from: work.globalState, to: 'RETURN', revision: work.revision + 1,
-      previousExpansionSource: work.gameStageRefs[2], reason });
-  }
   for (let id = returnTo; id <= PROJECT_STAGES.length; id += 1) delete nextWork.gameStageRefs[id];
   nextWork.stageId = PROJECT_STAGES[returnTo - 1];
   nextWork.globalState = 'RETURN';
@@ -314,11 +309,11 @@ function checkStageSpec(repo, work, phase, spec, inventory) {
     if (card.basis.productStageSha256 !== work.gameStageRefs[2].sha256) {
       throw new WorkflowError('技术方案卡片决定未绑定当前阶段 2 产品基线');
     }
-    requireExpansion(repo, work, card.basis);
     if (card?.basis?.globalDataDraftRef) checkRef(repo, card.basis.globalDataDraftRef, '阶段 3 已审阅的全局数据实体草案');
     // 复验全套阶段时沿用本轮已确认的 GDD 清单，不重复读取产品定义。
     const text = architecture.content.toString('utf8');
     assertTechnicalRouteApproval(repo, card, text);
+    requireExpansion(repo, work, card.basis, text);
     return inventory ? gameContentPlan(text, inventory) : reviewGameContentPlan(repo, work, text);
   }
 }

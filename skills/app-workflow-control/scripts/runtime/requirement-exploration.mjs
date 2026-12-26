@@ -6,7 +6,6 @@ import { gameContentBrief } from './game-project.mjs';
 import { assessLiveOps, checkActivityScope, liveOpsHandoff, validateLiveActivity } from './game-live-ops.mjs';
 import { evaluatePlayDepth } from './play-depth.mjs';
 import { boundExpansion } from './product-expansion-record.mjs';
-import { selectedSystems } from './product-system-flow.mjs';
 import { moduleBaseline, moduleDesigns, moduleDeltaGuidance, validateModuleDelta } from './module-design-delta.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { getWorkMonetization, getWorkSource } from './work-source.mjs';
@@ -264,7 +263,7 @@ function applyRound(view, round, assistantMessages, scope, baseline) {
 function readScope(repo, work, scope, workItem) {
   const registered = Boolean(work.gameProjectRef || work.productProjectRef);
   if (registered && scope === 'project') {
-    // 2.5 是系统取舍的唯一来源，V0 没有第二份项目选票或独立的系统写入入口。
+    // 已确认或跳过创意拓展的项目均只讨论模块差异，V0 不再征集项目级选择。
     return { view: { state: 'inherited', revision: 0, proposals: [], basisSha256: digest([work, '2.5']) } };
   }
   const path = location(repo, work, scope, workItem);
@@ -334,7 +333,7 @@ export function assertRequirementExploration(repo, work) {
       + scope + ' 登记流程、分析、推荐及消息出处。');
     if (view.state === 'discussing') throw new WorkflowError('V0 ' + label + '建议待确认，请等待用户勾选、修改并确认后再推进 V1。');
     if (view.proposals.some(row => row.decision === 'accepted' && row.delta?.kind === 'conflict')) {
-      throw new WorkflowError('V0 模块与系统设计有未解决的冲突，请先评估影响并复核原决定');
+      throw new WorkflowError('V0 模块与已确认创意有未解决的冲突，请先评估影响并复核原决定');
     }
   }
 }
@@ -366,9 +365,8 @@ export function requirementExploration(repo, work, workItem, { resolvePlan = fal
     }
   }
   const expansion = boundExpansion(work);
-  // V0 只交接用户选定的首版设计与有效联动，完整愿景、候选成本和远期路线留给阶段 3。
-  if (expansion) view.productExpansion = { required: expansion.required, optional: expansion.optional,
-    systems: selectedSystems(expansion.systems, expansion, false) };
+  // 技术方案已按用户选择绑定模块，项目只读区与模块差异共用同一份确认结果。
+  if (expansion) view.productExpansion = expansion;
   view.explicitChanges = explicitChanges(work);
   return view;
 }
@@ -436,8 +434,7 @@ export function explorationInstruction(view, work, explicitScope) {
   // 首先补缺，已有分析即使保留建议也不重复发问。讨论仅由显式入口继续。
   const scope = explicitScope ?? ['project', 'module'].find(key => view[key] && needsAnalysis(view[key]));
   const prefix = '按 skills/app-workflow-control/references/requirement-exploration.md 进行阶段 5 V0 需求拓展。';
-  const context = (view.productExpansion ? '先对照阶段 2.5 productExpansion，沿用已确认的首版范围，仅分析本批差异。可选项不自动制作，预留与储备不进本批。' : '')
-    + (view.explicitChanges.length ? '沿用 metadata.requirementExploration.explicitChanges 的当前要求，区分已生效与待验证，不代签。' : '')
+  const context = (view.explicitChanges.length ? '沿用 metadata.requirementExploration.explicitChanges 的当前要求，区分已生效与待验证，不代签。' : '')
     + (view.future?.length ? 'future 仅保留后续方向，等首批验收和批次确认，不写入本批 V1。' : '') + liveOpsHandoff(view);
   if (!scope) return view.handoff.length ? context + '按 metadata.requirementExploration.handoff 读取已采纳范围，只将适用项带入 V1，不重复询问。'
     + (view.handoff.some(row => row.decisionType === 'monetization')
@@ -476,7 +473,7 @@ export async function exploreRequirements({ repo, workItem, scope, spec, loadWor
     const latest = loadWork(repo, workItem);
     if (!canExploreRequirements(latest) || location(repo, latest, scope, workItem) !== path) throw new WorkflowError('需求拓展来源已变化，请重新读取');
     const baseline = moduleBaseline(repo, latest);
-    if (baseline && scope === 'project') throw new WorkflowError('阶段 2.5 系统决定只读，V0 只允许登记 --scope module 模块差异');
+    if (baseline && scope === 'project') throw new WorkflowError('阶段 2.5 创意拓展结果只读，V0 只允许登记 --scope module 模块差异');
     const { data, view, assistantMessages } = readScope(repo, latest, scope, workItem);
     // 工坊只接受当前范围的整组选项。CLI 的部分答复仍可逐次登记，两个入口共用锁和过期检查。
     const { basisSha256, ...round } = cardDecision ?? readJson(repo, spec, '需求拓展输入') ?? {};

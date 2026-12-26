@@ -1,258 +1,192 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "阶段 2.5 产品全景拓展与首版规划",
+  "title": "阶段 2.5 创意拓展",
   "oneOf": [
-    {"type":"object","additionalProperties":false,"required":["action","version","space"],"properties":{"action":{"const":"explore"},"version":{"$ref":"#/$defs/hash"},"space":{"$ref":"#/$defs/batch"}}},
-    {"type":"object","additionalProperties":false,"required":["action","version","patch"],"properties":{"action":{"const":"extend"},"draftVersion":{"$ref":"#/$defs/hash"},"version":{"$ref":"#/$defs/hash"},"patch":{"$ref":"#/$defs/batch"},"redesign":{"$ref":"#/$defs/redesign"}}},
-    {"type":"object","additionalProperties":false,"required":["action","version"],"properties":{"action":{"const":"submit-space"},"version":{"$ref":"#/$defs/hash"},"resolutions":{"type":"array","minItems":0,"items":{"$ref":"#/$defs/resolution"}}}},
-    {"type":"object","additionalProperties":false,"required":["action","version","prediction"],"properties":{"action":{"const":"predict"},"version":{"$ref":"#/$defs/hash"},"prediction":{"$ref":"#/$defs/prediction"}}},
-    {"type":"object","additionalProperties":false,"required":["action","version","audit"],"properties":{"action":{"const":"assess"},"version":{"$ref":"#/$defs/hash"},"audit":{"$ref":"#/$defs/audit"}}},
-    {"type":"object","additionalProperties":false,"required":["action","version","selection"],"properties":{"action":{"const":"estimate"},"version":{"$ref":"#/$defs/hash"},"selection":{"$ref":"#/$defs/estimates"}}},
-    {"type":"object","additionalProperties":false,"required":["action","version","selection"],"properties":{"action":{"const":"propose"},"version":{"$ref":"#/$defs/hash"},"selection":{"$ref":"#/$defs/estimates"}}},
-    {"type":"object","additionalProperties":false,"required":["action","version","plan","choices","userMessageRef"],"properties":{"action":{"const":"confirm"},"version":{"$ref":"#/$defs/hash"},"plan":{"$ref":"#/$defs/planId"},"choices":{"type":"array","minItems":0,"items":{"$ref":"#/$defs/choice"}},"userMessageRef":{"$ref":"#/$defs/text"},"draftVersion":{"$ref":"#/$defs/hash"}}},
-    {"type":"object","additionalProperties":false,"required":["action","version","draft","draftVersion"],"properties":{"action":{"const":"draft"},"version":{"$ref":"#/$defs/hash"},"draft":{"$ref":"#/$defs/draft"},"draftVersion":{"$ref":"#/$defs/hash"}}}
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "version",
+        "request"
+      ],
+      "properties": {
+        "action": {
+          "const": "request"
+        },
+        "version": {
+          "$ref": "#/$defs/hash"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/request"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "version",
+        "groups",
+        "ideas"
+      ],
+      "properties": {
+        "action": {
+          "const": "generate"
+        },
+        "version": {
+          "$ref": "#/$defs/hash"
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/group"
+          }
+        },
+        "ideas": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/idea"
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "version",
+        "draft"
+      ],
+      "properties": {
+        "action": {
+          "const": "draft"
+        },
+        "version": {
+          "$ref": "#/$defs/hash"
+        },
+        "draft": {
+          "$ref": "#/$defs/draft"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "version",
+        "userMessageRef"
+      ],
+      "properties": {
+        "action": {
+          "const": "confirm"
+        },
+        "version": {
+          "$ref": "#/$defs/hash"
+        },
+        "userMessageRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "pattern": "^[^\\r\\n\\u2028\\u2029]+$"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "version",
+        "userMessageRef"
+      ],
+      "properties": {
+        "action": {
+          "const": "skip"
+        },
+        "version": {
+          "$ref": "#/$defs/hash"
+        },
+        "userMessageRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "pattern": "^[^\\r\\n\\u2028\\u2029]+$"
+        }
+      }
+    }
   ],
   "$defs": {
-    "shortLabel": {"type":"string","minLength":1,"maxLength":48,"pattern":"^[^\\r\\n\\u2028\\u2029]+$"},
-    "outcome": {"type":"object","additionalProperties":false,"required":["choice","outcome"],"properties":{"choice":{"$ref":"#/$defs/shortLabel"},"outcome":{"$ref":"#/$defs/shortLabel"}}},
-    "prediction": {"type":"object","additionalProperties":false,"required":["sourceId","spaceHash","reviewer","mature","objects","adjacent","growth","combinations"],"properties":{"sourceId":{"$ref":"#/$defs/hash"},"spaceHash":{"$ref":"#/$defs/hash"},"reviewer":{"$ref":"#/$defs/text"},"mature":{"$ref":"#/$defs/text"},"objects":{"$ref":"#/$defs/text"},"adjacent":{"$ref":"#/$defs/text"},"growth":{"$ref":"#/$defs/text"},"combinations":{"$ref":"#/$defs/text"}}},
-    "directionReview": {"type":"object","additionalProperties":false,"required":["id","finding"],"properties":{"id":{"$ref":"#/$defs/key"},"finding":{"$ref":"#/$defs/text"}}},
-    "redesign": {"type":"object","additionalProperties":false,"required":["targetId","reason"],"properties":{"targetId":{"$ref":"#/$defs/key"},"reason":{"$ref":"#/$defs/text"}}},
-    "text": {"type":"string","minLength":1,"maxLength":8000},
-    "key": {"type":"string","maxLength":80,"minLength":1},
-    "hash": {"type":"string","pattern":"^[0-9a-f]{64}$"},
-    "flow": {"type":"array","minItems":2,"items":{"$ref":"#/$defs/text"}},
-    "link": {"type":"object","additionalProperties":false,"required":["to","label"],"properties":{"to":{"$ref":"#/$defs/key"},"label":{"$ref":"#/$defs/text"},"group":{"$ref":"#/$defs/key"},"choice":{"$ref":"#/$defs/shortLabel"},"outcome":{"$ref":"#/$defs/shortLabel"},"feedback":{"type":"boolean"}}},
-    "system": {"type":"object","additionalProperties":false,"required":["id","title","existing","flow","links"],"properties":{"id":{"$ref":"#/$defs/key"},"title":{"$ref":"#/$defs/text"},"existing":{"type":"boolean"},"flow":{"$ref":"#/$defs/flow"},"links":{"type":"array","minItems":0,"items":{"$ref":"#/$defs/link"}}}},
-    "question": {"type":"object","additionalProperties":false,"required":["question","answer"],"properties":{"question":{"$ref":"#/$defs/text"},"answer":{"$ref":"#/$defs/text"}}},
-    "element": {
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "pattern": "^[^\\r\\n\\u2028\\u2029]+$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "pattern": "^[^\\r\\n\\u2028\\u2029]+$"
+    },
+    "request": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "name",
-        "opportunity",
-        "change",
-        "depth",
-        "combination",
-        "choice",
-        "outcome",
-        "system"
+        "mode"
       ],
       "properties": {
-        "name": {
-          "$ref": "#/$defs/text"
+        "mode": {
+          "enum": [
+            "input",
+            "free",
+            "more",
+            "group",
+            "idea"
+          ]
         },
-        "opportunity": {
-          "$ref": "#/$defs/text"
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
         },
-        "change": {
-          "$ref": "#/$defs/text"
-        },
-        "depth": {
-          "$ref": "#/$defs/text"
-        },
-        "combination": {
-          "$ref": "#/$defs/text"
-        },
-        "choice": {
-          "$ref": "#/$defs/text"
-        },
-        "outcome": {
-          "$ref": "#/$defs/text"
-        },
-        "system": {
-          "$ref": "#/$defs/text"
+        "targetId": {
+          "$ref": "#/$defs/key"
         }
       }
     },
-    "exclusion": {"type":"object","additionalProperties":false,"required":["names","reason"],"properties":{"names":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/text"}},"reason":{"$ref":"#/$defs/text"}}},
-    "round": {"type":"object","additionalProperties":false,"required":["focus","result"],"properties":{"focus":{"$ref":"#/$defs/text"},"result":{"$ref":"#/$defs/text"}}},
-    "exploration": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "essence",
-        "baseline",
-        "minimum",
-        "commitments",
-        "opportunities",
-        "limits",
-        "vision",
-        "stopReason",
-        "questions",
-        "elements",
-        "exclusions",
-        "directions",
-        "rounds"
-      ],
-      "properties": {
-        "essence": {
-          "$ref": "#/$defs/text"
-        },
-        "baseline": {
-          "$ref": "#/$defs/text"
-        },
-        "minimum": {
-          "$ref": "#/$defs/text"
-        },
-        "commitments": {
-          "$ref": "#/$defs/text"
-        },
-        "opportunities": {
-          "$ref": "#/$defs/text"
-        },
-        "limits": {
-          "$ref": "#/$defs/text"
-        },
-        "vision": {
-          "$ref": "#/$defs/text"
-        },
-        "stopReason": {
-          "$ref": "#/$defs/text"
-        },
-        "limitedReason": {
-          "$ref": "#/$defs/text"
-        },
-        "noNewSystemReason": {
-          "$ref": "#/$defs/text"
-        },
-        "questions": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/question"
-          }
-        },
-        "elements": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/element"
-          }
-        },
-        "exclusions": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/exclusion"
-          }
-        },
-        "directions": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/text"
-          }
-        },
-        "rounds": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/round"
-          }
-        }
-      }
-    },
-    "finding": {"type":"object","additionalProperties":false,"required":["label","finding"],"properties":{"label":{"$ref":"#/$defs/text"},"finding":{"$ref":"#/$defs/text"}}},
-    "vision": {
+    "group": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "id",
-        "title",
-        "focus",
-        "behavior",
-        "trajectory",
-        "value",
-        "goal",
-        "systemIds"
+        "title"
       ],
       "properties": {
-        "stages": {"type":"array","items":{"$ref":"#/$defs/shortLabel"},"minItems":4,"maxItems":4},
         "id": {
           "$ref": "#/$defs/key"
         },
         "title": {
-          "$ref": "#/$defs/text"
-        },
-        "focus": {
-          "$ref": "#/$defs/text"
-        },
-        "behavior": {
-          "$ref": "#/$defs/text"
-        },
-        "trajectory": {
-          "$ref": "#/$defs/text"
-        },
-        "value": {
-          "$ref": "#/$defs/text"
-        },
-        "goal": {
-          "$ref": "#/$defs/text"
-        },
-        "systemIds": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "$ref": "#/$defs/key"
-          }
-        }
-      }
-    },
-    "perspective": {"type":"object","additionalProperties":false,"required":["id","role","author","finding","sourceId"],"properties":{"id":{"$ref":"#/$defs/key"},"role":{"$ref":"#/$defs/text"},"author":{"$ref":"#/$defs/text"},"finding":{"$ref":"#/$defs/text"},"sourceId":{"$ref":"#/$defs/hash"}}},
-    "relation": {"type":"object","additionalProperties":false,"required":["type","to","reason"],"properties":{"type":{"enum":["optional","alternative","exclusive","feedback"]},"to":{"$ref":"#/$defs/key"},"reason":{"$ref":"#/$defs/text"}}},
-    "branch": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "element",
-        "stopReason",
-        "uncertainty"
-      ],
-      "properties": {
-        "element": {
-          "$ref": "#/$defs/text"
-        },
-        "parentId": {
-          "$ref": "#/$defs/key"
-        },
-        "stopReason": {
-          "$ref": "#/$defs/text"
-        },
-        "uncertainty": {
-          "$ref": "#/$defs/text"
-        },
-        "input": {
-          "$ref": "#/$defs/text"
-        },
-        "rule": {
-          "$ref": "#/$defs/text"
-        },
-        "output": {
-          "$ref": "#/$defs/text"
-        },
-        "resources": {
-          "$ref": "#/$defs/text"
-        },
-        "growth": {
-          "$ref": "#/$defs/text"
-        },
-        "choice": {
-          "$ref": "#/$defs/text"
-        },
-        "challenge": {
-          "$ref": "#/$defs/text"
-        },
-        "needs": {
-          "$ref": "#/$defs/text"
-        },
-        "subsystems": {
-          "$ref": "#/$defs/text"
-        },
-        "combination": {
-          "$ref": "#/$defs/text"
-        },
-        "potential": {
-          "$ref": "#/$defs/text"
+          "$ref": "#/$defs/title"
         }
       }
     },
@@ -261,713 +195,250 @@
       "additionalProperties": false,
       "required": [
         "id",
-        "systemId",
-        "kind",
-        "method",
-        "core",
+        "groupId",
         "title",
-        "category",
-        "dimension",
-        "design",
-        "reason",
-        "value",
-        "rules",
-        "verification",
-        "requires",
-        "relations",
-        "branch"
+        "description",
+        "source"
       ],
       "properties": {
-        "benefit": {"enum":["object","ability","choice","outcome","scale","information"]},
-        "purpose": {"$ref":"#/$defs/text"},
-        "stop": {"enum":["repeat","detail","feedback","constraint"]},
-        "paths": {"type":"array","items":{"$ref":"#/$defs/outcome"},"minItems":1,"uniqueItems":true},
         "id": {
           "$ref": "#/$defs/key"
         },
-        "systemId": {
+        "groupId": {
           "$ref": "#/$defs/key"
         },
-        "kind": {
-          "enum": [
-            "newSystem",
-            "extend",
-            "scale"
-          ]
-        },
-        "method": {
+        "parentId": {
           "$ref": "#/$defs/key"
-        },
-        "core": {
-          "type": "boolean"
         },
         "title": {
-          "$ref": "#/$defs/text"
+          "$ref": "#/$defs/title"
         },
-        "category": {
-          "$ref": "#/$defs/text"
+        "description": {
+          "$ref": "#/$defs/description"
         },
-        "dimension": {
-          "$ref": "#/$defs/text"
+        "source": {
+          "enum": [
+            "ai",
+            "user"
+          ]
         },
-        "design": {
-          "$ref": "#/$defs/text"
-        },
-        "reason": {
-          "$ref": "#/$defs/text"
-        },
-        "value": {
-          "$ref": "#/$defs/text"
-        },
-        "rules": {
-          "$ref": "#/$defs/text"
-        },
-        "verification": {
-          "$ref": "#/$defs/text"
-        },
-        "impact": {
-          "$ref": "#/$defs/text"
+        "selected": {
+          "type": "boolean"
         },
         "requires": {
           "type": "array",
-          "minItems": 0,
           "items": {
             "$ref": "#/$defs/key"
-          }
+          },
+          "uniqueItems": true
         },
-        "relations": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/relation"
-          }
-        },
-        "branch": {
-          "$ref": "#/$defs/branch"
+        "conflict": {
+          "$ref": "#/$defs/description"
         }
       }
     },
-    "gap": {"type":"object","additionalProperties":false,"required":["targetId","reason","action"],"properties":{"targetId":{"$ref":"#/$defs/key"},"reason":{"$ref":"#/$defs/text"},"action":{"$ref":"#/$defs/text"}}},
-    "audit": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "spaceHash",
-        "verdict",
-        "reviewer",
-        "summary",
-        "counterexamples",
-        "checks",
-        "gaps"
-      ],
-      "properties": {
-        "directions": {"type":"array","items":{"$ref":"#/$defs/directionReview"}},
-        "spaceHash": {
-          "$ref": "#/$defs/hash"
-        },
-        "verdict": {
-          "enum": [
-            "pass",
-            "revise"
-          ]
-        },
-        "reviewer": {
-          "$ref": "#/$defs/text"
-        },
-        "summary": {
-          "$ref": "#/$defs/text"
-        },
-        "counterexamples": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "$ref": "#/$defs/text"
-          }
-        },
-        "checks": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "prototype",
-            "existing",
-            "cost",
-            "elements",
-            "systems",
-            "recursion",
-            "combinations",
-            "alternatives",
-            "choices",
-            "polish",
-            "longevity",
-            "potential",
-            "stopping"
-          ],
-          "properties": {
-            "graphs": {"$ref":"#/$defs/text"},
-            "prototype": {
-              "$ref": "#/$defs/text"
-            },
-            "existing": {
-              "$ref": "#/$defs/text"
-            },
-            "cost": {
-              "$ref": "#/$defs/text"
-            },
-            "elements": {
-              "$ref": "#/$defs/text"
-            },
-            "systems": {
-              "$ref": "#/$defs/text"
-            },
-            "recursion": {
-              "$ref": "#/$defs/text"
-            },
-            "combinations": {
-              "$ref": "#/$defs/text"
-            },
-            "alternatives": {
-              "$ref": "#/$defs/text"
-            },
-            "choices": {
-              "$ref": "#/$defs/text"
-            },
-            "polish": {
-              "$ref": "#/$defs/text"
-            },
-            "longevity": {
-              "$ref": "#/$defs/text"
-            },
-            "potential": {
-              "$ref": "#/$defs/text"
-            },
-            "stopping": {
-              "$ref": "#/$defs/text"
-            }
-          }
-        },
-        "gaps": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/gap"
-          }
-        }
-      }
-    },
-    "resolution": {"type":"object","additionalProperties":false,"required":["index","change"],"properties":{"index":{"type":"integer","minimum":0},"change":{"$ref":"#/$defs/text"}}},
-    "planId": {"enum":["lean","standard","rich"]},
-    "scope": {"enum":["required","optional","later","reserve","reject"]},
-    "plan": {"type":"object","additionalProperties":false,"required":["id","title","summary","cost","risk"],"properties":{"id":{"$ref":"#/$defs/planId"},"title":{"$ref":"#/$defs/text"},"summary":{"$ref":"#/$defs/text"},"cost":{"$ref":"#/$defs/text"},"risk":{"$ref":"#/$defs/text"}}},
-    "estimate": {
+    "storedIdea": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "id",
-        "moduleIds",
-        "assets",
-        "scale",
-        "parameters",
-        "cost",
-        "risk",
-        "assessment",
-        "plans"
+        "groupId",
+        "title",
+        "description",
+        "source",
+        "selected",
+        "requires"
       ],
       "properties": {
         "id": {
           "$ref": "#/$defs/key"
         },
-        "moduleIds": {
+        "groupId": {
+          "$ref": "#/$defs/key"
+        },
+        "parentId": {
+          "$ref": "#/$defs/key"
+        },
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "source": {
+          "enum": [
+            "ai",
+            "user"
+          ]
+        },
+        "selected": {
+          "type": "boolean"
+        },
+        "requires": {
           "type": "array",
-          "minItems": 1,
           "items": {
             "$ref": "#/$defs/key"
-          }
-        },
-        "assets": {
-          "$ref": "#/$defs/text"
-        },
-        "scale": {
-          "$ref": "#/$defs/text"
-        },
-        "parameters": {
-          "$ref": "#/$defs/text"
-        },
-        "cost": {
-          "$ref": "#/$defs/text"
-        },
-        "risk": {
-          "$ref": "#/$defs/text"
-        },
-        "assessment": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "value",
-            "core",
-            "decisions",
-            "uniqueness",
-            "longevity",
-            "synergy",
-            "complexity",
-            "content",
-            "media",
-            "maintenance",
-            "risk",
-            "validation",
-            "dependencies",
-            "return"
-          ],
-          "properties": {
-            "value": {
-              "$ref": "#/$defs/text"
-            },
-            "core": {
-              "$ref": "#/$defs/text"
-            },
-            "decisions": {
-              "$ref": "#/$defs/text"
-            },
-            "uniqueness": {
-              "$ref": "#/$defs/text"
-            },
-            "longevity": {
-              "$ref": "#/$defs/text"
-            },
-            "synergy": {
-              "$ref": "#/$defs/text"
-            },
-            "complexity": {
-              "$ref": "#/$defs/text"
-            },
-            "content": {
-              "$ref": "#/$defs/text"
-            },
-            "media": {
-              "$ref": "#/$defs/text"
-            },
-            "maintenance": {
-              "$ref": "#/$defs/text"
-            },
-            "risk": {
-              "$ref": "#/$defs/text"
-            },
-            "validation": {
-              "$ref": "#/$defs/text"
-            },
-            "dependencies": {
-              "$ref": "#/$defs/text"
-            },
-            "return": {
-              "$ref": "#/$defs/text"
-            }
-          }
-        },
-        "plans": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "lean",
-            "standard",
-            "rich"
-          ],
-          "properties": {
-            "lean": {
-              "$ref": "#/$defs/scope"
-            },
-            "standard": {
-              "$ref": "#/$defs/scope"
-            },
-            "rich": {
-              "$ref": "#/$defs/scope"
-            }
-          }
-        }
-      }
-    },
-    "choice": {"type":"object","additionalProperties":false,"required":["id","scope"],"properties":{"id":{"$ref":"#/$defs/key"},"scope":{"$ref":"#/$defs/scope"},"adjustment":{"$ref":"#/$defs/text"}}},
-    "edit": {"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"$ref":"#/$defs/key"},"scope":{"$ref":"#/$defs/scope"},"adjustment":{"type":"string","maxLength":8000}}},
-    "request": {"type":"object","additionalProperties":false,"required":["targetType","targetId","action"],"properties":{"targetType":{"enum":["item","system"]},"targetId":{"$ref":"#/$defs/key"},"action":{"enum":["继续拓展","重新设计"]},"note":{"$ref":"#/$defs/text"}}},
-    "draft": {"type":"object","additionalProperties":false,"required":["edits"],"properties":{"request":{"$ref":"#/$defs/request"},"plan":{"$ref":"#/$defs/planId"},"edits":{"type":"array","minItems":0,"items":{"$ref":"#/$defs/edit"}}}},
-    "space": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "flow",
-        "exploration",
-        "systems",
-        "items",
-        "dimensions",
-        "visions",
-        "preferredVisionId",
-        "visionReason",
-        "perspectives"
-      ],
-      "properties": {
-        "coreTitle": {"$ref":"#/$defs/shortLabel"},
-        "flow": {
-          "$ref": "#/$defs/flow"
-        },
-        "exploration": {
-          "$ref": "#/$defs/exploration"
-        },
-        "systems": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/system"
-          }
-        },
-        "items": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/idea"
-          }
-        },
-        "dimensions": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/finding"
-          }
-        },
-        "visions": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/vision"
-          }
-        },
-        "preferredVisionId": {
-          "$ref": "#/$defs/key"
-        },
-        "visionReason": {
-          "$ref": "#/$defs/text"
-        },
-        "perspectives": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/perspective"
-          }
-        }
-      }
-    },
-    "selection": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "plans",
-        "recommended",
-        "reason",
-        "roadmap",
-        "items"
-      ],
-      "properties": {
-        "plans": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/plan"
-          }
-        },
-        "recommended": {
-          "$ref": "#/$defs/planId"
-        },
-        "reason": {
-          "$ref": "#/$defs/text"
-        },
-        "roadmap": {
-          "$ref": "#/$defs/text"
-        },
-        "items": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/estimate"
-          }
-        }
-      }
-    },
-    "batch": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [],
-      "properties": {
-        "coreTitle": {"$ref":"#/$defs/shortLabel"},
-        "flow": {
-          "$ref": "#/$defs/flow"
-        },
-        "exploration": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [],
-          "properties": {
-            "essence": {
-              "$ref": "#/$defs/text"
-            },
-            "baseline": {
-              "$ref": "#/$defs/text"
-            },
-            "minimum": {
-              "$ref": "#/$defs/text"
-            },
-            "commitments": {
-              "$ref": "#/$defs/text"
-            },
-            "opportunities": {
-              "$ref": "#/$defs/text"
-            },
-            "limits": {
-              "$ref": "#/$defs/text"
-            },
-            "vision": {
-              "$ref": "#/$defs/text"
-            },
-            "stopReason": {
-              "$ref": "#/$defs/text"
-            },
-            "limitedReason": {
-              "$ref": "#/$defs/text"
-            },
-            "noNewSystemReason": {
-              "$ref": "#/$defs/text"
-            },
-            "questions": {
-              "type": "array",
-              "minItems": 0,
-              "items": {
-                "$ref": "#/$defs/question"
-              }
-            },
-            "elements": {
-              "type": "array",
-              "minItems": 0,
-              "items": {
-                "$ref": "#/$defs/element"
-              }
-            },
-            "exclusions": {
-              "type": "array",
-              "minItems": 0,
-              "items": {
-                "$ref": "#/$defs/exclusion"
-              }
-            },
-            "directions": {
-              "type": "object",
-              "additionalProperties": {
-                "$ref": "#/$defs/text"
-              }
-            },
-            "rounds": {
-              "type": "array",
-              "minItems": 0,
-              "items": {
-                "$ref": "#/$defs/round"
-              }
-            }
           },
-          "minProperties": 1
+          "uniqueItems": true
         },
-        "systems": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "id"
-            ],
-            "properties": {
-              "id": {
-                "$ref": "#/$defs/key"
-              },
-              "title": {
-                "$ref": "#/$defs/text"
-              },
-              "existing": {
-                "type": "boolean"
-              },
-              "flow": {
-                "$ref": "#/$defs/flow"
-              },
-              "links": {
-                "type": "array",
-                "minItems": 0,
-                "items": {
-                  "$ref": "#/$defs/link"
-                }
-              }
-            }
-          }
-        },
-        "items": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "id"
-            ],
-            "properties": {
-              "benefit": {"enum":["object","ability","choice","outcome","scale","information"]},
-              "purpose": {"$ref":"#/$defs/text"},
-              "stop": {"enum":["repeat","detail","feedback","constraint"]},
-              "paths": {"type":"array","items":{"$ref":"#/$defs/outcome"},"minItems":1,"uniqueItems":true},
-              "id": {
-                "$ref": "#/$defs/key"
-              },
-              "systemId": {
-                "$ref": "#/$defs/key"
-              },
-              "kind": {
-                "enum": [
-                  "newSystem",
-                  "extend",
-                  "scale"
-                ]
-              },
-              "method": {
-                "$ref": "#/$defs/key"
-              },
-              "core": {
-                "type": "boolean"
-              },
-              "title": {
-                "$ref": "#/$defs/text"
-              },
-              "category": {
-                "$ref": "#/$defs/text"
-              },
-              "dimension": {
-                "$ref": "#/$defs/text"
-              },
-              "design": {
-                "$ref": "#/$defs/text"
-              },
-              "reason": {
-                "$ref": "#/$defs/text"
-              },
-              "value": {
-                "$ref": "#/$defs/text"
-              },
-              "rules": {
-                "$ref": "#/$defs/text"
-              },
-              "verification": {
-                "$ref": "#/$defs/text"
-              },
-              "impact": {
-                "$ref": "#/$defs/text"
-              },
-              "requires": {
-                "type": "array",
-                "minItems": 0,
-                "items": {
-                  "$ref": "#/$defs/key"
-                }
-              },
-              "relations": {
-                "type": "array",
-                "minItems": 0,
-                "items": {
-                  "$ref": "#/$defs/relation"
-                }
-              },
-              "branch": {
-                "$ref": "#/$defs/branch"
-              }
-            }
-          }
-        },
-        "dimensions": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "$ref": "#/$defs/finding"
-          }
-        },
-        "visions": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "id"
-            ],
-            "properties": {
-              "stages": {"type":"array","items":{"$ref":"#/$defs/shortLabel"},"minItems":4,"maxItems":4},
-              "id": {
-                "$ref": "#/$defs/key"
-              },
-              "title": {
-                "$ref": "#/$defs/text"
-              },
-              "focus": {
-                "$ref": "#/$defs/text"
-              },
-              "behavior": {
-                "$ref": "#/$defs/text"
-              },
-              "trajectory": {
-                "$ref": "#/$defs/text"
-              },
-              "value": {
-                "$ref": "#/$defs/text"
-              },
-              "goal": {
-                "$ref": "#/$defs/text"
-              },
-              "systemIds": {
-                "type": "array",
-                "minItems": 1,
-                "items": {
-                  "$ref": "#/$defs/key"
-                }
-              }
-            }
-          }
-        },
-        "preferredVisionId": {
+        "conflict": {
+          "$ref": "#/$defs/description"
+        }
+      }
+    },
+    "edit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
           "$ref": "#/$defs/key"
         },
-        "visionReason": {
-          "$ref": "#/$defs/text"
+        "selected": {
+          "type": "boolean"
         },
-        "perspectives": {
-          "type": "array",
-          "minItems": 0,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "id"
-            ],
-            "properties": {
-              "id": {
-                "$ref": "#/$defs/key"
-              },
-              "role": {
-                "$ref": "#/$defs/text"
-              },
-              "author": {
-                "$ref": "#/$defs/text"
-              },
-              "finding": {
-                "$ref": "#/$defs/text"
-              },
-              "sourceId": {
-                "$ref": "#/$defs/hash"
-              }
-            }
-          }
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "deleted": {
+          "const": true
         }
       },
-      "minProperties": 1
+      "minProperties": 2
     },
-    "estimates": {"type":"object","additionalProperties":false,"required":[],"properties":{"plans":{"type":"array","minItems":0,"items":{"$ref":"#/$defs/plan"}},"recommended":{"$ref":"#/$defs/planId"},"reason":{"$ref":"#/$defs/text"},"roadmap":{"$ref":"#/$defs/text"},"items":{"type":"array","minItems":0,"items":{"$ref":"#/$defs/estimate"}}},"minProperties":1}
+    "addition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "groupId": {
+          "$ref": "#/$defs/key"
+        }
+      }
+    },
+    "draft": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "edits"
+      ],
+      "properties": {
+        "edits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/edit"
+          }
+        },
+        "additions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/addition"
+          }
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "userMessageRef",
+        "scopeHash"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "confirm",
+            "skip"
+          ]
+        },
+        "userMessageRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "pattern": "^[^\\r\\n\\u2028\\u2029]+$"
+        },
+        "scopeHash": {
+          "$ref": "#/$defs/hash"
+        }
+      }
+    },
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "revision",
+        "groups",
+        "ideas",
+        "deleted",
+        "requests"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/hash"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/group"
+          }
+        },
+        "ideas": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/storedIdea"
+          }
+        },
+        "deleted": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/key"
+              },
+              "title": {
+                "$ref": "#/$defs/title"
+              }
+            }
+          }
+        },
+        "requests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/request"
+          }
+        },
+        "request": {
+          "$ref": "#/$defs/request"
+        },
+        "decision": {
+          "$ref": "#/$defs/decision"
+        }
+      }
+    }
   }
 }

@@ -2,7 +2,7 @@
 
 先读[游戏叙事](../game-narrative.md)，核对项目世界观、角色与玩法规则。路径推演查 app-experience-review，任务规则与玩法负责人对齐。
 
-受派[阶段 2.5](../../../app-workflow-control/references/product-expansion.md)探索时，首轮从同一原始依据独立推演主题、身份与选择后果，先交付发现再与其他岗位对齐。从完整产品身份推演各分支、长期变化和选择后果，暂不按制作成本裁剪，不编排具体对白与实现节点。
+受派[阶段 2.5 创意拓展](../../../app-workflow-control/references/product-expansion.md)时，按用户指定的主题、角色或情节联想变体和自然组合。每条给标题和一句故事梗概，由用户勾选确认，具体对白和任务节点留待制作。
 
 ## 制作与决策
 

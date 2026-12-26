@@ -1,132 +1,131 @@
 import { readFileSync } from 'node:fs';
 import loadDependency from '../../../app-skill-runtime/dependencies.cjs';
 import { WorkflowError } from './io.mjs';
-import { designKey, validateSystems } from './product-system-flow.mjs';
-import { validateSpace, validateFeasibility } from './product-design-space.mjs';
 
-/** 资源保护按真实字节计费，不按产品系统数、分支层数或推演轮数截断。 */
+/** 文件按真实字节限流，创意数量与拓展层级不设配额。 */
 export const expansionBytes = 16 * 1024 * 1024;
-// 工作流的其他阶段也会引入本模块，仅在真的处理拓展记录时加载合同和校验器。
-let catalog;
+let schema;
 let validator;
 const rules = new Map();
 
-/** 单独编译当前操作，避免 oneOf 给出无关操作的错误。跨行、内容与业务约束另行核对。 */
+/** 仅在实际读取创意稿时初始化校验器，避免增加其他工作流的启动成本。 */
 export function checkContract(name, data) {
   let validate = rules.get(name);
   if (!validate) {
-    catalog ??= JSON.parse(readFileSync(new URL('../../schemas/product-expansion.schema.json', import.meta.url), 'utf8'));
-    const operation = name.startsWith('action:') && catalog.oneOf.find(rule => rule.properties.action.const === name.slice(7));
-    if (!operation && !Object.hasOwn(catalog.$defs, name)) throw new WorkflowError('未知阶段 2.5 操作');
-    if (!validator) {
-      const Ajv = loadDependency('ajv/dist/2020.js');
-      validator = new Ajv({ ownProperties: true, strictNumbers: true });
-    }
-    validate = validator.compile({
-      $defs: catalog.$defs, ...(operation || { $ref: '#/$defs/' + name }),
-    });
+    schema ??= JSON.parse(readFileSync(new URL('../../schemas/product-expansion.schema.json', import.meta.url), 'utf8'));
+    const rule = name === 'record' ? schema.$defs.record : schema.oneOf.find(row => row.properties.action.const === name);
+    if (!rule) throw new WorkflowError('未知创意拓展操作');
+    const Ajv = loadDependency('ajv/dist/2020.js');
+    validator ??= new Ajv({ ownProperties: true, strictNumbers: true });
+    validate = validator.compile({ $defs: schema.$defs, ...rule });
     rules.set(name, validate);
   }
   if (!validate(data)) {
-    const { instancePath, keyword, params } = validate.errors[0];
-    throw new WorkflowError('阶段 2.5 ' + name + instancePath + ' 输入不符合约定（' + keyword + '）'
-      + (params.missingProperty ?? params.additionalProperty ?? '') + '。请按阶段顺序分开发散和首版裁剪。');
+    const { instancePath, params, keyword } = validate.errors[0];
+    throw new WorkflowError('创意拓展 ' + name + instancePath + ' 格式有误（' + keyword + '）'
+      + (params.additionalProperty ?? params.missingProperty ?? ''));
   }
 }
 
-/** 先按稳定编号合并增量，允许后续批次补齐引用。历史数组的位置永远不代表身份。 */
-function mergeRows(previous, changes, name) {
-  const byId = new Map((previous ?? []).map(entry => [entry.id, entry]));
-  const seen = new Set();
-  for (const patch of changes) {
-    const id = designKey(patch.id, name + ' ID');
-    if (seen.has(id)) throw new WorkflowError('同批次编号重复 ' + id);
-    seen.add(id);
-    const prior = byId.get(id);
-    const updated = { ...prior, ...patch };
-    // 局部重设分支说明时保留尚未变动的上游、停止依据及其余推演信息。
-    if (name === 'items' && patch.branch) updated.branch = { ...prior?.branch, ...patch.branch };
-    byId.set(id, updated);
+/** 编号供技术方案和 V0 稳定引用，不依赖标题、分组顺序或列表位置。 */
+export function designKey(value, name) {
+  if (typeof value !== 'string' || !/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,79}$/u.test(value)) {
+    throw new WorkflowError(name + ' 须为稳定编号，仅使用文字、数字、点、短横线和下划线');
   }
-  return [...byId.values()];
+  return value;
 }
 
-/** 不允许把尚未审查的创意伪装成成本和交付方案，估算只读已审查的设计。 */
-export function mergeBatch(previous, patch, planning = false) {
-  const result = { ...previous, ...patch };
-  for (const name of planning ? ['items'] : ['systems', 'items', 'visions', 'perspectives']) {
-    result[name] = patch[name] ? mergeRows(previous?.[name], patch[name], name) : previous?.[name] ?? [];
+/** 忽略排版差别，同义词和不同用途则由生成者根据项目语境判断。 */
+export function titleKey(value) {
+  const key = value.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{Z}\p{Cf}\s]/gu, '');
+  if (!key) throw new WorkflowError('创意和分组名称须有具体内容');
+  return key;
+}
+
+/** 逐层剥离依赖。父子层次仅影响显示，不能隐式变成必需前置。 */
+function checkLinks(ideas, hierarchy) {
+  const incoming = new Map(ideas.map(idea => [idea.id, 0]));
+  const outgoing = new Map();
+  for (const idea of ideas) {
+    const targets = hierarchy ? (idea.parentId ? [idea.parentId] : []) : idea.requires;
+    for (const id of targets) {
+      if (!incoming.has(id)) throw new WorkflowError(idea.title + (hierarchy ? ' 的上级不存在' : ' 的必要依赖不存在或仍被使用'));
+      if (!outgoing.has(id)) outgoing.set(id, []);
+      outgoing.get(id).push(idea.id);
+    }
+    incoming.set(idea.id, targets.length);
   }
-  if (patch.exploration) {
-    result.exploration = { ...previous?.exploration, ...patch.exploration };
-    if (patch.exploration.directions) result.exploration.directions = {
-      ...previous?.exploration?.directions, ...patch.exploration.directions,
-    };
-  }
-  // 首次出现的行必须完整；未到达的其他系统或前置候选留到封卷时统一检查。
-  if (!planning) {
-    for (const [list, rule] of [['items', 'idea'], ['systems', 'system'], ['visions', 'vision'], ['perspectives', 'perspective']]) {
-      for (const entry of result[list]) checkContract(rule, entry);
+  const ready = [...incoming.keys()].filter(id => !incoming.get(id));
+  for (const id of ready) {
+    for (const next of outgoing.get(id) ?? []) {
+      incoming.set(next, incoming.get(next) - 1);
+      if (!incoming.get(next)) ready.push(next);
     }
   }
-  return result;
+  if (ready.length !== ideas.length) throw new WorkflowError(hierarchy ? '创意层级不能循环' : '必要依赖不能循环');
 }
 
-/** 单独核对发散结果，禁止在未通过独立审查时填写技术模块、成本、资源和版本去向。 */
-export function checkSpace(space, source, fields, text) {
-  checkContract('space', space);
-  /** 节点可以跨页展示，限制单个标签而不限制流程长度。 */
-  function flow(steps) {
-    if (!Array.isArray(steps) || steps.length < 2 || steps.some(step => /[\r\n\u2028\u2029]/u.test(text(step, '流程节点', 160)))) {
-      throw new WorkflowError('产品流程须有至少两个单行节点');
-    }
+/** 请求只绑定当前稿内的一个有效目标，禁止用空白输入误触发自由发散。 */
+export function checkRequest(record, request) {
+  const { mode, text, targetId } = request;
+  if (mode === 'input' ? !text?.trim() : text !== undefined) throw new WorkflowError('仅输入拓展需要填写想法');
+  const targets = mode === 'group' ? record.groups : mode === 'idea' ? record.ideas : null;
+  if (targets ? !targets.some(row => row.id === targetId) : targetId !== undefined) {
+    throw new WorkflowError('请核对创意拓展的目标');
   }
-  flow(space.flow);
-  const systems = validateSystems(space.systems, { fields, text, flow });
-  const findings = new Set();
-  if (space.dimensions.length !== source.labels.length) throw new WorkflowError('请完成阶段 2.5 十维复核');
-  for (const [i, row] of space.dimensions.entries()) {
-    if (row.label !== source.labels[i]) throw new WorkflowError('请按顺序分析 ' + source.labels[i]);
-    findings.add(text(row.finding, row.label));
-  }
-  if (findings.size !== space.dimensions.length) throw new WorkflowError('各维度不能重复填充');
-  const owners = new Set();
-  const ids = new Set();
-  for (const item of space.items) {
-    designKey(item.id, '设计 ID');
-    if (ids.has(item.id) || !systems.has(item.systemId)) throw new WorkflowError('请核对重复的设计 ID 或缺失的系统归属');
-    ids.add(item.id);
-    owners.add(item.systemId);
-    for (const key of ['title', 'design', 'reason', 'rules', 'verification', 'dimension']) {
-      text(item[key], key, key === 'title' ? 160 : 8000);
-    }
-  }
-  if (space.systems.some(row => !row.existing && !owners.has(row.id))) throw new WorkflowError('新增系统须有独立候选');
-  validateSpace(space, { fields, text, sourceId: source.identity });
 }
 
-/** 裁剪稿只能补上估算和分档，名单、规则、体验影响、依赖均从已审查的设计空间取得。 */
-export function composeProposal(space, selection, fields, text) {
-  checkContract('selection', selection);
-  const plans = ['lean', 'standard', 'rich'];
-  if (selection.plans.length !== plans.length || selection.plans.some((plan, i) => plan.id !== plans[i])) {
-    throw new WorkflowError('三档须按 lean、standard、rich 排列');
+/** 记录重新打开时复核完整性，草稿可暂存依赖冲突，确认时必须由用户解决。 */
+export function checkRecord(record) {
+  checkContract('record', record);
+  const groupIds = new Set();
+  const groupNames = new Set();
+  for (const group of record.groups) {
+    designKey(group.id, '分组编号');
+    const name = titleKey(group.title);
+    if (groupIds.has(group.id) || groupNames.has(name)) throw new WorkflowError('创意分组重复');
+    groupIds.add(group.id);
+    groupNames.add(name);
   }
-  for (const plan of selection.plans) {
-    for (const key of ['title', 'summary', 'cost', 'risk']) text(plan[key], key);
+  const byId = new Map(record.ideas.map(row => [row.id, row]));
+  const titles = new Set();
+  const removed = new Set(record.deleted.map(row => row.id));
+  if (byId.size !== record.ideas.length) throw new WorkflowError('创意编号重复');
+  for (const idea of record.ideas) {
+    designKey(idea.id, '创意编号');
+    const key = titleKey(idea.title);
+    if (titles.has(key) || removed.has(idea.id)) throw new WorkflowError('创意名称重复或编号已经删除');
+    titles.add(key);
+    if (!groupIds.has(idea.groupId) || (idea.parentId && byId.get(idea.parentId)?.groupId !== idea.groupId)) {
+      throw new WorkflowError('创意分组或同组上级不存在');
+    }
+    if (!idea.description.trim() || (idea.conflict !== undefined && !idea.conflict.trim())) {
+      throw new WorkflowError('说明和冲突理由不能是空白');
+    }
   }
-  text(selection.reason, '推荐理由');
-  text(selection.roadmap, '长期发展路线', 8000);
-  const estimates = new Map(selection.items.map(row => [row.id, row]));
-  if (estimates.size !== space.items.length || estimates.size !== selection.items.length) throw new WorkflowError('每项设计须有唯一的可行性评估');
-  const items = space.items.map(item => {
-    const extra = estimates.get(item.id);
-    if (!extra || new Set(extra.moduleIds).size !== extra.moduleIds.length) throw new WorkflowError('缺少对应设计或候选模块 ID 重复');
-    for (const id of extra.moduleIds) designKey(id, '候选模块 ID');
-    for (const key of ['assets', 'scale', 'parameters', 'cost', 'risk']) text(extra[key], key);
-    return { ...item, ...extra };
-  });
-  const proposal = { ...space, ...selection, items };
-  validateFeasibility(proposal, { fields, text });
-  return proposal;
+  checkLinks(record.ideas, true);
+  checkLinks(record.ideas, false);
+  if (record.request) {
+    if (record.decision) throw new WorkflowError('有待处理的拓展请求不能确认');
+    checkRequest(record, record.request);
+  }
+}
+
+/** 只有生效项进入正式范围，未勾选的父项不能随子项进入下游。 */
+export function projectScope(record) {
+  if (record.decision.action === 'skip') return { ideas: [] };
+  const groups = new Map(record.groups.map(group => [group.id, group.title]));
+  const byId = new Map(record.ideas.map(idea => [idea.id, idea]));
+  const ideas = [];
+  for (const idea of record.ideas) {
+    if (!idea.selected) continue;
+    if (idea.conflict) throw new WorkflowError(idea.title + ' 与原需求冲突，请取消选择或回到阶段 2 复核。' + idea.conflict);
+    for (const id of idea.requires) {
+      if (!byId.get(id).selected) throw new WorkflowError(idea.title + ' 需要 ' + byId.get(id).title + '，请手动加入前置或取消该创意');
+    }
+    const { id, title, description, groupId, parentId, requires } = idea;
+    ideas.push({ id, title, description, groupTitle: groups.get(groupId), requires,
+      ...(byId.get(parentId)?.selected && { parentId }) });
+  }
+  return { ideas };
 }

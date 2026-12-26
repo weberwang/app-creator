@@ -67,33 +67,26 @@ async function review(project, module, gameContent, gameContentIssue, productExp
   return { ui, project: scopes[0], module: scopes[1] };
 }
 
-test('绑定阶段 2.5 后系统设计折叠只读，V0 仅展示模块关联的首版条目和差异，按原序确认', async () => {
-  const base = { id: 'return', title: '矿车返程', design: '装车后返回营地', systemId: 'transport', moduleIds: ['mine', 'camp'] };
-  const extra = { ...base, id: 'shortcut', title: '捷径', design: '空车可绕路' };
-  const productExpansion = {
-    systems: [
-      { id: 'transport', title: '运输', flow: ['装车', '卸货'], links: [{ to: 'trade', label: '结算运费' }] },
-      { id: 'trade', title: '交易', flow: ['估价', '成交'], links: [] },
-    ],
-    required: [base, { ...base, id: 'sale', title: '营地交易', systemId: 'trade', moduleIds: ['camp'], design: '营地统一估价' }],
-    optional: [extra], reserve: [{ ...base, id: 'rail', title: '预留轨道', design: '预留路线接口' }],
-    later: [{ ...base, id: 'fast', title: '快速列车', design: '后续解锁直达车' }],
-  };
+test('绑定阶段 2.5 后创意拓展折叠只读，V0 仅展示模块关联的创意和差异，按原序确认', async () => {
+  // 同一模块可以关联多条创意，项目详情还保留其他模块的分工。
+  const base = { id: 'return', title: '矿车返程', description: '装车后返回营地', groupTitle: '运输', requires: [], moduleIds: ['mine', 'camp'] };
+  const extra = { ...base, id: 'shortcut', title: '捷径', description: '空车可绕路', requires: ['return'] };
+  const productExpansion = { ideas: [base, { ...base, id: 'sale', title: '营地交易', groupTitle: '交易',
+    moduleIds: ['camp'], description: '营地统一估价' }, extra] };
   const item = { id: 'map', priority: 'recommended', decision: 'pending', decisionType: 'suggestion', title: '地图',
     design: '提供地图预览', benefit: '减少误操作', cost: '需要图例', impact: '改动选择页', delta: { kind: 'new', reason: '无法预览路线' } };
   const moduleView = { state: 'discussing', flow: ['选择路线', '确认出发'], analysis: '已核对运力', recommendation: '先展示空车路线',
-    inherited: [{ ...base, scope: 'required' }, { ...extra, scope: 'optional' }],
+    inherited: [base, extra],
     proposals: [item, { ...item, id: 'turn', title: '绕行提示', delta: { kind: 'deepen', designId: 'shortcut', reason: '空车时需提示' } },
       { ...item, id: 'stop', title: '中途停车', delta: { kind: 'conflict', designId: 'return', reason: '<b>原设计须直达</b>' } }] };
   const { ui, project, module } = await review({ ...view, state: 'inherited' }, moduleView, undefined, undefined, productExpansion);
-  assert.equal(text(project, true), '阶段 2.5 · 系统设计（只读）');
-  assert.match(text(project), /运输.*装车 卸货.*运输 → 交易 · 结算运费.*交易.*估价 成交/);
-  assert.match(text(project), /首版必做 · return · 矿车返程.*mine、camp.*营地交易.*首版可选.*捷径.*只预留能力.*预留轨道.*后续储备.*快速列车/);
+  assert.equal(text(project, true), '阶段 2.5 · 创意拓展（只读）');
+  assert.match(text(project), /运输 · return · 矿车返程.*模块 mine、camp.*营地交易.*捷径.*依赖 return/);
   assert.doesNotMatch(text(project), /矿洞岔路|补充我的想法|申请|需补齐分析|undefined/);
   assert.equal(nodes(project).some(node => ['input', 'textarea', 'button'].includes(node.tagName)), false);
-  assert.match(text(module, true), /本模块沿用阶段 2.5 · 首版必做 1 项 · 首版可选 1 项（不自动制作）.*选择路线 确认出发/);
-  assert.match(text(module), /首版必做 · return · 矿车返程 · 装车后返回营地.*首版可选 · shortcut · 捷径 · 空车可绕路/);
-  assert.doesNotMatch(text(module), /营地交易|预留轨道|快速列车|盈利推荐|需补齐分析|玩法递进|运营与留存|undefined/);
+  assert.match(text(module, true), /本模块沿用阶段 2.5 已确认创意 2 项.*选择路线 确认出发/);
+  assert.match(text(module), /return · 矿车返程 · 装车后返回营地.*shortcut · 捷径 · 空车可绕路/);
+  assert.doesNotMatch(text(module), /营地交易|盈利推荐|需补齐分析|玩法递进|运营与留存|undefined/);
   assert.match(text(module, true), /新增 · 推荐 · 地图.*无法预览路线.*深化 · shortcut.*空车时需提示.*冲突 · return.*<b>原设计须直达<\/b>/);
   const boxes = nodes(module).filter(node => node.type === 'checkbox');
   assert.equal(boxes.length, 3);
@@ -109,8 +102,9 @@ test('绑定阶段 2.5 后系统设计折叠只读，V0 仅展示模块关联的
   assert.match(text(module, true), /地图 · 已暂缓.*绕行提示 · 已采纳.*中途停车 · 已确认冲突，待评估/);
 });
 
-test('绑定模块按需展示专项，无关联设计时不推断项目范围，未绑定时仍核对全局分析', async () => {
-  const bound = await review({ state: 'inherited' }, { ...view, inherited: [], liveOps });
+test('绑定模块按需展示专项，跳过创意拓展时沿用原产品定义，未绑定时仍核对全局分析', async () => {
+  const bound = await review({ state: 'inherited' }, { ...view, inherited: [], liveOps }, undefined, undefined, { ideas: [] });
+  assert.match(text(bound.project), /沿用原产品定义/);
   assert.match(text(bound.module), /玩法递进建议.*盈利推荐 · 免费.*运营与留存/);
   assert.doesNotMatch(text(bound.module), /本模块沿用/);
   const independent = await review({ ...view, monetization: undefined }, view);
@@ -297,6 +291,6 @@ test('阶段详情仅在游戏重开讨论时附加玩法分析要求，不投�
   assert.doesNotMatch(messages[1], /玩法深度|playDepth|challenge|liveOps/);
   await context.requestWorkshopExploration(args, 'module', view, '继续讨论模块需求', null,
     async () => ({ ...args, requirementExploration: { project: { state: 'inherited' }, module: view } }), {});
-  assert.match(messages[2], /scope module.*阶段 2.5.*只分析当前模块差异.*首版可选不自动制作.*不重复系统级评估.*delta.*新增、深化或冲突.*designId/);
+  assert.match(messages[2], /scope module.*阶段 2.5.*只分析当前模块差异.*阶段 3 分工.*module.inherited.*不重复征集创意.*delta.*新增、深化或冲突.*designId/);
   assert.doesNotMatch(messages[2], /八维|十维|单列盈利模式|playDepth|liveOps|推荐开发顺序|矿洞岔路/);
 });

@@ -231,7 +231,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.equal(extra.controls, '拖动查看矿道');
   assert.equal(extra.settings.显示范围, '整条矿道');
   assert.equal(technicalStage.metadata.productExpansion.status, 'missing');
-  assert.match(technicalStage.next[0], /阶段 2\.5 产品全景拓展与首版规划.*完整产品.*独立审查.*原型/u);
+  assert.match(technicalStage.next[0], /阶段 2\.5 创意拓展.*输入.*跳过/u);
   await confirmExpansion(repo, projectPath);
   const expanded = inspect({ repo, workItem: projectPath });
   assert.match(expanded.next[0], /多条可行路线.*technicalRoutes.*直接送 stage3_review 同卡选择/u);

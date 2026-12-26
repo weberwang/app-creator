@@ -522,12 +522,15 @@ function storedProjectDecision(root, slot) {
 function panelState(config, target, slot, token, record = storedProjectDecision(target.root, slot)) {
   const routes = routeReviewPanel(target, slot, record);
   const choices = target.variant.choices;
-  const text = choices?.displayText ?? routes?.reviewText ?? target.text;
+  // 仅过滤展示副本，路线预览的签署与回写仍使用完整原稿。
+  const source = choices?.displayText ?? routes?.reviewText ?? target.text;
+  const text = config.displayText?.(source) ?? source;
   const globalFields = target.variant.globalFields;
   const sections = markdownReviewSections(text, globalFields, digest);
   const reviewOverview = sections?.reviewOverview ?? text;
   const overviewEntities = globalFields && reviewOverview.includes(globalFields.linkText) ? globalFields.entities : undefined;
   const value = { title: target.title, ...config.present(target), ...routes, ...sections,
+    ...(text !== source && { reviewText: text }),
     ...(choices && { choiceGroups: choices.groups, reviewOverview }),
     projectPath: target.root, workItemPath: target.workItemPath,
     ...(target.reviewDiagram && { reviewDiagram: target.reviewDiagram }),

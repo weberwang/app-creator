@@ -107,8 +107,8 @@
         + '玩法建议用 challenge 区分本批和后续方向，说明触发、玩家取舍、结果与验收。后续方向不自动安排生产，支撑模块只说明原因。'
       : '';
     const analysis = inherited
-      ? '沿用阶段 2.5 已确认的系统设计，只分析当前模块差异。核对 module.inherited，首版可选不自动制作，预留与储备不进本批。'
-        + '不重复系统级评估或追问已确认事项。逐条建议用 delta 说明新增、深化或冲突，附理由，深化或冲突时注明 designId。已确认的冲突先评估影响。'
+      ? '沿用阶段 2.5 已确认的创意，只分析当前模块差异。按阶段 3 分工核对 module.inherited，不重复征集创意或追问已确认事项。'
+        + '逐条建议用 delta 说明新增、深化或冲突，附理由，深化或冲突时注明 designId。已确认的冲突先评估影响。'
       : depth + guidance;
     const record = inherited
       ? '记录模块 flow、analysis、recommendation 和 assistantMessageRef。仅在相关时补充玩法、盈利或运营细节。'
@@ -171,47 +171,30 @@
     section.append(details);
   }
 
-  /** 只读展示已确认的首版边界，避免新模块把后续储备当成当期任务再次勾选。 */
+  /** 只读展示已确认创意与技术方案分工。跳过时继续沿用原产品定义。 */
   function appendWorkshopProductScope(section, exploration, makeElement) {
     const { productExpansion, productExpansionIssue } = exploration;
     if (!productExpansion && !productExpansionIssue && exploration.project?.state !== 'inherited') return;
     const panel = makeElement('details', 'workshop-exploration-recommendation');
-    panel.append(makeElement('summary', '', productExpansionIssue ? '阶段 2.5 · 系统设计待核对' : '阶段 2.5 · 系统设计（只读）'));
+    panel.append(makeElement('summary', '', productExpansionIssue ? '阶段 2.5 · 创意拓展待核对' : '阶段 2.5 · 创意拓展（只读）'));
     if (productExpansionIssue) panel.append(makeElement('p', 'workshop-notice', productExpansionIssue));
-    const systems = productExpansion?.systems ?? [];
-    const titles = new Map(systems.map(system => [system.id, system.title]));
-    for (const system of systems) {
-      panel.append(makeElement('p', 'workshop-review-text', system.title + ' · ' + system.id),
-        workshopFlow(system.flow, system.title + '系统流程', makeElement));
-      for (const { to, label } of system.links) {
-        panel.append(makeElement('p', 'workshop-review-text', system.title + ' → ' + (titles.get(to) ?? to) + ' · ' + label));
-      }
+    for (const idea of productExpansion?.ideas ?? []) {
+      const details = [idea.groupTitle, idea.id, idea.title, idea.description, '模块 ' + idea.moduleIds.join('、')];
+      if (idea.requires.length) details.push('依赖 ' + idea.requires.join('、'));
+      panel.append(makeElement('p', 'workshop-review-text', details.join(' · ')));
     }
-    const scopes = { required: '首版必做', optional: '首版可选（不自动制作）', reserve: '只预留能力', later: '后续储备' };
-    for (const [key, label] of Object.entries(scopes)) {
-      for (const item of productExpansion?.[key] ?? []) {
-        const source = [titles.get(item.systemId) ?? item.systemId, item.moduleIds.join('、')].filter(Boolean).join(' · ');
-        panel.append(makeElement('p', 'workshop-review-text', [label, item.id, item.title, source, item.design].filter(Boolean).join(' · ')));
-      }
-    }
-    if (panel.children.length === 1) panel.append(makeElement('p', '', productExpansion ? '沿用原产品定义。' : '本次未提供系统设计明细。'));
+    if (panel.children.length === 1) panel.append(makeElement('p', '', productExpansion ? '沿用原产品定义。' : '本次未提供创意明细。'));
     if (exploration.project?.state === 'inherited') appendWorkshopGameContent(panel, exploration, makeElement);
     section.append(panel);
   }
 
-  /** 当前模块关联由控制器按设计归属筛选。只引用首版条目，不让其他模块或后续计划进入勾选清单。 */
+  /** 由控制器按阶段 3 分工筛选，只有新增的模块差异可以勾选。 */
   function appendWorkshopInheritedDesigns(section, items, makeElement) {
-    const linked = (items ?? []).filter(item => item.scope === 'required' || item.scope === 'optional');
-    if (!linked.length) return;
+    if (!items?.length) return;
     const panel = makeElement('details', 'workshop-exploration-recommendation');
-    const required = linked.filter(item => item.scope === 'required').length;
-    const counts = ['本模块沿用阶段 2.5'];
-    if (required) counts.push('首版必做 ' + required + ' 项');
-    if (required < linked.length) counts.push('首版可选 ' + (linked.length - required) + ' 项（不自动制作）');
-    panel.append(makeElement('summary', '', counts.join(' · ')));
-    for (const item of linked) {
-      const label = item.scope === 'required' ? '首版必做' : '首版可选';
-      panel.append(makeElement('p', 'workshop-review-text', [label, item.id, item.title, item.design].join(' · ')));
+    panel.append(makeElement('summary', '', '本模块沿用阶段 2.5 已确认创意 ' + items.length + ' 项'));
+    for (const idea of items) {
+      panel.append(makeElement('p', 'workshop-review-text', [idea.id, idea.title, idea.description].join(' · ')));
     }
     section.append(panel);
   }
@@ -472,7 +455,7 @@
       const view = exploration[scope];
       const section = makeElement('section', 'workshop-module-card workshop-exploration-scope');
       card.append(section);
-      // 绑定后系统设计只读，不生成项目级分析、补充或确认入口。
+      // 绑定后创意拓展只读，不生成项目级分析、补充或确认入口。
       if (inherited && scope === 'project') {
         appendWorkshopProductScope(section, exploration, makeElement);
         continue;

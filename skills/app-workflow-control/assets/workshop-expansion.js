@@ -1,14 +1,10 @@
-/** 阶段 2.5 在全局基线展示产品全景，用户明确应用方案后才改动草稿。 */
+/** 阶段 2.5 只收集想法和明确勾选的创意，确认前始终保存为草稿。 */
 (() => {
   'use strict';
 
   const panels = new WeakMap();
-  const scopes = { required: '纳入首版', optional: '首版可选', later: '后续版本', reserve: '仅预留', reject: '不采用' };
-  const plans = { lean: '精简验证版', standard: '标准首发版', rich: '丰富内容版' };
-  const titles = { missing: '待开始', exploring: '正在拓展', blind: '正在拓展', auditing: '正在整理方案',
-    ready: '正在规划首版', review: '待确认', confirmed: '已确认', replay: '待复核核心流程' };
 
-  /** 提案与设计原文只进入文本节点和表单值。 */
+  /** 所有用户文字和生成内容均以纯文本展示。 */
   function node(tag, text = '', className = '') {
     const element = document.createElement(tag);
     element.className = className;
@@ -24,580 +20,479 @@
     return control;
   }
 
-  /** 导航只展示可读名称，编号保留在事件闭包中。 */
-  function picker(title, choices, label, select, current) {
-    const menu = node('select');
-    menu.setAttribute('aria-label', title);
-    const hint = node('option', title);
-    hint.value = '';
-    hint.disabled = true;
-    hint.selected = !choices.includes(current);
-    menu.append(hint);
-    for (const [i, entry] of choices.entries()) {
-      const option = node('option', label(entry));
-      option.value = String(i);
-      option.selected = current === entry;
-      menu.append(option);
-    }
-    menu.addEventListener('change', () => select(choices[Number(menu.value)]));
-    return menu;
+  /** 同名操作的无障碍标签带上目标名称，内部编号只用于工具请求。 */
+  function action(text, target, callback) {
+    const control = button(text, callback);
+    control.setAttribute('aria-label', text + ' · ' + target);
+    return control;
   }
 
-  /** 只有点开单个设计才展示业务细节，改写后隐藏已失效的原规则和估算。 */
-  function detailsFor(row, model, locate) {
-    const { item, adjusted, value } = row;
-    const box = node('div', '', 'expansion-content');
-    box.append(node('p', value.trim() || '请补全设计。'));
-    if (adjusted) box.append(node('p', '设计已改写，相关规则和联动待重新评估。', 'workshop-muted'));
-    else {
-      const more = node('details');
-      more.append(node('summary', '查看规则与影响'));
-      const list = node('dl');
-      for (const [name, text] of [['价值', item.value], ['规则', item.rules], ['规模', item.scale], ['核心体验', item.impact]]) {
-        if (text) list.append(node('dt', name), node('dd', text));
-      }
-      more.append(list);
-      box.append(more);
+  /** 原生复选框支持键盘操作和点击整段标签。 */
+  function checkbox(label, checked, change) {
+    const control = node('input');
+    control.type = 'checkbox';
+    control.checked = checked;
+    control.setAttribute('aria-label', label);
+    control.addEventListener('change', () => change(control.checked));
+    return control;
+  }
+
+  /** 按草稿字段约束限制长度，仅关键词允许换行。 */
+  function field(label, limit, rows, value = '') {
+    const control = node(rows ? 'textarea' : 'input');
+    control.setAttribute('aria-label', label);
+    control.placeholder = label;
+    control.maxLength = limit;
+    control.value = value;
+    if (rows) control.rows = rows;
+    else control.type = 'text';
+    return control;
+  }
+
+  /** 子项可先于父项返回，先按父项索引再按照同级原始顺序展开。 */
+  function branches(ideas) {
+    const children = new Map();
+    const ids = new Set(ideas.map(idea => idea.id));
+    for (const idea of ideas) {
+      const parent = ids.has(idea.parentId) ? idea.parentId : undefined;
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent).push(idea);
     }
-    if (item.requires.length) {
-      const links = node('div', '', 'expansion-row');
-      links.append(node('span', '必要依赖', 'workshop-muted'));
-      for (const id of item.requires) {
-        const other = model.byId.get(id);
-        links.append(button(other.item.title, () => locate(other)));
-      }
-      box.append(links);
+    const stack = (children.get(undefined) || []).map(idea => ({ idea, depth: 0 })).reverse();
+    const rows = [];
+    while (stack.length) {
+      const row = stack.pop();
+      rows.push(row);
+      const next = children.get(row.idea.id) || [];
+      for (let i = next.length - 1; i >= 0; i--) stack.push({ idea: next[i], depth: row.depth + 1 });
     }
+    return rows;
+  }
+
+  /** 自己添加与行内修改共用输入限制，只有点击保存才提交完整的一项。 */
+  function editor(idea, groups, save, cancel) {
+    const box = node('div', '', 'expansion-editor');
+    const title = field('创意标题', 60, 0, idea?.title);
+    const description = field(idea ? '一句说明' : '一句说明（选填）', 160, 0, idea?.description);
+    const group = node('select');
+    group.setAttribute('aria-label', '所属分组');
+    if (!idea && groups.length) {
+      const empty = node('option', '默认分组');
+      empty.value = '';
+      group.append(empty);
+      for (const entry of groups) {
+        const option = node('option', entry.title);
+        option.value = entry.id;
+        group.append(option);
+      }
+      box.append(group);
+    }
+    box.append(title, description);
+    const actions = node('div', '', 'expansion-row');
+    const submit = button(idea ? '保存修改' : '添加并选中', () => {
+      if (submit.disabled) return;
+      const values = { title: title.value.trim() };
+      if (description.value.trim()) values.description = description.value.trim();
+      if (idea) return save({ edits: [{ id: idea.id, ...values }] });
+      if (group.value) values.groupId = group.value;
+      return save({ edits: [], additions: [values] });
+    }, true);
+    /** 新创意可以不写说明，已有创意须保留一句有效说明。 */
+    function validate() {
+      submit.disabled = !title.value.trim() || Boolean(idea && !description.value.trim());
+    }
+    validate();
+    title.addEventListener('input', validate);
+    description.addEventListener('input', validate);
+    actions.append(submit, button('取消', cancel));
+    box.append(actions);
     return box;
   }
 
-  /** 图导航和首版决定分开管理，浏览、返回和查看差异不产生草稿。 */
-  function review(area, data, save, target, changed) {
-    const model = window.createExpansionSelection(data);
-    const { rows, index, byId } = model;
-    const readonly = Boolean(data.decision);
-    const roots = data.graphs.filter(graph => graph.kind === 'direction' && !byId.get(graph.itemId)?.item.branch.parentId);
-    const links = data.graphs.filter(graph => graph.kind === 'interaction');
-    const visions = data.graphs.filter(graph => graph.kind === 'vision');
-    const navigation = node('nav', '', 'expansion-nav');
-    navigation.setAttribute('aria-label', '产品全景图导航');
-    const heading = node('div', '', 'expansion-content');
-    const stage = node('div', '', 'expansion-stage');
-    const inspector = node('div', '', 'expansion-inspector');
-    const controls = node('div', '', 'expansion-content');
-    const errors = node('div', '', 'expansion-content');
-    errors.setAttribute('role', 'status');
-    const workspace = node('div', '', 'expansion-workspace');
-    workspace.append(stage, inspector);
-    area.append(navigation, heading, workspace, errors, controls);
-    const trail = [];
-    let active = 'overview', preview, selected, editing = false, batch = false;
-    let issues = [], currentGraph;
-    const confirm = button('确认首版范围', () => !issues.length && save(model.plan, model.choices), true);
-
-    /** 顶部切图开启新路径，点入图内节点时保留来源和方案对比上下文。 */
-    function open(id, drill = false, focus) {
-      if (drill && active !== id) trail.push({ active, preview });
-      if (!drill) {
-        trail.length = 0;
-        preview = index.get(id)?.kind === 'plan' ? id : undefined;
-      }
-      active = id;
-      selected = focus;
-      editing = batch = false;
-      render();
-      heading.scrollIntoView?.({ block: 'nearest' });
-    }
-
-    /** 从依赖、差异或冲突定位时，直接展开目标详情，无需手动查找深层分支。 */
-    function locate(row) {
-      open('direction:' + row.item.id, true, { itemId: row.item.id, label: row.item.title });
-      inspector.scrollIntoView?.({ block: 'nearest' });
-    }
-
-    /** 只弹出一层，避免跨方向跳转后错误返回产品总览。 */
-    function back() {
-      ({ active, preview } = trail.pop());
-      selected = undefined;
-      editing = batch = false;
-      render();
-    }
-
-    /** 所有修改复用同一草稿和冲突检查，文字输入期间保留原生选区。 */
-    function update(typing = false) {
-      changed(typing);
-      if (!typing) editing = false;
-      render(typing);
-    }
-
-    /** 设计和系统分支独立交接，内部引用只传给宿主。 */
-    function requestActions(actions, type, entry) {
-      for (const [label, action] of [['继续深入拓展', '继续拓展'], ['重新设计该方向', '重新设计']]) {
-        actions.append(button(label, () => target({ targetType: type, targetId: entry.id, action }, entry.title)));
-      }
-    }
-
-    /** 每个节点独立编辑，父项可显式扩展至全部后代。 */
-    function actionsFor(row) {
-      const box = node('div', '', 'expansion-content');
-      const entries = model.branch(row);
+  /** 检查每项明确声明的依赖；父子展示关系本身不会强制勾选。 */
+  function conflict(selected, byId, choose, game) {
+    for (const idea of selected) {
+      const required = idea.requires.map(id => byId.get(id)).find(other => !other.selected);
+      if (!idea.conflict && !required) continue;
+      const box = node('div', '', 'expansion-warning');
       const actions = node('div', '', 'expansion-row');
-      const scopesBar = node('div', '', 'expansion-row');
-      if (entries.length > 1) {
-        const label = node('label', '', 'expansion-batch');
-        const include = node('input');
-        include.type = 'checkbox';
-        include.checked = batch;
-        include.addEventListener('change', () => { batch = include.checked; });
-        label.append(include, node('span', '同时调整全部下级的去向（' + (entries.length - 1) + ' 项）'));
-        box.append(label);
+      if (idea.conflict) {
+        box.append(node('p', '「' + idea.title + '」与原需求冲突。' + idea.conflict),
+          node('p', '请取消这一项，或回到阶段 2 ' + (game ? '重新试玩。' : '复核原型。')));
+      } else {
+        box.append(node('p', '「' + idea.title + '」需要先加入「' + required.title + '」。'));
+        actions.append(button('加入前置', () => choose([required], true), true));
       }
-      for (const [scope, label] of Object.entries(scopes)) {
-        const action = button(label, () => {
-          model.change(batch ? entries : [row], scope);
-          update();
-        });
-        action.setAttribute('aria-pressed', String(row.scope === scope));
-        scopesBar.append(action);
-      }
-      if (row.explicit || entries.some(entry => entry.explicit)) {
-        scopesBar.append(button('跟随基础版', () => { model.change(batch ? entries : [row]); update(); }));
-      }
-      actions.append(button('修改设计', () => { editing = true; inspect(); }));
-      requestActions(actions, 'item', row.item);
-      box.append(scopesBar, actions);
+      actions.append(button('取消当前项', () => choose([idea], false)));
+      box.append(actions);
       return box;
     }
+  }
 
-    /** 输入立即保存到草稿，一次连续编辑只占用一个撤销位置。 */
-    function edit(row) {
-      const field = feedbackField('设计全文 · ' + row.item.title, false);
-      field.value = row.value;
-      field.rows = 6;
-      let start = true;
-      field.addEventListener('input', () => {
-        const refresh = start || row.adjusted !== (field.value.trim() !== row.item.design);
-        model.write(row, field.value, start);
-        start = false;
-        // 连续输入只更新校验，避免反复重建大图打断用户的查看位置。
-        if (refresh) update(true);
-        else { changed(true); validate(); }
+  /** 清单只在结构变化时重建；勾选、筛选和收起分组保留原控件与焦点。 */
+  function checklist(area, data, ui, operations) {
+    const { choose, request, save, confirm, edit, remove } = operations;
+    const confirmed = data.status === 'confirmed';
+    const editable = !confirmed && !data.request && !ui.editing;
+    const byId = new Map(data.ideas.map(idea => [idea.id, idea]));
+    const groups = new Map(data.groups.map(group => [group.id, []]));
+    for (const idea of data.ideas) groups.get(idea.groupId).push(idea);
+    const updates = [];
+    const summary = node('div', '', 'expansion-summary');
+    const count = node('strong');
+    const empty = node('p', '还没有勾选创意。', 'workshop-muted');
+    const apply = button('确认选择', () => {
+      if (!apply.disabled) return confirm(false);
+    }, true);
+    const warning = node('div');
+    warning.setAttribute('role', 'status');
+
+    /** 依赖按钮、单项选择和整组选择使用同一个增量保存入口。 */
+    function select(items, checked) {
+      choose(items, checked);
+      sync();
+    }
+
+    /** 更新选择数与冲突提示，未解决的依赖不能提交。 */
+    function sync() {
+      const selected = data.ideas.filter(idea => idea.selected);
+      const filtered = confirmed || ui.onlySelected;
+      empty.hidden = !filtered || Boolean(selected.length) || confirmed;
+      for (const update of updates) update(filtered);
+      count.textContent = '已选择 ' + selected.length + ' 项';
+      if (!editable) return;
+      const issue = conflict(selected, byId, select, data.game);
+      warning.replaceChildren(...(issue ? [issue] : []));
+      apply.disabled = !selected.length || Boolean(issue);
+    }
+
+    /** 每个分组只渲染一次；全选覆盖该组全部层级，不跨组追选依赖。 */
+    function appendGroup(group, items) {
+      const box = node('section', '', 'expansion-group');
+      const header = node('div', '', 'expansion-row');
+      const list = node('div', '', 'expansion-list');
+      const total = node('span', '', 'workshop-muted');
+      const fold = button('', () => {
+        if (ui.collapsed.has(group.id)) ui.collapsed.delete(group.id);
+        else ui.collapsed.add(group.id);
+        sync();
       });
-      const actions = node('div', '', 'expansion-row');
-      actions.append(button('完成修改', () => { editing = false; inspect(); }, true),
-        button('还原原文', () => { model.write(row, row.item.design, true); update(); }));
-      inspector.append(field, actions);
-      field.focus?.();
-    }
-
-    /** 详情只挂载当前节点，图中有下级的节点还可继续下钻。 */
-    function inspect() {
-      inspector.replaceChildren();
-      if (!selected) return;
-      const row = byId.get(selected.itemId);
-      const line = node('div', '', 'expansion-row');
-      line.append(node('strong', row?.item.title || selected.label));
-      if (row) line.append(node('span', '我的选择 · ' + scopes[row.scope], 'workshop-muted'));
-      if (selected.open && selected.open !== active) line.append(button('展开子图', () => open(selected.open, true)));
-      line.append(button('关闭详情', () => { selected = undefined; inspect(); }));
-      inspector.append(line);
-      if (row) {
-        if (editing && !readonly) return edit(row);
-        inspector.append(detailsFor(row, model, locate));
-        if (!readonly) inspector.append(actionsFor(row));
-      } else {
-        const system = data.proposal.systems.find(entry => 'system:' + entry.id === selected.id);
-        if (selected.detail) inspector.append(node('p', selected.detail));
-        if (selected.invalid) inspector.append(node('p', '相关设计已改写，联动待重新评估。'));
-        else if (system) inspector.append(node('p', system.flow.join(' → ')));
-        else if (!selected.detail) {
-          const neighbors = currentGraph.edges.filter(edge => edge.from === selected.id || edge.to === selected.id);
-          const names = new Map(currentGraph.nodes.map(entry => [entry.id, entry.label]));
-          for (const edge of neighbors.slice(0, 4)) {
-            inspector.append(node('p', names.get(edge.from) + ' → ' + names.get(edge.to) + ' · ' + edge.label));
-          }
-        }
-        if (system && !readonly) {
+      const all = button('', () => select(items, !items.every(idea => idea.selected)));
+      header.append(node('h3', group.title), total);
+      if (editable) header.append(all, action('更多同类', group.title, () => request({ mode: 'group', targetId: group.id })), fold);
+      box.append(header, list);
+      area.append(box);
+      updates.push(filtered => {
+        const selected = items.filter(idea => idea.selected).length;
+        box.hidden = filtered && !selected;
+        list.hidden = editable && ui.collapsed.has(group.id);
+        total.textContent = filtered ? selected + ' 项' : selected + ' / ' + items.length;
+        fold.textContent = list.hidden ? '展开' : '收起';
+        fold.setAttribute('aria-expanded', String(!list.hidden));
+        fold.setAttribute('aria-label', fold.textContent + ' · ' + group.title);
+        // 只看已选时不提供全选，避免误选当前不可见的行。
+        all.hidden = filtered;
+        all.textContent = selected === items.length ? '取消全选' : '全选';
+        all.setAttribute('aria-label', all.textContent + ' · ' + group.title);
+      });
+      for (const { idea, depth } of branches(items)) {
+        const row = node('div', '', 'expansion-idea');
+        if (depth) row.style.setProperty('--depth', String(Math.min(depth, 5)));
+        const label = node('label', '', 'expansion-label');
+        const mark = checkbox(idea.title, idea.selected, checked => select([idea], checked));
+        mark.disabled = !editable;
+        const text = node('span', '', 'expansion-text');
+        text.append(node('strong', idea.title));
+        if (idea.description !== idea.title) text.append(node('span', idea.description, 'workshop-muted'));
+        label.append(mark, text);
+        row.append(label);
+        if (ui.editing?.id === idea.id) {
+          row.replaceChildren(editor(idea, data.groups, save, () => edit()));
+        } else if (editable) {
+          // 常用操作只需勾选，低频编辑按钮按需展开，避免窄屏每条创意都占一行工具栏。
+          const options = node('details', '', 'expansion-options');
+          const menu = node('summary', '⋯');
+          menu.setAttribute('aria-label', '更多操作 · ' + idea.title);
           const actions = node('div', '', 'expansion-row');
-          requestActions(actions, 'system', system);
-          inspector.append(actions);
+          actions.append(action('继续拓展', idea.title, () => request({ mode: 'idea', targetId: idea.id })),
+            action('修改', idea.title, () => edit(idea)), action('删除', idea.title, () => remove(idea)));
+          options.append(menu, actions);
+          row.append(options);
         }
+        list.append(row);
+        updates.push(filtered => {
+          row.hidden = filtered && !idea.selected;
+          mark.checked = idea.selected;
+        });
       }
     }
 
-    /** 选中节点本身不重置缩放和视口。 */
-    function select(entry) {
-      selected = entry;
-      editing = batch = false;
-      inspect();
-      inspector.scrollIntoView?.({ block: 'nearest' });
+    if (editable) {
+      const tools = node('div', '', 'expansion-row');
+      const label = node('label', '', 'expansion-label');
+      label.append(checkbox('仅看已选', ui.onlySelected, checked => { ui.onlySelected = checked; sync(); }), node('span', '仅看已选'));
+      tools.append(label, button('自己添加', () => edit({})));
+      area.append(tools);
     }
-
-    /** 方向和联动有多个入口，二级菜单只列同类图名。 */
-    function navigate(graph) {
-      navigation.replaceChildren();
-      const tabs = [['总览', 'overview'], ['拓展方向', roots[0]?.id, 'direction'], ['系统联动', links[0]?.id, 'interaction'],
-        ['产品愿景', visions[0]?.id, 'vision'], ...Object.entries(plans).map(([id, label]) => [label, id]), ['我的选择', 'mine']];
-      for (const [label, id, kind] of tabs) {
-        if (!id) continue;
-        const tab = button(label, () => open(id));
-        tab.setAttribute('aria-pressed', String(kind ? graph.kind === kind : id === active));
-        navigation.append(tab);
-      }
-      const line = node('div', '', 'expansion-row');
-      if (trail.length) {
-        line.append(button('返回上一级', back));
-        // 深层入口仅显示最近一级，避免长路径挤占窄屏画布。
-        const previous = trail.at(-1).active;
-        line.append(node('span', (previous === 'mine' ? '我的选择' : plans[previous] || index.get(previous).title) + ' /', 'workshop-muted'));
-      }
-      line.append(node('h3', active === 'mine' ? '我的选择' : plans[active] || graph.title));
-      if (active === data.proposal.recommended) line.append(node('span', '推荐', 'workshop-muted'));
-      const choices = { direction: roots, interaction: links, vision: visions }[graph.kind];
-      if (choices?.length > 1) {
-        line.append(picker('切换图', choices, entry => entry.title, entry => open(entry.id), index.get(active)));
-      }
-      if (graph.kind === 'direction') {
-        line.append(button('方向详情', () => select({ label: graph.title, itemId: graph.itemId })));
-      }
-      heading.replaceChildren(line, node('p', graph.value, 'workshop-muted'));
+    area.append(empty);
+    for (const group of data.groups) {
+      const items = groups.get(group.id);
+      if (items.length) appendGroup(group, items);
     }
-
-    /** 只显示当前最先要解决的冲突，处理后继续定位下一处。 */
-    function validate() {
-      errors.replaceChildren();
-      if (readonly) return;
-      issues = model.conflicts();
-      confirm.disabled = Boolean(issues.length);
-      if (!issues.length) return;
-      const { row, other, message } = issues[0];
-      const line = node('div', '', 'expansion-row');
-      for (const entry of [row, other].filter(Boolean)) line.append(button('定位 · ' + entry.item.title, () => locate(entry)));
-      errors.append(node('p', message, 'workshop-notice'), line);
-    }
-
-    /** 方案全程只读预览，用户明确应用后才切换基础版。 */
-    function compare(deltas) {
-      const line = node('div', '', 'expansion-row');
-      const counts = { add: 0, remove: 0, change: 0 };
-      for (const kind of deltas.values()) counts[kind]++;
-      line.append(node('span', '相比我的选择，新增 ' + counts.add + ' 项，减少 ' + counts.remove + ' 项，调整 ' + counts.change + ' 项。'));
-      if (deltas.size) {
-        const labels = { add: '新增', remove: '减少', change: '调整' };
-        line.append(picker('查看差异', [...deltas.keys()], id => labels[deltas.get(id)] + ' · ' + byId.get(id).item.title,
-          id => locate(byId.get(id))));
-      }
-      if (!readonly) {
-        const apply = button('应用为基础版', () => {
-          model.apply(active);
-          open('mine');
-          changed();
-        }, true);
-        line.append(apply);
-      }
-      controls.append(line);
-      if (!readonly) controls.append(node('p', '应用后保留已改写的设计和手动选择的去向。', 'workshop-muted'));
-    }
-
-    /** 最终确认始终以实际草稿为准，其他档位没有确认按钮。 */
-    function summary() {
-      const first = rows.filter(row => model.included(row.scope));
-      const future = rows.filter(row => row.scope === 'later' || row.scope === 'reserve').length;
-      const note = first.length || future ? '首版 ' + first.length + ' 项，后续或预留 ' + future + ' 项' : '保持原范围，不新增';
-      const line = node('div', '', 'expansion-row');
-      line.append(node('strong', plans[model.plan] + ' · ' + note));
-      if (rows.length) line.append(picker('查看全部取舍', rows, row => scopes[row.scope] + ' · ' + row.item.title, locate));
-      controls.append(line);
-      if (readonly) return;
-      if (first.some(row => row.item.core)) {
-        controls.append(node('p', '首版涉及核心流程调整，确认后需回到阶段 2 ' + (data.game ? '重新试玩。' : '重新验证原型。'), 'workshop-notice'));
-      }
-      const actions = node('div', '', 'expansion-row');
-      if (rows.some(row => row.scope !== 'reject')) {
-        actions.append(button('保持原范围，不新增', () => { model.change(rows, 'reject'); update(); }));
-      }
-      actions.append(confirm);
-      controls.append(actions);
-    }
-
-    /** 当前图及其单个详情共享选择模型，不常驻其他分支或规则正文。 */
-    function render(typing = false) {
-      const { graph, deltas } = model.project(active, preview);
-      currentGraph = graph;
-      navigate(graph);
-      stage.replaceChildren(window.createExpansionCanvas({ graph, onSelect: select, onOpen: entry => open(entry.open, true) }));
-      if (!typing) inspect();
-      validate();
-      controls.replaceChildren();
-      if (active === 'mine') summary();
-      else if (active === preview) compare(deltas);
-      if (!readonly && model.canUndo) controls.append(button('撤销上一步', () => { model.undo(); update(); }));
-    }
-
-    render();
-    return model.collectDraft;
+    const bottom = node('div', '', 'expansion-row');
+    bottom.append(count);
+    if (editable) bottom.append(button('本次不增加', () => confirm(true)), apply);
+    summary.append(warning, bottom);
+    area.append(summary);
+    sync();
   }
 
-  /** 补充材料与已保存决定分别使用独立字段，避免混入整卡审阅附件。 */
-  function feedbackField(label, isolated) {
-    const field = node('textarea');
-    field.setAttribute('aria-label', label);
-    if (isolated) field.setAttribute('data-workshop-attachments', 'isolated');
-    field.rows = 2;
-    field.maxLength = 8000;
-    return field;
-  }
-
-  /** 工具错误可能包含内部编号或源码，只有本卡生成的提示可直接展示。 */
+  /** 工具错误可能含路径和内部编号，只有本卡生成的提示可直接展示。 */
   class Notice extends Error {}
 
-  /** 同一工作项保留表单和独立附件，切换工作项后丢弃延迟返回的请求。 */
+  /** 同一工作项保留输入、分组和选择状态，切换后不再接受旧请求的交接。 */
   function createPanel(context) {
     const { root, scope } = context;
     const panel = node('fieldset', '', 'workshop-expansion');
-    panel.setAttribute('aria-label', '阶段 2.5 产品全景拓展与首版规划');
+    panel.setAttribute('aria-label', '阶段 2.5 创意拓展');
     const header = node('div', '', 'expansion-row');
-    const state = node('span', '', 'workshop-muted');
     const area = node('div', '', 'expansion-area');
-    const feedback = node('details');
-    const caption = node('summary');
-    const client = window.workshopCardClient;
-    const canSend = !client?.localHost && typeof client?.sendFeedback === 'function' && typeof context.rawRequest === 'function';
-    let extra = feedbackField('拓展补充说明', canSend);
-    const empty = feedbackField('拓展决定交接', canSend);
-    const handoff = node('div', '', 'expansion-handoff');
+    const prompt = field('输入关键词或一段描述', 4000, 3);
+    const state = node('span', '', 'workshop-muted');
     const status = node('p', '', 'workshop-notice');
     status.setAttribute('role', 'status');
     const draftStatus = node('div', '', 'expansion-row');
     draftStatus.setAttribute('role', 'status');
-    let data, collectDraft, pending, timer, branch;
-    let delivered = false, dirty = false;
-    empty.hidden = true;
-    header.append(node('h2', '阶段 2.5 产品全景拓展与首版规划'), state, button('刷新拓展', () => run(load)));
-    feedback.append(caption, extra);
-    panel.append(header, area, draftStatus, feedback, handoff, empty, status);
+    const client = window.workshopCardClient;
+    const canSend = !client?.localHost && typeof client?.sendFeedback === 'function' && typeof context.rawRequest === 'function';
+    // 独立交接字段避免带入其他审阅卡的附件和输入原文。
+    const handoff = node('textarea');
+    handoff.hidden = true;
+    handoff.setAttribute('aria-label', '创意拓展交接');
+    if (canSend) handoff.setAttribute('data-workshop-attachments', 'isolated');
+    const retry = button(canSend ? '重试发送' : '复制指令', () => run(deliver), true);
+    const refresh = button('刷新拓展', () => run(load));
+    const ui = { collapsed: new Set(), onlySelected: false, editing: undefined };
+    const dirty = new Map();
+    let data, pending, timer;
+    header.append(node('h2', '阶段 2.5 创意拓展'), state, refresh);
+    panel.append(header, area, draftStatus, status, handoff);
     root.replaceChildren(panel);
-    feedback.hidden = true;
 
     /** 旧请求不能替换新面板，也不能代表新项目交接。 */
     function current() { return panels.get(root) === context; }
 
-    /** 同一时刻只允许一次读写或交接，失败不销毁编辑器。 */
-    async function run(action, persistFirst = true) {
+    /** 同一时刻只允许一次显式操作；失败时保留尚未提交的输入。 */
+    async function run(task, persistFirst = true) {
       if (!current() || panel.disabled) return;
       panel.disabled = true;
       status.textContent = '';
       try {
         const saving = persistFirst && flush();
         if (saving) await saving;
-        if (current()) await action();
-      } catch (error) { status.textContent = error instanceof Notice ? error.message : '操作失败，请刷新拓展后重试。'; }
-      finally { panel.disabled = false; }
+        if (current()) await task();
+      } catch (error) {
+        status.textContent = error instanceof Notice ? error.message : '操作失败，请刷新拓展后重试。';
+      } finally {
+        panel.disabled = false;
+      }
     }
 
-    /** 每次只允许一次草稿写入，新编辑在上一版回执后以新的草稿版本继续。 */
+    /** 所有写入共用一把版本锁，写入值取上一轮实际回执。 */
+    function write(name, values) {
+      return context.callTool(name, { ...scope, version: data.version, ...values });
+    }
+
+    /** 只对勾选做乐观更新；回执到达时保留其间更新过的本地选择。 */
     async function persist() {
-      while (dirty) {
-        const draft = collectDraft();
-        if (data.draft?.request) draft.request = data.draft.request;
-        dirty = false;
-        draftStatus.replaceChildren(node('span', '正在保存未确认草稿…', 'workshop-muted'));
+      while (dirty.size) {
+        const edits = [...dirty.values()];
+        dirty.clear();
+        draftStatus.replaceChildren(node('span', '正在保存…', 'workshop-muted'));
         try {
-          const result = await context.callTool('save_product_expansion_draft', {
-            ...scope, version: data.version, draftVersion: data.draftVersion, draft,
-          });
-          // 草稿与交接文案同时更新，避免复读时把自己的回执误判为外部冲突。
-          data = { ...data, draft: result.draft, draftVersion: result.draftVersion, instruction: result.instruction };
-          draftStatus.replaceChildren(node('span', '草稿已保存，尚未确认。', 'workshop-muted'));
-        } catch (error) {
-          dirty = true;
-          draftStatus.replaceChildren(node('span', '草稿未保存，请重试或重新读取。', 'workshop-notice'),
-            button('重试保存草稿', () => run(flush)), button('放弃本地编辑并重新读取', () => run(discard, false)));
-          throw error;
+          const next = await write('save_product_expansion_draft', { draft: { edits } });
+          data = { ...next, ideas: data.ideas };
+          draftStatus.replaceChildren(node('span', '草稿已保存。', 'workshop-muted'));
+        } catch {
+          for (const edit of edits) if (!dirty.has(edit.id)) dirty.set(edit.id, edit);
+          clearTimeout(timer);
+          draftStatus.replaceChildren(button('重试保存草稿', () => run(flush)),
+            button('放弃本地编辑并重新读取', () => run(discard, false)));
+          throw new Notice('草稿未保存，请重试或重新读取。');
         }
       }
     }
 
-    /** 延迟合并连续输入；刷新、确认和发送必须等待最后一次写入。 */
+    /** 自动保存和显式操作共用同一条写入队列，确认或拓展前必须等待最后一版。 */
     function flush() {
       clearTimeout(timer);
-      if (!pending && dirty) pending = persist().finally(() => { pending = undefined; });
+      if (!pending && dirty.size) pending = persist().finally(() => { pending = undefined; });
       return pending;
     }
-
-    /** 自动保存失败时保留原控件，用户可重试或主动放弃冲突的本地修改。 */
-    function changed(typing) {
-      dirty = true;
-      draftStatus.replaceChildren(node('span', '草稿有未保存的修改。', 'workshop-muted'));
-      clearTimeout(timer);
-      // 自动保存的错误已在卡内提示，显式操作会通过 run 阻止后续交接。
-      timer = setTimeout(() => flush()?.catch(() => {}), typing ? 300 : 0);
-    }
-    // 切换工作项时立即结束防抖等待，写入仍绑定原项目和版本。
+    // 切换项目时不丢弃旧工作项尚未发出的勾选，写入仍绑定原路径和版本。
     context.flush = () => flush()?.catch(() => {});
 
-    /** 仅在显式放弃且成功取得快照后替换未保存的编辑。 */
-    async function discard() {
+    /** 合并短时间内对同一项的选择，失败后保留最新意图供用户重试。 */
+    function choose(items, selected) {
+      for (const idea of items) {
+        if (idea.selected === selected) continue;
+        idea.selected = selected;
+        dirty.set(idea.id, { id: idea.id, selected });
+      }
       clearTimeout(timer);
-      const next = await context.callTool('read_product_expansion', scope);
-      if (current()) render(next);
+      timer = setTimeout(() => flush()?.catch(error => { status.textContent = error.message; }), 100);
     }
 
-    /** 比较状态与版本，避免指令已变时误发旧请求。 */
+    /** 版本变化或切换批准稿后，不得交接旧指令。 */
     function same(next) {
-      return data?.sourceId === next.sourceId && data?.version === next.version && data?.status === next.status
-        && data?.draftVersion === next.draftVersion && data?.instruction === next.instruction && data?.reworkReason === next.reworkReason;
+      return data && data.sourceId === next.sourceId && data.version === next.version
+        && data.status === next.status && data.instruction === next.instruction;
     }
 
-    /** 重复挂载同一版本只更新工具引用，保留原有控件、展开位置和草稿。 */
+    /** 重复挂载同一版本时保留表单、筛选和未发送的输入。 */
     async function load() {
       const next = await context.callTool('read_product_expansion', scope);
-      if (current() && !same(next)) render(next);
+      if (current() && !same(next)) accept(next);
     }
 
-    /** 补充意见只交给分析请求，保存时不能无声清空附件或带入选择。 */
-    function hasDraft() {
-      return extra.value.trim() || (canSend && client.hasAttachments?.(extra));
+    /** 仅在明确放弃并成功读回快照后，才清除冲突版本的本地修改。 */
+    async function discard() {
+      const next = await context.callTool('read_product_expansion', scope);
+      if (current()) accept(next);
     }
 
-    /** 服务端版本校验决定是否允许保存。交接是单独动作，失败只需重发。 */
-    function save(plan, choices) {
-      return run(async () => {
-        if (hasDraft() || branch || data.draft?.request) {
-          feedback.open = true;
-          throw new Notice('请先完成或取消分支请求，处理补充说明和附件后再确认。');
-        }
-        const next = await context.callTool('confirm_product_expansion', { ...scope, version: data.version, draftVersion: data.draftVersion, plan, choices: choices() });
-        if (!current()) return;
-        render(next);
-        status.textContent = '已保存范围，请将决定交给 Codex 继续处理。';
-      });
-    }
-
-    /** 分支操作先明确目标，允许用户附上设计想法，再显式发送。 */
-    function target(selection, title) {
-      branch = selection;
-      delivered = false;
-      actions(true);
-      caption.textContent = selection.action + ' · ' + title + ' · 补充说明';
-      feedback.open = true;
-      extra.focus?.();
-    }
-
-    /** 目标和补充意见只保存到本版草稿，对话和剪贴板均不输出编号、版本摘要或 JSON。 */
-    async function storeRequest(request) {
-      const draft = collectDraft();
-      if (request) draft.request = request;
-      const result = await context.callTool('save_product_expansion_draft', {
-        ...scope, version: data.version, draftVersion: data.draftVersion, draft,
-      });
-      if (current()) data = { ...data, ...result };
-    }
-
-    /** 交接与复制前重新核实版本。变化时停留在原稿，等待用户主动刷新。 */
-    async function deliver(analyze) {
-      const latest = await context.callTool('read_product_expansion', scope);
+    /** 消息失败只重试交接，不重写请求或确认；本机由用户主动复制短指令。 */
+    async function deliver() {
+      const next = await context.callTool('read_product_expansion', scope);
       if (!current()) return;
-      if (!same(latest)) throw new Notice('拓展内容已更新，请先刷新拓展并核对最新内容。');
-      const note = analyze && extra.value.trim();
-      if (branch) {
-        await storeRequest({ ...branch, ...(note && { note }) });
-        if (!current()) return;
-      }
-      const text = data.instruction + (note && !branch ? '\n补充意见仅供分析。\n' + note : '');
+      if (!same(next) || !data.instruction) throw new Notice('拓展内容已更新，请先刷新拓展并核对最新内容。');
       if (!canSend) {
-        try { await window.navigator.clipboard.writeText(text); }
+        try { await window.navigator.clipboard.writeText(data.instruction); }
         catch { throw new Notice('无法访问剪贴板，请允许复制后重试。'); }
         status.textContent = '已复制，请回到对话发送。';
         return;
       }
       try {
-        const result = await client.sendFeedback(context.rawRequest, analyze ? extra : empty, text);
+        const result = await client.sendFeedback(context.rawRequest, handoff, data.instruction);
         if (result?.isError || result?.error) throw new Error();
       } catch {
         throw new Notice('未确认发送成功，请核对对话后再重试。');
       }
-      if (!current()) return;
-      if (analyze) extra.value = '';
-      branch = undefined;
-      delivered = true;
-      actions(analyze);
+      retry.hidden = !data.request;
+      status.textContent = data.request ? '已发送，收到结果后请刷新拓展。' : '已发送。';
     }
 
-    /** 正式分支请求支持补充说明，未就绪时只给一个继续入口。 */
-    function actions(analyze) {
-      handoff.replaceChildren();
-      feedback.hidden = !analyze;
-      caption.textContent = canSend ? '补充说明或附件' : '补充说明';
-      if (!data.instruction) return;
-      if (data.draft?.request && !branch) {
-        handoff.append(button('取消已保存的分支请求', () => run(async () => {
-          await storeRequest();
-          delivered = false;
-          actions(true);
-        })));
-      }
-      if (delivered) {
-        handoff.append(node('p', '已发送，处理完成后请刷新拓展。', 'workshop-muted'));
-        feedback.hidden = true;
-        if (analyze) handoff.append(button('再次补充', () => {
-          delivered = false;
-          actions(true);
-          feedback.open = true;
-        }));
-        return;
-      }
-      if (branch) {
-        handoff.append(button('取消分支请求', () => run(async () => {
-          if (data.draft?.request) await storeRequest();
-          branch = undefined;
-          actions(true);
-          feedback.open = Boolean(hasDraft());
-        })));
-      }
-      const titles = { review: '请求重新评估', confirmed: '交给 Codex 继续', replay: '交给 Codex 复核阶段 2' };
-      const label = branch ? '发送分支请求' : titles[data.status] || '继续拓展';
-      const copy = branch ? '复制分支请求' : analyze ? '复制重评请求' : '复制交接指令';
-      handoff.append(button(canSend ? label : copy, () => run(() => deliver(analyze)), !analyze));
+    /** 先落盘再交接，等待结果时不允许新请求覆盖原目标。 */
+    function request(value) {
+      if (data.request && value) return;
+      return run(async () => {
+        const next = await write('request_product_expansion', { request: value });
+        if (!current()) return;
+        if (value?.mode === 'input') prompt.value = '';
+        if (!value && data.request?.mode === 'input') prompt.value = data.request.text;
+        accept(next);
+        if (value && canSend) await deliver();
+      });
     }
 
-    /** 仅在版本变化时重建提案，同一份批准稿的独立附件保留原节点。 */
-    function render(next) {
-      // 阶段 2 批准稿换版时，同一项目路径也不能沿用旧候选、材料或附件。
-      if (data && data.sourceId !== next.sourceId) {
-        extra = feedbackField('拓展补充说明', canSend);
-        feedback.replaceChildren(caption, extra);
-      }
-      collectDraft = branch = undefined;
-      dirty = false;
-      draftStatus.replaceChildren();
-      data = next;
-      if (next.draft?.request && next.status === 'review') {
-        const { note, ...request } = next.draft.request;
-        branch = request;
-        extra.value = note ?? '';
-      }
-      delivered = false;
-      state.textContent = titles[data.status] || '准备中';
-      area.replaceChildren();
-      const analyze = data.status === 'review' && !data.decision && data.audit?.verdict === 'pass';
-      if (data.decision || analyze) {
-        collectDraft = review(area, data, save, target, changed);
-        if (analyze && (data.draft?.plan || data.draft?.edits.length)) {
-          draftStatus.append(node('span', '已恢复未确认草稿。', 'workshop-muted'));
+    /** 跳过显式签署空选择，普通确认只采用版本锁覆盖的已保存勾选。 */
+    function confirm(skip) {
+      return run(async () => {
+        const next = await write('confirm_product_expansion', skip ? { skip: true } : {});
+        if (!current()) return;
+        accept(next);
+        if (canSend) await deliver();
+      });
+    }
+
+    /** 添加和删除会改变编号或父子关系，使用服务端返回的完整清单重绘。 */
+    function save(draft) {
+      return run(async () => {
+        const next = await write('save_product_expansion_draft', { draft });
+        if (!current()) return;
+        if (draft.additions) {
+          ui.onlySelected = false;
+          ui.collapsed.clear();
         }
-      } else if (!['missing', 'exploring', 'blind', 'auditing', 'ready'].includes(data.status)) {
-        // 结构校验或未知状态均不能单独开启范围编辑器。
-        state.textContent = '方案未就绪，请刷新拓展。';
-        handoff.replaceChildren();
-        feedback.hidden = true;
-        return;
-      }
-      feedback.open = Boolean(analyze && hasDraft());
-      actions(analyze);
+        accept(next);
+      });
     }
 
-    return () => run(load);
+    /** 删除只提交目标项，子项由服务端提升；仍有依赖时先提示具体创意。 */
+    function remove(idea) {
+      const other = data.ideas.find(entry => entry.requires.includes(idea.id));
+      if (other) {
+        status.textContent = '「' + other.title + '」仍依赖「' + idea.title + '」，暂时无法删除。';
+        return;
+      }
+      return save({ edits: [{ id: idea.id, deleted: true }] });
+    }
+
+    /** 仅保留一个行内编辑器，避免切换操作时丢失尚未提交的文字。 */
+    function edit(idea) {
+      ui.editing = idea;
+      render();
+      area.querySelector?.('.expansion-editor input')?.focus();
+    }
+
+    /** 初次输入和追加入参共用同一文本框，未发送的描述不混入随机或定向请求。 */
+    function compose() {
+      const hasIdeas = Boolean(data.ideas.length);
+      const controls = node('div', '', 'expansion-row');
+      const start = button(hasIdeas ? '继续拓展' : '开始拓展', () => {
+        const text = prompt.value.trim();
+        if (text) return request({ mode: 'input', text });
+      }, true);
+      start.disabled = !prompt.value.trim();
+      prompt.oninput = () => { start.disabled = !prompt.value.trim(); };
+      prompt.placeholder = hasIdeas ? '再输入一些想法，继续拓展' : '例如：锁链锁住、倒计时、锁定方向';
+      controls.append(start, button(hasIdeas ? '更多创意' : '帮我想创意', () => request({ mode: hasIdeas ? 'more' : 'free' })));
+      if (!hasIdeas) controls.append(button('自己添加', () => edit({})), button('跳过', () => confirm(true)));
+      area.append(node('p', '输入几个关键词或一段描述，勾选想加入的创意。', 'workshop-muted'), prompt, controls);
+    }
+
+    /** 等待期间只保留重试、取消和刷新，已确认的清单只能查看。 */
+    function render() {
+      area.replaceChildren();
+      refresh.disabled = Boolean(ui.editing);
+      state.textContent = '';
+      if (data.request || data.status === 'confirmed') {
+        state.textContent = data.request ? '等待拓展结果' : '已确认';
+        const controls = node('div', '', 'expansion-row');
+        retry.hidden = false;
+        if (data.instruction) controls.append(retry);
+        if (data.request) controls.append(button('取消请求', () => request(null)));
+        if (!canSend) controls.append(node('span', '复制指令后，请回到对话发送。', 'workshop-muted'));
+        area.append(controls);
+      } else if (ui.editing && !ui.editing.id) {
+        area.append(editor(undefined, data.groups, save, () => edit()));
+      } else if (!ui.editing) compose();
+      if (data.ideas.length && !data.skipped) {
+        checklist(area, data, ui, { choose, request, save, confirm, edit, remove });
+      } else if (data.status === 'confirmed') {
+        area.append(node('p', '本次不增加创意。', 'workshop-muted'));
+      }
+    }
+
+    /** 不同批准稿之间不沿用旧描述、筛选或分组位置。 */
+    function accept(next) {
+      if (data?.sourceId !== next.sourceId) {
+        prompt.value = '';
+        ui.collapsed.clear();
+        ui.onlySelected = false;
+      }
+      if (data?.request && !next.request) {
+        ui.onlySelected = false;
+        ui.collapsed.clear();
+      }
+      dirty.clear();
+      draftStatus.replaceChildren();
+      ui.editing = undefined;
+      data = next;
+      render();
+    }
+
+    return () => !ui.editing && run(load);
   }
 
   /** 快照缺少类型时可由项目独有阶段识别，显式的其他工作项不得读取拓展。 */
