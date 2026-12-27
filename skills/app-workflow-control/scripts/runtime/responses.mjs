@@ -308,7 +308,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
           + masterGuide
           + (target.next === 'layout' ? ASSET_LAYERING_RULE + (isGame ? GAME_BACKGROUND_RULE : '') : '')));
     } else if (visual && needsVisualTarget(work) && ['V3', 'V4'].includes(phase)) {
-      composition.push(phase === 'V3' ? '在 module-runtime.visualRestoration 写入实际采样和 runtime-capture，按 visual-fidelity.md 补 visibleBounds 和差异稿 variantNodes，核对几何与逐态素材消费。'
+      composition.push(phase === 'V3' ? '在 module-runtime.visualRestoration 写入实际采样和 runtime-capture，按 visual-fidelity.md 补 visibleBounds 和差异稿 variantNodes，核对主体、热区、实际文案与字库、逐例 cases 及逐态素材消费。'
         : '并排核对设计稿、素材预览与实际运行，按偏差来源填写 repairCause。原稿正确时保留批准，从测量、拆解、素材、预览或工程恢复。');
     }
   }

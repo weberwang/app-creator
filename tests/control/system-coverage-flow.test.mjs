@@ -9,7 +9,8 @@ import { loadPackage } from '../../skills/app-workflow-control/scripts/runtime/a
 import { prepareWorkRecords } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { inspectExecution } from '../../skills/app-workflow-control/scripts/runtime/execution-state.mjs';
 import { advanceVisual, transitionWork, loadWork, completeUnit, inspectWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
-import { createFixture, readWork, putJson, put, frozenReview, submitPassingUnits, bindEvidence } from './controller-fixture.mjs';
+import { createFixture, readWork, putJson, put, frozenReview, submitPassingUnits, bindEvidence, prepareExploration } from './controller-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { assertSystemCoverageBindings, readCoveragePlan } from '../../skills/app-workflow-control/scripts/runtime/system-coverage-binding.mjs';
 
@@ -29,6 +30,11 @@ async function fixture(t, stack = 'flutter', mode = 'standard') {
   await putJson(f.repo, f.workPath, work);
   const units = [{ unitId: 'feature', owner: 'test-owner', paths: [path], acceptanceCommands: ['node --version'] }];
   const plan = { executionUnits: units, systemCoverage: createSystemCoverage(f.repo, work, units) };
+  // 轻量路径不走 V1 送审，需自行补齐 V0 才能实际到达本文件测试的覆盖检查。
+  if (mode === 'light') {
+    await prepareExploration(f.repo, f.workPath);
+    plan.productionAnalysis = productionAnalysisFixture('feature');
+  }
   return { ...f, work, plan, planPath: 'docs/coverage-plan.json' };
 }
 
@@ -61,6 +67,7 @@ test('缺覆盖或设计时规划无副产物，手写包和轻量模式也不�
     await assert.rejects(prepareWorkRecords({ repo: f.repo, workItem: f.workPath, planPath: f.planPath }), /systemCoverage/);
     assert.equal(existsSync(resolve(f.repo, f.work.evidenceRoot)), false);
     f.work.implementationPackageRef = { path: '.workflow-control/implementation-packages/manual.json' };
+    if (mode === 'light') f.work.planningRef = await frozenReview(f.repo, f.planPath);
     await putJson(f.repo, f.work.implementationPackageRef.path, {
       schemaVersion: '1.0', workItemId: f.work.workItemId, stack: f.work.stack, workItemType: 'MODULE',
       executionUnits: f.plan.executionUnits.map((unit) => ({ ...unit, type: 'MODULE', sequence: 1, resultPath: `${f.work.evidenceRoot}/unit-feature.json` })),

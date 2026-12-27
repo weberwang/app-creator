@@ -1,6 +1,6 @@
 import { mapDesignRect } from '../../../app-domain-toolkit/scripts/visual/design-size.mjs';
 import { WorkflowError } from './io.mjs';
-import { readTargetJson, requireEqual, saveTargetJson, targetPng } from './target-records.mjs';
+import { readTargetJson, requireEqual, saveTargetJson, saveTargetPng, targetPng } from './target-records.mjs';
 import { requireText } from './validation.mjs';
 
 /** 状态和组件标识可能包含分隔符，联合键保留二者的边界。 */
@@ -82,7 +82,26 @@ export function projectMeasurements(repo, brief, design, input) {
       || visible.x + visible.width > box.x + box.width + 1e-6 || visible.y + visible.height > box.y + box.height + 1e-6)) {
       throw new WorkflowError(id + ' 可见标注越出原稿布局框');
     }
-    regions.set(key, { id, stateId, role, bounds: box, visibleBounds: visible, pendingReason, value, sourceBounds: bounds });
+    const { subjectBounds, subjectAlpha, hitBounds, typography, critical } = row;
+    if (critical !== undefined && typeof critical !== 'boolean') throw new WorkflowError(id + ' critical 须为布尔值');
+    // 关键层若受阴影干扰，仍可使用独立主体标注；不允许仅填待核对原因跳过全部基准。
+    if (critical && pendingReason && !subjectBounds) throw new WorkflowError(id + ' 关键组件缺少独立主体范围');
+    const subject = subjectBounds && project(mapping, subjectBounds, id);
+    const outer = visible ?? box;
+    if (subjectBounds !== undefined || subjectAlpha !== undefined) {
+      if (!subject || role === 'solid' || !Number.isInteger(subjectAlpha) || subjectAlpha < 1 || subjectAlpha > 255
+          || subject.x < outer.x - 1e-6 || subject.y < outer.y - 1e-6
+          || subject.x + subject.width > outer.x + outer.width + 1e-6
+          || subject.y + subject.height > outer.y + outer.height + 1e-6) {
+        throw new WorkflowError(id + ' 主体须在可见范围内，且需独立指定 subjectAlpha（1–255）');
+      }
+    }
+    if (typography !== undefined && (role !== 'text' || !typography || typeof typography !== 'object' || Array.isArray(typography))) {
+      throw new WorkflowError(id + ' typography 只能用于文字原稿');
+    }
+    regions.set(key, { id, stateId, role, bounds: box, visibleBounds: visible, pendingReason, value, sourceBounds: bounds,
+      critical, subjectBounds: subject, subjectAlpha, typography,
+      hitBounds: hitBounds === undefined ? undefined : project(mapping, hitBounds, id) });
     states.add(stateId);
   }
   if (states.size !== mappings.size) throw new WorkflowError('主稿和每张差异稿均须包含独立测量');
@@ -139,11 +158,38 @@ function checkCorrection(before, next) {
   if (rows.size !== before.regions.length) throw new WorkflowError('同稿重测不得增删设计对象');
   for (const old of before.regions) {
     const row = rows.get(regionKey(old.stateId, old.id));
-    if (!row || old.role !== row.role || old.value !== row.value || old.fullBleed !== row.fullBleed || (!old.pendingReason && row.pendingReason)) {
+    if (!row || old.role !== row.role || old.value !== row.value || old.fullBleed !== row.fullBleed || (!old.pendingReason && row.pendingReason)
+        || (old.subjectBounds && !row.subjectBounds) || (old.hitBounds && !row.hitBounds) || (old.critical && !row.critical)) {
       throw new WorkflowError('同稿重测不得换件、改文案或移除已测边界');
     }
+    requireEqual(row.typography, old.typography, old.id + ' 已确认的文字样式');
   }
   requireEqual(before.relations ?? [], next.relations ?? [], '重测的关系定义');
+}
+
+/** 只在副本上叠加原图坐标，不使用生产布局，也不对截图做像素分析。 */
+async function measurementOverlays(repo, directory, brief, design, measurements) {
+  const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
+  const overlays = [];
+  const sources = [{ stateId: brief.stateId, imageRef: design.masterRef }, ...design.variants];
+  for (const { stateId, imageRef } of sources) {
+    const input = targetPng(repo, imageRef, '标注原件');
+    const w = input.readUInt32BE(16), h = input.readUInt32BE(20);
+    const marks = [];
+    for (const row of measurements.regions) {
+      if (row.stateId !== stateId) continue;
+      for (const [rect, color] of [[row.bounds, '#00ceff'], [row.visibleBounds, '#ffc42c'],
+        [row.subjectBounds, '#59ed48'], [row.hitBounds, '#eb50ee']]) {
+        if (!rect) continue;
+        marks.push('<rect x="' + rect.x + '" y="' + rect.y + '" width="' + rect.width + '" height="' + rect.height + '" stroke="' + color + '"/>');
+      }
+    }
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" fill="none" stroke-width="2">' + marks.join('') + '</svg>';
+    const bytes = await sharp(input).composite([{ input: Buffer.from(svg) }]).png().toBuffer();
+    if (bytes.length > 16 * 1024 * 1024) throw new WorkflowError('原稿标注副本过大，请检查画幅');
+    overlays.push({ stateId, imageRef: await saveTargetPng(repo, directory + '/design/marked-' + overlays.length + '.png', bytes) });
+  }
+  return overlays;
 }
 
 /** 首次交稿的标注与设计记录一起签发，后续更正独立存档，保留审批卡绑定的原记录。 */
@@ -156,6 +202,7 @@ export async function saveMeasurements(repo, brief, design, directory, spec, pre
     checkCorrection(previous.measurements, measurements);
     Object.assign(record, { previousRef: design.measurementsRef, reason: spec.reason, revision });
   }
+  record.overlays = await measurementOverlays(repo, directory, brief, design, measurements);
   return saveTargetJson(repo, directory + '/design/measurements.json', record);
 }
 
@@ -169,7 +216,7 @@ export function readMeasurements(repo, brief, design) {
     if (visited.has(ref.path)) throw new WorkflowError('原稿测量记录循环');
     visited.add(ref.path);
     const row = readTargetJson(repo, ref, '独立原稿测量');
-    const { previousRef, reason, revision, measurements, ...binding } = row;
+    const { previousRef, reason, revision, measurements, overlays, ...binding } = row;
     requireEqual(binding, base, '原稿测量来源');
     latest ??= row;
     if (next) checkCorrection(measurements, next);
@@ -190,5 +237,9 @@ export function readMeasurements(repo, brief, design) {
     ref = previousRef;
   }
   if (!latest) throw new WorkflowError('缺少独立原稿测量 measurementsRef');
-  return { ...projectMeasurements(repo, brief, design, latest.measurements), measurements: latest.measurements, history };
+  const states = [brief.stateId, ...design.variants.map(row => row.stateId)];
+  requireEqual(latest.overlays?.map(row => row.stateId), states, '原稿标注状态');
+  for (const { imageRef } of latest.overlays) targetPng(repo, imageRef, '原稿标注副本');
+  return { ...projectMeasurements(repo, brief, design, latest.measurements), measurements: latest.measurements,
+    overlays: latest.overlays, history };
 }

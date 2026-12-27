@@ -50,11 +50,38 @@
 - 完整铺满主稿的底层可声明 `fullBleed: true`，映射后额外覆盖视口留边。
 - 同行或同列中心共线且不重叠的相邻标注自动检查净距与中心差。对其他关键组合和比例填写 `relations`。净距 `gapX/gapY` 按后者起点减前者终点计算，中心差 `centerX/centerY` 是后者减前者，比例 `widthRatio/heightRatio` 是前者除以后者。只比较同一状态。拆解阶段比较布局框，组合与运行阶段比较实际可见框。
 
+### 主体、效果、热区与文字
+
+V2.1 的 `measurementsRef` 关联各状态的原稿标注副本 `overlays`。工坊材料中青色为布局，黄色为非零透明度的完整可见区域，绿色为主体，紫色为热区。叠层只用于复核，不作为正式图片或工具的干净参考源。
+
+- 原图存在可以按透明度可靠分离的外影或辉光时，在同一条标注加入 `subjectBounds` 和整数 `subjectAlpha`（1 至 255）。前者独立标注物体实体或字形墨迹，后者依据原始分层材料指定，不能按生产结果试调。V2.4 用已选帧和实际排版的 Alpha 投影分别测完整可见范围和达到阈值的范围。相邻关系优先按主体测量。阴影与主体同样不透明时不能猜测阈值，须补独立源或标记具体的人工检查事项。
+- 主操作、交互图标、正文和关键数值标 `critical: true`。提供 `pendingReason` 时仍必须有独立主体基准。未知范围不能替代预览和运行实测。原稿有点击依据时另加 `hitBounds`，可大于布局框，V3 必须实测。各框均为原图像素。
+- 文字可在标注的 `typography` 写入从设计源取得的确定样式。长度使用设计单位，基线相对布局框顶部。支持 `fontFamily`、`fontSize`、`fontWeight`、`color`、`align`、`letterSpacing`、`lineHeight`、`baseline`、`stroke`、`shadow`、`maxLines`。拆解必须符合已知样式，推测的候选字体只写入排版方案。
+
+### 文字交付示例
+
+以下为动态数字的 V2.2 组件 `text`。固定按钮文字不得标记为动态。按[各栈文字规则](../../app-domain-toolkit/references/ui-copy-principles.md#静态文本的可见表现)选择路线。
+
+```json
+{
+  "value": "99", "dynamic": true, "renderMode": "native",
+  "fontFamily": "Score", "fontSize": 24, "fontWeight": 700,
+  "color": "#FFFAEE", "align": "center", "lineHeight": 32,
+  "letterSpacing": 1, "baseline": 25, "maxLines": 1,
+  "cases": [{"id": "hundred", "value": "100", "language": "zh-CN"}]
+}
+```
+
+- `native` 为原生排版。V2.3 可按组件指定 `fontRef`。回退字族在 V2.2 声明 `fallbackFamilies`。可声明 `stroke: {width,color}`、`shadow: {x,y,blur,color}`。原生预览按字距、字重和行高排版，显式基线以字面上伸部估计，原生描边、阴影及实际字库命中由 V3 核实。
+- `image` 为固定文字独立图。V2.3 的 `fonts[]` 项填写 `componentId,value,imageRef`，可指定 `density`。指定排版基线时附图内 `imageBaseline`。文字用例逐项提供 `variants: [{caseId,value,imageRef,imageBaseline}]`。禁止给动态文本绑定固定字图。
+- `bitmap` 为单页 BMFont。登记 `componentId,atlasRef,descriptorRef`，描述文件使用文本 .fnt，字图和图集使用 8 位非隔行 PNG，单边不超过 4096。按真实字形、步进和偏移排版。Cocos、Phaser、Three.js 固定文字必须用 `image` 或 `bitmap`。各模式可附 `sourceRef` 和 `licenseRef`，仍须核对实际许可。
+- V3 代表态和差异态均报实际 `value,clipped`，无裁切填 false。原生文本和位图字另报 `fontSize,align,lineCount,missingGlyphs` 以及已声明的基线、行高和字距，无缺字填 0。原生还要回读实际 `fontFamily,color` 和指定的字重、描边、阴影。按模式提交已绑定的 `fontRef`、`imageRef` 或 `atlasRef,descriptorRef`。字图和位图的烘焙效果按文件引用与实际字形核对，不能伪造原生字库读数。有 `cases` 时实测数组逐条带 `id`、对应语言和同样的文字读数，不能用默认语言代替。切换、恢复和长译文应按各自实际容器和行数要求验证。
+
 ## V2.2 至 V4 校验
 
 1. 拆解沿用原稿标识。可见节点的素材参考区按原稿标注向外取整。若显式填写 `referenceBounds`，必须与该区域一致。实际布局框用设计视口单位。V2.3 交付实际选帧、图集、切片和来源。字体由拆解中的 `text.fontFamily` 和 `fontSize` 指定，在 V2.3 的 `assets.json` 可用顶层 `fonts: [{componentId,fontRef}]` 绑定项目内实际字体文件及 SHA-256。修正字体文件回到 assets，修改排版声明回到 layout。
 2. 预览在混合前按真实选帧、缩放、裁切及文字排版读取每个图层的非零 alpha 投影。它不代表被其他层覆盖后的最终轮廓。正式 `visualTarget` 保存 `measurementsRef`、`layerMetricsRef` 和 `fidelityRef`。冻结及交接复查来源、覆盖和偏差。逐字形的字体回退与光学居中由用户核对。
-3. V3 从实际运行树采集 `visualRestoration.runtimeNodes`。图像和文字在 `bounds` 外补实测 `visibleBounds`，纯色默认填满节点，文字另报实际 `fontFamily`、`fontSize`。差异稿标注在同级 `variantNodes` 按 `{stateId,id,bounds,visibleBounds}` 补齐。保留原生采样输出与状态来源，不允许把预览或冻结值拷入报告。
+3. V3 从实际运行树采集 `visualRestoration.runtimeNodes`。图像和文字在 `bounds` 外补实测 `visibleBounds`，纯色默认填满节点。差异稿标注在同级 `variantNodes` 按 `{stateId,id,bounds,visibleBounds}` 补齐。按原稿另报 `subjectBounds`、`hitBounds` 及上述文字读数。运行可见框与主体还会独立核对 V2.4 正式图层。保留原生采样输出与状态来源，不允许把预览或冻结值拷入报告。
 4. 默认提交左上原点的设计坐标。若采集的是屏幕像素，在 `visualRestoration.sampling` 指定 `{"origin":"bottom-left","viewport":{"x":0,"y":0,"width":640,"height":960}}`。可选 `top-left`。视口是扣除外部留边后的实际等比内容区。控制器换算节点矩形、热区、父框、可见框和字号。相机投影、世界矩阵、旋转、裁切及非等比适配先由目标栈应用。其他观察合同仍用各自指定的单位。
 5. 浏览器从实际元素和字形度量取数，游戏引擎先将本地四角投影到屏幕，原生界面取排版完成后的绘制范围和实际字库。语言、动态数值和安全区改变时按[专项采样](../../app-ui-layout/references/target-layout.md#compact-geometry)独立复验，禁止对不同译文套用原语言的字形框。
 6. 原稿对照以位置、尺寸及远端边缘中偏差最大者报告，绝对限值为 2 个设计单位，比例相对限值为 5%，实测字号为 0.5 设计单位。超过限值阻断，超过一半提示警告。冻结节点到运行节点仍执行原来的半像素边缘检查。缺少必需测量或标识不匹配直接阻断。无法证明的项目标待核对。CLI 超差返回 `metadata.fidelity`，V4 在三图卡查看明细和返修历史。

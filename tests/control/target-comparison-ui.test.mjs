@@ -105,3 +105,46 @@ test('V4 换稿清理旧告警、返修和定位动作，空记录不显示空�
   assert.match(content(root), /修订 3 · 测量 · 重新测量/);
   assert.doesNotMatch(content(root), /阻断|底板|还原核对/);
 });
+
+test('V4 按需切换差异态，三栏同尺度定位并阻止旧稿迟到事件污染当前状态', async () => {
+  const ui = await panel(undefined, 'inline');
+  const data = comparison();
+  const views = ['source', 'material', 'assembled'].map(label => ({ id: 'state-1-' + label, itemId: 'state-1-' + label,
+    label, image: { path: 'private.png' } }));
+  data.localPreviews = [{ stateId: 'pause', viewport: { width: 200, height: 100 }, views,
+    components: [{ ...data.components[0], bounds: { x: 100, y: 20, width: 40, height: 20 } }] }];
+  const card = review(data, 'old');
+  assert.doesNotMatch(JSON.stringify(card.comparison), /private|sha256/);
+  await open(ui, card);
+  const get = ui.getNode;
+  const state = get('comparison-state');
+  assert.equal(state.hidden, false);
+  assert.equal(state.children.length, 2);
+  const primary = ui.requests.filter(row => row.params?.name === 'read_stage5_review_image');
+  assert.equal(primary.length, 3);
+  const old = get('comparison-panes').children[0].children[1].children[0].children[0];
+  get('comparison-component').value = 'score';
+  get('comparison-component').dispatch('change');
+  state.value = '1';
+  state.dispatch('change');
+  // 三个读取名额仍由主稿占用，放回在途响应后才会按需请求差异态。
+  for (const request of primary) await ui.deliver({ id: request.id,
+    result: { content: [{ type: 'image', mimeType: 'image/png', data: 'AQID' }] } });
+  assert.deepEqual(ui.requests.slice(-3).map(row => row.params.arguments.itemId), views.map(row => row.itemId));
+  assert.match(get('comparison-title').textContent, /局部对照 · pause · 200 × 100/);
+  assert.match(content(get('comparison-fidelity')), /pause/);
+  assert.doesNotMatch(content(get('comparison-fidelity')), /play/);
+  const sheets = get('comparison-panes').children.map(figure => figure.children[1].children[0]);
+  assert.ok(sheets.every(sheet => sheet.style.width === '400%' && sheet.children[1].style.left === '50%'));
+  old.dispatch('error');
+  assert.equal(get('comparison-retry').hidden, true);
+  for (const sheet of sheets) sheet.children[0].dispatch('load');
+  assert.equal(get('approve').disabled, true);
+  get('comparison-repairs').children.find(row => row.textContent === '组合预览 · V2.4').dispatch('click');
+  assert.match(get('feedback').value, /组合预览 · V2.4 · pause · 得分 · score/);
+  ui.dispatchWindow('workshop-editor-updated', { detail: review(comparison(), 'new') });
+  assert.equal(state.hidden, true);
+  assert.equal(state.children.length, 1);
+  assert.equal(state.value, '0');
+  assert.match(get('comparison-title').textContent, /画面对照 · play/);
+});

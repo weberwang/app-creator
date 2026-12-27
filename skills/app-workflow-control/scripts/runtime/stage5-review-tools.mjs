@@ -44,7 +44,7 @@ import { attachVisualStandards } from './visual-standards.mjs';
 import { saveVisualTuning, visualTuningTool, artPanelFields } from './visual-tuning.mjs';
 import { assertPlacementPeers, assertPlacementPlan } from './module-placements.mjs';
 import { productionIdentity, validateProductionScope } from './production-scope.mjs';
-import { comparisonPanel, comparisonPng, readTargetComparison } from './target-comparison.mjs';
+import { comparisonPanel, comparisonPng, comparisonView, readTargetComparison } from './target-comparison.mjs';
 import { readTargetSteps, targetPng } from './target-records.mjs';
 import { targetContext } from './target-gate.mjs';
 import { assertFrozenModulePlan } from './module-stages.mjs';
@@ -890,7 +890,7 @@ function readImage(args) {
     if (Object.keys(args).some(key => !['token', 'itemId', 'source', 'deliveryKey'].includes(key))) {
       throw new WorkflowError('验收对照图仅允许指定当前卡片的视图标识');
     }
-    const view = content.comparison?.views.find(({ id }) => id === args.itemId);
+    const view = comparisonView(content.comparison, args.itemId);
     if (!view) throw new WorkflowError('当前审阅项没有图片');
     // 与冻结生产时使用同一 PNG 尺寸和字节上限，防止可冻结的设计稿无法在卡片查看。
     const bytes = comparisonPng(current.repo, content.comparison, view);

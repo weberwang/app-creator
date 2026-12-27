@@ -85,6 +85,9 @@ export async function prepareImplementation(repo, workPath, { command = 'node --
   const stateIds = entries.filter(row => row.kind === 'state').map(row => row.id);
   const hud = work.visual?.hud?.scopeIds?.length ? [{
     id: 'overlay', name: '常驻 HUD', kind: 'hud', art: [], stateIds, dependsOn: ['main'],
+    hudRestoration: stateIds.map(stateId => ({ stateId, source: 'annotation', viewport: { width: 320, height: 480 },
+      regions: [{ id: 'score', role: 'text', stateId, value: '99', bounds: { x: 18, y: 15, width: 22, height: 18 },
+        text: { value: '99', dynamic: true, fontSize: 18, fontFamily: 'Arial', color: '#ffffff' } }] })),
     sourceRef: await frozenReview(repo, await put(repo, prefix + '/hud.txt')),
   }] : [];
   const groups = await putJson(repo, prefix + '/groups.json', {

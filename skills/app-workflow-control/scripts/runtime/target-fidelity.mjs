@@ -1,5 +1,6 @@
 import { WorkflowError } from './io.mjs';
 import { regionKey } from './target-measurements.mjs';
+import { runtimeTextChecks, validateTextPlan } from './target-typography.mjs';
 
 /** 原稿标注与视觉主体允许两设计单位的测量差；运行节点对冻结框仍遵守原半像素约束。 */
 const LIMIT = 2;
@@ -50,11 +51,12 @@ function pending(metric, reason) {
 }
 
 /** 依据状态匹配设计标注。布局阶段只检查可读几何，预览与运行再使用真实图层和原生读数。 */
-export function fidelityChecks(baseline, components, stateId, stage, samples = []) {
+export function fidelityChecks(baseline, components, stateId, stage, samples = [], previewLayers = []) {
   const { regions, relations } = baseline;
   const layout = stage === 'V2.2', runtime = stage === 'V3';
   const byId = new Map(components.map(item => [item.id, item]));
   const measured = new Map(), pairs = new Map(), checks = [];
+  const frozen = new Map(previewLayers.map(row => [regionKey(row.stateId, row.id), row]));
   for (const row of samples) {
     const key = regionKey(row?.stateId ?? stateId, row?.id);
     if (measured.has(key)) throw new WorkflowError('重复的图层或运行采样 ' + row.id);
@@ -86,23 +88,37 @@ export function fidelityChecks(baseline, components, stateId, stage, samples = [
         Math.abs(x + width - box.x - box.width), Math.abs(y + height - box.y - box.height));
       if (deviation > 0.500001) add(compareValue('差异状态冻结边缘偏移', 0, deviation, 0.5));
     }
-    if (runtime && role === 'text') {
-      if (!sample?.fontFamily || !Number.isFinite(sample.fontSize)) add(pending('实际字体', '未提供实际字体与字号'));
-      else {
-        add(compareValue('字号', item.text.fontSize, sample.fontSize, 0.5));
-        if (sample.fontFamily !== item.text.fontFamily) add(pending('字体回退', '实际字体与设计字体不一致，请核对字形'));
-      }
-    }
+    if (layout && role === 'text') validateTextPlan(item, region);
+    if (runtime && region.hitBounds) add(compareBox(region.hitBounds, sample?.hitBounds, '点击范围'));
     if (sample?.fontWarning && stage === 'V2.4') add(pending('字体选用', sample.fontWarning));
     const actual = layout ? (item.visibleBounds ?? item.bounds)
       : (sample?.visibleBounds ?? (runtime && role === 'solid' ? sample?.bounds : undefined));
     if (!visibleBounds) {
       add(pending('可见区域', region.pendingReason));
+      // 原稿无法分离前景时仍有两个独立要求：预览必须有实际图层，运行也不能相对预览错位。
+      if (!layout && !actual) add(compareBox(bounds, actual, '可见区域'));
     } else if (!layout || item.visibleBounds !== undefined) {
       add(compareBox(visibleBounds, actual, '可见区域'));
     }
-    // 拆解时没有显式可见框的文字和图标先按布局框比较关系，预览后再使用墨迹和图层边界。
-    pairs.set(key, layout ? { expected: bounds, actual: item.bounds } : { expected: visibleBounds, actual });
+    if (!layout && region.subjectBounds) {
+      add(compareBox(region.subjectBounds, sample?.subjectBounds, role === 'text' ? '字形墨迹' : '实体主体'));
+      if (sample?.subjectBounds && actual && (sample.subjectBounds.x < actual.x - 1e-6 || sample.subjectBounds.y < actual.y - 1e-6
+          || sample.subjectBounds.x + sample.subjectBounds.width > actual.x + actual.width + 1e-6
+          || sample.subjectBounds.y + sample.subjectBounds.height > actual.y + actual.height + 1e-6)) {
+        add({ ...pending('实体主体', '主体范围越出可见范围'), status: 'block' });
+      }
+    }
+    if (runtime) {
+      const layer = frozen.get(key);
+      if (layer) {
+        add(compareBox(layer.visibleBounds, actual, '冻结图层可见区域'));
+        if (layer.subjectBounds) add(compareBox(layer.subjectBounds, sample?.subjectBounds, '冻结图层主体'));
+      }
+      if (role === 'text') runtimeTextChecks(item.text, sample, add, compareValue);
+    }
+    // 同一关系两端各自选用独立主体或可见范围，避免文字投影参与按钮居中计算。
+    pairs.set(key, layout ? { expected: bounds, actual: item.bounds }
+      : { expected: region.subjectBounds ?? visibleBounds, actual: region.subjectBounds ? sample?.subjectBounds : actual });
   }
   for (const { stateId: state, from, to, metric } of relations) {
     const a = pairs.get(regionKey(state, from)), b = pairs.get(regionKey(state, to));
@@ -123,7 +139,8 @@ export function assertFidelity(checks) {
   const { stage, id, stateId, metric, delta, reason } = blocks[0];
   const error = new WorkflowError(stage + ' ' + stateId + '/' + id + ' ' + metric + ' 偏离独立原稿，'
     + (reason ?? '偏差 ' + delta) + '，请核查测量、拆解、素材或实际渲染', 'VISUAL_FIDELITY');
-  error.fidelity = { count: blocks.length, checks: blocks.slice(0, 50) };
+  error.fidelity = { count: blocks.length, checks: blocks.slice(0, 50).map(row => ({ ...row,
+    repairCause: row.stage === 'V2.2' ? 'layout' : row.stage === 'V2.4' ? 'assets' : 'implementation' })) };
   throw error;
 }
 
@@ -160,14 +177,29 @@ export function runtimeSamples(restoration, target, baseline) {
     return { x: (rect.x - viewport.x) * scale, y: (origin === 'top-left' ? y : viewport.height - y - rect.height) * scale,
       width: rect.width * scale, height: rect.height * scale };
   }
+  /** 对象内相对字距、基线与偏移只换算长度，坐标原点只影响绝对位置。 */
+  function scaleLengths(row, fields) {
+    const result = { ...row };
+    for (const field of fields) if (row[field] !== undefined) {
+      if (!Number.isFinite(row[field])) throw new WorkflowError('无效实测长度 ' + field);
+      result[field] = row[field] * scale;
+    }
+    return result;
+  }
+  /** 语言切换后的实测样式使用同一个内容视口。 */
+  function normalizeText(row) {
+    const result = scaleLengths(row, ['fontSize', 'letterSpacing', 'lineHeight', 'baseline']);
+    if (row.stroke) result.stroke = scaleLengths(row.stroke, ['width']);
+    if (row.shadow) result.shadow = scaleLengths(row.shadow, ['x', 'y', 'blur']);
+    return result;
+  }
   /** 统一位置、命中区和字号的单位，保留原始证据不回写。 */
   function normalize(row) {
-    const result = { ...row, bounds: convert(row?.bounds) };
-    for (const field of ['visibleBounds', 'hitBounds', 'parentBounds']) if (row[field] !== undefined) result[field] = convert(row[field]);
-    if (row.fontSize !== undefined) {
-      if (!Number.isFinite(row.fontSize)) throw new WorkflowError('无效实测字号');
-      result.fontSize = row.fontSize * scale;
+    const result = { ...normalizeText(row), bounds: convert(row?.bounds) };
+    for (const field of ['visibleBounds', 'subjectBounds', 'hitBounds', 'parentBounds']) {
+      if (row[field] !== undefined) result[field] = convert(row[field]);
     }
+    if (Array.isArray(row.cases)) result.cases = row.cases.map(normalizeText);
     return result;
   }
   return { runtimeNodes: runtimeNodes.map(normalize), variantNodes: variantNodes.map(normalize) };

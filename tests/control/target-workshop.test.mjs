@@ -49,6 +49,18 @@ async function workshopFixture(t, descriptions = {}, configurePlan, { type = 'PA
   return { repo, workPath, work, call, run };
 }
 
+/** 用同一份真实文件引用回填工坊和正式记录，避免把手写路径当成生图附件。 */
+async function completeAsset(repo, call, requestId, path, target) {
+  const sourceRef = await frozenReview(repo, path);
+  const referenceRefs = target.references.map(row => row.imageRef);
+  const prompt = target.editPrompt;
+  const generationTaskPath = await putJson(repo, 'spec/' + requestId + '.json', {
+    imageRef: sourceRef, prompt, referenceRefs, generationInputs: { references: target.references },
+  });
+  await call('record_workshop_image', { requestId, path, status: 'completed', generationTaskPath });
+  return { sourceRef, referenceRefs, prompt };
+}
+
 /** 合成数据是测试文件，仅检查图像类型、路径和摘要，不对内容作视觉判断。 */
 async function seedBrief(run, scope = 'page', stateId = 'ready', sizePolicy) {
   const viewport = { width: 320, height: 480 };
@@ -154,11 +166,11 @@ test('游戏底图从制作简报、额外画幅预览一直绑定到 V3 各状�
     const bytes = componentId === 'forest' ? syntheticDesignPng('forest', 400, 600)
       : encodePngRgba(16, 16, Buffer.alloc(16 * 16 * 4).fill(255, 64, 68));
     const path = await put(repo, 'art/' + requestId + '.png', bytes);
-    await call('record_workshop_image', { requestId, path, status: 'completed' });
+    const receipt = await completeAsset(repo, call, requestId, path, target);
     const assetRef = await frozenReview(repo, path);
     const recordRef = await frozenReview(repo, await putJson(repo, 'art/' + componentId + '.json', {
       kind: 'asset-production', workItemId: work.workItemId, componentId, tasksRef: layout.tasksRef,
-      method: production.method, masterRef: master.masterRef, region: target.region, assetRef, prompt: promptInstructions,
+      method: production.method, masterRef: master.masterRef, region: target.region, assetRef, ...receipt,
     }));
     assets.push({ componentId, assetRef, recordRef, transparent: task.production.transparent });
     art.push({ target: artTarget, kind: 'asset', assetRef });
@@ -573,7 +585,8 @@ test('工坊拒绝过期或画幅错误的主稿，轻微偏差保留原稿送�
   assert.equal(master.masterRef.sha256, imageRef.sha256);
   const view = await call('read_app_workshop_stage');
   assert.equal(view.imageGeneration, undefined);
-  assert.deepEqual(view.outputs.map(row => row.path), [master.masterRef.path]);
+  const overlay = (await readWork(repo, master.measurementsRef.path)).overlays[0].imageRef.path;
+  assert.deepEqual(view.outputs.map(row => row.path), [master.masterRef.path, overlay]);
   await assert.rejects(run('layout', {}), /人工确认/);
   const card = await openMappedReview(t, repo, workPath, master);
   await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' });
@@ -594,16 +607,26 @@ test('工坊拒绝过期或画幅错误的主稿，轻微偏差保留原稿送�
   assert.deepEqual(asset.target.masterRef, master.masterRef);
   // 原稿标注直接提供像素区域。映射到设计视口后，横向另有两个单位的居中留白。
   assert.deepEqual(asset.target.region.bounds, { x: 60, y: 96, width: 512, height: 768 });
-  assert.deepEqual(asset.target.production, production);
+  const { referenceEdit, ...planned } = asset.target.production;
+  assert.deepEqual(planned, production);
+  assert.equal(referenceEdit.aspectRatio, 2 / 3);
+  assert.deepEqual(asset.target.references.map(row => row.id), ['master', 'crop']);
+  assert.ok(asset.promptInstructions.includes(asset.target.editPrompt));
   assert.match(asset.promptInstructions, /禁止仅凭文字/);
   assert.doesNotMatch(asset.promptInstructions, /同屏信息|避免层层套卡|定位受阻步骤/);
   const path = await put(repo, 'art/' + asset.requestId + '.png', syntheticDesignPng('paper', 256, 384));
-  await call('record_workshop_image', { requestId: asset.requestId, path, status: 'completed' });
+  const submit = { requestId: asset.requestId, path, status: 'completed' };
+  await assert.rejects(call('record_workshop_image', submit), /generationTaskPath/);
   const assetRef = await frozenReview(repo, path);
+  const swappedTask = await putJson(repo, 'art/swapped-task.json', {
+    imageRef: assetRef, referenceRefs: asset.target.references.map(row => row.imageRef).reverse(), prompt: asset.target.editPrompt,
+  });
+  await assert.rejects(call('record_workshop_image', { ...submit, generationTaskPath: swappedTask }), /参考附件及顺序/);
+  const receipt = await completeAsset(repo, call, asset.requestId, path, asset.target);
   const { workItemId } = work;
   const recordRef = await frozenReview(repo, await putJson(repo, 'art/record.json', {
     kind: 'asset-production', workItemId, componentId: 'paper', tasksRef: layout.tasksRef,
-    method: 'direct-image-generation', masterRef: master.masterRef, region: asset.target.region, assetRef, prompt: '还原纸面',
+    method: 'direct-image-generation', masterRef: master.masterRef, region: asset.target.region, assetRef, ...receipt,
   }));
   const groups = await workshopGroups(repo, work, stateIds, [{ target: '纸面', kind: 'asset', assetRef }]);
   const swapped = await frozenReview(repo, await putJson(repo, 'art/swapped.json', {
@@ -621,7 +644,7 @@ test('工坊拒绝过期或画幅错误的主稿，轻微偏差保留原稿送�
   assert.equal((await frozenReview(repo, frozen.masterRef.path)).sha256, imageRef.sha256);
   const before = await call('read_app_workshop_stage');
   assert.equal(before.imageGeneration, undefined);
-  const expected = [master.masterRef.path, preview.assembledPreviewRef.path, preview.annotationRef.path];
+  const expected = [master.masterRef.path, preview.assembledPreviewRef.path, preview.annotationRef.path, overlay];
   assert.deepEqual(before.outputs.map(row => row.path), expected);
   assert.equal(before.records.filter(row => row.path === freeze.productionGroupsRef.path).length, 1);
   await advanceVisual({ repo, workItem: workPath, to: 'V3', groups: freeze.productionGroupsRef.path });
@@ -652,7 +675,7 @@ function buttonLayout() {
     asset('lock', '锁图标', symbol, ['ready']),
     { ...asset('icon', '道具图标', symbol, ['loading']), referenceStateId: 'loading' },
     { ...common, id: 'count', name: '剩余数量', role: 'text', stateIds: ['loading'], referenceStateId: 'loading',
-      text: { value: '12', fontFamily: 'Arial', fontSize: 14, color: '#FFFFFF' },
+      text: { value: '12', fontFamily: 'Arial', fontSize: 14, color: '#FFFFFF', dynamic: true },
       bounds: { x: 56, y: 102, width: 64, height: 30 } },
     { ...asset('settings', '设置按钮', { x: 204, y: 40, width: 80, height: 80 }),
       layering: { reuseIds: [], runtimeIds: [], reason: '底板和齿轮没有独立用途，按下时整组缩放' } },
@@ -737,11 +760,16 @@ test('按状态共用底板并切换前景，无独立用途的固定组合只�
       assert.doesNotMatch(promptInstructions, /参考状态中不可见/);
     }
     const path = await put(repo, 'art/' + request.requestId + '.png', syntheticDesignPng(componentId, production.width, production.height));
-    await call('record_workshop_image', { requestId: request.requestId, path, status: 'completed' });
+    assert.deepEqual(target.references, task.references);
+    if (componentId === 'icon') {
+      assert.deepEqual(task.references.map(row => row.id), ['master', 'variant', 'locator', 'crop']);
+      assert.deepEqual(task.references[1].imageRef, master.variants[0].imageRef);
+    }
+    const receipt = await completeAsset(repo, call, request.requestId, path, target);
     const assetRef = await frozenReview(repo, path);
     const recordRef = await frozenReview(repo, await putJson(repo, 'art/' + componentId + '.json', {
       kind: 'asset-production', workItemId: work.workItemId, componentId, tasksRef, method: production.method,
-      masterRef: master.masterRef, region, assetRef, prompt: promptInstructions,
+      masterRef: master.masterRef, region, assetRef, ...receipt,
     }));
     assets.push({ componentId, assetRef, recordRef, transparent: production.transparent });
     art.push({ target: artTarget, kind: 'asset', assetRef });

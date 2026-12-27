@@ -6,6 +6,7 @@ import test from 'node:test';
 import sharp from '../../skills/app-skill-runtime/sharp.mjs';
 import { assembleTarget, bindTargetFonts } from '../../skills/app-workflow-control/scripts/runtime/target-assets.mjs';
 import { checkTargetLayerMetrics } from '../../skills/app-workflow-control/scripts/runtime/target-layer-metrics.mjs';
+import { regionKey } from '../../skills/app-workflow-control/scripts/runtime/target-measurements.mjs';
 import { saveTargetBytes, saveTargetJson } from '../../skills/app-workflow-control/scripts/runtime/target-records.mjs';
 
 /** 使用独立合成的图集和通用字体，所有断言只针对图层几何，不读取运行截图。 */
@@ -54,6 +55,16 @@ test('按选帧、裁切和实际偏移测量差异层，保留低透明度边�
     ['base', 'idle'], ['base', 'selected'], ['icon', 'selected'], ['left', 'idle'], ['right', 'selected'],
   ]);
   assert.deepEqual(layers.find(row => row.id === 'icon').visibleBounds, { x: 13, y: 8, width: 2, height: 2 });
+});
+
+test('按原稿声明的主体阈值复算投影，保留外部柔边而不计入主体宽度', async t => {
+  const context = await fixture(t);
+  context.baseline = { regions: new Map([[regionKey('selected', 'icon'), { subjectBounds: {}, subjectAlpha: 100 }]]) };
+  const preview = await assembleTarget(context.repo, 'run', context);
+  const { layers } = checkTargetLayerMetrics(context.repo, context, preview);
+  const icon = layers.find(row => row.id === 'icon');
+  assert.deepEqual(icon.visibleBounds, { x: 13, y: 8, width: 2, height: 2 });
+  assert.deepEqual(icon.subjectBounds, { x: 14, y: 9, width: 1, height: 1 });
 });
 
 test('字体交付在 V2.3 核对文字归属、实际摘要和文件类型', async t => {

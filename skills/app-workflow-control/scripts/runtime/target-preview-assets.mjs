@@ -180,6 +180,10 @@ export async function assetLayer(sharp, read, repo, row, box, label, production)
   const frame = await readFrame(sharp, bytes, row, label);
   if (production?.background !== undefined) return backgroundLayer(sharp, frame, box, production, label);
   const { image, source } = frame;
+  // 普通独立图片不允许靠拉伸把不同宽高比的制作源硬塞进布局框。网格和九宫格另有单元规则。
+  if (fit === 'stretch' && !grid && source.width * box.height !== source.height * box.width) {
+    throw new WorkflowError(label + ' 普通图片不能非等比拉伸，请修正源帧或使用等比适配');
+  }
   const input = await image.ensureAlpha().png().toBuffer();
   await checkAlpha(sharp, input, transparent, label);
   if (production?.backgroundLayer !== undefined) {

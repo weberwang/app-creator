@@ -241,6 +241,23 @@ V3 在各消费组与状态的 `observations[].nineSlices` 逐组件提交实测
 
 ### V2.3 独立素材
 
+先核对复用与源文件导出条件。逐件选择制作方式时同时评估轮廓和材质。简单胶囊形状带细密颗粒、立体厚度和多层光影时优先原图参考编辑。平面几何、线条和有限渐变能准确复现时选 SVG。沿用已冻结的项目路线。
+
+V2.2 给直接生图项派生 `production.referenceEdit`、`editPrompt` 和有序 `references`。对需要精确保留的底板、图标、装饰，在拆解稿的 `production` 中按下例明确编辑范围。省略整段时按已有任务生成默认说明。比例优先取主体标注，缺少主体数据时只引用参考区比例。普通图片避免非等比拉伸，按[正式尺寸](../../app-asset-workflow/references/technical-processing.md)处理制作源。
+
+```json
+{
+  "referenceEdit": {
+    "preserve": ["正视胶囊轮廓", "糖粉颗粒、内沿凹槽和暗红底边"],
+    "remove": ["直接捏文字及文字投影", "定位线、背景和其他按钮"],
+    "fill": "按周围纹理连续补齐文字遮挡的粉红面板和被标记覆盖的边缘",
+    "aspectRatio": 3.18
+  }
+}
+```
+
+将任务中的 `references` 写入 `generationInputs.references`，按顺序传入真实图像。完整主稿说明上下文，差异稿决定对应状态，定位副本仅标明目标，同源裁片用于还原细节。无需定位或裁片覆盖整图时省略相应副本。实际提示词须含本件 `editPrompt` 原文。工坊回填传 `generationTaskPath`，任务内填写实际 `imageRef`、`prompt` 和逐项取自附件 `imageRef` 的有序 `referenceRefs`。记录校验可发现缺件、错序和串用，工具实际接收情况仍需保留真实回执。
+
 先填[生产分组底稿](../templates/production-groups.json)，按[美术来源](version-visual-gate.md#module-art)交实际导入报告。底稿不填 `visualTarget`。UI、HUD、世界内容与供数分开，记录依赖和状态。按 `tasksRef.tasks` 并行派发美术任务。每个任务携带同一主稿、局部区域、全局规范、尺寸、透明背景要求、材质、光照和状态，禁止只凭文字重新设计。角色和动画沿用同一角色基线。
 
 对已登记分层依据的对象，按 `tasksRef.tasks[].layering` 的 `mode` 交付。`whole` 保留完整固定外观，`layer` 只制作该任务的 `artTarget`，不得混入同控件其他层或运行时文字。即使参考区域相同也要分清归属。若当前层在主稿中不可见，先提交展示该层的差异稿并确认，用 `referenceStateId` 绑定对应状态后再派发。`ownerId` 指向原组件，`reuse` 和 `runtime` 说明该层的用途。是否沿用已有文件仍由 `production.method` 和原始证据决定。
@@ -249,12 +266,14 @@ V3 在各消费组与状态的 `observations[].nineSlices` 逐组件提交实测
 
 | 来源 | 其他字段 |
 | --- | --- |
-| `kind: "asset-production"` | 按任务原样带入 `masterRef` 和 `region`，填写 `prompt` 和与拆解一致的 `method`。实际方式可为 `direct-image-generation`、`svg-to-png`、`artist-export`、`animation-frame`。后三者还需 `sourceRef` 指向正式美术源，禁止用程序绘制复杂美术 |
+| `kind: "asset-production"` | 按任务原样带入 `masterRef` 和 `region`，填写与拆解一致的 `method`。`direct-image-generation` 必须绑定实际 `prompt`、`referenceRefs` 及制作原件 `sourceRef`，无需处理时原件可与正式输出相同。`svg-to-png`、`artist-export`、`animation-frame` 使用真实美术源 `sourceRef` |
 | `kind: "asset-reuse"` | 填写 `reason` 和 `sourceRef`，原始导入报告需有 `workItemId`、`stack`、`groupIds`、本栈正式导入 `category` 和含该摘要的 `outputs`，有 `status` 或 `verdict` 时须为 `PASS`。也可指向原 V2.3 素材清单，复核 `tasksRef`、`groupsRef` 及对应的原始记录、消费组和资产摘要 |
 
-复用原稿时，任务区域、约束、状态和素材均未变化的组件由控制器自动生成复用记录。复用时不接收额外素材行。程序只绘制纯色基础填充，可做布局、文字排版、裁切、进度控制、关卡装配及已有资源的动画或 Shader 形变。纹理、边框、图标、立体按钮、角色与插画必须使用正式资源。
+复用原稿时，任务区域、约束、状态和素材均未变化的组件由控制器自动生成复用记录。复用时不接收额外素材行。逐件复用按旧清单追溯到实际制作记录或原始导入清单，不能将已选新制的任务改交历史素材。普通独立图片禁止非等比拉伸。程序只绘制纯色基础填充，可做布局、文字排版、裁切、进度控制、关卡装配及已有资源的动画或 Shader 形变。纹理、边框、图标、立体按钮、角色与插画必须使用正式资源。
 
 ### V2.4 与 V2.5
+
+`statePreviewsRef` 指向逐态索引。按状态先完成实际层序合成，再按差异稿落点取同尺寸局部。每项含 `stateId`、`bounds`、`sourceRef`、`materialRef`、`assembledRef` 和组件位置。没有文字的状态共用成图。单图上限 16 MiB，本批状态派生图合计上限 256 MiB。V4 用状态选择查看原稿、无字组合和叠字结果。代表状态另有正式运行三图，差异态不能借用主稿运行画面。
 
 控制器使用正式素材和推理布局生成组合预览及独立标注图。按[可见边界与偏差校验](visual-fidelity.md)冻结 `layerMetricsRef` 和 `fidelityRef`。检查摘要、原件与选帧尺寸、透明边缘、层级、越界、重叠、裁切和动态模板。标注层不进入正式画面。组合命令不接收外部预览图。冻结前复算布局并核对[生产组结构](../schemas/production-groups.schema.json)、导入和全链引用。文件换版、跳步、改名、使用失效引用均不能进入 V3。
 

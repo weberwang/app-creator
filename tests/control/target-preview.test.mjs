@@ -75,6 +75,13 @@ test('组合预览允许有依据的面板外角标，父级遮罩仍可阻止�
   await assert.rejects(renderTargetPreview(config), /祖先.*裁切/);
 });
 
+test('普通图片不能利用拉伸把不同比例的原件压进同一外框', async t => {
+  const config = await fixture(t);
+  Object.assign(config.components[1].bounds, { width: 15, height: 8 });
+  config.assets[0].fit = 'stretch';
+  await assert.rejects(renderTargetPreview(config), /非等比拉伸/);
+});
+
 test('按指定帧和稀疏网格生成组件，不能填充数据未选中的位置', async t => {
   const config = await fixture(t);
   Object.assign(config.components[1].bounds, { width: 15, height: 8 });

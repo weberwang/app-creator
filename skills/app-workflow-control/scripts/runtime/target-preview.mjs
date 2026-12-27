@@ -5,36 +5,71 @@ import { createReviewReader } from './stage5-review-records.mjs';
 import { validateVisualOverflow } from './target-layout.mjs';
 import { validateDialogLayout } from './dialog-backdrop.mjs';
 import { assetLayer, canvas, checkBox, PIXEL_LIMIT } from './target-preview-assets.mjs';
-import { layerFontFile, textOrigin } from './target-layer-metrics.mjs';
+import { textOrigin } from './target-layer-metrics.mjs';
+import { bitmapLayer } from './target-text-bitmap.mjs';
+import { checkColor, readTextResource } from './target-text-resources.mjs';
 
 /** XML 只用于技术标注和字体排版，外部文案不得变成 SVG 元素或 Pango 指令。 */
 function escapeLabel(value) {
   return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-/** 允许带统一透明度的纯色，不允许透传 Sharp 的画笔参数或不可见的空层。 */
-function checkColor(color, label) {
-  if (typeof color !== 'string' || !/^#[a-f\d]{6}(?:[a-f\d]{2})?$/iu.test(color) || color.slice(7) === '00') {
-    throw new WorkflowError(label + ' 须为可见的 #RRGGBB 或 #RRGGBBAA 纯色');
+/** 用实际字形透明度生成预览效果。先决定字面位置，再添加效果，避免阴影把字面中心推离原稿。 */
+async function nativeEffects(sharp, input, rect, box, text, label) {
+  const { stroke, shadow } = text;
+  const layers = [];
+  /** 效果单独放在字面下方，禁止裁掉越界的描边或投影再报告通过。 */
+  async function effect(color, radius, dx, dy, blur) {
+    const pad = radius + Math.ceil(blur * 3);
+    const left = rect.x - pad + Math.round(dx), top = rect.y - pad + Math.round(dy);
+    const width = rect.width + 2 * pad, height = rect.height + 2 * pad;
+    checkBox({ x: left, y: top, width, height }, { ...box, x: 0, y: 0 }, label + ' 文字效果');
+    const padded = await canvas(sharp, { width, height }).composite([{ input, left: pad, top: pad }]).png().toBuffer();
+    const alpha = await sharp(padded).extractChannel('alpha').png().toBuffer();
+    const mask = sharp(alpha);
+    // Sharp 的形态学以黑色为前景；透明度蒙版白色表示字形，向外扩白须腐蚀黑底。
+    if (radius) mask.erode(radius);
+    if (blur) mask.blur(Math.max(0.3, blur));
+    const bytes = await mask.greyscale().raw().toBuffer();
+    // 先用单通道遮罩保留抗锯齿，再把颜色自身的透明度乘入遮罩。
+    const opacity = parseInt(color.slice(7) || 'ff', 16);
+    if (opacity < 255) for (let i = 0; i < bytes.length; i++) bytes[i] = Math.round(bytes[i] * opacity / 255);
+    const paint = sharp({ create: { width, height, channels: 3, background: color.slice(0, 7) } });
+    layers.push({ left, top, input: await paint.joinChannel(bytes, { raw: { width, height, channels: 1 } }).png().toBuffer() });
   }
+  if (shadow) await effect(shadow.color, 0, shadow.x, shadow.y, shadow.blur);
+  if (stroke?.width) await effect(stroke.color, Math.ceil(stroke.width), 0, 0, 0);
+  layers.push({ input, left: rect.x, top: rect.y });
+  return { input: await canvas(sharp, box).composite(layers).png().toBuffer(), left: box.x, top: box.y };
 }
 
-/** 用已登记的字体或系统字体原字号排版，尺寸不足时阻止生产，避免自动缩小掩盖布局问题。 */
+/** 位图、字图保留烘焙的颜色和效果。原生排版仅作近似，真实字库、基线与效果须在 V3 核对。 */
 async function textLayer(sharp, read, repo, text, box, label) {
-  const { value, fontSize, fontFamily, color, align = 'center' } = text ?? {};
-  checkColor(color, label);
-  if (typeof value !== 'string' || !value.trim() || value.length > 4096 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(value)
-    || typeof fontFamily !== 'string' || !fontFamily.trim() || !/^[\p{L}\p{N} .,_-]{1,128}$/u.test(fontFamily)
-    || !Number.isFinite(fontSize) || fontSize < 1 || fontSize > 1024 || !['left', 'center', 'right'].includes(align)) {
-    throw new WorkflowError(label + ' 文字、字体、字号或对齐参数无效');
+  const resource = readTextResource(repo, read, text, box, label);
+  if (text.renderMode === 'bitmap') return bitmapLayer(sharp, resource, box);
+  if (text.renderMode === 'image') {
+    const { bytes, width, height, left, top } = resource;
+    const input = await sharp(bytes).resize(width, height, { fit: 'fill' }).png().toBuffer();
+    return { input: await canvas(sharp, box).composite([{ input, left, top }]).png().toBuffer(), left: box.x, top: box.y };
   }
+  const { value, fontSize, fontFamily, fontWeight, letterSpacing, lineHeight, baseline, color, align = 'center' } = text;
   const alpha = parseInt(color.slice(7) || 'ff', 16) * 257;
-  const markup = '<span foreground="' + color.slice(0, 7) + '" alpha="' + alpha + '">' + escapeLabel(value) + '</span>';
-  const fontfile = layerFontFile(repo, read, text, label);
-  const image = sharp({ text: { text: markup, font: fontFamily + ' ' + fontSize, fontfile, dpi: 72, rgba: true, align } });
+  // 72 dpi 下每个设计单位对应 1024 个 Pango 单位；绝对行高不依赖机器默认字族。
+  const style = (fontWeight === undefined ? '' : ' weight="' + fontWeight + '"')
+    + (letterSpacing === undefined ? '' : ' letter_spacing="' + Math.round(letterSpacing * 1024) + '"')
+    + (lineHeight === undefined ? '' : ' line_height="' + Math.round(lineHeight * 1024) + '"');
+  const markup = '<span foreground="' + color.slice(0, 7) + '" alpha="' + alpha + '"' + style + '>' + escapeLabel(value) + '</span>';
+  const font = [fontFamily, ...(text.fallbackFamilies ?? [])].join(', ') + ' ' + fontSize;
+  const image = sharp({ text: { text: markup, font, fontfile: resource.fontfile, dpi: 72, rgba: true, align } });
   const { width, height } = await image.metadata();
   if (width > box.width || height > box.height) throw new WorkflowError(label + ' 文字超出布局，请调整字号或尺寸');
-  return { input: await image.png().toBuffer(), ...textOrigin(box, width, height, align) };
+  const origin = textOrigin(box, width, height, align);
+  const input = await image.png().toBuffer();
+  if (baseline === undefined && !text.stroke && !text.shadow) return { input, ...origin };
+  // Sharp 只提供裁掉留白的墨迹框，按常用上伸部比例估计首行基线，不作为实际排版读数。
+  const top = baseline === undefined ? origin.top - box.y : Math.round(baseline - Math.min(height, fontSize * 0.8));
+  if (top < 0 || top + height > box.height) throw new WorkflowError(label + ' 文字超出基线允许的布局范围');
+  return nativeEffects(sharp, input, { x: origin.left - box.x, y: top, width, height }, box, text, label);
 }
 
 /** 生产组、拆解组件、素材清单三方必须指向同一资源，禁止通过换路径复用另一目标的记录。 */
@@ -158,17 +193,27 @@ function activeNodes({ viewport, safeArea, stateId, components, nodes }) {
 
 /** 完整预览和纯背景组合使用同一层序与分批策略，按需读取当前批次的图层。 */
 export async function compositeLayers(sharp, viewport, layers, loadLayer) {
+  return (await composeState(sharp, viewport, layers, loadLayer)).assembled;
+}
+
+/** 同批送入组合与无字画布，保持原有遮挡顺序；不能先铺无字图再统一叠字。 */
+async function composeState(sharp, viewport, layers, loadLayer, separateText = false) {
   layers.sort((a, b) => a.node.zOrder - b.node.zOrder);
-  let assembled, batch = [], pixels = 0;
+  let assembled, material, batch = [], plain = [], pixels = 0;
+  /** 每批只保留压缩结果，避免在多个状态间累计解码像素。 */
+  const paint = (previous, inputs) => (previous ? sharp(previous) : canvas(sharp, viewport)).composite(inputs).png().toBuffer();
   for (const [i, entry] of layers.entries()) {
     try {
-      batch.push(await loadLayer(entry));
+      const layer = await loadLayer(entry);
+      batch.push(layer);
+      if (separateText && entry.component.role !== 'text') plain.push(layer);
       pixels += entry.node.bounds.width * entry.node.bounds.height;
       // 多个全屏图层分批落到同一张画布，限制排队中的解码内存，同时保留全局层序。
       if (pixels >= PIXEL_LIMIT || batch.length >= 128 || i === layers.length - 1) {
-        const current = assembled ? sharp(assembled) : canvas(sharp, viewport);
-        assembled = await current.composite(batch).png().toBuffer();
+        assembled = await paint(assembled, batch);
+        if (plain.length) material = await paint(material, plain);
         batch = [];
+        plain = [];
         pixels = 0;
       }
     } catch (error) {
@@ -176,40 +221,52 @@ export async function compositeLayers(sharp, viewport, layers, loadLayer) {
       throw new WorkflowError('V2.4 组件 ' + entry.node.id + ' 解码或合成失败 ' + error.message);
     }
   }
-  return assembled;
+  return { assembled, material: separateText ? material ?? await canvas(sharp, viewport).png().toBuffer() : assembled };
 }
 
 /** 从同一批已验摘要的正式资源生成预览与标注。正式装配可同步收集混合前的独立图层证据。 */
-export async function renderTargetPreview(options, measureLayer) {
+export async function renderTargetPreview(options, measureLayer, saveState) {
   const active = activeNodes(options);
   const layers = active.filter(entry => entry.component.role !== 'container');
   if (!layers.length) throw new WorkflowError('V2.4 代表状态缺少可绘制组件');
   const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
   const read = createReviewReader();
   const { viewport, safeArea } = options;
+  const panel = annotationSize(viewport, active.length);
+  const rendered = new Set(), shared = new Map();
+  let cacheBytes = 0;
   /** 量取的就是即将送入合成器的内容，保留选帧、裁切、补边及文字对齐后的真实偏移。 */
   async function loadLayer(entry) {
+    const { component } = entry;
+    if (shared.has(component.id)) return shared.get(component.id);
     const layer = await renderLayer(sharp, read, options, entry);
-    if (measureLayer) await measureLayer(sharp, entry.component, layer);
+    if (measureLayer && !rendered.has(component.id)) await measureLayer(sharp, component, layer);
+    rendered.add(component.id);
+    // 共用层只量一次。压缩位图缓存满后允许重绘，避免随状态数增长常驻内存。
+    if (component.stateIds.length > 1 && cacheBytes + layer.input.length <= 16 * 1024 * 1024) {
+      shared.set(component.id, layer);
+      cacheBytes += layer.input.length;
+    }
     return layer;
   }
-  // 同一组件的排版与装配方式由 V2.2 固定。差异态只渲染新出现的组件，不重复拼整屏。
-  const rendered = new Set(active.map(({ component }) => component.id));
+  /** 从透明画布重建每个有稿状态，避免直接在主稿上覆盖导致已隐藏的图层残留。 */
+  async function assemble(stateId, entries) {
+    if (!entries.length) throw new WorkflowError('V2.4 差异状态缺少可绘制组件 ' + stateId);
+    const separate = Boolean(saveState) && entries.some(entry => entry.component.role === 'text');
+    const result = await composeState(sharp, viewport, entries, loadLayer, separate);
+    if (saveState) await saveState(sharp, stateId, result);
+    return result.assembled;
+  }
+  const assembled = await assemble(options.stateId, layers);
   for (const stateId of options.variantStateIds ?? []) {
-    for (const entry of activeNodes({ ...options, stateId })) {
-      const { component } = entry;
-      if (component.role === 'container' || rendered.has(component.id)) continue;
-      await loadLayer(entry);
-      rendered.add(component.id);
-    }
+    const entries = activeNodes({ ...options, stateId }).filter(entry => entry.component.role !== 'container');
+    await assemble(stateId, entries);
   }
   for (const component of options.components) {
     if (component.role === 'text' && !rendered.has(component.id)) {
       await textLayer(sharp, read, options.repo, component.text, component.bounds, 'V2.4 差异状态文字 ' + component.id);
     }
   }
-  const panel = annotationSize(viewport, active.length);
-  const assembled = await compositeLayers(sharp, viewport, layers, loadLayer);
   // 与控制器的 PNG 回读上限一致，禁止保存之后才发现无法在 V4 加载。
   const annotation = await annotate(sharp, assembled, active, viewport, safeArea, panel);
   if (Math.max(assembled.length, annotation.length) > 16 * 1024 * 1024) {

@@ -34,6 +34,7 @@ export function checkReusedLayout(repo, brief, { components, decisions, nodes },
     requireNewDesign('复用稿的组件、布局决策或节点已变化');
   }
   if (data) checkReusedGroups(previous, data);
+  return previous.visualTarget;
 }
 
 /** 正式分组含冻结引用，底稿不含。仅投影显示契约，允许原路径实施摘要、数据样本和逻辑依赖更新。 */

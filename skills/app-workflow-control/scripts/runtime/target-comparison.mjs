@@ -1,4 +1,6 @@
 import { readMeasurements } from './target-measurements.mjs';
+import { checkWorldHudFidelity } from './target-hud.mjs';
+import { bindTargetFonts } from './target-assets.mjs';
 import { runtimeSamples, fidelityChecks, assertFidelity } from './target-fidelity.mjs';
 import { repairHistory } from './target-repair.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
@@ -21,15 +23,36 @@ function captureRef(repo, work, manifest, target, restoration) {
     throw new WorkflowError('V3 实际运行画面须在本轮证据目录独立登记一份 runtime-capture PASS');
   }
   targetPng(repo, ref, 'V3 实际运行画面', target.viewport);
+  const { states } = readTargetJson(repo, target.statePreviewsRef, 'V2.4 状态局部对照');
   const reserved = [target.masterRef, target.assembledPreviewRef, target.annotationRef,
+    ...states.flatMap(({ sourceRef, materialRef, assembledRef }) => [sourceRef, materialRef, assembledRef]),
     ...target.variants.map(variant => variant.imageRef), ...(target.backgroundPreviews ?? []).map(row => row.imageRef),
     ...(target.backgroundLayerPreviews ?? []).map(row => row.imageRef)];
   if (reserved.some(source => source.sha256 === ref.sha256)) throw new WorkflowError('运行画面不得复制主稿、差异稿或组合预览');
-  return ref;
+  return { runtimeImageRef: ref, states };
+}
+
+/** 同一个文件只取一次。栏位标识独立，避免没有文字的状态共用成图时切换按钮互相干扰。 */
+function localComparisons(states, target) {
+  const ids = new Map([[target.masterRef.path, 'master'], [target.assembledPreviewRef.path, 'assembled']]);
+  return states.map(({ stateId, bounds, sourceRef, materialRef, assembledRef, components }, index) => {
+    const viewport = { width: bounds.width, height: bounds.height };
+    /** 客户端只持有固定编号，文件引用和读取尺寸留在已核验的服务端数据中。 */
+    function view(kind, label, image) {
+      const id = 'state-' + index + '-' + kind;
+      if (!ids.has(image.path)) ids.set(image.path, id);
+      return { id, label, image, viewport, itemId: ids.get(image.path) };
+    }
+    return { stateId, components, viewport, views: [
+      view('source', '原稿局部', sourceRef), view('material', '正式素材（无字）', materialRef),
+      view('assembled', '组合预览', assembledRef),
+    ] };
+  });
 }
 
 /** 只核对运行证据与实测几何。最终美术效果、偏差取舍和体验由用户在 V4 确认。 */
 export function assertVisualRestoration(repo, work, plan, manifest, report) {
+  if (work.visual?.designRoute === 'world-3d') return checkWorldHudFidelity(repo, work, plan, report.observations);
   if (!needsVisualTarget(work) || acceptedWithoutTarget(work, plan)) return;
   const target = plan.visualTarget;
   const restoration = report?.visualRestoration;
@@ -42,7 +65,7 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
   const { components } = readTargetJson(repo, target.decompositionRef, 'V2 拆解');
   const { nodes } = readTargetJson(repo, target.layoutRef, 'V2 布局');
   const { viewport, safeArea, stateId } = target;
-  const runtimeImageRef = captureRef(repo, work, manifest, target, restoration);
+  const { runtimeImageRef, states } = captureRef(repo, work, manifest, target, restoration);
   const observations = new Map(report.observations.map(row => [JSON.stringify([row.groupId, row.stateId]), row]));
   const visibleArt = new Set();
   // 每个可见状态核对本组实际消费者，其他状态出现过该资源不能替代本状态的使用记录。
@@ -88,7 +111,11 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
     validateSliceObservations(components, assets, report.observations, restoration);
   }
   const preview = readTargetJson(repo, target.fidelityRef, 'V2 还原偏差报告');
-  const checks = [...preview.checks, ...fidelityChecks(baseline, components, stateId, 'V3', [...runtimeNodes, ...variantNodes])];
+  const { fonts } = readTargetJson(repo, target.manifestRef, 'V2.3 文字资源清单');
+  const { layers } = readTargetJson(repo, target.layerMetricsRef, 'V2.4 正式图层度量');
+  // 字库和字图在 V2.3 才绑定，不能仅凭 V2.2 的字族名称核验实际文件。
+  const bound = bindTargetFonts(repo, { stack: work.stack }, { components }, fonts);
+  const checks = [...preview.checks, ...fidelityChecks(baseline, bound.components, stateId, 'V3', [...runtimeNodes, ...variantNodes], layers)];
   assertFidelity(checks);
   const repairs = repairHistory(repo, work);
   repairs.push(...baseline.history);
@@ -97,14 +124,20 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
     { id: 'master', label: '原始设计稿', image: target.masterRef },
     { id: 'assembled', label: '素材组合预览', image: target.assembledPreviewRef },
     { id: 'runtime', label: '实际运行画面', image: runtimeImageRef },
-  ], components: components.filter(item => item.stateIds.includes(stateId))
+  ], localPreviews: localComparisons(states, target), components: components.filter(item => item.stateIds.includes(stateId))
     .map(({ id, name, bounds, groupId, role }) => ({ id, name, bounds, groupId, role })) };
 }
 
 /** 仅原稿使用审阅过的坐标映射，工程预览和实际运行证据仍须逐像素匹配。 */
 export function comparisonPng(repo, comparison, view) {
   return view.id === 'master' ? verifiedMasterPng(repo, view.image, view.label, comparison)
-    : targetPng(repo, view.image, view.label, comparison.viewport);
+    : targetPng(repo, view.image, view.label, view.viewport ?? comparison.viewport);
+}
+
+/** 仅接受本轮视图签发的读取编号，禁止通过状态名或路径拼接访问其他文件。 */
+export function comparisonView(comparison, itemId) {
+  return comparison?.views.find(view => view.id === itemId)
+    ?? comparison?.localPreviews?.flatMap(row => row.views).find(view => view.itemId === itemId);
 }
 
 /** 从控制器冻结的文件重建三视图。客户端只能选图和组件，不能传入任意路径。 */
@@ -133,10 +166,11 @@ export function readTargetComparison(repo, work) {
 }
 
 /** 只向卡片公开定位、偏差和返修摘要，文件路径、摘要值与原始证据留在服务端。 */
-export function comparisonPanel({ stateId, viewport, designMapping, views, components, fidelity }) {
+export function comparisonPanel({ stateId, viewport, designMapping, views, components, fidelity, localPreviews }) {
   return {
     stateId, designMapping, viewport: { width: viewport.width, height: viewport.height },
-    views: views.map(({ id, label }) => ({ id, label })),
+    views: views.map(({ id, label, itemId }) => ({ id, label, ...(itemId && { itemId }) })),
+    ...(localPreviews && { localPreviews: localPreviews.map(comparisonPanel) }),
     components: components.map(({ id, name, bounds: { x, y, width, height }, groupId, role }) =>
       ({ id, name, bounds: { x, y, width, height }, groupId, role })),
     ...(fidelity && { fidelity: {

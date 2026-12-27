@@ -27,7 +27,7 @@ export const workshopImageTools = [
     { requestId }, ['requestId'], { annotations: { readOnlyHint: true } }),
   tool('record_workshop_image', '回填生成的图片候选', '回填本次请求的实际图片路径，或登记可重试的失败原因。V2.1 新稿正式交稿后须整批人工确认，确认后自主生产，V4 集中验收。其他阶段沿用原审阅安排。',
     { requestId, status: { type: 'string', enum: ['completed', 'failed'] }, path: { type: 'string' },
-      generationTaskPath: { type: 'string', description: '含控件的主稿成功回填时，提供已登记 imageRef、实际提示词和原图文字读数的任务 JSON 项目相对路径。' },
+      generationTaskPath: { type: 'string', description: '主稿控件或专项参考、逐件生图成功回填时，提供已登记 imageRef 和实际 prompt 的任务 JSON 项目相对路径。逐件生图还须提供有序 referenceRefs，界面稿附原图文字读数。' },
       detail: { type: 'string', maxLength: 1000 } },
     ['requestId', 'status']),
   {

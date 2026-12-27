@@ -352,6 +352,9 @@ export async function bindEvidence({ repo, work, workPath, packPath, stage, extr
     }
     const observations = data.groups.flatMap(group => (group.stateIds.length ? group.stateIds : [undefined])
       .map((stateId, index) => ({ groupId: group.id, stateId, consumer: group.name, action: '触发操作', result: '已记录输出', outputRef,
+        ...(group.hudRestoration && { hudNodes: [{ id: 'score', value: '99', fontSize: 18, fontFamily: 'Arial',
+          color: '#ffffff', align: 'center', lineCount: 1, missingGlyphs: 0, clipped: false,
+          bounds: { x: 18, y: 15, width: 22, height: 18 }, visibleBounds: { x: 18, y: 15, width: 22, height: 18 } }] }),
         ...(editorRefs.has(group.id) && { editorSources: [{ sourceRef: editorRefs.get(group.id),
           savedNodes: [group.id + '/Label'], runtimeOrigins: [{ path: group.id + '/Label' }] }] }),
         // 现有逐组观察模拟一次空态到有数据的切换，共用输入目标只在首个适用状态登记。

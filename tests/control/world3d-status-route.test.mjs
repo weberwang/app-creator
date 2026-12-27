@@ -43,12 +43,13 @@ test('场景工作项的阶段入口随状态查询返回，且查询不更改�
     assert.deepEqual(check.metadata.sceneWorkflow, expected);
     const guide = readFileSync(join(repo, expected.path), 'utf8');
     assert.ok(guide.includes(`<a id="${expected.anchor}"></a>`), '安装后的阶段入口必须能定位到实际章节');
-    assert.equal(status.metadata.progress.includes(`/${stage}`), true);
     if (stage === 'V1') {
+      // 初始化夹具尚未填写生产分析，进度停在 V0；上面的场景指南仍应指向实际 V1。
+      assert.equal(status.metadata.progress, '进度 5/V0·分析中');
       const cli = join(repo, '.agents/skills/app-workflow-control/scripts/workflow-control.mjs');
       const output = execFileSync(process.execPath, [cli, 'status', '--repo', repo, '--work-item', workItem, '--progress'], { encoding: 'utf8' });
       assert.equal(output, `${status.metadata.progress}\n`);
-    }
+    } else assert.ok(status.metadata.progress.includes(`/${stage}`));
     assert.ok(before.equals(readFileSync(path)), '状态查询不应修改工作项');
   }
 });

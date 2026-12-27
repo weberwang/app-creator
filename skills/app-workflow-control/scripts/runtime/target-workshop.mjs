@@ -113,16 +113,22 @@ export function visualWorkshopTargets(repo, work, policy) {
       ...(reference && { artReferences: [reference] }),
     });
   }
-  return tasks.map(({ componentId, name, artTarget, stateIds, groupId, masterRef, region, production, globalVisualBaselineRef, layering }) => withVisualStandards({
+  return tasks.map(({ componentId, name, artTarget, stateIds, groupId, masterRef, region, production, globalVisualBaselineRef,
+    layering, references, editPrompt }) => withVisualStandards({
     id: 'visual:asset:' + tasksRef.sha256 + ':' + componentId, label: name, productionStep: 'assets',
     method: 'direct-image-generation', workItemId: work.workItemId, assetId: componentId, componentId, artTarget,
-    groupId, stateIds, tasksRef, masterRef, region, production, ...(layering && { layering }),
-    basis: [tasksRef, masterRef, ...(masterRef.sha256 === region.imageRef.sha256 ? [] : [region.imageRef])],
+    groupId, stateIds, tasksRef, masterRef, region, production, references, editPrompt, ...(layering && { layering }),
+    basis: [tasksRef, ...references.map(row => row.imageRef)],
     styleBaselineRef: globalVisualBaselineRef,
     promptFocus: 'V2.3 共同使用完整效果图和当前组件的参考区域，读取全局美术规范，严格遵守目标尺寸、透明要求、材质、光照和状态。'
+      + '按 target.references 原序逐张传入 imageRef 实际图片附件，不得只发路径。'
+      + references.map((row, index) => '参考图' + (index + 1) + '用于' + row.purpose + '。').join('')
+      + '将以下 editPrompt 原文纳入实际提示词。' + editPrompt
+      + '正式交付尺寸为' + production.width + '×' + production.height + '像素，主体比例与画布比例分开控制。'
       + layerPrompt(layering) + backgroundPrompt(production)
       + decompositionPrompt(production, componentId, layout.tasks)
-      + '禁止仅凭文字重新设计组件。工坊回填后，仍须记录与 tasksRef 及当前组件绑定的独立生产或复用依据。',
+      + '禁止仅凭文字重新设计组件。回填用 generationTaskPath 提交实际 prompt、imageRef 和有序附件 referenceRefs。'
+      + '正式生产记录绑定 tasksRef、组件、制作原件 sourceRef、实际 prompt、referenceRefs 和正式产物 assetRef。',
   }, assetStandards({ componentId, artTarget, region, production })));
 }
 
@@ -141,6 +147,7 @@ export function visualWorkshopOutputs(repo, work) {
   }
   const preview = steps.preview?.result;
   const labels = { base: '纯背景', layer: '独立装饰', composition: '背景组合' };
+  const states = preview?.statePreviewsRef ? readTargetJson(repo, preview.statePreviewsRef, '各状态局部对照索引').states : [];
   return [
     [design?.masterRef, 'V2.1 完整效果图'],
     [preview?.assembledPreviewRef, 'V2.4 素材组合预览'],
@@ -150,6 +157,12 @@ export function visualWorkshopOutputs(repo, work) {
     ...(preview?.backgroundPreviews ?? []).map(({ componentId, viewport, imageRef }) =>
       [imageRef, 'V2.4 底图裁切 · ' + componentId + ' · ' + viewport.width + '×' + viewport.height]),
     ...(design?.variants ?? []).map(variant => [variant.imageRef, '状态差异 · ' + variant.stateId]),
+    ...(context.baseline?.overlays ?? []).map(({ stateId, imageRef }) => [imageRef, '原稿标注 · ' + stateId]),
+    ...states.flatMap(({ stateId, assembledRef, materialRef }) => [
+      [stateId !== context.brief.stateId && assembledRef, 'V2.4 差异组合 · ' + stateId],
+      [materialRef.path !== assembledRef.path && materialRef, 'V2.4 无字组合 · ' + stateId],
+    ]),
+    [preview?.statePreviewsRef, '各状态局部对照索引'],
     [steps.brief.result.briefRef, '视觉设计简报'],
     [design?.measurementsRef, '原稿独立测量'],
     [preview?.layerMetricsRef, '正式图层可见范围'],

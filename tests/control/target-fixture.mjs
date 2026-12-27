@@ -73,7 +73,7 @@ export function fixtureLayout(plan, data) {
     const id = group.id + '-content';
     const art = group.art[0];
     components.push({ ...common, id, ...(art ? { role: art.kind, artTarget: art.target } : {
-      role: 'text', text: { value: 'UI', fontFamily: 'Arial', fontSize: 16, color: '#151515' },
+      role: 'text', text: { value: 'UI', dynamic: true, fontFamily: 'Arial', fontSize: 16, color: '#151515' },
     }) });
     decisions.push({ ...axes, id, parentId: dynamic ? group.id : null, zOrder: i * 2 + 1, sizePolicy: 'fixed' });
   }
@@ -129,9 +129,15 @@ export async function fixtureRestoration(repo, work, target, items) {
   const variantNodes = [];
   for (const layer of layers) {
     const { id, stateId: state, visibleBounds } = layer;
-    if (state === stateId) runtimeNodes.find(row => row.id === id).visibleBounds = visibleBounds;
+    const component = components.find(row => row.id === id);
+    const observed = { visibleBounds, ...(layer.subjectBounds && { subjectBounds: layer.subjectBounds }) };
+    if (component.role === 'text') {
+      const { value, fontFamily, fontSize, color, align = 'center' } = component.text;
+      Object.assign(observed, { value, fontFamily, fontSize, color, align, lineCount: 1, missingGlyphs: 0, clipped: false });
+    }
+    if (state === stateId) Object.assign(runtimeNodes.find(row => row.id === id), observed);
     else if (measurements.regions.some(region => region.id === id && region.stateId === state)) {
-      variantNodes.push({ id, stateId: state, visibleBounds, bounds: nodes.find(row => row.id === id).bounds });
+      variantNodes.push({ id, stateId: state, ...observed, bounds: nodes.find(row => row.id === id).bounds });
     }
   }
   return { visualRestoration: { variantNodes, source: 'runtime-capture', stateId, viewport, safeArea, masterRef, layoutRef,

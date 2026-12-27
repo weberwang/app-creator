@@ -10,6 +10,7 @@ import { readVisualAcceptanceFile } from './visual-acceptance-evidence.mjs';
 import { resolveWorkshopImageTargets, workshopImageSelection } from './workshop-image-targets.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { targetPng } from './target-records.mjs';
+import { checkEditReceipt } from './target-reference-edit.mjs';
 import { checkGenerated } from './control-design.mjs';
 import { GAME_STACKS } from './constants.mjs';
 
@@ -213,7 +214,8 @@ export function recordWorkshopImage(repo, args, signal) {
       if (isGlobalDraft?.([output])) throw new WorkflowError('阶段 4 代表稿仅作全局美术参考，请为当前模块独立制作 V2 设计稿');
       let task;
       // 有冻结控件的主稿在候选回填时就核对本张原图，不能借用其他状态或上一张图的读数。
-      if (target.controlSpecs?.length || target.artReferences?.length || (target.productionStep === 'master' && args.generationTaskPath)) {
+      if (target.controlSpecs?.length || target.artReferences?.length || target.productionStep === 'assets'
+          || (target.productionStep === 'master' && args.generationTaskPath)) {
         task = readJson(repo, args.generationTaskPath, '界面候选 generationTaskPath');
         if (target.artReferences?.length && (!isDeepStrictEqual(task.artReferences, target.artReferences)
           || target.artReferences.some(row => row.imageRef.sha256 === output.sha256))) {
@@ -221,6 +223,11 @@ export function recordWorkshopImage(repo, args, signal) {
         }
         if (task?.imageRef?.path !== path || task.imageRef.sha256 !== output.sha256) {
           throw new WorkflowError('界面候选任务的 imageRef 须绑定本次图片路径和 SHA-256');
+        }
+        if (target.productionStep === 'assets') {
+          checkEditReceipt(target, task, output);
+          // 生图登记表保留实际回执，后续正式交付仍独立校验原件与消费成品。
+          saved.generation = { imageRef: task.imageRef, referenceRefs: task.referenceRefs, prompt: task.prompt };
         }
         const issues = [];
         if (target.controlSpecs?.length) checkGenerated({ ...task, stateId: target.stateId }, target.controlSpecs, issues, true);

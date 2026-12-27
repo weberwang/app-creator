@@ -25,10 +25,13 @@ async function original(t) {
   const decisions = [{ id: 'frame', parentId: null }, { id: 'leaf', parentId: 'frame', referenceId: 'frame' }];
   const nodes = decisions.map((row, i) => ({ ...row, bounds: components[i].bounds }));
   const layout = { components, decisions, nodes, tasks: [{ componentId: 'leaf', name: '叶子', groupId: 'tools',
-    masterRef, artTarget: '装饰', production: { transparent: false }, region: { imageRef: masterRef, bounds: components[1].bounds } }] };
+    masterRef, artTarget: '装饰', production: { method: 'reuse', transparent: false }, region: { imageRef: masterRef, bounds: components[1].bounds } }] };
   const tasksRef = await saveTargetJson(repo, 'old/tasks.json', { workItemId: work.workItemId, tasks: layout.tasks });
+  // 复用链最终指向正式导入清单，不能凭只有组件编号的历史制作记录通过。
+  const sourceRef = await saveTargetJson(repo, 'old/import.json', { workItemId: work.workItemId, stack: 'phaser',
+    category: 'asset-loading', groupIds: ['tools'], outputs: [assetRef] });
   const recordRef = await saveTargetJson(repo, 'old/leaf.json', {
-    kind: 'asset-production', workItemId: work.workItemId, componentId: 'leaf', tasksRef, assetRef,
+    kind: 'asset-reuse', workItemId: work.workItemId, componentId: 'leaf', tasksRef, assetRef, sourceRef, reason: '原始导入',
   });
   const groups = ['shell', 'tools'].map(id => ({ id, name: id, kind: 'hud', stateIds: ['ready'], dependsOn: [],
     sourceRef: { path: 'lib/' + id }, art: id === 'tools' ? [{ kind: 'asset', target: '装饰', assetRef }] : [] }));
@@ -172,6 +175,12 @@ test('已有工程沿用真实导入报告，运行截图类别、失败结论�
     checkTargetAssets(repo, work, data, layout, tasksRef, [{ componentId: 'leaf', recordRef, assetRef, transparent: false }]);
   }
   await check(report);
+  // 原始证明完全有效也不能推翻本轮的逐件新制计划。
+  for (const method of ['direct-image-generation', 'svg-to-png', 'artist-export', 'animation-frame']) {
+    layout.tasks[0].production.method = method;
+    await assert.rejects(check(report), /计划新制.*复用/);
+  }
+  layout.tasks[0].production.method = 'reuse';
   await assert.rejects(check({ ...report, category: 'runtime-capture' }), /正式导入报告/);
   await assert.rejects(check({ ...report, verdict: 'FAIL' }), /正式导入报告/);
   await assert.rejects(check({ ...report, outputs: [] }), /原始素材导入清单/);

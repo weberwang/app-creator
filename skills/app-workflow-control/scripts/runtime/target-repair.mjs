@@ -157,7 +157,7 @@ export function repairHistory(repo, work) {
 }
 
 /** 后续工程修订可能已替换当前影响评估。只承认同一 V2 目录、同一已确认稿的最近一次纠偏。 */
-function repairedOrigin(repo, work) {
+export function repairedOrigin(repo, work) {
   if (repairStep(work)) return work.moduleRevision;
   if (!work.visual?.targetProgressRef) return;
   for (let i = (work.transitionHistory?.length ?? 0) - 1; i >= 0; i--) {
@@ -179,7 +179,8 @@ export function isRepairedTarget(repo, work) {
 /** 排版纠错允许重新选取实际字库和字号；文案、颜色、组、原稿状态及材质等设计约束保留。 */
 function componentContent({ bounds, referenceBounds, visibleBounds, production, text, ...component }) {
   if (text) {
-    const { fontFamily, fontRef, fontSize, ...content } = text;
+    // 原稿中已知的排版属性由独立标注再次核对，允许修正字面相对底板的位置和字距。
+    const { fontFamily, fontRef, fontSize, baseline, lineHeight, letterSpacing, ...content } = text;
     component.text = content;
   }
   if (production) {

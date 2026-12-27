@@ -186,8 +186,54 @@ function stage5Fidelity(root, { stateId, components, fidelity }, make, locate) {
   return show;
 }
 
+/** 切换状态时只读取当前三张图，避免预加载所有差异稿。主稿的运行证据不能由局部对照替代。 */
+window.createStage5Comparison = function createStage5Comparison(data, controls) {
+  const selector = document.getElementById('comparison-state');
+  const component = document.getElementById('comparison-component');
+  const rows = [data, ...(data.localPreviews ?? [])];
+  let index = 0, mainReady = false, readOnly = false;
+  let active = stage5ComparisonViews(data, controls);
+  selector.hidden = rows.length === 1;
+  for (const [i, row] of rows.entries()) {
+    const option = controls.make('option', '', (i ? '局部对照 · ' : '运行对照 · ') + row.stateId);
+    option.value = String(i);
+    selector.append(option);
+  }
+  selector.value = '0';
+  /** 同一组件跨状态可见时保留定位。差异稿只展示该状态的偏差记录。 */
+  function changeState() {
+    const next = Number(selector.value);
+    if (!rows[next] || next === index) return;
+    const id = component.value;
+    if (!index) mainReady = active.ready();
+    active.clear();
+    index = next;
+    const row = rows[index];
+    const fidelity = index && data.fidelity ? { ...data.fidelity,
+      checks: data.fidelity.checks.filter(check => check.stateId === row.stateId) } : data.fidelity;
+    active = stage5ComparisonViews({ ...row, fidelity, local: Boolean(index) }, controls);
+    active.setReadOnly(readOnly);
+    if (id) active.locate(id);
+    controls.renderStatus();
+  }
+  selector.addEventListener('change', changeState);
+  return {
+    /** 首次主稿未加载成功时，切换到其他状态不能绕过原有阻断。 */
+    ready() { return active.ready() && (!index || mainReady); },
+    /** 换稿清理固定选择器及上轮联动事件。 */
+    clear() {
+      active.clear();
+      selector.removeEventListener('change', changeState);
+      selector.replaceChildren();
+      selector.hidden = true;
+    },
+    /** 只读模式允许切换查看，但禁止追加反馈。 */
+    setReadOnly(value) { readOnly = value; active.setReadOnly(value); },
+  };
+};
+
 /** 三个视图共用设计坐标，只移动浏览器视口，不取样、分析或判定运行截图。 */
-window.createStage5Comparison = function createStage5Comparison(data, { make, images, appendReviewMark, renderStatus }) {
+function stage5ComparisonViews(data, { make, images, appendReviewMark, renderStatus }) {
   const { stateId, viewport: { width, height }, views, components, designMapping } = data;
   /** 控件与其他卡片导航隔离，切换条目时不重载三张图片。 */
   const get = (id) => document.getElementById('comparison-' + id);
@@ -211,7 +257,7 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, im
   let component;
   let center = { x: width / 2, y: height / 2 };
   root.hidden = false;
-  get('title').textContent = '画面对照 · ' + stateId + ' · ' + width + ' × ' + height;
+  get('title').textContent = (data.local ? '局部对照 · ' : '画面对照 · ') + stateId + ' · ' + width + ' × ' + height;
 
   /** 使用原生按钮保留键盘焦点和 Enter、空格操作。 */
   function button(parent, title, action) {
@@ -225,7 +271,7 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, im
   const modes = [{ id: 'all', label: '并排' }, ...views].map(({ id, label }) => ({
     id, node: button(get('modes'), label, () => { mode = id; render(); }),
   }));
-  const panes = views.map(({ id, label }) => {
+  const panes = views.map(({ id, itemId = id, label }) => {
     const figure = make('figure');
     const frame = make('div', 'comparison-window');
     frame.tabIndex = 0;
@@ -240,7 +286,7 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, im
     frame.append(sheet);
     figure.append(make('figcaption', '', label), frame);
     get('panes').append(figure);
-    const pane = { id, label, figure, frame, sheet, marker, image, area: viewport, status: 'loading' };
+    const pane = { id, itemId, label, figure, frame, sheet, marker, image, area: viewport, status: 'loading' };
     frame.addEventListener('scroll', () => synchronize(pane));
     image.addEventListener('load', () => update(pane, 'ready'));
     image.addEventListener('error', () => update(pane, 'failed'));
@@ -352,13 +398,14 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, im
   function update(pane, status) {
     if (disposed) return;
     pane.status = status;
-    if (status === 'failed') images.discard({ id: pane.id }, undefined, 'comparison');
+    if (status === 'failed') images.discard({ id: pane.itemId }, undefined, 'comparison');
     pane.image.hidden = status !== 'ready';
     const failed = panes.filter((entry) => entry.status === 'failed');
     retry.hidden = !failed.length;
     get('status').textContent = failed.length
       ? failed.map(({ label }) => label).join('、') + '无法显示。请重试，材料已变更时请重新打开审阅。'
-      : ready() ? '请核对布局、素材和运行效果。可选择组件放大对照。' : '正在读取对照图…';
+      : !ready() ? '正在读取对照图…' : data.local ? '请选择组件，同尺度核对原稿、无字素材和组合。此处不含运行截图。'
+        : '请核对布局、素材和运行效果。可选择组件放大对照。';
     renderStatus();
   }
 
@@ -366,7 +413,7 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, im
   async function read(pane) {
     update(pane, 'loading');
     try {
-      const data = await images.read({ id: pane.id }, undefined, 'comparison');
+      const data = await images.read({ id: pane.itemId }, undefined, 'comparison', () => !disposed);
       if (!disposed) pane.image.src = data;
     }
     catch { update(pane, 'failed'); }
@@ -379,6 +426,12 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, im
   for (const pane of panes) void read(pane);
   return {
     ready,
+    /** 原稿局部可能不含其他状态的组件，找不到时保持完整画面。 */
+    locate(id) {
+      if (!components.some(row => row.id === id)) return;
+      selector.value = id;
+      focusComponent();
+    },
     /** 编辑器换稿时清空旧对照节点，迟到事件不能改动新一轮的提示和缓存。 */
     clear() {
       disposed = true;
@@ -392,4 +445,4 @@ window.createStage5Comparison = function createStage5Comparison(data, { make, im
     /** 已提交或正在提交时保留查看能力，禁止修改原反馈。 */
     setReadOnly(value) { for (const node of repairs) node.disabled = value; },
   };
-};
+}

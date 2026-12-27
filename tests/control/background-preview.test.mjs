@@ -30,7 +30,7 @@ function plan() {
   const viewport = { width: 3, height: 4 }, other = { width: 5, height: 8 };
   const frame = { x: 1, y: 0, width: 6, height: 4 };
   const production = {
-    method: 'direct-image-generation', width: 6, height: 4, transparent: false,
+    method: 'artist-export', width: 6, height: 4, transparent: false,
     background: {
       sourceFocus: { x: 0.75, y: 0.5 }, protectedRect: { x: 4, y: 1, width: 1, height: 1 },
       viewports: [viewport, other],
@@ -59,7 +59,7 @@ async function fixture(t, alpha) {
   const assetRef = await saveTargetBytes(repo, 'atlas.png', await atlas(alpha));
   const data = { groups: [{ id: 'scene', art: [{ kind: 'asset', target: '天空', assetRef }] }] };
   const recordRef = await saveTargetJson(repo, 'record.json', { kind: 'asset-production', ...work, componentId: 'sky',
-    method: production.method, prompt: '天空底图', assetRef, tasksRef, masterRef, region });
+    method: production.method, sourceRef: masterRef, assetRef, tasksRef, masterRef, region });
   const assets = [{ componentId: 'sky', assetRef, recordRef, frame, transparent: false }];
   return { repo, brief, data, layout, assets, work, tasksRef };
 }

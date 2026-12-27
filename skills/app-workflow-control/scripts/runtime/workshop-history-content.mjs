@@ -24,7 +24,7 @@ const DETAIL_FIELDS = new Set([
   'technicalRoutes', 'targetId', 'optionId', 'customText', 'note', 'recommendedId', 'recommendationReason', 'affectedSections',
   'languages', 'defaultLanguage', 'allowLanguageSwitch', 'multiple', 'recommended', 'optionIds',
   'options', 'advantages', 'disadvantages', 'impact', 'production', 'performance', 'maintenance', 'experience',
-  'components', 'views', 'column', 'row', 'purpose', 'references', 'entries', 'missing', 'url', 'colors', 'groupId',
+  'components', 'views', 'localPreviews', 'column', 'row', 'purpose', 'references', 'entries', 'missing', 'url', 'colors', 'groupId',
   'background', 'surface', 'primary', 'onPrimary', 'accent', 'source', 'artifacts', 'imageDimensions', 'format',
   // 保留用户在草图卡看到的 V1 状态标识，便于复查同名画面实际依据的状态。
   'state', 'stateId', 'variants', 'difference', 'viewport', 'regions', 'showLabel', 'number', 'common', 'targets', 'sketchId', 'regionIndex', 'bounds',
@@ -180,9 +180,16 @@ export async function freezeReviewContent(repo, snapshot, storeAsset) {
   }
   // 历史只冻结原卡已核验的视图。旧记录没有对照信息时不回查当前工程来补图。
   if (snapshot.kind === 'runtime-acceptance' && snapshot.stage === 'V4') {
-    for (const view of snapshot.comparison?.views ?? []) {
-      await freeze(project(view.label) || '验收对照图', () => media(repo, snapshot, 'read_stage5_review_image',
-        { itemId: view.id, source: 'comparison' }));
+    const seen = new Set();
+    for (const row of [snapshot.comparison, ...(snapshot.comparison?.localPreviews ?? [])]) {
+      for (const view of row?.views ?? []) {
+        // 等尺度对照可能与主稿或无字图共用相同字节，历史只归档同一读取编号一次。
+        const itemId = view.itemId ?? view.id;
+        if (seen.has(itemId)) continue;
+        seen.add(itemId);
+        const title = (row === snapshot.comparison ? '' : (project(row.stateId) ?? '状态') + ' · ') + (project(view.label) || '验收对照图');
+        await freeze(title, () => media(repo, snapshot, 'read_stage5_review_image', { itemId, source: 'comparison' }));
+      }
     }
   }
   for (const item of snapshot.items ?? []) {

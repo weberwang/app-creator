@@ -26,7 +26,7 @@ V2.1 按[视觉生产合同](../../app-workflow-control/references/visual-target
 
 阶段 4 在调用生图之前，先完成[风格方案审阅](../../app-workflow-control/references/stage4-style-review.md)并执行 `check-global-visual-draft`。没有参考图时按项目文档确认的风格方案写文生图提示词。制作专项设定时，以选中草图原图为依据，逐图说明要核对的特征。有 UI 时为同一场景或任务独立生成三种 UI 方案。合成时传入适用的已选原图，保留对应关系和实际生成记录。角色风格示范只说明共用的造型与比例。正式角色默认留在阶段 5 V2.0 制作，只为已确认的核心 IP、加载等提前需求单独制作相应角色。
 
-V2 出稿前[核对四个问题](../../app-creator-workflow/references/workflow.md#v2-design-brief)。V2.3 每个制图任务共用同一份已确认的完整主稿并附对应局部参考或区域标注、全局规范、目标尺寸、透明背景要求、材质、光照方向和状态。多个制图代理可并行，禁止仅凭文字重新设计。保留实际传入的参考和产出记录，复用时核对原始来源与当前规格。
+V2 出稿前[核对四个问题](../../app-creator-workflow/references/workflow.md#v2-design-brief)。V2.3 按[逐件参考编辑](../../app-workflow-control/references/visual-target.md#v23-独立素材)读取同一份已确认主稿和各自目标，逐项传入任务 `references` 的真实附件，完整保留 `editPrompt` 中的保留、移除和补全指令。另附全局规范、正式尺寸、透明要求、材质、光照和状态。直接生图回填使用 `generationTaskPath`，保留有序 `referenceRefs` 和原件。多个制图任务可并行，禁止仅凭文字重新设计。复用时核对原始来源与当前规格。
 
 图片路线以项目和技术栈为作用域，在首次适用的 `app-workflow init` 时冻结。视觉项目的 PROJECT、首次创建的独立图片工作项，或明确携带路线选项的 FOUNDATION 可建立记录。选择保存在 `.workflow-control/image-routes/<项目和技术栈标识>.json`，相关工作项通过 `imageRoutesRef: {path, sha256}` 绑定，其中 `designImageMethod` 是设计稿生成方式，`formalImageMethod` 是正式 2D 单图的生产策略，默认在 V2 [按素材选型](../../app-domain-toolkit/references/svg-single-image-reconstruction.md)，已冻结统一路线的项目继续沿用。后续工作项继承该记录，不再接受路线选项或重复预检。纯 3D、直接设计和非视觉工作项没有图片任务时可不触发图片路线初始化。
 

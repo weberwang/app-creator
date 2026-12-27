@@ -19,6 +19,7 @@ import { requireOneOf, requireText, validateWork } from './validation.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { assertNativeModule } from '../../../app-domain-toolkit/scripts/visual/module-contract.mjs';
 import { assertVisualTarget } from './target-gate.mjs';
+import { checkWorldHudFidelity } from './target-hud.mjs';
 import { repairPlan, repairStep, rewindTarget } from './target-repair.mjs';
 import { invalidateSingleDomainEvidence } from './visual-domain-invalidation.mjs';
 import { assertModuleVisualDesign } from './module-visual-design.mjs';
@@ -178,6 +179,7 @@ export function validateProductionData(repo, work, plan, data, { producing = fal
     // 三维仅免于二维拆图。正式分组交接和实施回读都要核对机位稿及对应的用户确认。
     assertModuleVisualDesign(repo, work, plan);
     assertEnvironmentPlan(data.environmentPlan);
+    checkWorldHudFidelity(repo, work, data);
   }
   validateScopedGroups(repo, work, data);
   assertGameFeedback(work, plan, data, { repo, historical });

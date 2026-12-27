@@ -85,6 +85,8 @@ AI 在 V1 按本批变化、可复用的验证结果及尚不确定的通行、�
 
 ## 同场景常驻 HUD
 
+在三维世界的每个 `hud` 组写 `hudRestoration`。每个组内状态一项，包含 `stateId,viewport,source,regions` 和适用的 `relations,fonts`。按[图文标注和采样](visual-fidelity.md)使用屏幕设计单位。每个区域写同一状态 ID、组件 ID、角色、布局与可见范围，图片和纯色层补 `artTarget`，文字补实际 `value` 与排版方案 `text`。V3 在对应 `observations[]` 逐态提交 `hudNodes`，按实际屏幕采样时补 `hudSampling`。由本组目标直接对照实测，保持原有三维机位、遮挡与安全区检查。独立二维 HUD 继续执行完整的视觉生产流程。
+
 V1 明确常驻 HUD 及范围。V2 将 HUD 按独立组和状态变体生产，多个机位可共用同一组件。V3 复验世界、镜头与 HUD 组合中输入、遮挡和安全区，V4 由用户检查实际显示。只改 HUD 时复用未变的空间与模型，用 `assess-change` 检查 HUD 与镜头、输入和安全区的联动，再按[影响评估](change-impact.md)执行 `revise-module`。
 
 <a id="model-sample-reuse"></a>

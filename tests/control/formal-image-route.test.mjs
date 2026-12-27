@@ -78,7 +78,13 @@ test('V2 只为冻结生产合同中的直接生图项发起候选，跨状态�
   const request = await callAppWorkshopTool('read_workshop_image_request', { ...scope, requestId: result.requestId });
   assert.equal(request.target.assetId, 'icon');
   assert.equal(request.target.method, 'direct-image-generation');
-  assert.deepEqual(request.target.sources, [tasksRef, master.masterRef]);
+  // 两态共享同一个制作任务。相邻同尺寸图标需要定位副本和局部原图，附件顺序必须和冻结清单一致。
+  const [icon] = (await readWork(repo, tasksRef.path)).tasks;
+  assert.deepEqual(icon.references.map(row => row.id), ['master', 'locator', 'crop']);
+  assert.deepEqual(icon.references[0].imageRef, master.masterRef);
+  assert.deepEqual(request.target.sources, [tasksRef, ...icon.references.map(row => row.imageRef)]);
+  assert.deepEqual(request.target.references, icon.references);
+  assert.ok(request.promptInstructions.includes(icon.editPrompt));
   assert.deepEqual(request.target.stateIds, ['ready', 'loading']);
   const failed = await callAppWorkshopTool('record_workshop_image', { ...scope, requestId: result.requestId, status: 'failed', detail: '测试失败' });
   const retry = await callAppWorkshopTool('request_workshop_image', { ...scope, targetId, revision: failed.imageGeneration.revision });

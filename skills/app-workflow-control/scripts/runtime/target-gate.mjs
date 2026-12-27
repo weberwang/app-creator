@@ -1,6 +1,7 @@
 import { readMeasurements } from './target-measurements.mjs';
 import { assertFidelity, fidelityChecks, previewFidelity } from './target-fidelity.mjs';
 import { checkTargetLayerMetrics } from './target-layer-metrics.mjs';
+import { checkStatePreviews } from './target-state-preview.mjs';
 import { assertRepairContent, isRepairedTarget } from './target-repair.mjs';
 import { WorkflowError } from './io.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
@@ -53,6 +54,7 @@ export function targetContext(repo, work, plan, steps, options = {}) {
   const { assembledPreviewRef, annotationRef } = steps.preview.result;
   targetPng(repo, assembledPreviewRef, 'V2.4 实际素材组合预览', brief.viewport);
   targetPng(repo, annotationRef, 'V2.4 布局标注');
+  checkStatePreviews(repo, context);
   checkBackgroundPreviews(repo, layout, steps.preview.result.backgroundPreviews, steps.preview.result.backgroundLayerPreviews);
   const { layers } = checkTargetLayerMetrics(repo, context);
   const fidelity = previewFidelity(context, steps.preview.result, layers);
