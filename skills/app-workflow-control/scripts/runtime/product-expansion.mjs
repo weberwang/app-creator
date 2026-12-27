@@ -92,7 +92,7 @@ const request = { anyOf: [{ type: 'null' }, { type: 'object', additionalProperti
 const draft = { type: 'object', additionalProperties: false, required: ['edits'], properties: {
   edits: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id'],
     properties: { id, title, description, selected: { type: 'boolean' }, deleted: { type: 'boolean', const: true } } } },
-  additions: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['title'],
+  additions: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['title', 'groupId'],
     properties: { groupId: id, title, description } } },
 } };
 

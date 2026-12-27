@@ -14,7 +14,7 @@
   gap: 6px 8px;
 }
 #app-workshop .workshop-expansion .expansion-row > :first-child:not(button) { margin-right: auto; }
-#app-workshop .workshop-expansion :is(.expansion-area, .expansion-editor, .expansion-summary, .expansion-warning) {
+#app-workshop .workshop-expansion :is(.expansion-area, .expansion-editor, .expansion-summary, .expansion-warning, .expansion-composer) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
@@ -23,7 +23,7 @@
   container-type: inline-size;
   margin-block: 10px;
 }
-#app-workshop .workshop-expansion :is(textarea, input[type="text"], select) {
+#app-workshop .workshop-expansion :is(textarea, input[type="text"]) {
   width: 100%;
   min-width: 0;
   background: Canvas;
@@ -49,6 +49,11 @@
 }
 #app-workshop .workshop-expansion .expansion-group > .expansion-row h3 { margin-right: 0; }
 #app-workshop .workshop-expansion .expansion-group > .expansion-row span { margin-right: auto; }
+#app-workshop .workshop-expansion .expansion-composer {
+  gap: 6px;
+  margin-top: 4px;
+}
+#app-workshop .workshop-expansion .expansion-composer textarea { box-sizing: border-box; }
 #app-workshop .workshop-expansion .expansion-idea {
   display: flex;
   align-items: center;

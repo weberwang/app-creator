@@ -255,19 +255,26 @@ test('分组按父子展示，折叠和筛选不落盘，全选只覆盖该组�
   assert.equal(field('倒计时').disabled, true);
 });
 
-test('自己添加默认选中，支持选分组，行内编辑失败保留输入，删除父项提升子项且不删前置', async () => {
-  const { mount, click, check, control, field, type, calls, board, service, content, all } = view(review());
+test('空清单和已有清单都没有独立添加入口，生成分组后可在组内输入', async () => {
+  for (const record of [undefined, review()]) {
+    const { mount, all } = view(record);
+    await mount();
+    assert.equal(all('button', '自己添加').length, 0);
+    assert.equal(all('select').length, 0);
+    assert.equal(all('textarea', '补充创意 · 机关').length, record ? 1 : 0);
+  }
+});
+
+test('组内新增后仍可行内修改，编辑失败保留输入，删除父项提升子项且不删前置', async () => {
+  const { mount, click, control, field, type, calls, board, service, content, all } = view(review());
   await mount();
-  await click('自己添加');
-  assert.ok(control('添加并选中').disabled);
-  assert.equal(field('创意标题').maxLength, 60);
-  assert.equal(field('一句说明（选填）').maxLength, 160);
-  await type('创意标题', '风向标');
-  field('所属分组').value = 'lock';
-  await click('添加并选中');
+  await type('补充创意 · 机关', '风向标');
+  await click('添加并选中 · 机关');
   assert.deepEqual(calls.at(-1).draft, { edits: [], additions: [{ title: '风向标', groupId: 'lock' }] });
   assert.equal(field('风向标').checked, true);
   await click('修改 · 风向标');
+  assert.equal(field('创意标题').maxLength, 60);
+  assert.equal(field('一句说明').maxLength, 160);
   await type('一句说明', '   ');
   assert.ok(control('保存修改').disabled);
   await type('创意标题', '<img src=custom>');
@@ -287,19 +294,81 @@ test('自己添加默认选中，支持选分组，行内编辑失败保留输�
   await click('删除 · 倒计时');
   assert.equal(calls.length, before);
   assert.match(content(), /计时解锁.*仍依赖.*倒计时/);
+});
+
+test('每组末尾可逐行添加并选中，折叠、编辑和保存失败不丢分组草稿', async () => {
+  const { mount, click, check, field, type, board, service, all, calls, nodes } = view(review());
+  await mount();
+  const label = '补充创意 · 机关';
+  const other = '补充创意 · 时间';
+  const lines = ' 磁力锁 \n\n 密码锁 ';
+  assert.ok(nodes().indexOf(field(label)) > nodes().indexOf(field('计时解锁')));
+  assert.ok(nodes().indexOf(field(label)) < nodes().indexOf(field('倒计时')));
+  await type(label, '   ');
+  assert.equal(all('button', '添加并选中 · 机关').length, 0);
+  await type(label, lines);
+  await type(other, '延长时限');
+  await click('收起 · 机关');
+  assert.equal(all('textarea', label).length, 0);
+  await click('展开 · 机关');
+  await click('修改 · 锁链锁住');
+  await click('取消');
+  assert.equal(field(label).value, lines);
+  service.failure = '写入失败';
+  await click('添加并选中 · 机关');
+  assert.equal(field(label).value, lines);
+  service.failure = '';
   await check('仅看已选', true);
-  await click('自己添加');
-  await type('创意标题', '原地转向');
-  await type('一句说明（选填）', '消耗一次移动改变方向。');
-  await click('添加并选中');
-  assert.ok(all('h3', '自己添加').length);
-  assert.equal(field('原地转向').checked, true);
-  const fresh = view();
-  await fresh.mount();
-  await fresh.click('自己添加');
-  await fresh.type('创意标题', '清洁雇员');
-  await fresh.click('添加并选中');
-  assert.equal(fresh.field('清洁雇员').checked, true);
+  await click('添加并选中 · 机关');
+  assert.deepEqual(calls.at(-1).draft, { edits: [], additions: [
+    { title: '磁力锁', groupId: 'lock' }, { title: '密码锁', groupId: 'lock' },
+  ] });
+  assert.equal(field(label).value, '');
+  assert.equal(field('磁力锁').checked, true);
+  assert.equal(field('密码锁').checked, true);
+  assert.equal(field('仅看已选').checked, true);
+  await check('仅看已选', false);
+  assert.equal(field(other).value, '延长时限');
+  await click('添加并选中 · 时间');
+  await click('确认选择');
+  assert.deepEqual(board().scope.ideas.slice(-3).map(row => [row.title, row.groupTitle]), [
+    ['磁力锁', '机关'], ['密码锁', '机关'], ['延长时限', '时间'],
+  ]);
+  assert.equal(all('textarea', label).length, 0);
+  assert.equal(calls.some(row => row.name === 'request_product_expansion'), false);
+});
+
+test('本组拓展支持长描述，取消还原目标组，生成后仅清空已提交的输入', async () => {
+  const { mount, click, check, type, field, control, calls, service, board, all } = view(review());
+  const label = '补充创意 · 时间';
+  const text = '加入沙漏\n' + '限制每关延时次数。'.repeat(8);
+  await mount();
+  assert.equal(field(label).maxLength, 4000);
+  await type('输入关键词或一段描述', '清单草稿');
+  await type('补充创意 · 机关', '机关草稿');
+  await type(label, '  ' + text + '  ');
+  assert.ok(control('添加并选中 · 时间').disabled);
+  await check('倒计时', true);
+  await click('按输入拓展 · 时间');
+  assert.deepEqual(calls.slice(-2).map(row => row.name), ['save_product_expansion_draft', 'request_product_expansion']);
+  assert.deepEqual(board().request, { mode: 'group', targetId: 'time', text });
+  assert.equal(all('textarea', label).length, 0);
+  const restored = view(service.record);
+  await restored.mount();
+  await restored.click('取消请求');
+  assert.equal(restored.field(label).value, text);
+  await click('取消请求');
+  assert.equal(field(label).value, text);
+  await click('按输入拓展 · 时间');
+  service.record = advanceExpansion(source, service.record, {
+    action: 'generate', version: board().version, groups: [],
+    ideas: [{ id: 'glass', groupId: 'time', title: '沙漏', description: '每关限用一次。', source: 'user' }],
+  });
+  await click('刷新拓展');
+  assert.equal(field('沙漏').checked, true);
+  assert.equal(field(label).value, '');
+  assert.equal(field('补充创意 · 机关').value, '机关草稿');
+  assert.equal(field('输入关键词或一段描述').value, '清单草稿');
 });
 
 test('本机只复制已保存的短指令，组、单项和更多请求互不覆盖，过期拒发', async () => {

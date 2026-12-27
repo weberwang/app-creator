@@ -62,7 +62,8 @@ function appendIdeas(record, input) {
       continue;
     }
     if (deleted.has(key)) continue;
-    if (entry.source === 'user' && request.mode !== 'input') throw new WorkflowError('自主联想不能标为用户输入');
+    // checkRequest 已限制只有输入拓展和分组拓展可以携带有效文字，指定目标本身不代表用户点名了创意。
+    if (entry.source === 'user' && !request.text) throw new WorkflowError('自主联想不能标为用户输入');
     if (entry.source === 'ai' && entry.selected) throw new WorkflowError('AI 创意不能代替用户勾选');
     names.set(key, entry.id);
     batch.push({ ...entry, groupId: owner, requires: entry.requires ?? [], selected: entry.selected ?? entry.source === 'user' });
@@ -80,16 +81,11 @@ function appendIdeas(record, input) {
   delete record.request;
 }
 
-/** 用户新增无需经过 AI，未选择分组时归到“自己添加”。 */
+/** 用户只能在已有分组内直接新增，目标失效时不另建分组。 */
 function addOwnIdea(record, addition) {
   const { title, description, groupId } = addition;
-  let group = groupId ? record.groups.find(row => row.id === groupId) : record.groups.find(row => row.title === '自己添加');
-  if (groupId && !group) throw new WorkflowError('添加创意的分组已不存在');
-  if (!group) {
-    group = { id: randomUUID(), title: '自己添加' };
-    record.groups.push(group);
-  }
-  record.ideas.push({ id: randomUUID(), groupId: group.id, title, description: description || title,
+  if (!record.groups.some(row => row.id === groupId)) throw new WorkflowError('添加创意的分组已不存在');
+  record.ideas.push({ id: randomUUID(), groupId, title, description: description || title,
     source: 'user', selected: true, requires: [] });
 }
 

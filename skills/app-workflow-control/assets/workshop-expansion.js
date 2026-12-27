@@ -37,7 +37,7 @@
     return control;
   }
 
-  /** 按草稿字段约束限制长度，仅关键词允许换行。 */
+  /** 按草稿字段约束限制长度，拓展输入允许换行。 */
   function field(label, limit, rows, value = '') {
     const control = node(rows ? 'textarea' : 'input');
     control.setAttribute('aria-label', label);
@@ -69,37 +69,20 @@
     return rows;
   }
 
-  /** 自己添加与行内修改共用输入限制，只有点击保存才提交完整的一项。 */
-  function editor(idea, groups, save, cancel) {
+  /** 行内编辑仅更新当前创意的文字，保留所属分组与勾选状态。 */
+  function editor(idea, save, cancel) {
     const box = node('div', '', 'expansion-editor');
-    const title = field('创意标题', 60, 0, idea?.title);
-    const description = field(idea ? '一句说明' : '一句说明（选填）', 160, 0, idea?.description);
-    const group = node('select');
-    group.setAttribute('aria-label', '所属分组');
-    if (!idea && groups.length) {
-      const empty = node('option', '默认分组');
-      empty.value = '';
-      group.append(empty);
-      for (const entry of groups) {
-        const option = node('option', entry.title);
-        option.value = entry.id;
-        group.append(option);
-      }
-      box.append(group);
-    }
+    const title = field('创意标题', 60, 0, idea.title);
+    const description = field('一句说明', 160, 0, idea.description);
     box.append(title, description);
     const actions = node('div', '', 'expansion-row');
-    const submit = button(idea ? '保存修改' : '添加并选中', () => {
+    const submit = button('保存修改', () => {
       if (submit.disabled) return;
-      const values = { title: title.value.trim() };
-      if (description.value.trim()) values.description = description.value.trim();
-      if (idea) return save({ edits: [{ id: idea.id, ...values }] });
-      if (group.value) values.groupId = group.value;
-      return save({ edits: [], additions: [values] });
+      return save({ edits: [{ id: idea.id, title: title.value.trim(), description: description.value.trim() }] });
     }, true);
-    /** 新创意可以不写说明，已有创意须保留一句有效说明。 */
+    /** 已有创意须保留标题和一句有效说明。 */
     function validate() {
-      submit.disabled = !title.value.trim() || Boolean(idea && !description.value.trim());
+      submit.disabled = !title.value.trim() || !description.value.trim();
     }
     validate();
     title.addEventListener('input', validate);
@@ -127,6 +110,47 @@
       box.append(actions);
       return box;
     }
+  }
+
+  /** 每组独立保留未提交的文字，直接添加与请 AI 拓展均只操作当前组。 */
+  function groupComposer(group, drafts, save, request) {
+    const box = node('div', '', 'expansion-composer');
+    const input = field('补充创意 · ' + group.title, 4000, 2, drafts.get(group.id));
+    input.placeholder = '补充本组创意，每行一条，或描述想拓展的方向';
+    const controls = node('div', '', 'expansion-row');
+    const hint = node('span', '', 'workshop-muted');
+    const add = action('添加并选中', group.title, () => {
+      if (add.disabled) return;
+      const additions = titles().map(title => ({ groupId: group.id, title }));
+      return save({ edits: [], additions });
+    });
+    const expand = action('更多同类', group.title, () => {
+      const text = input.value.trim();
+      return request({ mode: 'group', targetId: group.id, ...(text && { text }) });
+    });
+
+    /** 直接添加沿用短标题限制，长段落仍可原样交给本组拓展。 */
+    function titles() {
+      return input.value.split(/[\r\n\u2028\u2029]+/u).map(line => line.trim()).filter(Boolean);
+    }
+
+    /** 空输入仍可自由联想，填写后明确区分直接采纳和请求生成。 */
+    function sync() {
+      const lines = titles();
+      if (lines.length) drafts.set(group.id, input.value);
+      else drafts.delete(group.id);
+      const long = lines.some(title => [...title].length > 60);
+      hint.textContent = long ? '直接添加时每行最多 60 字，可分行或按输入拓展。' : '';
+      add.hidden = !lines.length;
+      add.disabled = !lines.length || long;
+      expand.textContent = lines.length ? '按输入拓展' : '更多同类';
+      expand.setAttribute('aria-label', expand.textContent + ' · ' + group.title);
+    }
+    sync();
+    input.addEventListener('input', sync);
+    controls.append(hint, add, expand);
+    box.append(input, controls);
+    return box;
   }
 
   /** 清单只在结构变化时重建；勾选、筛选和收起分组保留原控件与焦点。 */
@@ -179,7 +203,7 @@
       });
       const all = button('', () => select(items, !items.every(idea => idea.selected)));
       header.append(node('h3', group.title), total);
-      if (editable) header.append(all, action('更多同类', group.title, () => request({ mode: 'group', targetId: group.id })), fold);
+      if (editable) header.append(all, fold);
       box.append(header, list);
       area.append(box);
       updates.push(filtered => {
@@ -207,7 +231,7 @@
         label.append(mark, text);
         row.append(label);
         if (ui.editing?.id === idea.id) {
-          row.replaceChildren(editor(idea, data.groups, save, () => edit()));
+          row.replaceChildren(editor(idea, save, () => edit()));
         } else if (editable) {
           // 常用操作只需勾选，低频编辑按钮按需展开，避免窄屏每条创意都占一行工具栏。
           const options = node('details', '', 'expansion-options');
@@ -225,13 +249,14 @@
           mark.checked = idea.selected;
         });
       }
+      if (editable) list.append(groupComposer(group, ui.groupDrafts, save, request));
     }
 
     if (editable) {
       const tools = node('div', '', 'expansion-row');
       const label = node('label', '', 'expansion-label');
       label.append(checkbox('仅看已选', ui.onlySelected, checked => { ui.onlySelected = checked; sync(); }), node('span', '仅看已选'));
-      tools.append(label, button('自己添加', () => edit({})));
+      tools.append(label);
       area.append(tools);
     }
     area.append(empty);
@@ -272,7 +297,7 @@
     if (canSend) handoff.setAttribute('data-workshop-attachments', 'isolated');
     const retry = button(canSend ? '重试发送' : '复制指令', () => run(deliver), true);
     const refresh = button('刷新拓展', () => run(load));
-    const ui = { collapsed: new Set(), onlySelected: false, editing: undefined };
+    const ui = { collapsed: new Set(), groupDrafts: new Map(), onlySelected: false, editing: undefined };
     const dirty = new Map();
     let data, pending, timer;
     header.append(node('h2', '阶段 2 · 创意拓展'), state, refresh);
@@ -359,6 +384,7 @@
         area.replaceChildren();
         data = undefined;
         prompt.value = '';
+        ui.groupDrafts.clear();
         return;
       }
       if (current() && !same(next)) accept(next);
@@ -399,6 +425,11 @@
         if (!current()) return;
         if (value?.mode === 'input') prompt.value = '';
         if (!value && data.request?.mode === 'input') prompt.value = data.request.text;
+        // 取消时从已登记请求恢复原组输入，即使中途重新打开了工坊。
+        if (value?.mode === 'group' && value.text) ui.groupDrafts.delete(value.targetId);
+        if (!value && data.request?.mode === 'group' && data.request.text) {
+          ui.groupDrafts.set(data.request.targetId, data.request.text);
+        }
         accept(next);
         if (value && canSend) await deliver();
       });
@@ -419,10 +450,7 @@
       return run(async () => {
         const next = await write('save_product_expansion_draft', { draft });
         if (!current()) return;
-        if (draft.additions) {
-          ui.onlySelected = false;
-          ui.collapsed.clear();
-        }
+        for (const addition of draft.additions ?? []) ui.groupDrafts.delete(addition.groupId);
         accept(next);
       });
     }
@@ -456,8 +484,7 @@
       prompt.oninput = () => { start.disabled = !prompt.value.trim(); };
       prompt.placeholder = hasIdeas ? '再输入一些想法，继续拓展' : '例如：锁链锁住、倒计时、锁定方向';
       controls.append(start, button(hasIdeas ? '更多创意' : '帮我想创意', () => request({ mode: hasIdeas ? 'more' : 'free' })));
-      if (!hasIdeas) controls.append(button('自己添加', () => edit({})),
-        button(data.replacing ? '清空已选创意并继续' : '跳过', () => confirm(true)));
+      if (!hasIdeas) controls.append(button(data.replacing ? '清空已选创意并继续' : '跳过', () => confirm(true)));
       area.append(node('p', '输入几个关键词或一段描述，勾选想加入的创意。', 'workshop-muted'), prompt, controls);
     }
 
@@ -478,8 +505,6 @@
         })));
         if (!canSend) controls.append(node('span', '复制指令后，请回到对话发送。', 'workshop-muted'));
         area.append(controls);
-      } else if (ui.editing && !ui.editing.id) {
-        area.append(editor(undefined, data.groups, save, () => edit()));
       } else if (!ui.editing) compose();
       if (data.ideas.length && !data.skipped) {
         checklist(area, data, ui, { choose, request, save, confirm, edit, remove });
@@ -492,9 +517,13 @@
     function accept(next) {
       if (data?.sourceId !== next.sourceId) {
         prompt.value = '';
+        ui.groupDrafts.clear();
         ui.collapsed.clear();
         ui.onlySelected = false;
       }
+      // 分组随最后一条创意删除，旧草稿不能出现在后来复用编号的新分组里。
+      const groups = new Set(next.groups.map(group => group.id));
+      for (const id of ui.groupDrafts.keys()) if (!groups.has(id)) ui.groupDrafts.delete(id);
       if (data?.request && !next.request) {
         ui.onlySelected = false;
         ui.collapsed.clear();

@@ -70,6 +70,42 @@ test('自然语言请求和自动联想保留原选择、改写和删除，新�
   assert.equal(board.deleted[0].title, '冰冻');
 });
 
+test('分组输入保留原文，只在本组追加创意并默认勾选明确提出的内容', () => {
+  const run = puzzle();
+  const request = { mode: 'group', targetId: group.id, text: '加入磁力锁，\n也许加个密码锁' };
+  assert.deepEqual(run('request', { request }).request, request);
+  const other = { id: 'tools', title: '辅助道具' };
+  assert.throws(() => run('generate', { groups: [other], ideas: [
+    idea('key', '万能钥匙', { groupId: other.id, source: 'user' }),
+  ] }), /超出/);
+  assert.throws(() => run('generate', { groups: [], ideas: [idea('gate', '闸门', { selected: true })] }), /代替用户/);
+  const result = run('generate', { groups: [], ideas: [
+    idea('magnet', '磁力锁', { source: 'user' }), idea('code', '密码锁', { source: 'user', selected: false }),
+    idea('gate', '闸门'),
+  ] });
+  assert.deepEqual(result.requests.at(-1), request);
+  assert.deepEqual(result.groups, [group]);
+  assert.deepEqual(result.ideas.slice(-3).map(row => [row.source, row.selected]), [
+    ['user', true], ['user', false], ['ai', false],
+  ]);
+});
+
+test('分组可不带文字自由联想，拒绝空白、超长、无效目标和冒充用户输入', () => {
+  const run = puzzle();
+  const request = { mode: 'group', targetId: group.id };
+  for (const text of ['', ' \n\t', '字'.repeat(4001)]) {
+    assert.throws(() => run('request', { request: { ...request, text } }), /格式有误|空白/);
+  }
+  assert.throws(() => run('request', { request: { ...request, text: '转盘', targetId: 'lost' } }), /目标/);
+  assert.throws(() => run('request', { request: { mode: 'input' } }), /空白/);
+  for (const mode of ['free', 'more', 'idea']) {
+    assert.throws(() => run('request', { request: { mode, text: '转盘', ...(mode === 'idea' && { targetId: 'chain' }) } }), /不接受/);
+  }
+  run('request', { request });
+  assert.throws(() => run('generate', { groups: [], ideas: [idea('wheel', '转盘', { source: 'user' })] }), /用户输入/);
+  assert.equal(run('generate', { groups: [], ideas: [idea('wheel', '转盘')] }).ideas.at(-1).selected, false);
+});
+
 test('经营游戏只拓展指定分组或父项，删除父项保留独立子项，不把层次当依赖', () => {
   const run = session();
   run('request', { request: { mode: 'input', text: '厕所、雇员、按星级解锁区域、沙滩' } });
@@ -122,12 +158,22 @@ test('必要依赖与核心冲突必须明示，禁止静默加选或在编辑�
   assert.deepEqual(run('confirm', answer).scope.ideas.at(-1).requires, ['chain', 'time']);
 });
 
-test('自己添加可独立使用，跳过只沿用阶段 2，正式范围不含候选', () => {
+test('直接添加仅限已有分组，跳过后正式范围不含新增项和候选', () => {
   const run = session(false);
-  const board = run('draft', { draft: { edits: [], additions: [{ title: '自定义标签' }] } });
-  assert.equal(board.ideas[0].selected, true);
-  assert.equal(board.groups[0].title, '自己添加');
-  assert.throws(() => run('draft', { draft: { edits: [{ id: board.ideas[0].id, title: '一'.repeat(61) }] } }));
+  const addition = { title: '自定义标签', groupId: 'tags' };
+  assert.throws(() => run('draft', { draft: { edits: [], additions: [addition] } }), /分组已不存在/);
+  run('request', { request: { mode: 'free' } });
+  const initial = run('generate', { groups: [{ id: 'tags', title: '标签管理' }],
+    ideas: [idea('color', '标签颜色', { groupId: 'tags' })] });
+  assert.throws(() => run('draft', { draft: { edits: [], additions: [{ title: addition.title }] } }), /groupId/);
+  assert.throws(() => run('draft', { draft: { edits: [], additions: [{ ...addition, groupId: 'lost' }] } }), /分组已不存在/);
+  const board = run('draft', { draft: { edits: [], additions: [addition] } });
+  const added = board.ideas.at(-1);
+  assert.deepEqual(board.groups, initial.groups);
+  assert.equal(added.groupId, addition.groupId);
+  assert.equal(added.source, 'user');
+  assert.equal(added.selected, true);
+  assert.throws(() => run('draft', { draft: { edits: [{ id: added.id, title: '一'.repeat(61) }] } }));
   assert.throws(() => run('skip', { userMessageRef: ' ' }), /真实用户/);
   const skipped = run('skip', answer);
   assert.equal(skipped.skipped, true);

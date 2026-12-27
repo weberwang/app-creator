@@ -26,7 +26,9 @@
 
 ## 怎么选择
 
-工坊使用可折叠的分组列表。用户可逐条勾选、整组全选或取消、自己添加、修改和删除，也可对整份列表、某组或某条继续拓展。
+工坊使用可折叠的分组列表。用户可逐条勾选、整组全选或取消、修改和删除创意，也可对整份列表、某组或某条继续拓展。
+
+每组末尾都可以自由输入。点「添加并选中」会把每个非空行作为一条创意直接加入本组，每行最多 60 字。点「按输入拓展」会把整段话交给 AI，只在本组补充创意。留空时可点「更多同类」。仅输入文字不会改变已选清单。
 
 - **分清意图**。「加个果酱作坊」是用户明确要求，默认勾选。「也许可以做果酱」仅供考虑，默认不勾选。AI 补充的想法一律默认不勾选。关键词能说明兴趣，不能据此把相关点子全部预选。
 - **增量补充**。先读当前清单，按含义去重。沿用原组和已有编号，保留用户的文字、选择和删除。已删除的点子不要换个说法再加。只补本次请求范围内的新内容。
@@ -43,14 +45,14 @@
 | --- | --- |
 | `request` | 工坊已登记请求时直接处理。聊天请求按原意登记 `request: {mode, text?, targetId?}`。取消本轮请求用 `request: null`。有待处理请求时只可取消或生成。 |
 | `generate` | 只在有请求时提交新增 `groups: [{id, title}]` 和 `ideas: [{id, groupId, parentId?, title, description, source, selected?, requires?, conflict?}]`。已有组只引用 ID。 |
-| `draft` | 保存用户操作，写 `draft: {edits: [{id, selected?, title?, description?, deleted?: true}], additions?: [{title, description?, groupId?}]}`。只写有变化的字段。 |
+| `draft` | 保存用户操作，写 `draft: {edits: [{id, selected?, title?, description?, deleted?: true}], additions?: [{groupId, title, description?}]}`。只写有变化的字段。新增创意必须指定已有分组。 |
 | `confirm` | 仅加真实的 `userMessageRef`，按用户明确确认时的勾选和修改自动更新同一份 GDD／PRD。 |
 | `skip` | 仅加真实的 `userMessageRef`，用户明确跳过时本轮不采纳创意。重开后跳过会清空原选择，若只是停止补充，应保留原勾选并确认。 |
 | `reopen` | 阶段 2 内定位仍有效且用户明确要求补充创意时，重开已确认或跳过的清单。保留草稿和已确认的选择，上次跳过则不预选。 |
 
-`mode` 用 `input` 时必须带 `text`，最多 4000 字。其他四种模式均省略 `text`。`free` 对应「帮我想创意」，`more` 补充整份清单。`group` 和 `idea` 必须带对应的 `targetId`。前者只补原组，后者只在目标所在组追加直接关联的创意，并将 `parentId` 设为目标创意 ID。
+`mode` 为 `input` 时必须带 `text`。`group` 必须带分组 `targetId`，可选填 `text` 指定拓展方向，只补原组。两种模式的 `text` 均须有实际内容，最多 4000 字。其余模式省略 `text`。`free` 对应「帮我想创意」，`more` 补充整份清单。`idea` 必须带创意 `targetId`，只在目标所在组追加直接关联的创意，并将 `parentId` 设为目标创意 ID。
 
-标题最多 60 字，描述最多 160 字。仅在 `input` 模式中将用户原意标为 `source: "user"`，默认选中，仅考虑时显式传 `selected: false`。AI 联想填 `ai`，保持未选。`requires` 只列必要前置创意 ID，`conflict` 只写明确冲突的具体理由。例如用户说「想加果酱作坊，也许可以做果干」，下面仅展示 `generate` 的新增内容，写入时补齐 `action` 和最新 `version`。
+标题最多 60 字，描述最多 160 字。仅将请求 `text` 中的用户原意标为 `source: "user"`，默认选中，仅考虑时显式传 `selected: false`。AI 联想填 `ai`，保持未选。`requires` 只列必要前置创意 ID，`conflict` 只写明确冲突的具体理由。例如用户说「想加果酱作坊，也许可以做果干」，下面仅展示 `generate` 的新增内容，写入时补齐 `action` 和最新 `version`。
 
 ~~~json
 {

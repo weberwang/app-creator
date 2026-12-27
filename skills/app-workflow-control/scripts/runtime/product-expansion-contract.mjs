@@ -68,7 +68,9 @@ function checkLinks(ideas, hierarchy) {
 /** 请求只绑定当前稿内的一个有效目标，禁止用空白输入误触发自由发散。 */
 export function checkRequest(record, request) {
   const { mode, text, targetId } = request;
-  if (mode === 'input' ? !text?.trim() : text !== undefined) throw new WorkflowError('仅输入拓展需要填写想法');
+  // 分组可省略文字让 AI 自由联想，提交了文字则必须有实际内容。
+  if (text !== undefined && mode !== 'input' && mode !== 'group') throw new WorkflowError('此拓展方式不接受输入文字');
+  if ((mode === 'input' || text !== undefined) && !text?.trim()) throw new WorkflowError('请填写非空白的想法');
   const targets = mode === 'group' ? record.groups : mode === 'idea' ? record.ideas : null;
   if (targets ? !targets.some(row => row.id === targetId) : targetId !== undefined) {
     throw new WorkflowError('请核对创意拓展的目标');

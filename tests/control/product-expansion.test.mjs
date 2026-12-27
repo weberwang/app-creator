@@ -159,7 +159,11 @@ test('并发编辑按版本串行，旧版档案不作为新输入，产品定�
 
 test('同一 PRD 改定位后保留勾选，重新确认前阻止送审，旧窗口不能覆盖新决定', async t => {
   const { run, repo, briefPath, approve, show } = await setup(t, 'flutter');
-  await run({ action: 'draft', draft: { edits: [], additions: [{ title: '共享清单' }] } });
+  await run({ action: 'request', request: { mode: 'free' } });
+  await run({ action: 'generate', groups: [{ id: 'lists', title: '清单管理' }], ideas: [
+    { id: 'sort', groupId: 'lists', title: '清单排序', description: '按日期排列清单。', source: 'ai' },
+  ] });
+  await run({ action: 'draft', draft: { edits: [], additions: [{ groupId: 'lists', title: '共享清单' }] } });
   const old = await run({ action: 'confirm', userMessageRef: '同意共享清单' });
   const document = await readFile(join(repo, briefPath), 'utf8');
   await put(repo, briefPath, document.replace('处理待办', '协同处理家庭待办'));
@@ -167,10 +171,12 @@ test('同一 PRD 改定位后保留勾选，重新确认前阻止送审，旧窗
   const draft = await run();
   assert.equal(draft.status, 'review');
   assert.equal(draft.replacing, true);
-  assert.equal(draft.ideas[0].selected, true);
+  const shared = draft.ideas.find(idea => idea.title === '共享清单');
+  assert.equal(shared.selected, true);
+  assert.equal(shared.groupId, 'lists');
   await assert.rejects(show(), /创意拓展/);
   await assert.rejects(run({ action: 'reopen', version: old.version }), /创意已变化/);
-  await run({ action: 'draft', draft: { edits: [{ id: draft.ideas[0].id, title: '家庭清单' }] } });
+  await run({ action: 'draft', draft: { edits: [{ id: shared.id, title: '家庭清单' }] } });
   await run({ action: 'confirm', userMessageRef: '确认家庭清单' });
   const updated = await readFile(join(repo, briefPath), 'utf8');
   assert.equal(updated.match(/## 已选创意/gu).length, 1);
