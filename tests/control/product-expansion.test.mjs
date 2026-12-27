@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { routeFixture } from './stage3-route-fixture.mjs';
-import { miningPlan } from './stage2-gdd-fixture.mjs';
+import { miningChoice, miningPlan } from './stage2-gdd-fixture.mjs';
 import { put, putJson } from './controller-fixture.mjs';
 import { withWorkshopMcp } from './workshop-mcp-fixture.mjs';
 import { productExpansion } from '../../skills/app-workflow-control/scripts/runtime/product-expansion.mjs';
@@ -151,7 +151,7 @@ test('并发编辑按版本串行，旧版档案不作为新输入，产品定�
   const document = await readFile(join(repo, briefPath), 'utf8');
   await put(repo, briefPath, document.replace('产品定位与体验目标的具体方案', '新的定位'));
   await assert.rejects(run(), /产品定位/);
-  await approve(2, { kind: 'gdd-positioning', briefPath });
+  await approve(2, { kind: 'gdd-positioning', briefPath }, miningChoice);
   const changed = await run();
   assert.notEqual(changed.sourceId, start.sourceId);
   assert.equal(changed.request, undefined);

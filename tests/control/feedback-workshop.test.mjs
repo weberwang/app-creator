@@ -7,6 +7,7 @@ import { loadManifest } from '../../skills/app-workflow-control/scripts/runtime/
 import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 import { productionAnalysisFixture } from './module-rules-fixture.mjs';
+import { grayboxSkip } from './graybox-fixture.mjs';
 import { open, panel, sample } from './stage5-review-harness.mjs';
 
 /** 仅登记生产清单，刻意留空运行材料和审批记录。 */
@@ -314,6 +315,7 @@ test('原卡只从当前材料计算可展开投影，保留原清单、摘要�
     const first = stage === 'V1' ? item : { id: 'first', title: '本轮重点', description: '原卡说明' };
     const card = { schemaVersion: '1.0', workItemId: work.workItemId, stage, kind, reviewId: 'trial', mode: 'all',
       title: '查看跳跃', items: [{ ...first, feedbackPlan: { title: '手填内容' } }],
+      ...(stage === 'V1' && { graybox: grayboxSkip }),
       ...(stage === 'V4' && { evidenceRef: work.evidenceRef, productionGroupsRef: work.productionGroupsRef }) };
     const path = await putJson(repo, 'review/' + stage + '.json', card);
     const frozen = await frozenReview(repo, path);
@@ -326,6 +328,16 @@ test('原卡只从当前材料计算可展开投影，保留原清单、摘要�
     assert.equal(loadManifest(repo, current, path, kind, true, true).items[0].feedbackPlan, undefined);
     if (stage === 'V4') {
       assert.match(items[0].descriptionHtml, /试玩关注点[\s\S]*按下立即起跳.*脚下扬尘.*保留起跳姿势/u);
+      // 补充的体验问题与证据卡一起换版，程序不代替玩家给出感受结论。
+      const playtest = { entry: '正式入口进入林场', observed: '松开后下一帧开始减速', focus: ['转向能否及时停住？', '能否理解落水原因？'] };
+      const updated = await putJson(repo, 'review/trial-guide.json', { ...card, playtest });
+      const result = loadManifest(repo, current, updated, kind);
+      assert.match(result.items[0].descriptionHtml, /正式入口进入林场[\s\S]*工程核对[\s\S]*能否理解落水原因[\s\S]*原卡说明/);
+      assert.notEqual(result.ref.sha256, frozen.sha256);
+      for (const focus of [[], ['同一问题', '同一问题'], ['A', 'B', 'C', 'D']]) {
+        await putJson(repo, updated, { ...card, playtest: { ...playtest, focus } });
+        assert.throws(() => loadManifest(repo, current, updated, kind), /试玩重点/);
+      }
       current.invalidatedRefs = [{ path: work.productionGroupsRef.path, state: 'V2' }];
       const [withoutPlan] = loadManifest(repo, current, path, kind).items;
       assert.equal(withoutPlan.feedbackPlan, undefined);

@@ -94,6 +94,36 @@ test('正式项目 V0 沿用已确认需求，只展示模块差异及依据，�
   assert.match(text(module, true), /地图 · 已暂缓.*绕行提示 · 已采纳.*中途停车 · 已确认冲突，待评估/);
 });
 
+test('V0 核心玩法不预选，选择方向才能确认，换选收起旧草稿且普通建议仍可并选', async () => {
+  const option = { ...proposal, gameplayGroup: '矿洞路线', question: '本批用哪种风险规则？' };
+  const alternate = { ...option, id: 'fuel', title: '燃料约束', design: '出发前选油量', priority: 'optional' };
+  const { ui, module } = await review({ state: 'inherited' }, { ...view, proposals: [option, later, alternate] });
+  const radios = nodes(module).filter(node => node.type === 'radio');
+  const confirm = nodes(module).find(node => node.textContent === '确认模块建议');
+  const edits = nodes(module).filter(node => node.tagName === 'textarea' && node.value);
+  assert.equal(radios.length, 2);
+  assert.equal(radios[0].name, radios[1].name);
+  assert.ok(radios.every(node => !node.checked));
+  assert.equal(confirm.disabled, true);
+  assert.match(text(module, true), /矿洞路线.*单选.*矿洞岔路（推荐）/);
+  radios[0].checked = true;
+  radios[0].dispatch('change');
+  assert.equal(confirm.disabled, false);
+  edits[0].value = '旧草稿不提交';
+  // 模拟浏览器切换单选组，旧选项不会收到 change。
+  radios[0].checked = false;
+  radios[1].checked = true;
+  radios[1].dispatch('change');
+  assert.ok(edits[0].hidden);
+  const ordinary = nodes(module).find(node => node.type === 'checkbox');
+  ordinary.checked = true;
+  ordinary.dispatch('change');
+  confirm.dispatch('click');
+  assert.deepEqual(structuredClone(ui.current().params.arguments.choices), [
+    { id: 'mine', decision: 'deferred' }, { id: 'storm', decision: 'accepted' }, { id: 'fuel', decision: 'accepted' },
+  ]);
+});
+
 test('绑定模块按需展示专项和首批内容，未绑定时仍核对全局分析', async () => {
   const bound = await review({ state: 'inherited' }, { ...view, liveOps },
     [{ category: '关卡', scale: '预计3', unlock: '初始开放', firstIds: ['mine-1'] }]);

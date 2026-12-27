@@ -17,7 +17,7 @@ description: "为游戏、应用或服务器制定产品与服务范围，或为
 
 先区分新产品探索、既有产品/GDD增量策划和用户明确要求的市场验证，再形成匹配范围的设计与验收。尊重已确认的设计事实，不默认把普通策划变成MVP商业实验。
 
-游戏阶段 1、阶段 2 和阶段 5 的 V1、V2 缺少具体设计要求时，按[游戏设计默认推荐稿](../app-creator-workflow/references/workflow.md#game-recommended-design)主动给出一套适合目标类型的原创方案，结合已确认要求说明推荐理由和关键假设。
+首次设计、新增或重做核心玩法，按[玩法推导](references/task-details.md#gameplay-design)同卡给 2～3 案选一。其他设计按[默认推荐稿](../app-creator-workflow/references/workflow.md#game-recommended-design)说明依据和假设。
 
 阶段 1–2 可按[移动产品参考](../app-creator-workflow/references/local-mobile-patterns.md#product-and-module)推荐首启体验。阶段 2 确认盈利模式，将[范围、广告形式与盈利机会](../app-domain-toolkit/references/monetization.md#product-scope)逐渠道写入 GDD 或 PRD。V1 [按模块筛选机会](../app-creator-workflow/references/domain-production.md#feature-monetization-impact)，按[点位和控件模板](../app-workflow-control/references/monetization-placements.md)落实采用项，适用时参考付费墙。复用有效资料，市场和竞品结论须有调研依据。
 

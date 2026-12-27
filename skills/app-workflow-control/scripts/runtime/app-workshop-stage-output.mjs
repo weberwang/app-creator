@@ -11,7 +11,7 @@ import { extname } from 'node:path';
 import { TextDecoder } from 'node:util';
 import { GAME_STACKS, STAGES, VISUAL_STAGES } from './constants.mjs';
 import { fileIdentityKey, readJson, readReference, WorkflowError } from './io.mjs';
-import { currentFoundation, platformReleaseContext, readStageDirectory } from './app-workshop-state.mjs';
+import { currentFoundation, inspectStageHistory, platformReleaseContext, readStageDirectory } from './app-workshop-state.mjs';
 import { workshopImageSelection } from './workshop-image-targets.mjs';
 import { previewWorkshopImages } from './workshop-image-generation.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
@@ -67,7 +67,7 @@ function manifestFor(file, work, stage, limit = MAX_TEXT) {
 
 /** 节点只读取当前项目工作项中已登记的阶段产物。 */
 export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage, designHistoryPage, moduleOverview,
-  view, offset = 0, limit = 10, focusPath, ownerPath, platformId, selectedMode, attachmentId, ...other } = {}) {
+  view, offset = 0, limit = view === 'summary' ? 1 : 10, focusPath, ownerPath, platformId, selectedMode, attachmentId, ...other } = {}) {
   if (!STAGES.includes(stageId)) throw new WorkflowError('阶段标识无效');
   if (Object.keys(other).length) throw new WorkflowError('只接受当前目录内的工作项路径');
   if (moduleOverview !== undefined && (moduleOverview !== true || stageId !== 'scene-production'
@@ -80,15 +80,19 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     throw new WorkflowError('历史设计稿须指定阶段 4 及从 1 开始的页码');
   }
   const root = realpathSync(repo);
+  const phase = STAGES.indexOf(stageId) + 1;
+  const collectingHistory = designHistoryPage !== undefined;
+  const pagedWork = phase <= 4 && !collectingHistory && (view === 'summary' || view === 'attachment');
   if ((view !== undefined && !['summary', 'detail', 'deletion', 'attachment'].includes(view))
     || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 30
-    || (view === 'deletion' && !moduleOverview) || (focusPath && !moduleOverview)
+    || (view === 'deletion' && !moduleOverview) || (focusPath && !moduleOverview && !pagedWork)
     || (selectedMode !== undefined && (!platformId || !['debug', 'release'].includes(selectedMode)))
     || (ownerPath && (platformId || !STAGES.slice(5, 8).includes(stageId))) || (platformId && stageId !== 'release')
     || (view === 'attachment' ? !/^[a-f0-9]{64}$/.test(attachmentId ?? '') : attachmentId !== undefined)) {
     throw new WorkflowError('阶段分页或目标范围无效');
   }
-  const dashboard = readStageDirectory(root, { workItemPath, stageId, moduleOverview });
+  // 先按轻量目录选中工作项，再核对其项目历史，避免在分页前读取其他项目的审阅材料。
+  const dashboard = readStageDirectory(root, { workItemPath, stageId: pagedWork ? undefined : stageId, moduleOverview });
   const phased = view === 'summary' || view === 'detail' || view === 'attachment';
   const scoped = dashboard.workItems.filter(row => row.projectId === dashboard.current?.projectId
     && row.stageId === stageId && row.stack === dashboard.current.stack);
@@ -159,6 +163,19 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     throw new WorkflowError('当前工作项没有模块阶段');
   }
   const identity = stageId === 'scene-production' ? { workItemPath: current.path, ...(visualStage && { visualStage }) } : {};
+  const projectItems = dashboard.workItems.filter(item => item.projectId === current.projectId && item.stack === current.stack);
+  const foundationItems = phase === 4 ? scoped.filter(item => item.type === 'FOUNDATION') : [];
+  // 产品工作项跨前三个阶段复用。历史图集仍由当前基础工程排重，独立于工作项分页。
+  const candidates = phase <= 3 ? projectItems.filter(item => item.type === 'PROJECT' || item.stageId === stageId) : foundationItems;
+  const focus = focusPath ? candidates.findIndex(item => item.path === focusPath) : -1;
+  if (focusPath && focus < 0) throw new WorkflowError('所选工作项不属于当前阶段和项目');
+  const start = focus >= 0 ? focus : Math.min(offset, Math.max(0, candidates.length - 1));
+  const selected = pagedWork ? candidates[start] : undefined;
+  if (selected && candidates.length > 1) {
+    const { path, title, id } = selected;
+    identity.workPage = { offset: start, limit: 1, total: candidates.length, items: [{ path, title, id }] };
+  }
+  const foundation = phase === 4 && pagedWork ? selected : currentFoundation(foundationItems, current);
   // V0 对话与生产分析各自读取，不借用当前阶段的审批、重置或图片生产动作。
   if (visualStage === 'V0') {
     const work = readJson(root, current.path, '工作项');
@@ -185,11 +202,12 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   const attemptedRefs = new Set();
   const seen = new Set();
   const historyDesigns = [];
-  const collectingHistory = designHistoryPage !== undefined;
   // 阶段详情只声明可查询范围。用户展开后再由图片工具核验目标、读取候选预览。
   const imageScope = !collectingHistory && !attachmentId && phased && workshopImageSelection(dashboard, stageId, visualStage);
   const imageGeneration = collectingHistory || phased || evidence ? undefined : previewWorkshopImages(root, dashboard, stageId, visualStage);
-  const imageState = imageScope ? { imageScope } : imageGeneration ? { imageGeneration } : {};
+  // 历史轮次不能携带另一份基础工程的出稿入口。
+  const imageState = imageScope && (!pagedWork || imageScope.workItemPath === selected?.path)
+    ? { imageScope } : imageGeneration ? { imageGeneration } : {};
   let unavailableCount = 0;
   // 同一卡片的候选预览也计入总消息预算。
   let total = imageGeneration ? Buffer.byteLength(JSON.stringify(imageGeneration), 'utf8') : 0;
@@ -291,7 +309,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   /** 匹配前不读取大文件，单项请求只返回选中的输出。 */
   function deferOutput(ref, title, kind, category) {
     const path = typeof ref === 'string' ? ref : ref.path;
-    const id = createHash('sha256').update(JSON.stringify([stageId, current.projectId, ownerPath || current.path,
+    const id = createHash('sha256').update(JSON.stringify([stageId, current.projectId, ownerPath || selected?.path || current.path,
       visualStage, path, ref.sha256, kind])).digest('hex');
     if (deferred.has(id)) return true;
     deferred.add(id);
@@ -487,18 +505,15 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     }
   }
 
-  const projectItems = dashboard.workItems.filter((item) => item.projectId === current.projectId && item.stack === current.stack);
-  const foundationItems = stageId === 'foundation-engineering'
-    ? projectItems.filter((item) => item.stageId === stageId && item.type === 'FOUNDATION') : [];
-  const foundation = currentFoundation(foundationItems, current);
   // 只读当前版差异，不改写原卡、签名或文档。历史图集及无业务增量的项目无需生成正文。
-  const phase = STAGES.indexOf(stageId) + 1;
   if (!collectingHistory && !attachmentId && phase >= 1 && phase <= 5) {
     for (const item of projectItems) {
       if (!item.hasModuleChanges || item.stageId !== 'scene-production' || item.stack !== current.stack || (phase === 5 && item.path !== current.path)) continue;
       try {
         const candidate = readJson(root, item.path, '模块变更来源');
         if (!candidate.moduleChanges?.length || candidate.projectId !== current.projectId || candidate.stack !== current.stack) continue;
+        // 同一阶段有多份项目稿时，只有明确引用本页原稿的变更才能归入当前工作项。
+        if (phase <= 3 && identity.workPage && (candidate.productProjectRef ?? candidate.gameProjectRef)?.path !== selected.path) continue;
         const { metadata } = currentRequirements(root, item.path, loadWork, verifyFoundation);
         if (phase === 4 && foundation && metadata.baseline.foundation?.path !== foundation.path) continue;
         const rows = Object.values(metadata.workingDocuments).flat().filter(row => {
@@ -519,15 +534,15 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
       }
     }
   }
-  // 产品工作项跨前三个阶段复用。后续阶段只取选定工作项，避免扫描同项目的其他模块。
-  const scopedItems = phase <= 3 ? projectItems.filter(item => item.type === 'PROJECT' || item.stageId === stageId)
+  const scopedItems = pagedWork ? candidates.slice(start, start + 1) : phase <= 3 ? candidates
     : phase === 4 ? (foundation ? [foundation] : [])
     : phase === 5 ? [current] : scoped.filter(item => !ownerPath || item.path === ownerPath);
   const workItems = [];
   for (const item of scopedItems) {
     let work;
     try { work = readJson(root, item.path, '工作项'); } catch { unavailableCount += 1; continue; }
-    if (work?.workItemId !== item.id || work.projectId !== item.projectId || work.stageId !== item.stageId) {
+    if (work?.workItemId !== item.id || work.projectId !== item.projectId || work.stageId !== item.stageId
+      || work.stack !== item.stack || work.workItemType !== item.type) {
       unavailableCount += 1;
       continue;
     }
@@ -535,7 +550,8 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     for (const ref of Array.isArray(work.invalidatedRefs) ? work.invalidatedRefs : []) {
       try { invalidated.add(fileIdentityKey(root, ref.path)); } catch { /* 忽略无效失效记录。 */ }
     }
-    workItems.push({ work, invalidated, workItemPath: item.path, staleStageIds: item.staleStageIds, waiting: item.waitingRecheckStages });
+    const staleStageIds = pagedWork && phase <= 3 && !attachmentId ? inspectStageHistory(root, work).staleStageIds : item.staleStageIds;
+    workItems.push({ work, invalidated, workItemPath: item.path, staleStageIds, waiting: item.waitingRecheckStages });
   }
   if (collectingHistory) {
     // 先排除当前基础工程已经展示的正式稿，再读取其他已完成的基础工程。
@@ -581,7 +597,6 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     }
   }
   for (const { work, invalidated } of workItems) {
-    const phase = STAGES.indexOf(stageId) + 1;
     if (work.workItemType === 'PROJECT' && phase <= 3 && work.gameStageRefs?.[phase]) {
       const manifest = add(work.gameStageRefs[phase], `阶段 ${phase} 记录`, invalidated, work, phase);
       if (manifest) addChildren(manifest, work, invalidated);

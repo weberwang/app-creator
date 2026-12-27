@@ -7,7 +7,7 @@ import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, projectGrillingFixture, put, putJson } from './controller-fixture.mjs';
 import { confirmExpansion, confirmIdeas } from './product-expansion-fixture.mjs';
-import { approveGdd, approveMonetization, gddText, prdSections, prototypeHtml, scopeFixture } from './stage2-gdd-fixture.mjs';
+import { approveGdd, approveMonetization, gddText, miningChoice, prdSections, prototypeHtml, scopeFixture } from './stage2-gdd-fixture.mjs';
 
 /** 两种实际实现可在不同目标下复用局部 ID，验证按目标独立保存。 */
 export function routeGoal(id = 'delivery', affectedSections = []) {
@@ -45,12 +45,12 @@ export async function routeFixture(t, stack = 'flutter', { ideas, beforeIdeas = 
       workItemId: project.workItemId, projectId: project.projectId, approval: card.approval, ...spec });
     return advanceGameStage({ repo, workItem: workPath, specPath, loadWork });
   }
-  /** 使用送审时的真实令牌，避免用模拟批准绕过各个上游门禁。 */
-  async function approve(stage, fields) {
+  /** 使用送审时的真实令牌，只有调用方明确提供的答案才随确认提交。 */
+  async function approve(stage, fields, answers) {
     const tool = stage === 1 ? callStage1ConceptReviewTool : callStage2ReviewTool;
     const name = stage === 1 ? 'stage1_concept_review' : 'stage2_review';
     const card = await tool(repo, 'show_' + name, { ...scope, ...fields });
-    return tool(repo, 'submit_' + name, { token: card.token, decision: 'APPROVED' });
+    return tool(repo, 'submit_' + name, { token: card.token, decision: 'APPROVED', ...answers });
   }
   const concept = await approve(1, { conceptText: game ? '采矿' : '待办' });
   await finish(1, concept, { ...(game && { conceptRef: concept.approval.targetRef }), ...await projectGrillingFixture(repo, workPath, concept) });
@@ -58,7 +58,7 @@ export async function routeFixture(t, stack = 'flutter', { ideas, beforeIdeas = 
   if (game) {
     const briefPath = await put(repo, 'docs/product.md', gddText());
     if (beforeIdeas) {
-      await approve(2, { kind: 'gdd-positioning', briefPath });
+      await approve(2, { kind: 'gdd-positioning', briefPath }, miningChoice);
       return { repo, workPath, scope, briefPath, approve, finish, monetizationReview };
     }
     const gddReviews = await approveGdd(repo, workPath, briefPath, ideas);

@@ -6,3 +6,5 @@
 #choice-groups label:has(input:checked) { border-color: var(--review-accent); background: var(--review-soft); }
 #choice-groups label:has(input:focus-visible) { outline: 2px solid var(--review-accent); outline-offset: 2px; }
 #choice-groups small { margin-inline-start: auto; white-space: nowrap; color: var(--review-muted); }
+#choice-groups .gameplay-option { display: grid; gap: 4px; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
+#choice-groups .gameplay-option > span + span { font-size: .92em; color: var(--review-muted); }

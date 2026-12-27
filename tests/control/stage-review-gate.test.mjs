@@ -12,6 +12,7 @@ import { createFixture, frozenReview, prepareFormalVisualFixture, prepareReviewA
 import { prepareImplementation } from './module-phase-fixture.mjs';
 import { productionAnalysisFixture, withModuleRules } from './module-rules-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
+import { grayboxConsent, grayboxSkip } from './graybox-fixture.mjs';
 
 /** 隔离项目和令牌，所有决定都由真实卡片生成。 */
 async function setup(t, type = 'MODULE', stack = 'flutter') {
@@ -33,13 +34,16 @@ async function setup(t, type = 'MODULE', stack = 'flutter') {
     if (kind === 'module-plan' && plan) item.artifacts.push(plan);
     const manifestPath = await putJson(repo, 'cards/' + reviewId + '.json', {
       schemaVersion: '1.0', workItemId: work.workItemId, stage, kind, reviewId, title, mode: 'all', items: [item],
+      ...(type === 'SCENE' && kind === 'module-plan' && { graybox: grayboxSkip }),
       ...(stage === 'V4' && { evidenceRef: await frozenReview(repo, work.evidenceRef.path), productionGroupsRef: work.productionGroupsRef }),
     });
     return callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath: workItem, manifestPath });
   }
   /** 退回意见与通过决定走同一条提交链路。 */
-  function submit({ token }, decision = 'APPROVED') {
-    return callStage5ReviewTool(repo, 'submit_stage5_review', { token, decision, ...(decision === 'REJECTED' && { feedback: '请改稿' }) });
+  function submit({ token, kind }, decision = 'APPROVED') {
+    return callStage5ReviewTool(repo, 'submit_stage5_review', { token, decision,
+      ...(decision === 'APPROVED' && type === 'SCENE' && kind === 'module-plan' && grayboxConsent),
+      ...(decision === 'REJECTED' && { feedback: '请改稿' }) });
   }
   /** 仅初始化前置质量门，后续状态必须经控制器迁移。 */
   async function propose() {

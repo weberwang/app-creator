@@ -13,7 +13,9 @@ description: 设计和制作 2D 游戏关卡的平面布局、玩家动线、碰
 
 ## 设计与制作
 
-1. 按[关卡与场景方案](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)分析玩家入口、目标、出口、主支路线、教学与挑战，标明可移动范围、角色尺度、坐标与镜头关系、交互和失败恢复。2D 世界使用平面方案、正式工程及功能用例。有 3D 世界几何的平面玩法按实际三维空间和本栈 3D 流程处理。
+把[游戏原子与技能组合](../app-gameplay-development/references/mechanism-validation.md#game-atoms)落实到地形或棋盘。例如先在有退路的宽台练习定点跳，再让玩家从起跳处观察移动平台，结合跳跃距离判断出发时机。按实际跳跃轨迹试跳，检查过早和过晚会落在哪里，检查点留出重新观察的空间。棋盘变式可改变障碍位置，让已学的消除技巧产生先清路还是先连锁的取舍。
+
+1. 按[关卡与场景方案](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)分析玩家入口、目标、出口、主支路线、教学与挑战，标明可移动范围、角色尺度、坐标与镜头关系、交互和失败恢复。V1 不按设计稿反推地形、热区、视野或节奏，不等待出稿。默认用图块、简单占位或既有组件在正式工程搭建可玩灰盒，接通输入、碰撞或棋盘规则及重试。每个新增关卡含纯数据变式都纳入本批，在工坊取得用户试玩确认或明确跳过授权后再进入相关 V2。有 3D 世界几何的平面玩法按实际三维空间和本栈 3D 流程处理。
 2. 按[关卡装配](../app-domain-toolkit/references/level-assembly.md)和[关卡内容生产](../app-domain-toolkit/references/game-content-playtesting.md#levels)复用项目现有机制、图块和正式数据，确定地形、碰撞、平台、检查点、入口、出口及其消费者。区分已确认玩法、布局假设和受影响的配置。
 3. 沿用[内容制作方式](../app-domain-toolkit/references/level-assembly.md#authoring-route)。棋盘变式直接改正式格子数据并校验预览。平台关用现有地图或场景工具摆放地形、碰撞与检查点，动态内容按标识引用点位。复用图块、玩法宿主和 HUD，只交接本批布局差异与新增部件。使用项目既有坐标、父子关系与资产命名。正式共享场景及配置按工作项指定唯一写者。玩法规则、角色行为和运行时系统交由 `worker` 实现。
 

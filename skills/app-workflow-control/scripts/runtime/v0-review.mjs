@@ -19,7 +19,8 @@ export function v0ReviewRecord(repo, item, work, exploration) {
   const reviewVersion = createHash('sha256').update(JSON.stringify([view.project.basisSha256, view.module.basisSha256])).digest('hex');
   return { id: projectRoundId(repo, item.path, reviewVersion), reviewVersion, stageId: item.stageId, workItemPath: item.path,
     visualStage: 'V0', kind: 'requirement-exploration', openable: true, decision: 'PENDING',
-    title: view.module.moduleOnly ? 'V0 · 模块差异审阅' : view.project.playDepthRequired ? 'V0 · 玩法、运营与盈利建议' : 'V0 · 需求与盈利建议' };
+    title: view.module.proposals?.some(row => row.gameplayGroup && row.decision === 'pending') ? 'V0 · 核心玩法与模块建议'
+      : view.module.moduleOnly ? 'V0 · 模块差异审阅' : view.project.playDepthRequired ? 'V0 · 玩法、运营与盈利建议' : 'V0 · 需求与盈利建议' };
 }
 
 /** 只从当前模块重新组装审阅正文，调用方不能传入建议、审批状态或其他工作项的依据。 */
@@ -59,6 +60,8 @@ export async function submitV0Review(session, args) {
     session.revision = (session.revision ?? 0) + 1;
     if (!finished) return { decision: 'PENDING' };
     const instruction = 'V0 建议已在工坊确认。请读取当前工作项的 explore-requirements，按 handoff 和明确要求继续，'
+      + (fresh.handoff.some(row => row.gameplayGroup)
+        ? '按 gameplayGroup 实选设计制作灰盒，运行记录 gameplayIds 填已选 ID，V1 不重复出题。改写过的方案按改写内容重做验证。' : '')
       + (fresh.conflicts?.length ? 'conflicts 是需先评估的系统冲突，不能直接安排制作或送审 V1。' : '')
       + (fresh.future?.length ? 'future 仅作后续玩法方向或运营储备，首批验收后再按批次确认，不得直接扩量。' : '')
       + (fresh.handoff.some(row => row.decisionType === 'liveOps')

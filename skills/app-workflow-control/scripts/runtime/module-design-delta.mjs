@@ -1,4 +1,3 @@
-import { WorkflowError } from './io.mjs';
 import { assertGameProjectBinding } from './game-project.mjs';
 import { assertProductProjectReady } from './product-stage-gates.mjs';
 
@@ -9,15 +8,6 @@ export function moduleBaseline(repo, work) {
   if (work.gameProjectRef) assertGameProjectBinding(repo, work);
   else assertProductProjectReady(repo, work);
   return baseline;
-}
-
-/** 模块差异直接说明正式需求或模块规则，三类建议共用同一套依据字段。 */
-export function validateModuleDelta(delta, { fields, concrete }) {
-  if (!delta || !['new', 'deepen', 'conflict'].includes(delta.kind)) {
-    throw new WorkflowError('模块建议须用 delta 区分新增 new、深化 deepen、冲突 conflict');
-  }
-  fields(delta, ['kind', 'reason']);
-  concrete(delta.reason, '模块差异依据');
 }
 
 /** 模块复核不重新征集产品方案。已确认存在冲突时，保留处理入口并阻止按旧方案继续生产。 */

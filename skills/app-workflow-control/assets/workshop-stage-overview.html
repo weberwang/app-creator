@@ -136,6 +136,7 @@
   #app-workshop .workshop-module-review-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
   #app-workshop .workshop-module-review-list li { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; }
   #app-workshop .workshop-module-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  #app-workshop .workshop-load-more { order: 1; align-items: center; justify-content: center; }
   #app-workshop .workshop-module-progress { display: flex; list-style: none; gap: 5px; margin: 0; padding: 0; }
   #app-workshop .workshop-module-progress li { flex: 1; text-align: center; font-size: .8rem; border-top: 3px solid var(--workshop-line); padding-top: 3px; color: var(--workshop-muted); }
   #app-workshop .workshop-module-progress .is-done { border-color: #27835e; }
@@ -218,7 +219,7 @@
   }
 
   /** 项目阶段优先绑定当前工作项，模块阶段只绑定当前显示的模块及其 V 阶段。 */
-  function workshopStageResetTarget(currentData, fixedItem, selectedStageId, selectedModulePath, selectedVisualStage) {
+  function workshopStageResetTarget(currentData, fixedItem, selectedStageId, selectedModulePath, selectedVisualStage, primaryPath) {
     const isModule = selectedStageId === 'scene-production';
     // V0 是分析视图，不能重置模块或改变流程进度。
     if (isModule && selectedVisualStage === 'V0') return;
@@ -226,7 +227,7 @@
     const projectId = currentData?.current?.projectId;
     const candidates = (currentData?.workItems || []).filter((item) =>
       item.projectId === projectId && item.resetTargets?.some(({ id }) => id === targetStage)
-      && (!isModule || item.path === selectedModulePath));
+      && (!isModule || item.path === selectedModulePath) && (!primaryPath || item.path === primaryPath));
     const activeFoundation = selectedStageId === 'foundation-engineering' && candidates.find(({ state }) => state !== 'COMPLETE');
     const item = candidates.find(({ path }) => path === (fixedItem || currentData.current?.path))
       || activeFoundation || candidates[0];
@@ -901,7 +902,7 @@
 
   /** 总览只消费当前节点的轻量结果，材料与交互由详情或原审阅卡按需打开。 */
   function renderWorkshopModuleOverview({ container, items, stage, visualStages, makeElement, repairDelivery, deletion,
-    openDetails, openReview, openHistory, reviewStatus, modulePage, onPage }) {
+    openDetails, openReview, openHistory, reviewStatus }) {
     const states = { BLOCKED: '受阻', RETURN: '待返修', REVIEW: '审阅中', VALIDATING: '验证中',
       PASSED: '已通过', COMPLETE: '已完成' };
     // 服务端已按最后修改时间降序分页，页内按状态重排会打乱全局顺序。
@@ -986,6 +987,5 @@
       deletion?.(item, actions, card);
       container.append(card);
     }
-    renderWorkshopModulePager(container, makeElement, modulePage, items.length, onPage);
   }
 </script>

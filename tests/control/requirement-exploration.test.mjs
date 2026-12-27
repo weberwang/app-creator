@@ -5,7 +5,13 @@ import { readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createFixture, putJson, runEngineeringStage } from './controller-fixture.mjs';
+import { createFixture, frozenReview, putJson, runEngineeringStage } from './controller-fixture.mjs';
+import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
+import { grayboxChoices, needsGraybox } from '../../skills/app-workflow-control/scripts/runtime/game-graybox.mjs';
+import { engineeringIncrement } from '../../skills/app-workflow-control/scripts/runtime/module-increment.mjs';
+import { bindingFor, readReferenced } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-records.mjs';
+import { isCurrentReviewBatch } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
+import { grayboxSkip } from './graybox-fixture.mjs';
 import { prepareImplementation } from './module-phase-fixture.mjs';
 import { setup as reviewFixture } from './stage5-review-fixture.mjs';
 import { advanceVisual, assessChange, initializeWork, inspect, loadWork, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
@@ -751,6 +757,133 @@ function gameplayProposal(timing = 'current') {
     challenge: { timing, trigger: '拿到不同交期的订单', choice: '赶时间走近路或绕行省力',
       outcome: '到达时间和剩余体力影响下一趟订单', verification: '同一开局切换订单，两条路都可交付且优势互换' } };
 }
+
+test('新增玩法先在 V0 实选再做灰盒，待审、错选与跳过申请不能冒充实际试玩', async t => {
+  const { repo, workItem, run } = await setup(t, { type: 'MODULE', stack: 'phaser' });
+  const route = { ...gameplayProposal(), gameplayGroup: '矿道', question: '交付途中怎样避险？' };
+  const fuel = { ...route, id: 'fuel', priority: 'optional', title: '节约燃料', design: '控制油门在耗尽前到达',
+    challenge: { ...route.challenge, choice: '爬坡减速还是冲刺', verification: '对照两种油量下的速度选择' } };
+  const propose = { action: 'propose', analysis: '只改变本批运输判断' };
+  await run('project', { action: 'analyze', analysis: '交付矿石后可升级' });
+  for (const proposals of [[route], [route, { ...fuel, priority: 'recommended' }], [route, { ...fuel, design: route.design }],
+    [route, { ...fuel, challenge: { ...fuel.challenge, timing: 'later' } }]]) {
+    await assert.rejects(run('module', { ...propose, proposals }), /核心玩法/);
+  }
+  const pending = await run('module', { ...propose, proposals: [route, fuel] });
+  assert.match(pending.next.join(''), /v0_review.*等待用户选定/);
+  assert.equal(pending.metadata.requirementExploration.handoff.length, 0);
+  const work = loadWork(repo, workItem);
+  assert.equal(needsGraybox(repo, work), true);
+  /** 用 V1 的正式校验入口模拟未决状态和带错 ID 的灰盒。 */
+  function check(graybox) {
+    const items = [{ description: '验证运输' }];
+    grayboxChoices(repo, work, { kind: 'module-plan', graybox }, items);
+    return items[0].description;
+  }
+  assert.throws(() => check(grayboxSkip), /V0/);
+  const choose = { action: 'decide', userMessageRef: '用户决定' };
+  const accepted = { id: 'route', decision: 'accepted' };
+  const deferred = { id: 'fuel', decision: 'deferred' };
+  for (const choices of [[accepted], [accepted, { ...deferred, decision: 'accepted' }], [{ ...accepted, decision: 'deferred' }, deferred]]) {
+    await assert.rejects(run('module', { ...choose, choices }), /整组答复/);
+  }
+  await assert.rejects(run('module', { action: 'defer', userMessageRef: '本轮用户要求暂缓', reason: '先看灰盒' }), /整组答复/);
+  const selection = await run('module', { ...choose, choices: [{ id: 'route', decision: 'deferred' },
+    { id: 'fuel', decision: 'accepted', adjustment: '只在上坡时消耗燃料' }] });
+  const rows = selection.metadata.requirementExploration.handoff;
+  assert.deepEqual(rows.map(row => [row.gameplayGroup, row.id, row.redesign]), [['矿道', 'fuel', true]]);
+  await assert.rejects(run('module', { ...choose, choices: [accepted, deferred] }), /不能改写/);
+  assert.throws(() => check(grayboxSkip), /gameplayIds/);
+  assert.throws(() => check({ ...grayboxSkip, gameplayIds: ['route'] }), /gameplayIds/);
+  assert.match(check({ ...grayboxSkip, gameplayIds: ['fuel'] }), /矿道.*只在上坡时消耗燃料/);
+  /** 测试夹具仅验证本地样本与回执绑定，不代表人工体验通过。 */
+  async function evidence(file, value) {
+    return frozenReview(repo, await putJson(repo, work.evidenceRoot + '/' + file, value));
+  }
+  work.modulePlanRef = await evidence('plan.json', { title: '上坡油耗' });
+  const record = { schemaVersion: '1.0', status: 'PASS', executionMode: 'engine', workItemId: work.workItemId,
+    projectId: work.projectId, stack: work.stack, modulePlanRef: work.modulePlanRef, sampleRef: await evidence('sample.json', { hill: 1 }),
+    logRef: await evidence('log.json', { uphill: 1 }), entry: '运输起点', controls: '按住加速', result: '下坡时油量不变' };
+  const graybox = { mode: 'play', scope: '上坡', reason: '油量限制', implementation: '坡道和油门',
+    risks: '未覆盖长途', focus: ['何时耗油', '能否判断剩余路程'] };
+  const wrong = await evidence('run.json', { ...record, gameplayIds: ['route'] });
+  assert.throws(() => check({ ...graybox, runRef: wrong }), /gameplayIds/);
+  const runRef = await evidence('run.json', { ...record, gameplayIds: ['fuel'] });
+  assert.match(check({ ...graybox, runRef }), /只在上坡时消耗燃料[\s\S]*何时耗油[\s\S]*剩余路程/);
+  assert.throws(() => check({ ...graybox, runRef, focus: [] }), /体验重点/);
+  assert.throws(() => check({ ...graybox, runRef, focus: ['何时耗油', ' 何时耗油 '] }), /体验重点不能重复/);
+});
+
+test('同名工作项按原文件回看 V0 实选，新增玩法不能沿用工程增量自动验收', async t => {
+  const { repo, workItem, run } = await setup(t, { type: 'MODULE', stack: 'phaser' });
+  const original = loadWork(repo, workItem);
+  const path = await putJson(repo, 'missions/transport.json', original);
+  const route = { ...gameplayProposal(), gameplayGroup: '送货' };
+  const price = { ...route, id: 'price', priority: 'optional', title: '订单竞价', design: '选择愿意承担的时限和风险',
+    challenge: { ...route.challenge, choice: '按稳妥时限报价或压缩工期', outcome: '报价影响下一单的结算' } };
+  await run('project', { action: 'analyze', analysis: '完成送货后再接单' }, path);
+  await run('module', { action: 'propose', analysis: '送货时作出一次决策', proposals: [route, price] }, path);
+  await run('module', { action: 'decide', userMessageRef: '用户选择按报价接单', choices: [
+    { id: 'route', decision: 'deferred' }, { id: 'price', decision: 'accepted' },
+  ] }, path);
+  const work = loadWork(repo, path);
+  // 其余条件完全一致，只有自定义路径的模块增加了玩法。
+  original.moduleChanges = work.moduleChanges = [{ status: 'pending', kind: 'feature' }];
+  assert.equal(engineeringIncrement(repo, original), true);
+  assert.equal(engineeringIncrement(repo, work), false);
+  const { item } = await createModuleDiagramFixture(repo);
+  const manifest = { schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V1', kind: 'module-plan',
+    reviewId: 'transport', title: '送货方案', mode: 'all', items: [item], graybox: { ...grayboxSkip, gameplayIds: ['price'] } };
+  const ref = await frozenReview(repo, await putJson(repo, 'approval/transport.json', manifest));
+  const binding = bindingFor(repo, path, work, ref, manifest);
+  // JSON 历史快照没有来源路径。只能通过已核验的槽找回当时被选中的方向。
+  const snapshot = structuredClone(work);
+  assert.equal(isCurrentReviewBatch(binding, snapshot, {}, manifest, readReferenced, { historical: true }), true);
+  assert.throws(() => isCurrentReviewBatch({ ...binding, workItemPath: workItem }, snapshot, {}, manifest,
+    readReferenced, { historical: true }), /gameplayIds/);
+});
+
+test('V0 正式审阅只保存用户实选，未选、复选和过期稿不能交接后续制作', async t => {
+  const { repo, workItem, run } = await setup(t, { type: 'SCENE', stack: 'phaser' });
+  await run('project', { action: 'analyze', analysis: '保留交付和回营流程' });
+  const route = { ...gameplayProposal(), gameplayGroup: '返程', question: '返程如何决定风险？' };
+  const cargo = { ...route, id: 'cargo', title: '分配负重', design: '根据货物重量决定是否返程', priority: 'optional' };
+  const offer = { action: 'propose', analysis: '沿用采矿流程，返程增加操作取舍', proposals: [route, cargo] };
+  await run('module', offer);
+  await withWorkshopMcp(repo, async call => {
+    const context = { 'codex/thread-id': 'v0-direction', 'codex/turn-id': 'choice' };
+    /** 走工坊真实子卡入口，测试显式提交之前没有任何默认答案。 */
+    async function openReview() {
+      const home = await call('show_app_workshop', { projectPath: repo, workItemPath: workItem, review: 'v0_review' }, context);
+      const { editorSession, focusReviewId } = home.structuredContent;
+      const panel = await call('open_workshop_inline_review', {
+        editorId: editorSession, workItemPath: workItem, reviewId: focusReviewId,
+      }, context);
+      return panel.structuredContent.snapshot;
+    }
+    /** 即便绕过前端禁用状态，后端也必须独立核对互斥组。 */
+    function submit(snapshot, decisions) {
+      const choices = decisions.map((decision, index) => ({ id: offer.proposals[index].id, decision }));
+      return call('call_workshop_inline_review', { editorId: snapshot.editorSession, name: 'submit_v0_review',
+        arguments: { token: snapshot.token, scope: 'module', choices } }, context);
+    }
+    const stale = await openReview();
+    assert.match(stale.title, /核心玩法/);
+    assert.equal(stale.decision, 'PENDING');
+    await run('module', { ...offer, proposals: [route, { ...cargo, design: '重货走平路，轻货走陡坡' }] });
+    assert.equal((await submit(stale, ['accepted', 'deferred'])).isError, true);
+    const fresh = await openReview();
+    for (const value of ['accepted', 'deferred']) {
+      assert.equal((await submit(fresh, [value, value])).isError, true);
+    }
+    assert.equal((await run('module')).metadata.requirementExploration.module.state, 'discussing');
+    const saved = await submit(fresh, ['deferred', 'accepted']);
+    assert.equal(saved.structuredContent.decision, 'APPROVED');
+    assert.match(saved.structuredContent.instruction, /gameplayIds/);
+    assert.doesNotMatch(saved.structuredContent.instruction, /重货|轻货/);
+  });
+  assert.deepEqual((await run('module')).metadata.requirementExploration.handoff.map(row => row.id), ['cargo']);
+});
 
 test('V0 根据选择和试玩判断，立项样例少不自动扩量，已够用不新增审批', async t => {
   const { result, run } = await setup(t, { type: 'SCENE', stack: 'phaser' });

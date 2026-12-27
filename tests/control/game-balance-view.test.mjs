@@ -171,6 +171,93 @@ async function flushPreview(fixture) {
   await nextTurn();
 }
 
+/** 通过实际折叠面板与下拉事件切换指标，读取每个情景的可见表格内容。 */
+function openExperience(elements, metric) {
+  const panel = elements.get('experience');
+  panel.open = true;
+  panel.listeners.get('toggle')();
+  const select = elements.get('experience-metric');
+  assert.ok(select.children.some(({ value }) => value === metric));
+  select.value = metric;
+  select.listeners.get('change')();
+  return () => elements.get('experience-rows').children.map((row) => row.children.map((cell) => cell.textContent));
+}
+
+test('体验分析比较同一首领的升级用时，隐藏值不作零，预览和保存使用原模型', async () => {
+  const { elements, calls, answer, model } = await mountBalance();
+  const rows = openExperience(elements, 'killSeconds');
+  assert.match(elements.get('experience-rule').textContent, /公式 hp \/ dps.*显示条件 boss/u);
+  assert.deepEqual(rows()[1], ['不购买', '未显示', '未显示', '—', '—', '—', '—']);
+  const stage = elements.get('stage');
+  stage.value = '4';
+  stage.listeners.get('change')();
+  const reference = elements.get('experience-scenario');
+  reference.value = 'skip';
+  reference.listeners.get('change')();
+  assert.equal(calls.length, 0);
+  assert.deepEqual(rows()[0], ['有钱即买', '6 秒', '6 秒', '不变', '未显示', '—', '-3 秒']);
+  assert.equal(rows()[1].at(-1), '参照');
+  const hp = elements.get('metric-hp');
+  hp.value = '225';
+  hp.listeners.get('change')();
+  assert.equal(rows().length, 0, '等待预览时不显示旧差值');
+  const draft = structuredClone(model);
+  strategy(draft, 'hp').overrides = { 'stage-05': 225 };
+  const candidate = evaluateBalance(draft);
+  answer(calls[0], { structuredContent: { candidate } });
+  await nextTurn();
+  assert.deepEqual(rows()[0], ['有钱即买', '5 秒', '6 秒', '-1 秒', '未显示', '—', '-2.5 秒']);
+  const saving = elements.get('save-model').listeners.get('click')();
+  assert.deepEqual(structuredClone(calls[1].params.arguments.model), draft);
+  answer(calls[1], { structuredContent: { baseline: candidate, candidate, baselineMode: 'saved' } });
+  await saving;
+  assert.equal(rows()[0][3], '不变');
+});
+
+test('体验分析按项目公式比较命中次数、非致命失误和效率，识别相邻节点不变', async () => {
+  const { elements } = await mountBalance('arena', (model) => {
+    // 本例约定每击等额伤害，生命归零失败，不能从每秒伤害直接推断每击伤害。
+    Object.assign(model.parameters, { damagePerHit: 100, playerLife: 60, mistakeCost: 20 });
+    model.metrics.push(
+      { id: 'hits', label: '击杀所需命中', unit: '次', expression: 'ceil(hp / damagePerHit)' },
+      { id: 'mistakes', label: '可承受失误', unit: '次', expression: 'ceil(playerLife / mistakeCost) - 1' },
+      { id: 'efficiency', label: '每击收益', unit: '金币/击', precision: 2, expression: 'reward / hits' },
+    );
+  });
+  const stage = elements.get('stage');
+  stage.value = '1';
+  stage.listeners.get('change')();
+  assert.equal(openExperience(elements, 'hits')()[0][1], '2 次');
+  assert.equal(openExperience(elements, 'mistakes')()[0][1], '2 次');
+  const rows = openExperience(elements, 'efficiency');
+  assert.deepEqual(rows()[0].slice(4, 6), ['20 金币/击', '不变']);
+  stage.value = '4';
+  stage.listeners.get('change')();
+  assert.deepEqual(rows()[0].slice(4, 6), ['20 金币/击', '-6.67 金币/击']);
+  const shared = openExperience(elements, 'reward');
+  assert.equal(elements.get('experience-reference').hidden, true);
+  assert.deepEqual(shared(), [['共享', '40 金币', '40 金币', '不变', '40 金币', '不变']]);
+});
+
+test('体验分析接受单情景与零值，结构变更后清理已删除的观察指标', async () => {
+  const { elements, editor, calls, answer, model } = await mountBalance('expedition');
+  const rows = openExperience(elements, 'totalExperience');
+  const next = structuredClone(model);
+  next.metrics.pop();
+  next.scenarios = [{ ...next.scenarios[2], initial: {} }];
+  const applying = editor.apply(next);
+  const candidate = evaluateBalance(next);
+  answer(calls[0], { structuredContent: { candidate, baseline: candidate, baselineMode: 'structure' } });
+  await applying;
+  assert.equal(elements.get('experience-reference').hidden, true);
+  assert.equal(elements.get('experience-metric').value, 'energyRemaining');
+  assert.equal(elements.get('experience-head').children[2].textContent, '无覆盖参考');
+  const stage = elements.get('stage');
+  stage.value = '3';
+  stage.listeners.get('change')();
+  assert.deepEqual(rows(), [['体力受限', '0 体力', '0 体力', '不变', '2 体力', '-2 体力']]);
+});
+
 test('拖动首领血量时实时更新两种情景，松手只覆盖该关且整次拖动可一次撤销', async () => {
   const fixture = await mountBalance();
   const { elements, calls, answer } = fixture;

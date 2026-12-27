@@ -9,9 +9,9 @@ description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项�
 
 ## 状态和边界
 
-[新增设计](references/project-designs.md)。阶段 5 各模块每批必做 [V0 需求分析](references/requirement-exploration.md)和[生产分析](references/content-production.md)，含轻量修复和设计提案。用 `v0_review` 审差异，待决不推进。[评估影响](references/change-impact.md)后直做，[沿用确认](references/review-reuse.md)。显示变化先确认设计稿。清理或疑似重复时[先建议，逐项确认](references/stage5-review-cards.md)。
+[新增设计](references/project-designs.md)。阶段 5 各模块每批必做 [V0 需求分析](references/requirement-exploration.md)和[生产分析](references/content-production.md)，含轻量修复和设计提案。用 `v0_review` 审差异，待决不推进。[评估影响](references/change-impact.md)后直做，[沿用确认](references/review-reuse.md)。正式显示变化先确认稿，灰盒除外。清理或疑似重复时[先建议，逐项确认](references/stage5-review-cards.md)。
 
-阶段 5 V1–V3 用持续模式。首次 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，交稿前保存[独立原稿测量](references/visual-fidelity.md)，纠错按根因保留有效批准。按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 核验交付。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
+阶段 5 V1–V3 用持续模式。游戏 V1 [试玩灰盒或明确批准跳过](references/game-graybox.md)。首次 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认设计稿后拆解生产](references/visual-target.md)，交稿前保存[独立原稿测量](references/visual-fidelity.md)，纠错按根因保留有效批准。按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 核验交付。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
 
 - 控制器管理[阶段](../app-creator-workflow/references/workflow.md#七阶段)、状态与证据。PROJECT 管立项、需求与基线，MODULE 管功能，INTEGRATION 分 `feature` 跨模块集成和 `final` 整体验收。阶段 8 用 RELEASE，上线单独授权。
 - F0–F4 分别记录范围、规格、领域质量、工程验证及受保护动作的明确授权。只以当前范围内的真实决定和证据登记通过。执行真机、外部写入、签名、上传、付费、破坏性操作或发布前使用 `check-action` 核对动作、对象、用户消息和 F4。
@@ -20,12 +20,12 @@ description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项�
 
 ## 工作项和文件
 
-按 [Work Item Schema](schemas/work-item.schema.json) 及当前栈的 `profile.json` 确认类型和实际验证入口。纯查询、文案或注释通常直接处理。单个无视觉生产的本地 FOUNDATION/MODULE 修复可用 `init --mode light`，从 REVIEW 起步；仍须 F0–F3、一个独立实施单元和本栈证据。正式功能、视觉、集成及发布按 `standard` 推进。
+按 [Work Item Schema](schemas/work-item.schema.json) 和本栈 `profile.json` 确定类型与验证。查询、文案或注释直接处理。仅单项非视觉本地 FOUNDATION/MODULE 修复可用 `init --mode light`，从 REVIEW 起步，仍须 F0–F3、独立单元和本栈证据。正式制作走 `standard`。
 
 - `planningRef` 冻结计划文件和有依据的 F0/F1/F2 自评；`implementationPackageRef` 绑定单元所有权、冻结验收命令和顺序。[实施批次与结果状态](references/implementation-execution.md)规定 `parallelGroup`、`dependsOn` 与活跃批次；`status` 的 `metadata.activeBatch` 指示可提交的单元。
 - 正式计划填[系统与模块覆盖](../app-creator-workflow/references/system-module-coverage.md)。最终集成按 `integrationScopeRef.systemCoverageMappings` 核对来源系统、前批次和本轮用例。分批按[生产范围](../app-domain-toolkit/references/incremental-production.md#按需绑定机器范围)填[范围模板](templates/production-scope.json)。首关全场景 V4 人工验收归档后[按工作量分批扩关](references/level-batches.md)。
 - `evidenceRef` 绑定当前工作项、实施包、技术栈及适用的视觉阶段。命令输出、结果和公开清单条目位于 `evidenceRoot`；结果文件及删除记录按单元所有权检查。项目路径相对 `--repo`，使用 `/`；以 `allowedPaths/forbiddenPaths` 为范围。
-- 实质取舍才记录 `grillingRef`，待决时只阻断依赖项。控制器对同一 Work Item 的写操作加锁；遇到 `BUSY` 先读状态再重试。写入前遵循[工坊落盘规则](references/persistence.md)，输出命名、文件引用和交付遵循[输出文件规范](../app-creator-workflow/references/output-files.md)。
+- 实质取舍才记录 `grillingRef`，待决时只阻断依赖项。同一工作项写入加锁，遇到 `BUSY` 先读状态再重试。写入前遵循[工坊落盘规则](references/persistence.md)，命名、引用及交付见[输出文件规范](../app-creator-workflow/references/output-files.md)。
 - [阶段 1](references/game-project-stages.md#stage-1-concept-review) 用 `stage1_concept_review` 确认构想，再做 Grilling。修订稿与关键决定同卡确认。
 - [阶段 2](references/game-project-stages.md#stage-2-product-review) `stage2_review` 确认盈利模式。客户端同卡选语言、回退语种和切换开关，`approval.selectionDetails` 写入配置。GDD/PRD 分三组，定位后[勾选确认创意或跳过](references/product-expansion.md)，末组核对渠道与机会，游戏试玩 HTML。V1 定点位。
 - [阶段 3](references/game-project-stages.md#stage-3-technical-plan-review) `stage3_review` 审技术方案与模块规划。多路线按目标生成 `technicalRoutes` 同卡选择。`ROUTES_SELECTED` 时同步相关章节，校验一致自动 `APPROVED`，只问新问题。仅 `APPROVED` 可冻结。游戏附模板版本和内容扩展规划。

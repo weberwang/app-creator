@@ -12,7 +12,7 @@ import { initializeWork } from '../../skills/app-workflow-control/scripts/runtim
 import { loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { listProjectWorkshopReviewResults, resetProjectWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
-import { approveGdd, approveMonetization, chineseOnly, gddGroups, gddText, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { approveGdd, approveMonetization, chineseOnly, gddGroups, gddText, miningChoice, miningQuestion, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { confirmExpansion } from './product-expansion-fixture.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { attachWorkshopContinuation, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
@@ -81,6 +81,59 @@ async function fixture(t, mode = 'none') {
   };
 }
 
+test('游戏定位送审须提供两到三个不同的核心玩法单选项且仅推荐一项', async t => {
+  const { repo, workItemPath, put, productRef, monetization, card } = await fixture(t);
+  await approveMonetization(repo, workItemPath, monetization.briefPath);
+  const target = { kind: 'gdd-positioning', briefPath: productRef.path };
+  // 保留完整定位与视角豁免，使拒绝原因只来自核心玩法题。
+  const question = '### 单选：核心玩法\n- 点击（推荐）\n- 蓄力';
+  for (const invalid of [
+    '', question.replace('核心玩法', '主要体验'), question.replace('单选', '多选'),
+    question.replace('\n- 蓄力', ''), question + '\n- 滑动\n- 拖拽', question.replace('蓄力', '点击'),
+    question.replace('（推荐）', ''), question + '（推荐）',
+  ]) {
+    await put(productRef.path, gddText().replace(miningQuestion, invalid));
+    await assert.rejects(card(target), /核心玩法/u, invalid);
+  }
+});
+
+test('玩家可对三种核心玩法提出混搭修改意见，无需先选定一种', async t => {
+  const { repo, workItemPath, put, productRef, monetization, card, submit } = await fixture(t);
+  await approveMonetization(repo, workItemPath, monetization.briefPath);
+  const text = gddText().replace(miningQuestion, miningQuestion.replace('核心玩法 · 采矿', '核心玩法') + '\n- 滑动开采，沿矿脉划动');
+  await put(productRef.path, text);
+  const panel = await card({ kind: 'gdd-positioning', briefPath: productRef.path });
+  assert.equal(panel.choiceGroups[0].options.length, 3);
+  assert.equal(panel.choiceAnswers, undefined);
+  await assert.rejects(submit(panel, { decision: 'APPROVED', choiceAnswers: [{ groupId: 'q1', optionIds: ['o1', 'o2'] }] }), /核心玩法/u);
+  const feedback = '普通矿石点击采集，遇到硬矿时改为蓄力开采。';
+  const rejected = await submit(panel, { decision: 'REJECTED', feedback });
+  assert.equal(rejected.decision, 'REJECTED');
+  assert.equal(rejected.feedback, feedback);
+  assert.equal(rejected.choiceAnswers, undefined);
+});
+
+test('固定平面重新选择玩法后，即使原型与正文未变也不沿用旧循环和试玩', async t => {
+  const { repo, workItemPath, productRef, core, card, submit } = await fixture(t);
+  const briefPath = productRef.path;
+  await approveGdd(repo, workItemPath, briefPath);
+  await submit(await card(core), { decision: 'APPROVED' });
+  const work = loadWork(repo, workItemPath);
+  const positioning = listProjectWorkshopReviewResults(repo, workItemPath, work).find(row => row.kind === 'gdd-positioning');
+  await withWorkLock(repo, workItemPath, () => resetProjectWorkshopReview(repo, workItemPath, work, positioning));
+  await submit(await card({ kind: 'gdd-positioning', briefPath }), {
+    decision: 'APPROVED', choiceAnswers: [{ groupId: 'q1', optionIds: ['o2'] }],
+  });
+  await confirmExpansion(repo, workItemPath);
+  // 只换选择，不动共享文件，以免误把文件版本变化当成实选校验。
+  for (const kind of ['gdd-game-loop', 'gdd-release-scope']) {
+    const panel = await card({ kind, briefPath });
+    assert.equal(panel.decision, 'PENDING', kind);
+    await submit(panel, { decision: 'APPROVED' });
+  }
+  assert.equal((await card(core)).decision, 'PENDING');
+});
+
 test('产品定位分组只收集本组的选择题，确认后回读用户实际选择', async t => {
   const { repo, workItemPath, put, productRef, monetization, card, submit } = await fixture(t);
   await approveMonetization(repo, workItemPath, monetization.briefPath);
@@ -91,12 +144,18 @@ test('产品定位分组只收集本组的选择题，确认后回读用户实�
   await put(productRef.path, text);
   const target = { kind: 'gdd-positioning', briefPath: productRef.path };
   const panel = await card(target);
-  assert.deepEqual(panel.choiceGroups.map(group => group.title), ['主要体验']);
+  assert.deepEqual(panel.choiceGroups.map(group => group.title), ['主要体验', '核心玩法 · 采矿']);
+  assert.equal(panel.choiceGroups[1].multiple, false);
+  assert.deepEqual(panel.choiceGroups[1].options.map(option => option.recommended), [true, undefined]);
+  assert.equal(panel.choiceAnswers, undefined);
   await assert.rejects(submit(panel, { decision: 'APPROVED' }));
-  const choiceAnswers = [{ groupId: 'q1', optionIds: ['o2'] }];
+  // 只回答普通题时，不得用核心玩法的推荐项补全用户决定。
+  const choiceAnswers = [{ groupId: 'q1', optionIds: ['o2'] }, { groupId: 'q2', optionIds: ['o2'] }];
+  await assert.rejects(submit(panel, { decision: 'APPROVED', choiceAnswers: choiceAnswers.slice(0, 1) }), /选择/u);
   const done = await submit(panel, { decision: 'APPROVED', choiceAnswers });
   assert.match(done.approval.userText, /限时挑战/);
-  assert.doesNotMatch(done.approval.userText, /休闲探索|结算时机/);
+  assert.match(done.approval.userText, /蓄力开采/);
+  assert.doesNotMatch(done.approval.userText, /休闲探索|结算时机|逐次采矿/);
   const restored = card(target, 'read_stage2_review');
   assert.deepEqual(restored.choiceAnswers, choiceAnswers);
   assert.deepEqual(restored.approval, done.approval);
@@ -123,7 +182,7 @@ async function cameraFixture(t) {
     reason: '俯视便于判断返回方向，侧视便于观察落点', candidates };
   await put(target.briefPath, source);
   await assert.rejects(card(target), /先确认.*产品方案/);
-  await submit(await card(positioning), { decision: 'APPROVED' });
+  await submit(await card(positioning), { decision: 'APPROVED', ...miningChoice });
   await assert.rejects(card(target), /创意拓展/);
   await confirmExpansion(repo, workItemPath);
   return { ...context, target, gameLoop, candidates, source, text };
@@ -210,7 +269,7 @@ test('视角评分与候选一一对应，快捷改进不代签，重置只影�
     ['gdd-positioning', 'game-camera', 'gdd-game-loop', 'gdd-release-scope', 'core-loop']);
   // 定位改稿并重新确认创意后，应在再次查看视角卡之前恢复用户原选项。
   await put(productRef.path, text.replace('矿工沿轨道移动', '新手矿工沿轨道移动'));
-  await submit(await card({ kind: 'gdd-positioning', briefPath: productRef.path }), { decision: 'APPROVED' });
+  await submit(await card({ kind: 'gdd-positioning', briefPath: productRef.path }), { decision: 'APPROVED', ...miningChoice });
   await confirmExpansion(repo, workItemPath);
   const restored = card(target, 'read_stage2_review');
   assert.equal(restored.decision, 'APPROVED');
@@ -313,7 +372,7 @@ test('客户端必须明确选择支持语言和默认语言，退回、其他�
   await assert.rejects(submit(pending, { ...choice, selectionDetails: { ...selectionDetails, allowLanguageSwitch: false } }), /已有审阅决定/);
   const section = await card({ kind: 'gdd-positioning', briefPath: productRef.path });
   assert.equal(section.languageOptions, undefined);
-  await assert.rejects(submit(section, { decision: 'APPROVED', selectionDetails }), /语言/);
+  await assert.rejects(submit(section, { decision: 'APPROVED', selectionDetails, ...miningChoice }), /语言/);
 });
 
 /** 同稿同步已确认的项目语言不应替换原决定，也不能使已通过的下游审阅失效。 */
@@ -432,7 +491,7 @@ test('广告 GDD 末组列全遗漏，补齐暂缓和不适用后允许只启用
     + '\n\n## 过期的演示稿\n\n' + complete.slice(complete.indexOf('| 版本与渠道 | 形式 |'), complete.indexOf('## 试玩证据与验收'));
   await put(briefPath, incomplete);
   for (const kind of gddGroups.slice(0, 2)) {
-    await submit(await card({ kind, briefPath }), { decision: 'APPROVED' });
+    await submit(await card({ kind, briefPath }), { decision: 'APPROVED', ...(kind === 'gdd-positioning' && miningChoice) });
     if (kind === 'gdd-positioning') await confirmExpansion(repo, workItemPath);
   }
   const target = { kind: gddGroups.at(-1), briefPath };
@@ -616,7 +675,7 @@ test('分组确认及版本范围、成长与验收复审绑定当前产品文�
     const selected = await card(target(kind));
     assert.equal(selected.items.length, 2);
     if (kind === 'gdd-game-loop') assert.deepEqual(selected.items.map(({ title }) => title), ['完整游戏循环', '核心规则与状态']);
-    approvals[kind] = (await submit(selected, { decision: 'APPROVED' })).approval;
+    approvals[kind] = (await submit(selected, { decision: 'APPROVED', ...(kind === 'gdd-positioning' && miningChoice) })).approval;
     if (kind === 'gdd-positioning') {
       // 视角豁免只省略视角卡，仍须先由用户决定创意范围。
       await assert.rejects(card(target('gdd-game-loop')), /创意拓展/);

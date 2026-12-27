@@ -1,5 +1,9 @@
 /** 控制面唯一数据版本。 */
 export const VERSION = '1.0';
+/** 独立声明卡片类别，避免初始化阶段清单时反向加载交付状态和灰盒校验。 */
+export const CONTENT_REVIEW = 'content-plan';
+/** 独立收尾只用于末批验收后才决定结束本版的情况。 */
+export const VERSION_REVIEW = 'version-scope';
 /** 项目级统一阶段及名称。 */
 export const STAGES = Object.freeze([
   'commercial-initiation', 'requirements-scope', 'global-baseline', 'foundation-engineering',

@@ -7,7 +7,7 @@ import { markReviewPhase, withReviewSubmission } from './runtime/review-submissi
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { repoPath } from './runtime/io.mjs';
+import { repoPath, withInspectionPaths } from './runtime/io.mjs';
 import { receive, send } from './runtime/workshop-rpc.mjs';
 import {
   inspectEntityReview,
@@ -20,7 +20,7 @@ import {
 import { formatEntityGrid } from './runtime/module-entity-review-grid.mjs';
 import { entityPanelTools, callEntityPanelTool, recordEntityHistory, ENTITY_PANEL_UI, SHOW_ENTITY_TOOL, SHOW_GLOBAL_ENTITIES_TOOL } from './runtime/module-entity-panel-tools.mjs';
 import {
-  appWorkshopTools, appWorkshopResources, readAppWorkshopResource, callAppWorkshopTool,
+  appWorkshopTools, appWorkshopResources, readAppWorkshopResource, callAppWorkshopTool, readWorkshopReviewOwner,
   PROJECT_WORKSHOP_UI, READ_WORKSHOP_STAGE, SHOW_APP_WORKSHOP,
 } from './runtime/app-workshop-tools.mjs';
 import { readEntityPanelLink } from './runtime/module-entity-panel-links.mjs';
@@ -101,7 +101,7 @@ const workshopEditor = createWorkshopCardSessions();
 async function openInlineReview({ editorId, workItemPath, reviewId, recheckKey, modelPath, gddPath }, signal) {
   const owner = workshopEditor.getSession(editorId);
   const selection = { projectPath: owner.scope.projectPath, ...(workItemPath !== '@project' && { workItemPath }) };
-  const dashboard = callAppWorkshopTool('read_app_workshop', selection);
+  const dashboard = readWorkshopReviewOwner(selection);
   const registered = recheckKey === undefined ? reviewIndex.lookup(owner, dashboard, workItemPath, reviewId) : undefined;
   // 数值工作台没有工作项，直接从本地制作源重建，普通审阅从项目的待审记录重建。
   const balance = !registered && workItemPath === '@project' && modelPath
@@ -127,7 +127,7 @@ async function openInlineReview({ editorId, workItemPath, reviewId, recheckKey, 
   const reconnectKey = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
   let previousReview;
   try {
-    if (workItemPath !== '@project') previousReview = previousWorkshopReview(selection.projectPath, dashboard.current, reviewId, snapshot);
+    if (workItemPath !== '@project') previousReview = withInspectionPaths(() => previousWorkshopReview(selection.projectPath, dashboard.current, reviewId, snapshot));
   } catch { /* 历史缺失或已损坏时仍允许打开当前卡片。 */ }
   return result({ html, ...(previousReview && { previousReview }), ...(recheckKey && { resumeReviewId }),
     snapshot: { ...snapshot, editorSession: childId, reconnectKey } }, '已准备卡内审阅');
@@ -189,7 +189,7 @@ async function callInlineReview({ editorId, name, arguments: args }, signal) {
   // 仅允许真实子卡会话核对并提交选择，不把 V0 的用户确认操作发布为模型工具。
   if (name === SUBMIT_V0_REVIEW) {
     const saved = await submitV0Review(session, args);
-    refreshRegistry.notify(callAppWorkshopTool('read_app_workshop', { projectPath: session.projectPath, workItemPath: session.workItemPath }));
+    refreshRegistry.notify(readWorkshopReviewOwner(session));
     return result(saved, '已保存 V0 建议选择');
   }
   // 评分仅属于卡内会话，在作用域处理器中独立校验，不发布为模型工具。
@@ -842,7 +842,7 @@ async function callChatTool(name, inputArgs, signal, meta) {
   // 先核对刷新目标再处理送审，未开卡的静默调用不得签发令牌或登记一轮空审阅。
   if (silent) {
     const projectPath = args.linkToken ? readEntityPanelLink(args.linkToken).repo : args.projectPath ?? repo;
-    const dashboard = callAppWorkshopTool('read_app_workshop', { projectPath, workItemPath: args.workItemPath });
+    const dashboard = readWorkshopReviewOwner({ projectPath, workItemPath: args.workItemPath });
     if (!refreshRegistry.has(workshopTurn(meta, dashboard))) throw new Error('当前对话尚未打开该项目的工坊');
   }
   if (previousReview && [SHOW_STAGE2_REVIEW, SHOW_STAGE3_REVIEW].includes(name)) {
@@ -850,7 +850,7 @@ async function callChatTool(name, inputArgs, signal, meta) {
   }
   if (grading && !unified) {
     // 先按原入口确认项目归属，不能在展示失败前向进程默认目录写入评分。
-    const owner = callAppWorkshopTool('read_app_workshop', args);
+    const owner = readWorkshopReviewOwner(args);
     // 同稿复评只重写评分附件，不能再次执行送审、重签或切换审批状态。
     const saved = grading.reviewReassessment
       ? await reassessReviewQuality(owner.project.path, args.workItemPath, grading.input)
@@ -875,7 +875,7 @@ async function callChatTool(name, inputArgs, signal, meta) {
     const { projectPath, workItemPath, decision, decisionRef, decisionSource, reviewRef, approval, manifestRef,
       reviewId, historyId, selectedId, userMessageRef, exportRef, entityReview, routeSelectionRef } = panel;
     // 原决定只通知总览，不返回子卡令牌、消息或新的打开回执。
-    refreshRegistry.notify(callAppWorkshopTool('read_app_workshop', { projectPath, workItemPath }));
+    refreshRegistry.notify(readWorkshopReviewOwner({ projectPath, workItemPath }));
     return result({ reused: true, approvalSource: 'inherited', projectPath, workItemPath, decision, decisionRef,
       decisionSource, reviewRef, approval, manifestRef, reviewId, historyId, selectedId, userMessageRef, exportRef,
       entityReview, routeSelectionRef, ...(panel.choiceAnswers && { choiceAnswers: panel.choiceAnswers }),
@@ -895,12 +895,9 @@ async function callChatTool(name, inputArgs, signal, meta) {
     // 使用经原处理器核验的工作项身份，实体链接不能由外层参数重新绑定。
     const target = { projectPath: detail.projectPath ?? args.projectPath ?? repo,
       ...(args.workItemPath && { workItemPath: args.workItemPath }) };
-    let dashboard = callAppWorkshopTool('read_app_workshop', target);
-    // 由实体链接解析出的工作项可能位于同目录下的另一个项目，不能沿用最近活动项。
-    if (!args.workItemPath && dashboard.workItems.some((item) => item.path === detail.workItemPath)) {
-      target.workItemPath = detail.workItemPath;
-      dashboard = callAppWorkshopTool('read_app_workshop', target);
-    }
+    // 实体链接可能指向同目录下的另一个项目。在本次扫描里定位它，不再用相同目录重建一次总览。
+    const dashboard = callAppWorkshopTool('read_app_workshop', target, signal, { preferredWorkItemPath: detail.workItemPath });
+    if (!args.workItemPath && dashboard.selection === 'selected') target.workItemPath = dashboard.current.path;
     const focus = reviewIndex.register(name, args, session, dashboard);
     const card = reviewIndex.decorate(dashboard, focus);
     if (name === SHOW_ENTITY_TOOL || name === SHOW_GLOBAL_ENTITIES_TOOL) card.entityLinkToken = detail.token;

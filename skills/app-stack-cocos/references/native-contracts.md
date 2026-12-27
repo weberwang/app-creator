@@ -6,7 +6,7 @@
 
 本手册按公共能力组织技术栈专属规则；每个模式保留来源边界，脚本、模板和校验器继续由对应技术栈目录提供。
 
-各技术栈共用 V1–V4：V1 确认完整模块方案并按需验证风险、V2 二维先由用户整卡确认设计稿，再按组拆解、制作与导入，V3 实现并验证正式组合，V4 由用户审阅与定稿。世界场景的前置审查、空间确认及二维／三维验证方式按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，独立屏幕 UI 走二维流程。包含视觉阶段的领域记录必须声明 `visualStageModel: module-four-phase-v1`，无阶段的纯资源协议不需要该字段。
+各技术栈共用 V1–V4：V1 确认模块方案，玩法、场景和新关卡默认制作可玩灰盒，含玩法 UI 与纯数据扩关。取得工坊试玩确认或明确跳过授权后进入相关 V2。二维先由用户整卡确认设计稿，再按组拆解、制作与导入，V3 实现并验证正式组合，V4 由用户审阅与定稿。世界场景的前置审查、空间确认及二维／三维验证方式按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，独立屏幕 UI 走二维流程。包含视觉阶段的领域记录必须声明 `visualStageModel: module-four-phase-v1`，无阶段的纯资源协议不需要该字段。
 
 ## 视觉目标与运行还原
 
@@ -432,7 +432,7 @@ Creator 项目配置、资源、Scene/Node/Component、Prefab、AssetDB 与编�
 #### 共用流程
 
 1. 按[导演与动作指导](../../cocos-domain-contracts/resources/frame-animation/references/animation-direction.md)判断设计复杂度：简单任务由对应专业设计师兼任导演，复杂表演或紧密跨类型配合时独立委派导演。先构思观看体验与表演亮点，再读取视觉基线、用途类型参考与[完整动作与时间轴](../../cocos-domain-contracts/resources/frame-animation/references/action-timing.md)，建立当前动画的内部设计工件。明确来源路线、行为边界、初态/终态、游戏时长、阶段区间、关键姿态、事件、播放方式、资源锚点映射与允许位移、完整运动范围、目标显示尺寸、FPS 和背景处理。角色动作还须明确前后动作衔接、是否循环及进入/退出条件，见[衔接与循环设计](../../cocos-domain-contracts/resources/frame-animation/references/character-animation.md#衔接与循环设计)。按需要读取[区域规划](../../cocos-domain-contracts/resources/frame-animation/references/region-planning.md)，合批时各区域仍有独立类型和时间映射。
-2. 按[动作分析规则](../../cocos-domain-contracts/resources/frame-animation/references/action-timing.md#动作分析与时间轴)和[玩法与意图设计方法](../../cocos-domain-contracts/resources/frame-animation/references/intent-driven-design.md)，从观看体验、玩法目的和已有时间约束内部推导行为边界、阶段与空间变化、衔接/循环及节奏取舍，并记录建议时间轴、事件时点、关键姿态意图、显示尺寸与性能取舍和逐阶段检查点。视频同时推导 768p/2K 区域排布、条数、整组消耗与推荐方案。只对确实缺失且无法推导的玩法事件、时长或行为权限提问，并只暂停受影响动作的设计。不制作灰盒或可播放几何示意。
+2. 按[动作分析规则](../../cocos-domain-contracts/resources/frame-animation/references/action-timing.md#动作分析与时间轴)和[玩法与意图设计方法](../../cocos-domain-contracts/resources/frame-animation/references/intent-driven-design.md)，从观看体验、玩法目的和已有时间约束内部推导行为边界、阶段与空间变化、衔接/循环及节奏取舍，并记录建议时间轴、事件时点、关键姿态意图、显示尺寸与性能取舍和逐阶段检查点。视频同时推导 768p/2K 区域排布、条数、整组消耗与推荐方案。只对确实缺失且无法推导的玩法事件、时长或行为权限提问，并只暂停受影响动作的设计。单项动画不另做灰盒或可播放几何示意，不影响 V1 玩法灰盒要求。
 3. 方案完成后，先按[设计理念说明](../../cocos-domain-contracts/resources/frame-animation/references/intent-driven-design.md#方案完成后阐述设计理念)向用户说明目标感受、动作依据、节奏和性能取舍及观看重点。阶段 5 按组持续制作，按“表演过程与当前参数＋类型规则＋身份与资源要求”编写正式提示词，并在已有授权范围内制作真实候选或预览。视频按[分辨率与合批比较](../../cocos-domain-contracts/resources/frame-animation/references/region-planning.md#视频条数与消耗比较)选择 768p 或 2K：先最少条数覆盖全部动作，再在该条数下选整组消耗最少者，同等条件优先 768p；图片按[图片分辨率约定](../../cocos-domain-contracts/resources/frame-animation/references/region-planning.md#图片分辨率约定)处理。首次素材交付直接展示真实视频候选/预览或真实图片首帧及关键帧，并附与设计理念对应的简短检查点。用户确认实际素材时可同时接受该素材所表达的时序，不另行确认文字复述。无现有生成授权时遵守外部操作边界，不把路线选择视为授权。
 4. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/frame-animation-execution.md#完整流程)。
 5. 视频按固定区域抽帧，图片按真实来源清单打包；两者共用背景处理、等比缩放、固定 cell/锚点、独立图集和报告；需要人工核对播放时，用工坊卡片展示与实际图集对应的动图。依据当前类型反馈局部修帧，保留已有修图成果及来源身份，更新图集、报告及实际生成的预览；SHA 如被记录，仅作可选身份追踪，不作为验收门。缺陷修复不默认替换整组来源。

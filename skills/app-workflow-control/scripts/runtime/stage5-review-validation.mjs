@@ -1,6 +1,7 @@
-import { GAME_STACKS } from './constants.mjs';
+import { CONTENT_REVIEW, GAME_STACKS, VERSION_REVIEW } from './constants.mjs';
 import { assertIncrementPlan, assertIncrementVerification } from './module-increment.mjs';
 import { moduleReviewChoices } from './project-review-choices.mjs';
+import { assertGrayboxAnswer, grayboxChoices } from './game-graybox.mjs';
 import { MAX_VISUAL_MANIFEST, workshopFeedbackPlan, workshopLevelPlan, workshopRevisionImpact, workshopUIPlan } from './app-workshop-preview-summary.mjs';
 import { assertLevelRelease, getLevelPlan } from './level-production.mjs';
 import { bindWorkSource, getWorkSource } from './work-source.mjs';
@@ -29,7 +30,7 @@ import { assertTargetCard, isTargetReview } from './target-review.mjs';
 import { reviewGameScope, reviewModuleContent } from './game-content-review.mjs';
 import { gameAcceptance } from './game-final-acceptance.mjs';
 import { reviewCollections } from './content-production.mjs';
-import { CONTENT_REVIEW, sameContentRef, VERSION_REVIEW } from './game-content-status.mjs';
+import { sameContentRef } from './game-content-status.mjs';
 import { assertCombinedEntityReceipt, combinedEntityPlan } from './module-entity-combined.mjs';
 import { assertEnvironmentReview } from './world3d-environment.mjs';
 
@@ -95,10 +96,25 @@ function validateWorkStage(work, stage, kind) {
   }
 }
 
+/** 试玩指引随本版清单冻结。把已有工程观察与待用户判断的感受分开，避免自动生成通过结论。 */
+function playtestGuide(work, playtest) {
+  if (playtest === undefined) return;
+  if (!GAME_STACKS.includes(work.stack) || !Array.isArray(playtest?.focus) || !playtest.focus.length || playtest.focus.length > 3) {
+    throw new WorkflowError('游戏 V4 的 playtest 须提供 1～3 个试玩重点');
+  }
+  const entry = text(playtest.entry, '游戏 V4 试玩入口');
+  const observed = text(playtest.observed, '游戏 V4 工程核对结果');
+  const focus = playtest.focus.map(item => text(item, '游戏 V4 试玩重点', 300).trim());
+  if (new Set(focus).size !== focus.length) throw new WorkflowError('V4 试玩重点不能重复');
+  return ['### 正式试玩', '试玩入口 · ' + entry, '工程核对 · ' + observed, '请实际体验后确认，或直接描述想调整的地方。',
+    focus.map(item => '- ' + item).join('\n')].join('\n\n');
+}
+
 /** 当前工程证据可能只有路径，卡片仍须提供其真实摘要，以便在提交和推进时重新验签。 */
 function assertRuntimeInputs(repo, work, manifest, read, first) {
   read(repo, work.moduleRunRef, 'V4 运行冻结记录');
   if (manifest.mode !== 'all') throw new WorkflowError('V4 必须整卡审阅本次运行结果');
+  const guide = playtestGuide(work, manifest.playtest);
   for (const field of ['evidenceRef', 'productionGroupsRef']) {
     const expected = work[field], actual = manifest[field];
     if (!actual?.path || !expected?.path || fileIdentityKey(repo, actual.path) !== fileIdentityKey(repo, expected.path)
@@ -109,7 +125,7 @@ function assertRuntimeInputs(repo, work, manifest, read, first) {
     const preview = first && field === 'productionGroupsRef' && GAME_STACKS.includes(work.stack);
     const size = preview && lstatSync(repoPath(repo, actual.path, '生产分组').absolute, { throwIfNoEntry: false })?.size;
     const { bytes } = read(repo, actual, 'V4 ' + field, size && size <= MAX_VISUAL_MANIFEST ? MAX_VISUAL_MANIFEST : undefined);
-    if (first && field === 'productionGroupsRef') appendReviewNotes(repo, work, first, bytes);
+    if (first && field === 'productionGroupsRef') appendReviewNotes(repo, work, first, bytes, guide);
   }
   if (work.visual?.designRoute === 'world-3d') {
     const note = assertEnvironmentReview(repo, work, manifest);
@@ -121,12 +137,12 @@ function assertRuntimeInputs(repo, work, manifest, read, first) {
 }
 
 /** 修改和试玩提示只出现在原卡说明中，不改变原清单、选择项或用户决定。 */
-function appendReviewNotes(repo, work, first, bytes) {
+function appendReviewNotes(repo, work, first, bytes, guide) {
   const impact = workshopRevisionImpact(repo, work);
   const level = GAME_STACKS.includes(work.stack) && workshopLevelPlan(repo, work);
   const feedback = bytes && workshopFeedbackPlan(repo, work, 'V4', bytes);
   const ui = workshopUIPlan(repo, work);
-  if (!impact && !level && !feedback && !ui) return;
+  if (!impact && !level && !feedback && !ui && !guide) return;
   const notes = [];
   if (impact) notes.push(impact.title + ' · ' + impact.text, impact.items.map(item => '- ' + item).join('\n'));
   if (level) notes.push('本批关卡计划 · ' + level);
@@ -135,7 +151,7 @@ function appendReviewNotes(repo, work, first, bytes) {
     first.feedbackPlan = feedback;
     notes.push('试玩关注点 · 对照生产方案感受响应和强弱', feedback.items.map(item => '- ' + item).join('\n'));
   }
-  first.description = [first.description, ...notes].filter(Boolean).join('\n\n');
+  first.description = [guide, first.description, ...notes].filter(Boolean).join('\n\n');
   first.descriptionHtml = renderWorkshopMarkdown(first.description);
 }
 
@@ -150,7 +166,7 @@ export function assertModuleDecision(repo, work, stage, kind, decisionRef) {
   if (!decisionRef && stage === 'V1' && work.moduleIncrementRef) return assertIncrementPlan(repo, work);
   if (!decisionRef && stage === 'V4' && work.moduleVerificationRef) return assertIncrementVerification(repo, work);
   const record = JSON.parse(readReferenced(repo, decisionRef, '模块审阅决定', 1024 * 1024).bytes);
-  const { ref, manifest } = loadManifest(repo, work, record.manifestRef?.path, kind, true, true);
+  const { ref, manifest, choices } = loadManifest(repo, work, record.manifestRef?.path, kind, true, true);
   if (stage !== manifest.stage || (stage === 'V1' && !(work.visual?.modulePlanRef ?? work.modulePlanRef))
       || (stage === 'V2' && !isTargetReview(manifest))) {
     throw new WorkflowError('审阅阶段或当前模块方案无效');
@@ -163,7 +179,10 @@ export function assertModuleDecision(repo, work, stage, kind, decisionRef) {
     || consumesReview(manifest, slot.invalidInputs ?? [])) {
     throw new WorkflowError(stage + ' 需要当前版本的人工确认');
   }
-  if (stage === 'V1') assertCombinedEntityReceipt(repo, combinedEntityPlan(repo, work), decision);
+  if (stage === 'V1') {
+    assertGrayboxAnswer(choices, decision);
+    assertCombinedEntityReceipt(repo, combinedEntityPlan(repo, work), decision);
+  }
   return decision;
 }
 
@@ -318,7 +337,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
     if (manifest.kind === 'module-art-design') validateModuleArtReview(repo, work, manifest, items);
     else if (work.visual?.modulePlanRef) assertModuleArtReady(repo, work);
   }
-  const choices = !reader && (stage4ArtChoices(manifest) ?? moduleReviewChoices(manifest, items));
+  let choices = !reader && (stage4ArtChoices(manifest) ?? moduleReviewChoices(manifest, items));
   if (manifest.kind === 'module-plan') assertPlanCard(repo, work, manifest, items[0], verifyFiles, reader, historical);
   // V2 首次开卡时分组可能尚未冻结。只在当前卡的展示副本补充已有的正式分组。
   if (!reader && !historical && manifest.kind === 'formal-design') {
@@ -327,6 +346,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
   }
   // 已归档的决定仍可只读查阅。新送审或提交时，后续关卡必须已有可复核的首关验收。
   if (!historical && work.stageId === 'scene-production') assertLevelRelease(repo, work);
+  choices = grayboxChoices(repo, work, manifest, items, choices, reader);
   if (manifest.kind === 'runtime-acceptance') assertRuntimeInputs(repo, work, manifest, read, reader || historical ? undefined : items[0]);
   reviewGameScope(repo, work, manifest, items, { reader, historical });
   reviewCollections(repo, work, manifest, items[0], !reader && !historical);
@@ -418,8 +438,8 @@ export function approvedDecomposition(repo, workItemPath, work, layout, reviewId
 export function isCurrentReviewBatch(binding, work, slot, manifest, reader, { historical = false } = {}) {
   const { repo, workItemPath, kind, reviewId } = binding;
   if (reviewStageRoot(work, manifest.stage) !== binding.evidenceRoot || consumesReview(manifest, slot.invalidInputs ?? [])) return false;
-  // 历史快照经 JSON 读回后没有路径绑定。沿用已核验的槽路径，不能拿活动工作项代替旧版方案。
-  if (kind === 'module-art-design' && !getWorkSource(work)) work = bindWorkSource({ ...work }, workItemPath);
+  // 历史快照经 JSON 读回后没有路径绑定。V0 玩法选择和专项美术都要按原槽路径查找，不能串用同名工作项。
+  if (['module-plan', 'module-art-design'].includes(kind) && !getWorkSource(work)) work = bindWorkSource({ ...work }, workItemPath);
   assertTargetCard(repo, work, binding.manifestRef, manifest);
   const { v3, manifest: resolved, finalAcceptance } = validateManifest(repo, work, manifest, kind, true, reader, historical);
   // 有阻断项的待审卡仍可打开和退回，但绝不能拿它的决定放行或发布。

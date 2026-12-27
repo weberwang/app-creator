@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { grayboxConsent, grayboxSkip } from './graybox-fixture.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,7 +36,7 @@ export async function showLevelPlan(repo, workPath) {
   item.artifacts.push(work.productionScopeRef, work.visual?.modulePlanRef ?? work.modulePlanRef);
   const manifestPath = await putJson(repo, prefix + '/plan.json', {
     schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V1', kind: 'module-plan',
-    reviewId: 'module', mode: 'all', title: '本批关卡', productionBatchId: work.productionBatchId, items: [item],
+    reviewId: 'module', mode: 'all', title: '本批关卡', productionBatchId: work.productionBatchId, items: [item], graybox: grayboxSkip,
   });
   const args = { workItemPath: workPath, manifestPath };
   const card = await callStage5ReviewTool(repo, 'show_stage5_review', args);
@@ -49,7 +50,7 @@ export async function approveLevelPlan(repo, workPath) {
     assert.equal(card.items[0].hasImage, false);
     assert.match(card.items[0].description, /2 个关卡.*board.*复用 first/s);
   }
-  await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+  await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED', ...grayboxConsent });
   const { decisionRef } = await callStage5ReviewTool(repo, 'read_stage5_review', args);
   return advanceVisual({ repo, workItem: workPath, to: 'V2', decision: decisionRef.path });
 }

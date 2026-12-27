@@ -6,6 +6,8 @@
 
 ## 视觉目标与运行还原
 
+V1 按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)分析玩法、场景和新增关卡，含玩法 UI 与纯数据扩关。默认用 Studio 中的场景部件与交互搭建可玩灰盒，取得工坊试玩确认或明确跳过授权后进入相关 V2。
+
 正式二维显示在 V2.1 将主稿和必要差异稿整卡送审，等待用户确认后再拆解。原样复用已确认稿免重审，旧稿未确认须补审，改稿先评估影响并重新送审。后续沿用[主稿与布局推理](../../app-domain-toolkit/references/reference-domain-visual-sequence.md#正式二维显示)。V3 在 `module-runtime.visualRestoration` 绑定同一代表态的实际运行图和几何，按组核实正式素材的实际消费。三维世界保留按风险灰模、镜头验证与正式场景制作。独立屏幕 UI 按实际 ScreenGui 与 GuiObject 的父级、AbsolutePosition、AbsoluteSize 和显示顺序核对安全区与容器，追踪 Image 及图集裁片对应的正式资源和加载状态。
 
 <!-- native-source:roblox-workflow:start -->

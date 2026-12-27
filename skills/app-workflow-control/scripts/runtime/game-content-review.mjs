@@ -3,7 +3,8 @@ import { deliveryForWork, validateProductionScope } from './production-scope.mjs
 import { assertLevelRelease } from './level-production.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { describeDelivery } from './delivery-plan.mjs';
-import { assertBatchChoice, CONTENT_CHOICES, CONTENT_REVIEW, VERSION_REVIEW, expansionGroup, gameContentProgress, sameContentRef } from './game-content-status.mjs';
+import { CONTENT_REVIEW, VERSION_REVIEW } from './constants.mjs';
+import { assertBatchChoice, CONTENT_CHOICES, expansionGroup, gameContentProgress, sameContentRef } from './game-content-status.mjs';
 
 /** 项目回退及已撤销的建议不下发制作任务，内容规划只从当前确认和实际批次推导。 */
 export function contentGuidance(repo, work, levelTask) {

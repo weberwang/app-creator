@@ -8,14 +8,14 @@ import { readFile } from 'node:fs/promises';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readAppWorkshop } from './app-workshop-state.mjs';
+import { readAppWorkshop, readWorkshopReviewTarget } from './app-workshop-state.mjs';
 import { localPendingReview } from './workshop-entry.mjs';
 import { SHOW_V0_REVIEW, V0_REVIEW_UI, v0ReviewSnapshot } from './v0-review.mjs';
 export { watchWorkshopStages } from './workshop-file-events.mjs';
 export { readWorkshopStageStamp } from './app-workshop-state.mjs';
 import { readAppWorkshopStage } from './app-workshop-stage-output.mjs';
 import { prepareWorkshopRepair } from './workshop-continuation.mjs';
-import { readJson, WorkflowError } from './io.mjs';
+import { readJson, withInspectionPaths, WorkflowError } from './io.mjs';
 import { STAGE1_CONCEPT_REVIEW_UI } from './stage1-concept-review-tools.mjs';
 import { STAGE2_REVIEW_UI } from './stage2-review-tools.mjs';
 import { STAGE3_REVIEW_UI } from './stage3-review-tools.mjs';
@@ -442,6 +442,11 @@ function workshopProject(projectPath) {
   return realpathSync(projectPath);
 }
 
+/** 供服务端送审和开卡核对归属，不将不含全局版本的局部结果作为工坊总览返回。 */
+export function readWorkshopReviewOwner({ projectPath, workItemPath }) {
+  return readWorkshopReviewTarget(workshopProject(projectPath), { workItemPath });
+}
+
 /** 只核对草稿身份，禁止从浏览器携带标题、填写内容或附件进入通知。 */
 function prepareDraftReset(root, { workItemPath, reviewId, action, operationId, ...extra }) {
   if (Object.keys(extra).length || typeof workItemPath !== 'string'
@@ -471,14 +476,14 @@ export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal,
     return callGameBalanceEdit(name, args, signal);
   }
   const root = workshopProject(projectPath);
-  if (name === SHOW_V0_REVIEW) return v0ReviewSnapshot(readAppWorkshop(root, args));
+  if (name === SHOW_V0_REVIEW) return withInspectionPaths(() => v0ReviewSnapshot(readWorkshopReviewTarget(root, args)));
   if (workshopDeletionTools.some(tool => tool.name === name)) return callWorkshopDeletion(root, name, args, signal, options);
   if (name === historyTool.name) return readWorkshopHistory({ ...args, projectPath: root });
   if (designTools.some(tool => tool.name === name)) return callDesignTool(root, name, args);
   if (expansionTools.some(tool => tool.name === name)) return callExpansionTool(root, name, args);
   if (trackingTools.some((tool) => tool.name === name)) return callTrackingTool(name, { ...args, projectPath: root });
   if (name === OPEN_GAME_BALANCE) return openGameBalance(root, args);
-  if (name === READ_WORKSHOP_STAGE) return readAppWorkshopStage(root, args);
+  if (name === READ_WORKSHOP_STAGE) return withInspectionPaths(() => readAppWorkshopStage(root, args));
   if (platformReleaseTools.some((tool) => tool.name === name)) return callPlatformReleaseTool(root, name, args, signal);
   if (workshopImageTools.some((tool) => tool.name === name)) return callWorkshopImageTool(root, name, args, signal);
   if (name === PREVIEW_RESET) return previewWorkshopReset(root, args);
@@ -487,5 +492,5 @@ export function callAppWorkshopTool(name, { projectPath, ...args } = {}, signal,
   if (name === APPLY_REVIEW_RESET) return applyWorkshopReviewReset(root, args.token, signal, args.reopenOnly === true);
   if (name === PREPARE_DRAFT_RESET) return prepareDraftReset(root, args);
   if (name === PREPARE_REPAIR) return prepareWorkshopRepair(root, args, signal);
-  return readAppWorkshop(root, args);
+  return readAppWorkshop(root, args, options?.preferredWorkItemPath);
 }

@@ -122,14 +122,18 @@ for (const stack of STACKS) {
     const routes = extractMarkdownSection(exploration, 'implementation-routes');
     const routeRows = [...routes.matchAll(/^\| (3D 世界场景|2D 世界场景|UI[^|]*) \|(.+)$/gm)];
     assert.equal(routeRows.length, 3, '3D、2D 与 UI 均须有独立的可安装分流');
-    // 只检查各路线的关键区别，其他工作流约束继续由原有章节和合同承载。
-    assert.match(routeRows[0][2], /V1.*按空间风险选择灰模或关键组件验证.*V2.*先确认机位稿再制作正式场景.*按组/);
+    // 五栈安装结果都应保留灰盒适用范围、人工决定及重评边界。
+    assert.match(routes, /V1 先分析，默认制作可玩灰盒.*每个新关卡.*承载玩法的 UI.*纯数据扩关/);
+    assert.match(routes, /用户实际试玩并在工坊明确确认体验/);
+    assert.match(routes, /判断依据和未验证风险.*工坊明确同意跳过.*普通方案批准.*不构成授权.*未获授权默认制作/);
+    assert.match(routes, /本范围、本版本的试玩确认或明确跳过才允许相关 V2 生产.*重评受影响范围/);
+    assert.match(routeRows[0][2], /V1.*可玩灰盒.*按空间风险选择灰模或关键组件验证.*V2.*先确认机位稿再制作正式场景.*按组/);
     // 空间验证范围随实际风险变化，不能从模型首件的生产风险推断。
-    assert.match(routes, /低风险 `low`.*省去灰模与灰模运行记录/);
+    assert.match(routes, /低风险 `low`.*可省去额外的空间灰模.*仍须处理可玩灰盒/);
     assert.match(routes, /中风险 `medium`.*局部灰模.*关键组件.*componentCheckRef/);
     assert.match(routes, /高风险 `high`.*分区或完整灰模.*目标引擎运行.*blockoutRef.*blockoutRunRef/);
-    assert.match(routeRows[1][2], /平面布局.*正式工程.*不制作灰模/);
-    assert.match(routeRows[2][2], /不增加世界场景灰模步骤/);
+    assert.match(routeRows[1][2], /平面布局.*正式工程.*可玩灰盒/);
+    assert.match(routeRows[2][2], /承载玩法的 UI.*可玩灰盒.*独立 HUD 和普通弹窗沿用界面流程.*独立内容场景.*纯菜单.*申请跳过/);
     const handoff = extractMarkdownSection(exploration, 'production-handoff');
     // 分开核对正式方向、首件验证和整批验收，首件只约束高风险批次。
     assert.match(handoff, /V1 确认模块方案.*V2 基于全局方向按组组织本批空间和状态设计/);

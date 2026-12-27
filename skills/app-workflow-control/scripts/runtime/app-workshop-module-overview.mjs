@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readJson, WorkflowError } from './io.mjs';
 import { workshopLevelPlan } from './app-workshop-preview-summary.mjs';
+import { workshopDesignStatus } from './app-workshop-state.mjs';
 import { listWorkshopCardReviews } from './workshop-review-results.mjs';
 import { qualitySummary, summarizeReviewQuality } from './workshop-quality-overview.mjs';
 import { readOutputQuality } from './workshop-output-quality.mjs';
@@ -145,7 +146,8 @@ export function readModulePage(root, dashboard, { offset = 0, limit = 10, focusP
       // 生产产出可独立于审阅交付，不能与审阅卡重复计入均分。
       const quality = summarizeReviewQuality(reviews);
       const outputQuality = qualitySummary(readOutputQuality(root, item.path, item.stageId, stage));
-      return { workItemPath: item.path, workItemId: item.id, title: item.title, state: item.state, stateLabel: item.stateLabel,
+      const stateLabel = workshopDesignStatus(root, work).label ?? item.stateLabel;
+      return { workItemPath: item.path, workItemId: item.id, title: item.title, state: item.state, stateLabel,
         ...(productionAnalysis && { productionAnalysis }),
         ...(quality && { quality }), ...(outputQuality && { outputQuality }),
         ...(levelPlan && { levelPlan }), ...(repair && { repair }),

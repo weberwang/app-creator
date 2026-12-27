@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { grayboxConsent, grayboxSkip } from './graybox-fixture.mjs';
 import { freezeTarget } from './target-fixture.mjs';
 import { GAME_STACKS } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
 import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
@@ -14,6 +15,10 @@ export async function moduleDecision(repo, workPath, stage, feedback = '') {
   const prefix = 'approval/' + work.workItemId + '-' + stage + '-' + work.revision;
   const manifestPath = prefix + '/manifest.json';
   const first = stage === 'V1';
+  const graybox = first && work.workItemType === 'SCENE' && work.gameMount !== 'hud';
+  // 试玩只引用实际空间文件，不把设计稿、方向审批或整个合同放进灰盒申请。
+  const scene = graybox && (work.visual.designRoute === 'world-3d' ? work.visual.domainEvidenceRef : work.visual.sceneDesignRef);
+  const { spatialSpecRef, layoutRef, blockoutRef } = scene ? await readWork(repo, scene.path) : {};
   if (first) await prepareExploration(repo, workPath);
   const item = first ? (await createModuleDiagramFixture(repo, prefix)).item
     : { id: 'runtime', title: '实际体验与验收', description: '验证各操作状态及恢复', artifacts: [] };
@@ -27,6 +32,7 @@ export async function moduleDecision(repo, workPath, stage, feedback = '') {
   await putJson(repo, manifestPath, {
     schemaVersion: '1.0', workItemId: work.workItemId, stage, kind: first ? 'module-plan' : 'runtime-acceptance',
     reviewId: 'module', mode: 'all', title: first ? '模块方案' : '审阅与定稿', items: [item],
+    ...(graybox && { graybox: { ...grayboxSkip, spatialSpecRef, layoutRef, blockoutRef }, productionBatchId: work.productionBatchId }),
     ...(!first && { evidenceRef: ref, productionGroupsRef: work.productionGroupsRef }),
   });
   const previous = process.env.STAGE5_REVIEW_TOKENS_DIR;
@@ -35,7 +41,7 @@ export async function moduleDecision(repo, workPath, stage, feedback = '') {
     const args = { workItemPath: workPath, manifestPath };
     const card = await callStage5ReviewTool(repo, 'show_stage5_review', args);
     await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token,
-      ...(feedback ? { decision: 'REJECTED', feedback } : { decision: 'APPROVED' }) });
+      ...(feedback ? { decision: 'REJECTED', feedback } : { decision: 'APPROVED', ...(graybox && grayboxConsent) }) });
     return callStage5ReviewTool(repo, 'read_stage5_review', args).decisionRef;
   } finally {
     if (previous === undefined) delete process.env.STAGE5_REVIEW_TOKENS_DIR;

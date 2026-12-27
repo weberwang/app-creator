@@ -178,12 +178,109 @@ function createStageReader(callTool) {
       window.scrollTo?.(0, position[1]);
     };
   }
-  return { read, reset, remember, scored };
+  return { read, reset, remember, scored, list: createWorkshopStageList(read) };
+}
+
+/** 切换项目或阶段恢复首项，同阶段返回目录时保留展开状态。 */
+function createWorkshopStageList(read) {
+  let expanded;
+  /** 点击加载时复用已显示的首项，避免重复打开它的方案和审阅。 */
+  return async function list(snapshot, args, force, current, first) {
+    const scope = JSON.stringify([args.projectPath, snapshot.current?.projectId, args.stageId]);
+    if (scope !== expanded) expanded = undefined;
+    const initial = first ?? await read(snapshot, args, force);
+    const page = initial?.modulePage ?? initial?.stagePage ?? initial?.workPage;
+    const count = initial?.moduleOverview?.length ?? page?.items?.length;
+    if (!current() || !page || !count || count >= page.total) return { data: initial };
+    const remaining = page.total - count;
+    if (!first && expanded !== scope) return { data: initial, remaining };
+    try {
+      const data = await readRemainingWork(snapshot, args, initial, page, read, current);
+      if (current()) expanded = scope;
+      return { data };
+    } catch (error) {
+      // 任一批失败保留首项和重试入口，不把部分结果当作完整列表。
+      if (current()) expanded = undefined;
+      return { data: initial, remaining, error };
+    }
+  };
+}
+
+/** 显式送审可能先打开中间项，按全局位置分别补齐两侧，保留服务端单次读取上限。 */
+async function readRemainingWork(snapshot, args, first, page, read, current) {
+  const key = first.modulePage ? 'modulePage' : first.stagePage ? 'stagePage' : 'workPage';
+  const pages = [], rows = [];
+  const paths = new Set();
+  const base = { ...args };
+  delete base.focusPath;
+  const changed = '工作项列表已变化，请刷新工坊后重试。';
+  while (rows.length < page.total) {
+    const offset = rows.length;
+    const until = offset < page.offset ? page.offset : page.total;
+    const limit = key === 'workPage' ? 1 : Math.min(30, until - offset);
+    const part = offset === page.offset ? first : await read(snapshot, { ...base, offset, limit }, true);
+    if (!current()) return first;
+    const info = part?.[key];
+    const items = part?.moduleOverview ?? info?.items;
+    if (part?.stageId !== args.stageId || info?.total !== page.total || info.offset !== offset
+      || !items?.length || offset + items.length > until) throw new Error(changed);
+    for (const item of items) {
+      const path = item.workItemPath ?? item.path;
+      if (!path || paths.has(path)) throw new Error(changed);
+      paths.add(path);
+      rows.push(item);
+    }
+    pages.push(part);
+  }
+  const info = { ...page, offset: 0 };
+  if (first.modulePage) return { ...first, modulePage: info, moduleOverview: rows };
+  info.items = rows;
+  if (first.stagePage) return { ...first, stagePage: info };
+  // 早期阶段的附件和审阅需保留来源，不能把首项分数当作全阶段均分。
+  const data = { ...first, workPage: info, quality: undefined, outputQuality: undefined };
+  for (const field of ['outputs', 'summaries', 'reviews', 'outputQualities']) {
+    data[field] = pages.flatMap(part => {
+      const owner = part.workPage.items[0];
+      // 审阅标题也参与原卡匹配，不得用展示名称替换。
+      if (field === 'outputQualities' || field === 'reviews') return part[field] || [];
+      return (part[field] || []).map(item => ({ ...item, title: (owner.title || owner.id) + ' · ' + item.title,
+        ...(field === 'outputs' && { sourcePath: owner.path }) }));
+    });
+  }
+  data.unavailableCount = pages.reduce((sum, part) => sum + (part.unavailableCount || 0), 0);
+  data.outputQualityTruncated = pages.some(part => part.outputQualityTruncated);
+  data.imageScope = pages.find(part => part.imageScope)?.imageScope;
+  return data;
+}
+
+/** 直接打开待办、回到原审阅时优先定位来源；普通导航始终由服务端选择最近项。 */
+function workshopListFocus(args, focus, upstream, reviewed) {
+  const path = focus?.workItemPath || upstream?.workItemPath || reviewed?.workItemPath;
+  if (path && path !== '@project') args.focusPath = path;
+}
+
+/** 只展示已加载工作项的会话，项目级入口不依赖具体工作项。 */
+function visibleWorkshopEntries(entries, data) {
+  const items = data.workPage?.items ?? data.stagePage?.items;
+  if (!items) return entries;
+  const paths = new Set(items.map(item => item.path));
+  return entries.filter(row => !row.workItemPath || row.workItemPath === '@project' || paths.has(row.workItemPath));
+}
+
+/** 进度和错误均随当前目录销毁，失效的按钮不能向新阶段发请求。 */
+function renderRemainingWork(container, result, make, expand) {
+  if (!result.remaining) return;
+  const nav = make('div', 'workshop-module-actions workshop-load-more');
+  const note = make('span', 'workshop-muted', result.error?.message || '还有 ' + result.remaining + ' 个工作项');
+  note.setAttribute('role', 'status');
+  const first = { ...result.data };
+  nav.append(note, makeWorkshopModuleAction(make, '加载剩余全部', '加载剩余全部工作项，共 ' + result.remaining + ' 项', () => expand(first)));
+  container.append(nav);
 }
 
 /** 集成批次、验收工作项和平台均从目录选择，不在列表中装载正文或触发构建。 */
 function renderStageDirectory(elements, page, make, change) {
-  const { total, offset, limit, items, platforms } = page;
+  const { total, items, platforms } = page;
   const list = elements.previewContent;
   elements.previewStatus.textContent = platforms ? platforms.length + ' 个平台' : total ? total + ' 项记录' : '本阶段暂无记录';
   /** 使用固定字段发起下一层请求，避免客户端自行指定任意材料路径。 */
@@ -197,15 +294,6 @@ function renderStageDirectory(elements, page, make, change) {
     list.append(card);
   }
   for (const item of items) row(item.title, [item.id, item.stateLabel].filter(Boolean).join(' · '), { ownerPath: item.path });
-  if (total > limit) {
-    const nav = make('nav', 'workshop-module-actions');
-    const previous = makeWorkshopModuleAction(make, '上一页', '上一页记录', () => change({ offset: Math.max(0, offset - limit) }));
-    const next = makeWorkshopModuleAction(make, '下一页', '下一页记录', () => change({ offset: offset + limit }));
-    previous.disabled = offset === 0;
-    next.disabled = offset + limit >= total;
-    nav.append(previous, make('span', 'workshop-muted', (offset + 1) + '–' + (offset + items.length) + ' / ' + total), next);
-    list.append(nav);
-  }
   for (const platform of platforms || []) row(platform.label,
     [platform.supported ? '支持当前技术栈' : '当前技术栈暂不支持', platform.pending && '处理中', '配置版本 ' + platform.revision]
       .filter(Boolean).join(' · '), { platformId: platform.id }, platform.modes);

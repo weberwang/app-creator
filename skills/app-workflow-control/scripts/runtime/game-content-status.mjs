@@ -4,11 +4,10 @@ import { projectWorkItems } from './project-presence.mjs';
 import { bindingFor, consumesReview, currentDecision, currentSlot, readReferenced, readReviewSlotFiles, reviewStageRoot, slotKey } from './stage5-review-records.mjs';
 import { assertDeliveryMinimum } from './game-content-plan.mjs';
 import { deliveryProgress } from './delivery-plan.mjs';
+import { assertBatchGraybox } from './game-graybox.mjs';
+import { CONTENT_REVIEW, VERSION_REVIEW } from './constants.mjs';
+import { bindWorkSource } from './work-source.mjs';
 
-/** 同一层的范围决定只作用于本次追加的批次，不能覆盖上一层已验收的内容。 */
-export const CONTENT_REVIEW = 'content-plan';
-/** 独立收尾只为用户在末批验收后才决定结束本版的情况准备。 */
-export const VERSION_REVIEW = 'version-scope';
 /** 范围批准、暂缓和取消均须由用户明确选择。 */
 export const CONTENT_CHOICES = Object.freeze({ approve: '确认本批制作', defer: '暂缓本批', cancel: '取消本批' });
 
@@ -66,6 +65,8 @@ function activeReviews(repo, path, work, { choicesOnly, replacingClose } = {}) {
         const planRef = work.visual?.modulePlanRef ?? work.modulePlanRef;
         if (!manifest.items[0].artifacts.some(ref => sameContentRef(repo, ref, planRef))) continue;
         readReferenced(repo, planRef, '已确认的模块方案');
+        // 批次清点直接读磁盘，文件名可能不同于工作项 ID。灰盒必须核对该文件对应的玩法选择。
+        assertBatchGraybox(repo, bindWorkSource(work, path), manifest, decision);
       } else if (manifest.kind === 'runtime-acceptance') {
         // 同一份工作项可重跑。清单、分组或证据换版后不能仅凭 COMPLETE 继续计入交付。
         if (!sameContentRef(repo, current.moduleRunRef, work.moduleRunRef) ||

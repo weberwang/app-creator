@@ -197,7 +197,7 @@
 
 | 编号 | 触发条件 | 结论 | 审查结论与适用边界 | 规则与依据 |
 | --- | --- | --- | --- | --- |
-| H01 | 申请三维世界路线 | 保留 | 先检查 SCENE 和适用游戏栈，按空间风险选择灰模或关键组件验证。V2 先确认机位稿，再制作正式场景。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h01) |
+| H01 | 申请三维世界路线 | 保留 | 先检查 SCENE 和适用游戏栈，分别核对可玩灰盒决定与按风险选择的空间验证。V2 先确认机位稿，再制作正式场景。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h01) |
 | H02 | 三维世界包含 HUD | 保留 | HUD 与纯世界证据分开，保留同一工作项的追踪关系。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h02) |
 | H03 | 确定三维资产单位 | 保留 | 多视图描述同一资产，资产身份由制作与消费单位决定。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h03) · [场景检查](../skills/app-workflow-control/scripts/runtime/world3d-contract.mjs) |
 | H04 | 确定模型来源 | 保留 | 资产来源决定生产路线，授权范围单独判断。 | [查看判定](../skills/app-creator-workflow/references/decision-h.md#decision-h04) |

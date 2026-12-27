@@ -22,9 +22,9 @@ function createReviewOption(item, name, type) {
 }
 
 /** 选择题属于整稿，切换章节保留输入，只有打开稿件或回读决定时重建。 */
-window.createProjectReviewChoices = function createProjectReviewChoices(onChange, { stage5 = false } = {}) {
-  const root = document.getElementById('choice-groups');
-  const jump = document.getElementById('choice-jump');
+window.createProjectReviewChoices = function createProjectReviewChoices(onChange, { stage5 = false, onRevision, container, feedback } = {}) {
+  const root = container ?? document.getElementById('choice-groups');
+  const jump = container ? null : document.getElementById('choice-jump');
   let fields = [];
   let current;
 
@@ -33,12 +33,19 @@ window.createProjectReviewChoices = function createProjectReviewChoices(onChange
     if (groups === undefined) return answers === undefined;
     // 专项设定在整批图页下单选 UI，不能把整张卡改为只批准一个图页。
     const boards = stage === '4' && kind === 'global-art-boards';
-    if (stage5 && (mode !== 'all' || delivery || (!boards && (stage !== 'V1' || !['module-plan', 'display-requirements'].includes(kind))))) return false;
+    if (stage5 && (mode !== 'all' || (!boards && (stage !== 'V1' || !['module-plan', 'display-requirements'].includes(kind))))) return false;
+    // 集中审阅只处理逐批灰盒确认，带普通选择题的方案仍须单独审阅。
+    if (delivery && (groups?.length !== 1 || !groups[0]?.graybox)) return false;
     if (['monetization', 'game-camera'].includes(reviewKind) || technicalRoutes?.length
-      || !Array.isArray(groups) || !groups.length || !groups.every((group) =>
+      || !Array.isArray(groups) || !groups.length || !groups.every((group, index) =>
         typeof group?.id === 'string' && group.id.trim() && typeof group.title === 'string' && group.title.trim()
-        && typeof group.multiple === 'boolean' && validOptions(group.options) && group.options.length >= 2
-        && group.options.every(({ recommended }) => recommended === undefined || recommended === true))
+        && typeof group.multiple === 'boolean' && validOptions(group.options)
+        // 只有模块方案末尾的灰盒声明可以是单项勾选，普通题仍需给出至少两个候选。
+        && (group.graybox === undefined
+          ? group.options.length >= 2 && group.options.every(({ recommended }) => recommended === undefined || recommended === true)
+          : stage5 && stage === 'V1' && kind === 'module-plan' && index === groups.length - 1
+            && ['play', 'skip'].includes(group.graybox) && group.multiple && group.options.length === 1
+            && group.options[0].id === 'o1' && group.options[0].recommended === undefined))
       || new Set(groups.map(({ id }) => id)).size !== groups.length) return false;
     if (decision !== 'APPROVED') return answers === undefined;
     return Array.isArray(answers) && answers.length === groups.length && groups.every((group, index) => {
@@ -55,7 +62,7 @@ window.createProjectReviewChoices = function createProjectReviewChoices(onChange
   function matches(before, next, submitted) {
     if (stage5 && !valid(next)) return false;
     // 宿主转发 JSON 时字段顺序可以变化，题目与候选的数组顺序仍须一致。
-    const keys = ['id', 'title', 'multiple', 'options', 'label', 'recommended'];
+    const keys = ['id', 'title', 'graybox', 'multiple', 'options', 'label', 'recommended'];
     if (JSON.stringify(before.choiceGroups, keys) !== JSON.stringify(next.choiceGroups, keys)) return false;
     if (submitted === undefined) return next.choiceAnswers === undefined;
     return submitted.length === next.choiceAnswers?.length
@@ -64,15 +71,30 @@ window.createProjectReviewChoices = function createProjectReviewChoices(onChange
   }
 
   /** 用问题作原生分组标题，单选按钮通过组名互斥，推荐只作提示。 */
-  function open({ choiceGroups = [], choiceAnswers }) {
+  function open(snapshot) {
+    const { choiceGroups = [], choiceAnswers } = snapshot;
     fields = choiceGroups.map((group, index) => {
       const field = document.createElement('fieldset');
       const legend = document.createElement('legend');
-      legend.textContent = group.title + (group.multiple ? '（多选，至少选一项）' : '（单选，必选）');
+      legend.textContent = group.title + (group.graybox ? '（批准前须勾选）' : group.multiple ? '（多选，至少选一项）' : '（单选，必选）');
       field.append(legend);
+      // 产品定位候选按名称、玩法和取舍分行，回执仍核对原文与原序。
+      const gameplay = snapshot.reviewKind === 'gdd-positioning' && /^核心玩法(?:\s*·\s*\S.*)?$/u.test(group.title) && !group.multiple;
       const inputs = group.options.map((option) => {
-        const label = createReviewOption(option, 'choice-' + group.id, group.multiple ? 'checkbox' : 'radio');
+        const label = createReviewOption(option, (container ? feedback.id + '-' : 'choice-') + group.id, group.multiple ? 'checkbox' : 'radio');
+        if (gameplay) {
+          const lines = option.label.split('｜').map(line => line.trim()).filter(Boolean);
+          const text = label.children[1];
+          text.className = 'gameplay-option';
+          text.replaceChildren(...lines.map((line, i) => {
+            const part = document.createElement(i === 0 ? 'strong' : 'span');
+            part.textContent = line;
+            return part;
+          }));
+        }
         const input = label.children[0];
+        // 避免浏览器把上批勾选自动填入新稿，只有已批准的快照能回显答案。
+        if (group.graybox || gameplay) input.autocomplete = 'off';
         input.checked = choiceAnswers?.[index].optionIds.includes(option.id) ?? false;
         input.addEventListener('change', onChange);
         if (option.recommended) {
@@ -83,7 +105,24 @@ window.createProjectReviewChoices = function createProjectReviewChoices(onChange
         field.append(label);
         return input;
       });
-      return { field, groupId: group.id, inputs };
+      let request;
+      if (group.graybox === 'skip' && snapshot.decision === 'PENDING') {
+        request = document.createElement('button');
+        request.type = 'button';
+        request.textContent = '先制作灰盒';
+        // 单稿直接退回。集中审阅只填本项意见，避免误提交整组或覆盖其他草稿。
+        request.addEventListener('click', () => {
+          if (current !== snapshot || request.disabled) return;
+          const text = '请先制作可玩灰盒，供我试玩确认。';
+          if (!container && !snapshot.delivery?.peers?.length) return onRevision(text);
+          if (feedback.value.trim()) return;
+          feedback.value = text;
+          window.workshopCardClient?.markEditing();
+          onChange();
+        });
+        field.append(request);
+      }
+      return { field, groupId: group.id, inputs, request };
     });
     root.hidden = !fields.length;
     root.replaceChildren(...fields.map(({ field }) => field));
@@ -102,22 +141,27 @@ window.createProjectReviewChoices = function createProjectReviewChoices(onChange
     return fields.filter(({ inputs }) => !inputs.some((input) => input.checked));
   }
 
-  jump.addEventListener('click', () => {
+  jump?.addEventListener('click', () => {
     const first = unanswered()[0];
     first?.field.scrollIntoView?.({ block: 'center' });
     first?.inputs[0].focus?.({ preventScroll: true });
   });
 
   /** 切换标签或输入修改意见时只同步状态，保留焦点及尚未提交的勾选。 */
-  function sync(snapshot, disabled, rejecting) {
+  function sync(snapshot, disabled, rejecting, editing = false) {
     if (current !== snapshot) {
       open(snapshot);
       current = snapshot;
     }
-    for (const { inputs } of fields) for (const input of inputs) input.disabled = disabled;
+    for (const { inputs, request } of fields) {
+      for (const input of inputs) input.disabled = disabled;
+      if (request) request.disabled = disabled || editing || inputs[0].checked || Boolean(feedback.value.trim());
+    }
     const count = unanswered().length;
-    jump.hidden = disabled || rejecting || !count;
-    jump.textContent = '还有 ' + count + ' 题待选';
+    if (jump) {
+      jump.hidden = disabled || rejecting || !count;
+      jump.textContent = '还有 ' + count + ' 题待选';
+    }
     return !rejecting && count > 0;
   }
 

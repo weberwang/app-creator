@@ -6,7 +6,42 @@
 
 1. **先发图和清单**。查项目并推演使用过程后，主动发出用户可见的聊天消息。首屏用短流程图画模块主路径，按需配一句盈利建议。按范围列出编号、默认未勾选的建议，每项只写做法和一句理由，核心取舍和盈利策略变化当轮明确提问。盈利方案、详细依据、代价、依赖和验收留在折叠详情和记录中。必要时用 Mermaid 补失败与恢复分支。
 2. **再登记并送审**。按[控制器记录](#控制器记录)写入模块分析，引用已发消息。有待决建议时送审一次，独立存量项目可合并项目和模块建议。首次用 `show_app_workshop`，已有卡用 `refresh_app_workshop`，传 `review: "v0_review"`、`projectPath` 和阶段 5 当前模块的 `workItemPath`，不用 V1 的 `manifestPath`。若独立存量项目只有基础工程、尚无模块入口，直接在聊天中按编号确认项目建议。
-3. **有建议就等确认**。用户可勾选、编辑后按范围确认，也可在聊天明确答复。要求已明确且没有新增建议时用 `analyze`，无待决项就继续，不虚构选项或增加审批。
+3. **有建议就等确认**。输出实际审阅卡后停在当前节点。用户可勾选、编辑后按范围确认，也可在聊天明确答复。要求已明确且没有新增建议时用 `analyze`，无待决项就继续，不虚构选项或增加审批。
+
+<a id="gameplay-choice"></a>
+
+## 玩法价值与核心方向
+
+游戏模块先看它改变了哪一次判断。用已选方向推演一段真实操作，找出玩家想达成什么、怎样判断、如何行动、结果怎样影响下一次选择。再设想一个让设计失效的行为，例如钓鱼时只要一直按住就能稳定收线，玩家就无需观察张力。结合[游戏原子与挑战节奏](../../app-gameplay-development/references/mechanism-validation.md#game-atoms)选出值得保留的技巧、可练习的变化和关键反馈。把结论写进原 `analysis`，推荐和理由写进 `recommendation`，复验路径交给原生产分析与 V1。只展示影响取舍的结果。
+
+**何时需要单选。** 新游戏首次设计或要改变 GDD 核心方向时回[阶段 2 定位](game-project-stages.md#core-gameplay-choice)。已选玩法的参数细化、普通扩关和返修直接复用。只有本批新增独立核心玩法，且仍在已确认范围内时，在正式玩法模块的 V0 提供 2～3 个实质不同的方向。轻量修复、独立 HUD 和设计提案不承载新玩法。
+
+**如何交互。** 用 `explore-requirements --scope module` 的 `propose` 登记，在原 `v0_review` 工坊卡输出同组单选，不另发重复问卷。每组一个具体问题，列出操作、收益和取舍，只推荐一项，不预选。普通建议仍可多选。用户可选中后改写，想换方案则先收补充、调整未决稿再送审。**用户确认前，不制作依赖方向的灰盒、不送审或冻结 V1。** 只有当前模块本批 `handoff` 的实选项进入设计。改写以最终文字为准，重做失效的判断、动作和验收预期。
+
+同组各行用相同的 `gameplayGroup` 和 `question`，填写各自的 `id`、`title`、`design`、`benefit`、`cost`、`impact`。每行均为 `decisionType: "core"`，`challenge.timing` 为 `current`，恰好一项 `priority` 为 `recommended`，其余用 `optional`。有正式项目时仍写 `delta`，若与原决定冲突先复核上游。以下只示范已绑定项目的 `proposals`，外层沿用[控制器记录](#控制器记录)。
+
+```json
+[
+  {
+    "id": "tension", "gameplayGroup": "钓鱼", "question": "咬钩后怎样收线？",
+    "decisionType": "core", "priority": "recommended", "title": "控制张力",
+    "design": "鱼挣扎时松线，平稳后收线", "benefit": "读懂鱼的动作就能进步",
+    "cost": "需要持续操作", "impact": "张力提示与断线重试",
+    "delta": {"kind": "deepen", "reason": "已有钓鱼任务尚未确定收线操作"},
+    "challenge": {"timing": "current", "trigger": "鱼开始挣扎", "choice": "松线或继续拉近", "outcome": "拉得过紧会断线", "verification": "断线后能否根据提示提前松线"}
+  },
+  {
+    "id": "timing", "gameplayGroup": "钓鱼", "question": "咬钩后怎样收线？",
+    "decisionType": "core", "priority": "optional", "title": "看漂提竿",
+    "design": "浮漂完全没入水中时点按一次", "benefit": "适合单手短时操作",
+    "cost": "判断集中在一瞬间", "impact": "浮漂动作与时机判定",
+    "delta": {"kind": "deepen", "reason": "已有钓鱼任务尚未确定收线操作"},
+    "challenge": {"timing": "current", "trigger": "浮漂轻晃", "choice": "立即提竿或等到下沉", "outcome": "过早提竿会惊走鱼", "verification": "换一组下沉间隔后能否根据动作调整"}
+  }
+]
+```
+
+仅聊天明确答复时，按当前范围的实际 ID 同轮提交整组 `choices`，一项 `accepted`，其余 `deferred` 或明确拒绝的 `declined`。不能用整轮 `defer`、遗漏同组候选或事后覆盖已选 ID 来绕过方向确认。普通独立的 `core` 建议不填组名。
 
 ## 自定义输入与附件
 
@@ -275,7 +310,7 @@ AI 将本轮记录写入项目内临时输入文件，追加 `--spec <相对路�
 }
 ~~~
 
-`defer` 仅在用户明确暂缓当前范围全部待决建议时使用，必填最新 `basisSha256`、真实答复的 `userMessageRef` 和暂缓原因 `reason`，保留已作出的选择。没有待决建议时不能使用，也不能用它代替分析。重开时给新选项或按新答复更新原选择。只取 `metadata.requirementExploration.handoff` 中与当前模块有关的已采纳项写入 V1，既有模块走[增量评估](change-impact.md#module-change)。记录本身不修改项目原件、工作项或正式需求。
+`defer` 仅在没有待决核心玩法单选、用户明确暂缓当前范围全部待决建议时使用，必填最新 `basisSha256`、真实答复的 `userMessageRef` 和暂缓原因 `reason`，保留已作出的选择。没有待决建议时不能使用，也不能用它代替分析。重开时给新选项或按新答复更新原选择。只取 `metadata.requirementExploration.handoff` 中与当前模块有关的已采纳项写入 V1，既有模块走[增量评估](change-impact.md#module-change)。记录本身不修改项目原件、工作项或正式需求。
 
 ### 盈利推荐示例
 

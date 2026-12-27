@@ -4,7 +4,7 @@
 
 本手册按公共能力组织技术栈专属规则；每个模式保留来源边界，脚本、模板和校验器继续由对应技术栈目录提供。
 
-各技术栈共用 V1–V4：V1 确认完整模块方案并按需验证风险、V2 二维先由用户整卡确认设计稿，再按组拆解、制作与导入，V3 实现并验证正式组合，V4 由用户审阅与定稿。世界场景的前置审查、空间确认及二维／三维验证方式按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，独立屏幕 UI 走二维流程。包含视觉阶段的领域记录必须声明 `visualStageModel: module-four-phase-v1`，无阶段的纯资源协议不需要该字段。
+各技术栈共用 V1–V4：V1 确认模块方案，玩法、场景和新关卡默认制作可玩灰盒，含玩法 UI 与纯数据扩关。取得工坊试玩确认或明确跳过授权后进入相关 V2。二维先由用户整卡确认设计稿，再按组拆解、制作与导入，V3 实现并验证正式组合，V4 由用户审阅与定稿。世界场景的前置审查、空间确认及二维／三维验证方式按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，独立屏幕 UI 走二维流程。包含视觉阶段的领域记录必须声明 `visualStageModel: module-four-phase-v1`，无阶段的纯资源协议不需要该字段。
 
 ## 视觉目标与运行还原
 
@@ -399,7 +399,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-3d-animation--unity-游戏-3d-角色动画"></a>
 ### Unity 游戏 3D 角色动画
 
-使用已交接并冻结的 3D 角色 Rig 制作可读、可复现、可导入的正式动作。源动画使用 Blender MCP 制作，Unity 运行时按 [Animancer Pro 播放规范](engineering.md#unity-animation-playback) 接入。正式素材生产前先按既有[动画意图与反馈时间轴合同](../../unity-development-workflow/references/animation-intent-contract.md)向用户说明设计理念和动作方案并取得确认；不增加额外阶段或先做灰盒。开始前读取[动画工作流](../../unity-game-3d-animation/references/animation-workflow.md)、[3D 角色交接](../../unity-development-workflow/references/3d-character-handoff.md)和[Unity 角色导入流程](../../unity-development-workflow/references/3d-character-unity-import.md)。
+使用已交接并冻结的 3D 角色 Rig 制作可读、可复现、可导入的正式动作。源动画使用 Blender MCP 制作，Unity 运行时按 [Animancer Pro 播放规范](engineering.md#unity-animation-playback) 接入。正式素材生产前先按既有[动画意图与反馈时间轴合同](../../unity-development-workflow/references/animation-intent-contract.md)向用户说明设计理念和动作方案并取得确认；单项动画不另设阶段或重复制作灰盒。开始前读取[动画工作流](../../unity-game-3d-animation/references/animation-workflow.md)、[3D 角色交接](../../unity-development-workflow/references/3d-character-handoff.md)和[Unity 角色导入流程](../../unity-development-workflow/references/3d-character-unity-import.md)。
 
 <a id="mode-unity-game-3d-animation--职责与工具"></a>
 #### 职责与工具
@@ -809,7 +809,7 @@ Unity 原生 2D 骨骼角色交给 [`$app-character-rigging`](#mode-unity-game-2
 #### V1–V4
 
 1. **模块范围与分流**。V1 确认场景、显示层、功能和验收范围。常驻 HUD 和世界分别分组，瞬态层独立登记宿主和覆盖状态。
-1. **V1 模块方案**：明确玩法、交互、进度和跨场景状态及验收；3D 世界先确认机位稿再制作正式场景，按空间风险选择灰模或关键组件验证，2D 与纯界面模块直接在正式工程验证，不要求先冻结正式视觉目标；完整方法从公共清单按需读取，不在本模式自动展开。
+1. **V1 模块方案**：明确玩法、交互、进度和跨场景状态及验收；默认复用 Scene、Prefab 或 UI 机制制作可玩灰盒，三维空间另按风险验证，V2 先确认机位稿再制作正式场景。完整方法从公共清单按需读取，不在本模式自动展开。
 
 2. **V2 设计依据**。直接读取适用组件和正式来源。独立构图和局部观感需要设计时，按组生成代表稿并记录状态差异。
 3. **V2 结构与布局**。按[文本与色彩拆分路线](../../unity-development-workflow/references/visual-decomposition-routes.md)提取必要的组件、样式与状态。共用节点只做一次布局，保留实际消费者。

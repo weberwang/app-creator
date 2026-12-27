@@ -7,11 +7,9 @@ description: "基于可复现证据审核功能、视觉、无障碍、性能、
 
 阶段 5 按[模块设计完整性](../app-domain-toolkit/references/module-design/design-completeness.md)从原始目标反查遗漏，沿实际机制的影响引用检查显示、数据与下游验收。区分设计提案、程序验证和用户体验结论。
 
-游戏按[专项验证](../app-domain-toolkit/references/game-characteristics.md#qa)安排[内容试玩](../app-domain-toolkit/references/game-content-playtesting.md#playtest)。涉及[渠道接入](../app-release/references/channel-platform-integration.md)时分开记录模拟、测试环境及真实平台证据。
+游戏按[专项验证](../app-domain-toolkit/references/game-characteristics.md#qa)安排[内容试玩与复验](../app-domain-toolkit/references/game-content-playtesting.md#playtest)。收到自然语言试玩反馈时，复用原卡上下文，按[试玩反馈诊断](../app-experience-review/references/task-details.md#playtest-feedback)定位，分别记录工程事实、玩家行为、自述和推断。涉及[渠道接入](../app-release/references/channel-platform-integration.md)时分开记录模拟、测试环境及真实平台证据。
 
-游戏大场景及复杂 App 流程按[分批生产与整体收口](../app-domain-toolkit/references/incremental-production.md#批次完成与整体收口)分别核对本批功能、累计覆盖和当前正式组合；对照冻结的必要路径、状态及步骤报告已覆盖和未验证范围，用户视觉／体验确认独立记录。
-
-使用可复现的证据发现并归类质量问题，区分工程正确性、用户体验和性能风险，清楚标出未验证部分。
+大场景及复杂流程按[分批生产与整体收口](../app-domain-toolkit/references/incremental-production.md#批次完成与整体收口)核对本批功能、累计覆盖与正式组合。按冻结路径、状态及步骤报告未验证范围，用户体验另记。
 
 当前目标是 Unity 交付包体时，选读原生模式列出的 `unity-build-size.md`，绑定同一候选的构建报告和交付文件。帧时序问题继续按实际 CPU、GPU 或资源瓶颈验证。
 
@@ -35,7 +33,7 @@ description: "基于可复现证据审核功能、视觉、无障碍、性能、
 
 完整游戏或关键体验重做时，按[正式内容试玩](../app-domain-toolkit/references/complete-game-experience.md#formal-content-playtest)在 V3 检查代表内容，阶段 6 验证高风险衔接，阶段 7 按[七项验收](../app-workflow-control/references/game-final-acceptance.md)核对同一候选的连续与压力路径、真实参与者观察。引用原证据，区分工程、体验、人工显示和未覆盖项。局部改动复验受影响路径。
 
-本批关卡／场景完成空间方案与必要功能验证后、交用户确认整体场景前，按[方案单次审查](../app-domain-toolkit/references/game-design-exploration.md#review)联合核对玩法与空间依据、尺度、镜头和覆盖风险；3D 核对直接制作依据或适用的关键组件、灰模验证记录，2D 核对平面布局及占位，UI 保持原流程。与同一方案的当前稿审查合并，修改后先定向复验失败项及实际变化的行为、语义和结构，再等待人工反馈；不自动重复全量审美评议或代为确认。正式模型接入后仍复验受影响功能和用户显示，不将概念图或代理审查当作运行证据。
+关卡与场景完成功能验证后、交用户确认前，按[方案单次审查](../app-domain-toolkit/references/game-design-exploration.md#review)核对玩法、尺度、镜头、3D 空间验证及 2D 布局。V2 前核实本版玩法、场景和新增关卡的灰盒覆盖及工坊试玩确认或明确跳过授权，含玩法 UI 和纯数据扩关。合并同稿审查，改后定向复验失败项和变化范围。模型接入后复验受影响功能与显示，概念图和代理审查不能代替运行证据。
 
 当前视觉设计稿完成后，按[单次用户视角审查](../app-asset-workflow/references/art-review.md#当前设计稿的单次用户视角审查)核对需求、可编辑节点和可测结构事实；设计稿截图与运行截图默认由用户检查，未获明确授权不得自动分析或代写视觉 PASS。已有这轮记录时沿用，不借换代理或修改版本重开；后续工程验证及人工显示确认分别记录。
 

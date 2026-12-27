@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { readModulePage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-module-overview.mjs';
 import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
+import { STAGES } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
 import { mount } from './workshop-refresh-view-harness.mjs';
@@ -97,11 +98,11 @@ test('阶段 5 在同项目内按修改时间倒序分页，同时间顺序稳�
 test('阶段 5 重新读取时，刚修改的工作项从后页移到首页首位', async t => {
   const { repo, dashboard } = await moduleFixture(t);
   const [done, , , , review] = dashboard.workItems;
-  const args = { stageId, workItemPath: done.path, moduleOverview: true, view: 'summary', limit: 1 };
+  const args = { stageId, workItemPath: done.path, moduleOverview: true, view: 'summary' };
   // 明确设置文件时间，避免依赖文件系统的写入间隔和时间精度。
   const next = Date.now() / 1000 + 10;
   fs.utimesSync(join(repo, review.path), next, next);
-  assert.equal(readAppWorkshopStage(repo, args).moduleOverview[0].workItemId, review.id);
+  assert.deepEqual(readAppWorkshopStage(repo, args).moduleOverview.map(row => row.workItemId), [review.id]);
   fs.utimesSync(join(repo, done.path), next + 10, next + 10);
   assert.equal(readAppWorkshopStage(repo, args).moduleOverview[0].workItemId, done.id);
   assert.equal(readAppWorkshopStage(repo, { ...args, offset: 1 }).moduleOverview[0].workItemId, review.id);
@@ -131,33 +132,98 @@ test('模块分页拒绝越界的页长及无效偏移，空项目不尝试读�
   }
 });
 
-test('阶段 5 翻页请求真实偏移，末页按实际条数显示范围并可原路返回', async () => {
+/** 按渲染顺序遍历当前预览，避免使用重绘前已经脱离列表的入口。 */
+function previewNodes(root) {
+  return [root, ...root.children.flatMap(previewNodes)];
+}
+
+test('从居中待办进入后只补齐前后两段，过期入口不会重复开卡', async () => {
   const calls = [];
-  const workItems = Array.from({ length: 11 }, (_, index) => ({
-    path: 'work/' + index + '.json', title: '模块' + index, stageId, projectId: 'p', state: 'COMPLETE',
-  }));
-  const ui = mount({ current: workItems[0], workItems, refreshRevision: undefined,
-    stages: [{ id: stageId, number: 5, label: '模块制作', status: 'current' }] }, {}, {
-    /** 工具只返回当前窗口，确保翻页不能依赖本地持有其余模块。 */
-    read_app_workshop_stage({ offset = 0, limit = 10 }) {
-      calls.push(offset);
-      return { stageId, modulePage: { offset, limit, total: workItems.length },
-        moduleOverview: workItems.slice(offset, offset + limit).map(({ path, title, state }) =>
-          ({ workItemPath: path, title, state, reviews: [] })) };
+  const current = { path: 'first.json', stageId, projectId: 'project' };
+  const entry = { id: 'focus', stageId, workItemPath: '1.json', title: '原稿', decision: 'PENDING', openable: true };
+  const ui = mount({ current, workItems: [current], stages: [{ id: stageId, label: '模块制作' }],
+    focusReviewId: entry.id, reviewEntries: [entry] }, {}, {
+    /** 读取时原待办已经完成，仍按用户点入的位置返回目录。 */
+    read_app_workshop_stage({ offset, limit, focusPath }) {
+      const start = focusPath === entry.workItemPath ? 1 : offset;
+      calls.push([start, limit, focusPath]);
+      return { stageId, modulePage: { offset: start, total: 4, limit },
+        moduleOverview: Array.from({ length: limit }, (_, i) => ({
+          workItemPath: (start + i) + '.json', title: '模块' + (start + i), state: 'COMPLETE', reviews: [],
+        })) };
     },
   });
-  /** 读取每次重绘后挂载的分页栏，避免触发已离开页面的按钮。 */
-  const controls = () => ui.get('workshop-preview-content').children.at(-1).children;
-  ui.get('workshop-stages').children[0].children[0].emit('click');
   await ui.settle();
-  assert.equal(controls()[0].disabled, true);
-  assert.equal(controls()[1].textContent, '第 1–10 项，共 11 项');
-  controls()[2].emit('click');
+  const root = ui.get('workshop-preview-content');
+  previewNodes(root).find(node => node.textContent === '加载剩余全部').emit('click');
   await ui.settle();
-  assert.deepEqual(calls, [0, 10]);
-  assert.equal(controls()[1].textContent, '第 11 项，共 11 项');
-  assert.equal(controls()[2].disabled, true);
-  controls()[0].emit('click');
+  assert.deepEqual(calls, [[1, 1, '1.json'], [0, 1, undefined], [2, 2, undefined]]);
+  assert.deepEqual(previewNodes(root).filter(node => node.className === 'workshop-preview-title').map(node => node.textContent),
+    ['模块0', '模块1', '模块2', '模块3']);
+  assert.deepEqual(ui.opens, []);
+});
+
+test('阶段 5 至 8 独立按需加载剩余全部，跨批次保序且换项目后恢复单项', async () => {
+  const calls = [];
+  const stages = STAGES.slice(4).map((id, index) => ({ id, number: index + 5, label: id, status: 'current' }));
+  const current = { path: 'p.json', stageId, projectId: 'p' };
+  const ui = mount({ current, workItems: [current], stages, refreshRevision: undefined }, {}, {
+    /** 每次只返回请求窗口，标题标明所属项目和阶段，防止复用上一目录。 */
+    read_app_workshop_stage({ stageId: id, view, moduleOverview, workItemPath, offset = 0, limit }) {
+      calls.push({ id, view, moduleOverview, workItemPath, offset, limit });
+      const page = { offset, limit, total: 33 };
+      const items = Array.from({ length: Math.min(limit, page.total - offset) }, (_, index) => ({
+        path: id + '/' + (offset + index) + '.json', title: workItemPath + '/' + id + '/' + (offset + index),
+      }));
+      if (id === stageId) return { stageId: id, modulePage: page,
+        moduleOverview: items.map(({ path, title }) => ({ workItemPath: path, title, state: 'COMPLETE', reviews: [] })) };
+      // 发布平台是整份目录的元数据，每个窗口都带回同一个平台。
+      if (id === 'release') page.platforms = [{ id: 'android', label: '安卓' }];
+      return { stageId: id, stagePage: { ...page, items } };
+    },
+  });
+  /** 核对挂载的全部标题与入口数量，包含重复项和跨阶段残留。 */
+  function checkList(id, count, path) {
+    const nodes = previewNodes(ui.get('workshop-preview-content'));
+    const titles = nodes.filter(node => node.className === 'workshop-preview-title').map(node => node.textContent);
+    const expected = Array.from({ length: count }, (_, index) => path + '/' + id + '/' + index);
+    if (id === 'release') expected.push('安卓');
+    assert.deepEqual(titles, expected);
+    const buttons = nodes.filter(node => node.textContent === '加载剩余全部');
+    assert.equal(buttons.length, count === 1 ? 1 : 0);
+    return buttons[0];
+  }
   await ui.settle();
-  assert.equal(controls()[1].textContent, '第 1–10 项，共 11 项');
+  assert.equal(calls.length, 0);
+  for (const [index, { id }] of stages.entries()) {
+    const start = calls.length;
+    ui.get('workshop-stages').children[index].children[0].emit('click');
+    await ui.settle();
+    assert.equal(calls.length, start + 1);
+    assert.equal(calls[start].limit, 1);
+    checkList(id, 1, current.path).emit('click');
+    await ui.settle();
+    // 检查连续偏移和每批上限，允许末批按剩余数收窄窗口。
+    let cursor = 0;
+    for (const call of calls.slice(start)) {
+      assert.equal(call.id, id);
+      assert.equal(call.view, 'summary');
+      assert.equal(Boolean(call.moduleOverview), id === stageId);
+      assert.equal(call.offset, cursor);
+      assert.ok(Number.isInteger(call.limit) && call.limit > 0 && call.limit <= 30);
+      assert.ok(cursor < 33);
+      cursor = Math.min(33, cursor + call.limit);
+    }
+    assert.equal(cursor, 33);
+    checkList(id, 33, current.path);
+  }
+  const before = calls.length;
+  ui.latest.current = { path: 'q.json', stageId: 'release', projectId: 'q' };
+  ui.latest.workItems = [ui.latest.current];
+  ui.get('workshop-refresh').emit('click');
+  await ui.settle();
+  assert.equal(calls.length, before + 1);
+  assert.equal(calls.at(-1).limit, 1);
+  checkList('release', 1, ui.latest.current.path);
+  assert.deepEqual(ui.opens, []);
 });

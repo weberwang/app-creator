@@ -4,7 +4,7 @@ import { basename } from 'node:path';
 import { STAGES, STAGE_LABELS } from './constants.mjs';
 import { workshopStageFiles, workshopStageStamp } from './workshop-stage-files.mjs';
 import { assertActiveWorkPath } from './work-source.mjs';
-import { repoPath, WorkflowError } from './io.mjs';
+import { repoPath, withInspectionPaths, WorkflowError } from './io.mjs';
 import { workflowStateLabel } from './responses.mjs';
 import { targetReviewProgress } from './target-review.mjs';
 import { isStandardFoundation } from './foundation-handoff.mjs';
@@ -49,7 +49,7 @@ export function inspectStageHistory(repo, work) {
 export function readWorkshopStageStamp(dashboard) {
   const repo = dashboard.project.path;
   const selectedPath = dashboard.selection === 'selected' ? repoPath(repo, dashboard.current.path, '工作项路径').relative : null;
-  return workshopStageStamp(repo, workshopStageFiles(repo, selectedPath, [], true));
+  return withInspectionPaths(() => workshopStageStamp(repo, workshopStageFiles(repo, selectedPath, [], true)));
 }
 
 /** 只解析已交稿工作项的收据。总览不解码图片，提交仍须通过整批文件核验。 */
@@ -60,6 +60,13 @@ function designReviewState(repo, work) {
   } catch {
     return 'INVALID';
   }
+}
+
+/** 阶段目录只排工作项，当前页和全局进度再核对相应的 V2.1 回执。 */
+export function workshopDesignStatus(repo, work) {
+  const decision = designReviewState(repo, work);
+  const label = { PENDING: '设计稿待确认', REJECTED: '设计稿待修改', INVALID: '设计稿依据待核对' }[decision];
+  return { label, pending: decision === 'PENDING' };
 }
 
 // 工作项原文仅在同次总览生成入口时复用，不写入给浏览器的快照。
@@ -85,16 +92,15 @@ function itemSnapshot(repo, path, { file, work }, directory) {
     return reset?.recheckStage && !reset.retainedReviewStages?.includes(stage);
   });
   const blockedReason = work.globalState === 'BLOCKED' ? work.blockedRecord?.reason : null;
-  const designState = !directory || directory === 'scene-production' ? designReviewState(repo, work) : undefined;
-  const designLabel = { PENDING: '设计稿待确认', REJECTED: '设计稿待修改', INVALID: '设计稿依据待核对' }[designState];
+  const design = directory ? {} : workshopDesignStatus(repo, work);
   return {
     path: target.relative, id: work.workItemId, projectId: work.projectId, stack: work.stack,
     title: work.objective, type: work.workItemType, stageId: work.stageId, stageLabel: STAGE_LABELS[work.stageId],
     visualStage: work.visual?.stage ?? work.moduleStage ?? null, state: work.globalState,
     // V2.1 是真实的整批确认节点，其他生产步骤的 REVIEW 仍为内部检查点。
-    stateLabel: designLabel ?? (work.globalState === 'REVIEW' && ['V2', 'V3'].includes(work.visual?.stage ?? work.moduleStage)
+    stateLabel: design.label ?? (work.globalState === 'REVIEW' && ['V2', 'V3'].includes(work.visual?.stage ?? work.moduleStage)
       ? '自主推进' : workflowStateLabel(work.globalState)),
-    ...(designState === 'PENDING' && { pendingDesignReview: true }),
+    ...(design.pending && { pendingDesignReview: true }),
     updatedAt: file.mtimeMs, reviewRound,
     ...(work.moduleChanges?.length && { hasModuleChanges: true }),
     ...(!directory || STAGES.slice(0, 3).includes(directory) ? inspectStageHistory(repo, work) : {}), ...(waiting.length && { waitingRecheckStages: waiting }), resetTargets: resetTargets(work),
@@ -135,26 +141,34 @@ function stageStatus(stageId, current, items) {
 }
 
 /** 读取指定项目的实际工作项和诊断，不修改任何工作流记录。 */
-export function readAppWorkshop(projectRoot, { workItemPath } = {}) {
-  return dashboardFor(projectRoot, workItemPath);
+export function readAppWorkshop(projectRoot, { workItemPath } = {}, preferredPath) {
+  // 总览内同一目录会被多批材料反复引用。只在本次同步读取中复用真实路径，每次仍复查文件身份。
+  return withInspectionPaths(() => dashboardFor(projectRoot, workItemPath, { preferredPath }));
+}
+
+/** 送审定位与子卡验证只需目标工作项。无明确路径时仍按完整目录选择当前项目。 */
+export function readWorkshopReviewTarget(projectRoot, { workItemPath } = {}) {
+  return withInspectionPaths(() => dashboardFor(projectRoot, workItemPath, { reviewTarget: true }));
 }
 
 /** 阶段浏览只索引工作项，避免为读取某个模块打开其他阶段的设计、运行和验收依据。 */
 export function readStageDirectory(projectRoot, { workItemPath, stageId, moduleOverview, historyFilter } = {}) {
-  return dashboardFor(projectRoot, workItemPath, stageId === 'scene-production' && !moduleOverview ? 'module-detail' : stageId || 'index', historyFilter);
+  const directory = stageId === 'scene-production' && !moduleOverview ? 'module-detail' : stageId || 'index';
+  return withInspectionPaths(() => dashboardFor(projectRoot, workItemPath, { directory, historyFilter }));
 }
 
 /** 共享选择、排序和边界检查，按工作项生成版本以支持局部刷新。 */
-function dashboardFor(projectRoot, workItemPath, directory, historyFilter) {
+function dashboardFor(projectRoot, workItemPath, { directory, historyFilter, reviewTarget, preferredPath }) {
   const repo = realpathSync(projectRoot);
   const warnings = [];
   // 自定义路径必须显式选择，并由控制器校验边界和内容。
   const selectedPath = workItemPath === undefined ? null : repoPath(repo, workItemPath, '工作项路径').relative;
   if (selectedPath) assertActiveWorkPath(selectedPath);
-  const files = workshopStageFiles(repo, selectedPath, warnings, directory === 'module-detail' ? 'selected' : true);
+  // 直接开审阅也必须校验上游历史和当前设计稿，只省掉无关工作项与全局刷新摘要。
+  const files = workshopStageFiles(repo, selectedPath, warnings, directory === 'module-detail' || reviewTarget ? 'selected' : true);
   const versions = new Map();
   // 单阶段请求不扫描其余阶段的审阅槽。历史只核对命中条件的工作项，跨阶段的产品记录仍共用一个索引。
-  const stageStamp = !directory ? workshopStageStamp(repo, files, versions) : undefined;
+  const stageStamp = !directory && !reviewTarget ? workshopStageStamp(repo, files, versions) : undefined;
   if (historyFilter) {
     const { workItemId, stageId, visualStage, status } = historyFilter;
     const project = files.get(selectedPath)?.work?.projectId;
@@ -181,11 +195,12 @@ function dashboardFor(projectRoot, workItemPath, directory, historyFilter) {
     }
   }
   sortSnapshots(items);
-  const selected = selectedPath ? items.find((item) => item.path === selectedPath) : null;
+  // 实体链接解析出的路径只在已发现的有效条目中定位，不能借此扩展目录或选择未登记的工作项。
+  const selected = items.find((item) => item.path === (selectedPath ?? preferredPath));
   if (selectedPath && !selected) throw new WorkflowError('指定工作项不存在或无法读取');
   const active = items.find((item) => item.state !== 'COMPLETE');
   const current = selected ?? active ?? items[0] ?? null;
-  if (!directory && current?.stack === 'unity') {
+  if (!directory && !reviewTarget && current?.stack === 'unity') {
     const { warning } = inspectUniTask(repo);
     if (warning) warnings.push(warning);
   }

@@ -3,8 +3,7 @@ import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { createReviewReader, currentDecision, currentSlot, reviewStageRoot, slotKey } from './stage5-review-records.mjs';
 import { EVIDENCE_STAGES, isCurrentReviewBatch, KINDS } from './stage5-review-validation.mjs';
 import { getWorkSource } from './work-source.mjs';
-import { STAGES } from './constants.mjs';
-import { VERSION_REVIEW } from './game-content-status.mjs';
+import { STAGES, VERSION_REVIEW } from './constants.mjs';
 import { moduleChangeHash } from './module-change-history.mjs';
 import { isGameFinal } from './game-final-acceptance.mjs';
 

@@ -1,3 +1,4 @@
+import { grayboxConsent, grayboxSkip } from './graybox-fixture.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -102,12 +103,14 @@ async function game(t, scale = '至少2') {
       work.evidenceRef = await save(work.evidenceRoot + '/manifest.json', { workItemId, items: [] });
     }
     const manifest = { schemaVersion: '1.0', workItemId, stage, kind, reviewId: kind, mode: 'all', productionScopeRef, productionBatchId,
+      ...(kind === 'module-plan' && { graybox: grayboxSkip }),
       ...(kind === 'runtime-acceptance' && { evidenceRef: work.evidenceRef, productionGroupsRef: work.productionGroupsRef }),
       title: kind, items: [{ id: 'amount', title: '本批', artifacts: [productionScopeRef, work.modulePlanRef].filter(Boolean) }], ...options.manifest };
     const ref = await save(work.evidenceRoot + '/' + kind + '.json', manifest);
     const binding = bindingFor(repo, path, work, ref, manifest);
     const slot = reviewSlotWrite(binding, { manifest });
     const record = { schemaVersion: '1.0', workItemId, stage, kind, reviewId: kind, slotKey: slot.value.slotKey, generation: slot.value.generation,
+      ...(kind === 'module-plan' && { ...grayboxConsent, userText: '跳过灰盒申请：我明确同意本批跳过灰盒验证' }),
       manifestRef: ref, decision: 'APPROVED', userMessageRef: 'codex-panel:' + randomUUID(), moduleRunRef: binding.moduleRunRef,
       versionAcceptanceRef: binding.versionAcceptanceRef, ...(options.choice && { selectedId: options.choice }) };
     const signed = await save(work.evidenceRoot + '/' + kind + '-decision.json', record);
@@ -174,7 +177,7 @@ test('达到最低数量后仍可补充，分类完整性仅来自当前人工�
   const layer = await save('scope/next.json', { schemaVersion: '1.0', extendsContentScopeRef: base, batches: [batch('second', 'mine2')] });
   const next = await open('second', layer, dependencies);
   await decision(next, 'module-plan');
-  const delta = { schemaVersion: '1.0', workItemId: next.work.workItemId, stage: 'V1', kind: 'module-plan',
+  const delta = { schemaVersion: '1.0', workItemId: next.work.workItemId, stage: 'V1', kind: 'module-plan', graybox: grayboxSkip,
     reviewId: 'module-plan', mode: 'all', title: '复用采矿机制', productionBatchId: 'second',
     items: [{ id: 'content-delta', title: '矿区变化', description: '只变矿区配置，回归采集。',
       artifacts: [layer, next.work.modulePlanRef, first.work.moduleAcceptanceRef] }] };

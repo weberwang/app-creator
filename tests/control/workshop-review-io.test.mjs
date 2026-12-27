@@ -4,11 +4,118 @@ import { rm, stat, utimes } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
+import { callAppWorkshopTool, readWorkshopReviewOwner } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
+import { exploreRequirements } from '../../skills/app-workflow-control/scripts/runtime/requirement-exploration.mjs';
 import { createReviewReader } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-records.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { readWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
 import { listWorkshopCardReviews } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { setup } from './stage5-review-fixture.mjs';
+import { withWorkshopMcp } from './workshop-mcp-fixture.mjs';
+import { observeSibling } from './workshop-review-io-probe.mjs';
+
+/** 完成的旁支仍参与全项目版本摘要，但不应参与显式目标的定位和开卡。 */
+async function addSibling(repo, work) {
+  const plan = await putJson(repo, 'approval/sibling.json', { workItemId: 'sibling' });
+  const modulePlanRef = await frozenReview(repo, plan);
+  const path = await putJson(repo, '.workflow-control/work-items/sibling.json', {
+    ...work, workItemId: 'sibling', globalState: 'COMPLETE', visual: { ...work.visual, modulePlanRef },
+  });
+  const root = fs.realpathSync(repo);
+  return { work: join(root, path), plan: join(root, plan) };
+}
+
+test('实体归属只在同一次总览内定位，未登记的路径不能改变默认项目', async t => {
+  const { repo, workPath, work } = await setup(t);
+  const otherPath = await putJson(repo, '.workflow-control/work-items/other.json',
+    { ...work, projectId: 'other-project', workItemId: 'other', globalState: 'COMPLETE' });
+  const outside = await putJson(repo, 'approval/unlisted.json', { ...work, projectId: 'unlisted', workItemId: 'unlisted' });
+  const target = { projectPath: repo };
+  /** 链接定位来自服务端，缺失时仍然选中最近活动项。 */
+  const overview = (args, preferredWorkItemPath) => callAppWorkshopTool('read_app_workshop', args, undefined, { preferredWorkItemPath });
+  const defaultOwner = readWorkshopReviewOwner(target);
+  assert.equal(defaultOwner.current.path, workPath);
+  assert.equal(defaultOwner.stageStamp, undefined);
+  const located = overview(target, otherPath);
+  assert.equal(located.current.projectId, 'other-project');
+  assert.equal(located.selection, 'selected');
+  const implicit = overview(target, outside);
+  assert.equal(implicit.current.path, workPath);
+  assert.equal(implicit.selection, 'latest-active');
+  assert.equal(implicit.stageStamp, located.stageStamp);
+  assert.equal(overview({ ...target, workItemPath: workPath }, otherPath).current.path, workPath);
+});
+
+test('显式 V1 送审和原卡换稿各至多取一次项目版本，开子卡不访问旁支', async t => {
+  const { repo, workPath, work, manifestPath, manifest, save } = await setup(t);
+  const sibling = await addSibling(repo, work);
+  const probe = new URL('./workshop-review-io-probe.mjs', import.meta.url);
+  const env = { NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + probe.href].filter(Boolean).join(' '),
+    WORKSHOP_IO_PROBE: JSON.stringify(sibling) };
+  const target = { projectPath: repo, workItemPath: workPath };
+  const request = { ...target, review: 'stage5_review', manifestPath };
+  await withWorkshopMcp(repo, async call => {
+    /** 收到响应后按请求截取日志，避免将上一次的总览扫描计入子卡。 */
+    async function invoke(name, args, stale = false) {
+      const log = join(repo, 'review-io.log');
+      const start = fs.statSync(log).size;
+      const result = await call(name, args);
+      const events = fs.readFileSync(log, 'utf8').slice(start);
+      assert.equal(Boolean(result.isError), stale, result.content[0].text);
+      if (stale) assert.match(result.content[0].text, /变化|失效|刷新|过期/);
+      if (name === 'open_workshop_inline_review') assert.equal(events, '', '开子卡访问了旁支');
+      else {
+        // 首开包含全项目摘要，应有一次真实命中，防止路径变化导致探针静默失效。
+        const scans = (events.match(/stamp/g) ?? []).length;
+        if (name === 'show_app_workshop') assert.equal(scans, 1);
+        else assert.ok(scans <= 1, name + ' 重复读取项目版本 ' + scans + ' 次');
+      }
+      return result.structuredContent;
+    }
+    const card = await invoke('show_app_workshop', request);
+    assert.ok(card.focusReviewId && card.editorSession);
+    assert.ok(card.workItems.some(item => item.id === 'sibling'));
+    const open = { ...target, editorId: card.editorSession, reviewId: card.focusReviewId };
+    const first = (await invoke('open_workshop_inline_review', open)).snapshot;
+    assert.equal(first.title, manifest.title);
+    // 送审槽可复用，换稿尚未登记时必须拒绝旧入口，登记后按新代次打开。
+    await save({ title: '修订后的模块方案' });
+    await invoke('open_workshop_inline_review', open, true);
+    const notice = await invoke('refresh_app_workshop', request);
+    assert.equal(notice.reused, true);
+    assert.equal(notice.refreshEditorId, card.editorSession);
+    assert.ok(notice.focusReviewId);
+    assert.notEqual(notice.focusReviewId, card.focusReviewId);
+    await invoke('open_workshop_inline_review', open, true);
+    const next = (await invoke('open_workshop_inline_review', { ...open, reviewId: notice.focusReviewId })).snapshot;
+    assert.equal(next.title, '修订后的模块方案');
+    assert.notEqual(next.reviewVersion, first.reviewVersion);
+  }, { compact: true, env });
+});
+
+test('显式 V0 建议送审只读取指定工作项', async t => {
+  const { repo, workPath, work } = await setup(t, { explore: false });
+  const args = { repo, workItem: workPath, scope: 'module', loadWork };
+  const { metadata } = await exploreRequirements(args);
+  const spec = await putJson(repo, 'approval/proposal.json', {
+    basisSha256: metadata.requirementExploration.module.basisSha256, action: 'propose', analysis: '提交失败后保留输入',
+    flow: ['填写表单', '提交', '失败重试'], recommendation: '建议保留表单内容', assistantMessageRef: '已展示重试流程',
+    monetization: { recommendation: '保留现有权益', reason: '不新增付费入口' },
+    proposals: [{ id: 'retry', title: '失败重试', priority: 'essential', decisionType: 'suggestion',
+      design: '失败后保留输入并提示重试', benefit: '避免重复输入', cost: '记录提交状态', impact: '修改提交按钮' }],
+  });
+  await exploreRequirements({ ...args, spec });
+  const events = [];
+  const restore = observeSibling(await addSibling(repo, work), event => events.push(event));
+  try {
+    const card = await callAppWorkshopTool('show_v0_review', { projectPath: repo, workItemPath: workPath });
+    assert.equal(card.workItemPath, workPath);
+    assert.equal(card.requirementExploration.module.proposals[0].id, 'retry');
+    assert.deepEqual(events, []);
+  } finally { restore(); }
+});
 
 /** 只统计真实文件读取次数，避免用受机器负载影响的耗时作断言。 */
 async function measureReads(run) {

@@ -23,6 +23,9 @@
   #app-workshop .workshop-choice label { display: flex; gap: 8px; align-items: center; font-weight: 600; cursor: pointer; }
   #app-workshop .workshop-choice input { margin: 0; width: 18px; height: 18px; flex: none; accent-color: var(--workshop-accent); }
   #app-workshop .workshop-choice textarea { width: 100%; resize: vertical; }
+  #app-workshop .workshop-gameplay { display: grid; gap: 10px; min-width: 0; padding: 0; margin: 0; border: 0; }
+  #app-workshop .workshop-gameplay legend { font-weight: 650; margin-bottom: 8px; overflow-wrap: anywhere; }
+  #app-workshop .workshop-gameplay .workshop-choice:has(input:checked) { border-color: var(--workshop-accent); }
   #app-workshop .workshop-v0-input { background: var(--workshop-soft); border-radius: 8px; padding: 8px 12px; }
   #app-workshop .workshop-v0-input textarea { width: 100%; box-sizing: border-box; resize: vertical; margin: 8px 0; }
   #app-workshop .workshop-v0-input button { margin-top: 6px; }
@@ -122,6 +125,8 @@
       : '请在阶段 5 的 V0 需求拓展对话中' + action + '。先阅读 skills/app-workflow-control/references/requirement-exploration.md，'
       + '按以下定位数据用 explore-requirements --scope ' + scope + ' 读取最新状态，核对讨论版本和依据。'
       + analysis + '复用已有分析，沿用明确要求，无需重复确认。无新建议用 analyze 记录结论，有新建议用 propose 记录收益、成本和影响。'
+      + (scope === 'module' && (view.gameModule || view.playDepthRequired)
+        ? '新增独立核心玩法时在 V0 用 gameplayGroup 提供 2～3 个互斥方向，送审后等待用户单选，再按实选制作灰盒。' : '')
       + '先发送用户可见消息，用简短流程图和编号勾选清单，再' + record
       + '有待决建议时用 refresh_app_workshop 送审 review=v0_review，等待用户勾选、修改并确认。'
       + '遇到未决的核心取舍或新增盈利策略，须当轮提出具体问题并给出推荐。暂缓或拒绝后不再追问，未明确采纳不视为同意。'
@@ -320,7 +325,9 @@
     const batch = activity && (activity.timing === 'later' ? '后续储备（不自动安排生产）'
       : '本批' + (proposal.decision === 'pending' ? priority[proposal.priority] : ''));
     const difference = { new: '新增', deepen: '深化', conflict: '冲突' }[proposal.delta?.kind];
-    const title = [difference, batch || priority[proposal.priority], timing, subject, proposal.title].filter(Boolean).join(' · ');
+    const title = proposal.gameplayGroup
+      ? proposal.title + (proposal.priority === 'recommended' ? '（推荐）' : '')
+      : [difference, batch || priority[proposal.priority], timing, subject, proposal.title].filter(Boolean).join(' · ');
     const row = makeElement('div', 'workshop-output workshop-choice');
     const details = makeElement('details', 'workshop-muted');
     // 改写替代整项设计，仍需标识本批或后续，避免把后续方向误认作本批任务。
@@ -338,12 +345,16 @@
       const extra = proposal.offer ? '限制、恢复与验收' : '收益、成本与影响';
       const explanation = activity ? '活动规则、发奖、风险与验收' : conditions ? '玩家取舍、试玩验收与影响' : extra;
       const summary = makeElement('summary', '', explanation);
-      const question = subject && makeElement('strong', 'workshop-review-text', proposal.question);
+      const question = subject && !proposal.gameplayGroup && makeElement('strong', 'workshop-review-text', proposal.question);
       details.append(summary);
       if (editors) {
         const label = makeElement('label');
         const box = makeElement('input');
-        box.type = 'checkbox';
+        box.type = proposal.gameplayGroup ? 'radio' : 'checkbox';
+        if (proposal.gameplayGroup) {
+          box.name = 'gameplay-' + proposal.gameplayGroup;
+          box.autocomplete = 'off';
+        }
         box.checked = false;
         label.append(box, makeElement('span', '', title));
         row.append(label);
@@ -365,6 +376,7 @@
       } else row.append(makeElement('strong', '', title));
       if (question) row.append(question);
       row.append(design);
+      if (proposal.gameplayGroup) row.append(makeElement('p', 'workshop-muted', proposal.benefit + ' · ' + proposal.cost));
     } else {
       // 已采纳时只展示最终范围，避免把被用户删掉的条件再次标为已采纳。
       const accepted = proposal.decision === 'accepted';
@@ -457,7 +469,18 @@
       if (view.reason) section.append(makeElement('p', 'workshop-muted', '原因 · ' + view.reason));
       const stale = inherited && exploration.project.error;
       const editors = !stale && (submitScope || canSendWorkshopFeedback()) ? [] : null;
-      for (const proposal of view.proposals ?? []) section.append(workshopExplorationProposal(proposal, makeElement, editors));
+      const groups = new Map();
+      // 只合并展示，不调整 editors 的来源顺序，提交仍逐项校验原始 ID。
+      for (const proposal of view.proposals ?? []) {
+        const group = proposal.decision === 'pending' && proposal.gameplayGroup;
+        if (group && !groups.has(group)) {
+          const field = makeElement('fieldset', 'workshop-gameplay');
+          field.append(makeElement('legend', '', group + ' · ' + proposal.question + '（单选）'));
+          section.append(field);
+          groups.set(group, field);
+        }
+        (groups.get(group) || section).append(workshopExplorationProposal(proposal, makeElement, editors));
+      }
       if (!editors) {
         if (view.state === 'discussing') section.append(makeElement('p', 'workshop-muted',
           stale ? '请先复核项目需求和技术方案，再确认模块建议。' : '本地只读，请在对话中修改并确认建议。'));
@@ -475,6 +498,11 @@
         ? appendWorkshopSupplement(section, label, makeElement, send, view.playDepthRequired === true || view.gameModule === true) : null;
       if (supplement) drafts.push(supplement);
       let confirm;
+      /** 首次呈现和提交失败后共用同一条规则，未作答时保持确认按钮禁用。 */
+      function unansweredGameplay() {
+        const selected = new Set(editors.filter(row => row.box.checked).map(row => row.proposal.gameplayGroup));
+        return [...groups.keys()].filter(group => !selected.has(group));
+      }
       if (editors.length) {
         const footer = makeElement('div', 'workshop-preview-head');
         const count = makeElement('span', 'workshop-muted');
@@ -485,19 +513,27 @@
         /** 勾选只改变草稿和数量，确认前不触发任何工具调用。 */
         function update() {
           const selected = editors.filter(({ box }) => box.checked).length;
-          count.textContent = '采纳 ' + selected + ' 项 · 暂缓 ' + (editors.length - selected) + ' 项';
+          const unanswered = unansweredGameplay();
+          confirm.disabled = Boolean(unanswered.length);
+          count.textContent = unanswered.length ? '请选择核心玩法 · ' + unanswered.join('、')
+            : '采纳 ' + selected + ' 项 · 暂缓 ' + (editors.length - selected) + ' 项';
         }
-        for (const { box, edit, design, updateConditions } of editors) {
+        for (const { box, proposal } of editors) {
           box.addEventListener('change', () => {
-            edit.hidden = !box.checked;
-            design.hidden = box.checked;
-            updateConditions();
+            // 原生单选只向新选项派发 change，同组旧草稿要收起并保留到切回时。
+            for (const item of editors) {
+              if (item.box !== box && (!proposal.gameplayGroup || item.proposal.gameplayGroup !== proposal.gameplayGroup)) continue;
+              item.edit.hidden = !item.box.checked;
+              item.design.hidden = item.box.checked;
+              item.updateConditions();
+            }
             update();
           });
         }
         update();
         footer.append(count, confirm);
-        section.append(makeElement('p', 'workshop-muted', '勾选后可改写。确认时，未勾选项全部暂缓。'), footer);
+        section.append(makeElement('p', 'workshop-muted', groups.size
+          ? '每组核心玩法选一个方向，选中后可改写。未选项本批暂缓。' : '勾选后可改写。确认时，未勾选项全部暂缓。'), footer);
       }
       section.append(notice);
       const controls = [discuss, confirm, supplement?.button, supplement?.field, ...editors.flatMap(({ box, edit }) => [box, edit])].filter(Boolean);
@@ -525,7 +561,7 @@
             showOriginal?.();
             // 留在卡上的活动和差异按已保存的答复重绘，避免把旧规则或待评估的冲突当作已采纳。
             for (const [index, { proposal, row }] of editors.entries()) {
-              if (proposal.decisionType !== 'liveOps' && !proposal.delta) continue;
+              if (proposal.decisionType !== 'liveOps' && !proposal.delta && !proposal.gameplayGroup) continue;
               const saved = workshopExplorationProposal({ ...proposal, ...choices[index] }, makeElement, null);
               row.replaceChildren(...saved.children);
             }
@@ -542,6 +578,7 @@
           notice.textContent = choices ? '选择已发到对话，等待更新。' : '已发送，请在对话中继续讨论。';
         } catch (error) {
           for (const control of controls) control.disabled = false;
+          if (confirm) confirm.disabled = Boolean(unansweredGameplay().length);
           notice.textContent = error?.message || '需求拓展请求发送失败，请重试。';
         } finally {
           sending = false;

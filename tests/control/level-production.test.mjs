@@ -134,15 +134,12 @@ test('初始化及恢复时都沿用各宿主和已冻结方式，禁止无关�
   assert.match(resumed.next.join(' '), /首关共 2 个场景.*V4 人工验收.*只保留规划/);
   assert.doesNotMatch(resumed.next.join(' '), /仅交接 data 组|批量生成或编辑数据/);
   assert.doesNotMatch(resumed.next.join(' '), /逐关确认|场景／关卡设计|从粗略需求递归推导/);
-  // 单单元轻量扩关不经过模块 V2，登记时也不能在首关之前派发实际制作。
-  const light = await initializeWork({ repo, args: {
+  // 单单元轻量扩关没有 V1 确认入口，不能借此绕过本批灰盒决定。
+  await assert.rejects(initializeWork({ repo, args: {
     id: 'light-more', type: 'MODULE', mode: 'light', stack: work.stack, 'project-id': work.projectId, objective: '单次更新关卡表',
     'production-scope': work.productionScopeRef.path, 'production-batch': work.productionBatchId,
     'production-dependencies': 'spec/deps.json',
-  } });
-  assert.equal(light.metadata.levelProductionBlocked, true);
-  assert.equal(light.metadata.requirementExploration.module.state, 'suggest');
-  assert.match(light.next.join(' '), /只保留规划/);
+  } }), /标准模式.*灰盒/);
   for (const [change, expected] of [
     [s => s.batches[2].dependsOn.pop(), /正式制作批次/],
     [s => { s.batches[1].levelContent.mode = 'generated'; }, /生产模式/],

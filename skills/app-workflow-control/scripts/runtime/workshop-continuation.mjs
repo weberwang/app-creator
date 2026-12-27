@@ -241,6 +241,9 @@ function continuationAction(entry, work, record) {
     if (kind === 'module-art-design') return entry.intent === 'advance'
       ? '读取 V2.0 专项美术设定决定及已确认原图，随 artReferences 交接 V2.1 主稿。独立确认设计完成之前不要生产。'
       : '按本轮意见与精调记录更新受影响的专项图页，用原 module-art-design 批次重新送审。';
+    if (kind === 'module-plan' && entry.intent === 'revise' && GAME_STACKS.includes(work.stack)) {
+      return '按原卡意见修改 V1。要求先体验时制作可玩灰盒，修订后重新实测并更新 graybox 及运行依据。使用原 reviewId 重新送审，明确确认前不进入相关 V2 制作。';
+    }
     if (kind === 'module-plan' && entry.intent === 'advance' && needsVisualTarget(work)) {
       return '核对 source 的 V1 方案确认。先核对同一对象可复用的界面和模板。若 metadata.moduleArt.pending，先完成 V2.0 专项设定并在原工坊送审 module-art-design。仅内容变化时沿用有效母稿，只将新增对象设计图用 content-design 集中送审。新界面或布局风格变化按视觉合同准备 V2.1 完整设计稿和必要差异图，使用 master 返回的 reviewManifestRef.path 整批送审，确认前停止拆解。原样复用有效确认稿时直接继续。';
     }

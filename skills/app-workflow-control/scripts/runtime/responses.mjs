@@ -1,5 +1,6 @@
 import { editorGuidance, uiGuidance } from './module-ui.mjs';
 import { canFreezeIncrement, engineeringIncrement } from './module-increment.mjs';
+import { needsGraybox } from './game-graybox.mjs';
 import { feedbackGuidance } from './module-feedback.mjs';
 import { artRepairGuidance, moduleArtGuidance } from './module-art.mjs';
 import { needsVisualTarget, readTargetJson, readTargetSteps, TARGET_STEPS } from './target-records.mjs';
@@ -222,6 +223,11 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const composingModule = !contentOnly && draftingModule;
   const preparingPlan = draftingModule || (work?.stageId === 'scene-production' && (work.visual?.stage ?? work.moduleStage) === 'V1'
     && work.globalState === 'REVIEW' && work.workflowMode !== 'light' && work.visual?.designIntent !== 'proposal');
+  const graybox = preparingPlan && !pendingBatch && needsGraybox(repo, work);
+  if (graybox) {
+    composition.push('先核对 V0 实选的独立玩法。仅在 handoff 含 gameplayGroup 时把选中 ID 写入运行记录 gameplayIds，申请跳过则写在 graybox。按最可能改变设计的判断列出 1～3 个体验重点。V1 输出 stage5_review 的 module-plan 卡，等待本批人工确认，未答复不推进。');
+    composition.push('按 skills/app-workflow-control/references/game-graybox.md 从玩法、输入、尺度和镜头出发搭建可玩灰盒。直接用简单几何、色块和临时控件试错，无需出稿，不按设计稿反推路线、尺寸、碰撞或节奏。在 module-plan 的 graybox 中提交试玩入口和实测依据，或说明跳过依据与风险。用户确认试玩或明确同意本批跳过前，不得进入相关正式资源生产。');
+  }
   if (composingModule) {
     composition.push(`先读 skills/app-domain-toolkit/references/module-design/overview.md，从粗略需求递归推导隐含机制、边界、反馈与关联影响。${designFocus(work, isGame)}给一套有依据的方案，只复核本批变化及其消费者。`);
     if (status !== 'BLOCKED') composition.push(moduleMonetizationGuidance(work));
@@ -241,7 +247,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   if (composingModule && !increment) {
     // 仅视觉工作项提示草图，新旧显示需求是否需要确认由本批范围决定。
     if (work.visual?.stage === 'V1') {
-      composition.push('按 skills/app-workflow-control/references/art-direction.md 用 art-library 核对共享美术资产。按需登记 artDirection，角色、场景、建筑、道具和 UI 的新制或差异设定在 V2.0 确认。');
+      if (!graybox) composition.push('按 skills/app-workflow-control/references/art-direction.md 用 art-library 核对共享美术资产。按需登记 artDirection，角色、场景、建筑、道具和 UI 的新制或差异设定在 V2.0 确认。');
       if (isGame) {
         composition.push('游戏模块缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 依据 GDD 和当前范围给一套原创推荐模块方案。');
       }
@@ -254,13 +260,15 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const phase = visual?.stage ?? work?.moduleStage;
   const analysis = status === 'PASS' && !pendingBatch && !pendingDesign && productionAnalysis(repo, work, phase, exploration);
   if (work && ['PROPOSAL', 'REVIEW', 'IMPLEMENTING', 'VALIDATING'].includes(work.globalState)) {
-    composition.push('修改前按 skills/app-workflow-control/references/change-impact.md 先查影响范围，区分直接修改、同步修改和仅复验。显示变化检查宿主、布局、尺寸、位置、输入、适配和外观。新增或修改任何显示物体都须先出设计稿并确认，再制作和实现。');
+    composition.push('修改前按 skills/app-workflow-control/references/change-impact.md 先查影响范围，区分直接修改、同步修改和仅复验。显示变化检查宿主、布局、尺寸、位置、输入、适配和外观。'
+      + (graybox ? '灰盒占位可直接修改并复玩。确认后由 V2 设计稿适配实测玩法。' : '新增或修改正式显示物体须先出设计稿并确认，再制作和实现。'));
   }
   if (work?.stageId === 'scene-production' && !['COMPLETE', 'BLOCKED', 'RETURN'].includes(work.globalState)) {
     // 独立于二维出图路线，直接原生实现和局部返修同样需要保存可编辑结构。
     const editor = !pendingDesign && !contentOnly && editorGuidance(work, phase);
     if (editor) composition.push(editor);
-    const art = !contentOnly && moduleArtGuidance(work, phase);
+    // 正式素材与画风限制不约束 V1 临时表现，避免诱导执行者先做美术再试玩。
+    const art = !graybox && !contentOnly && moduleArtGuidance(work, phase);
     if (art && !pendingDesign) composition.push(art);
     const feedback = feedbackGuidance(work, phase, levelTask?.plan);
     if (feedback && !pendingDesign) composition.push(feedback);
@@ -281,6 +289,10 @@ export function response({ status, work = null, changed = false, blocking = [], 
       V3: '从正式入口逐态验证 V1 的操作、转换与恢复，记录各组的运行证据，修复后复验。',
       V4: '停止自主推进，向用户提供实际体验入口、覆盖清单和未验证项。修改意见合并到 changes，先 assess-change。局部修改用 revise-module 按组返修，其他变更按评估结果处理。最终显示与体验由用户确认。',
     }[phase];
+    if (isGame && !verifyOnly && !metadata.impact && !pendingDesign) {
+      if (phase === 'V3') composition.push('按同一输入对照实装与灰盒，检查判定时序、挑战窗口和失败重试。先修响应和规则，再调表现，保留候选前后工程证据。');
+      if (phase === 'V4') composition.push('在 stage5_review 的 runtime-acceptance 卡用 playtest 给出实际入口、工程核对结果和 1～3 个试玩重点。输出后等待用户确认。收到自然语言反馈时按 app-experience-review/references/task-details.md#playtest-feedback 定位，必要时每轮只追问一个关键问题。');
+    }
     // 已评估的变更由具体分流结果指引，避免再次要求评估或把新增组送入已有组返修。
     if (prompt && !verifyOnly && !contentOnly && !pendingDesign && !(phase === 'V4' && metadata.impact)) {
       composition.push('按 skills/app-domain-toolkit/references/module-design/design-completeness.md#handoff 交接。' + prompt);
@@ -346,7 +358,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(expansion ? [expansionStep(expansion)] : []),
       ...(operations ? [operations] : []),
       ...(isGame && drafting && work.stageId === 'requirements-scope'
-        ? ['产品定位确认后先确认或跳过创意拓展，再按 skills/app-workflow-control/references/game-camera.md 处理游戏视角。固定平面豁免随定位确认，其他游戏先确认 game-camera，再送核心玩法与流程。'] : []),
+        ? ['定位卡 gdd-positioning 按 game-project-stages.md#core-gameplay-choice 给 2～3 个核心玩法方向，等待用户单选。产品定位确认后先确认或跳过创意拓展，再按 skills/app-workflow-control/references/game-camera.md 处理游戏视角。固定平面豁免随定位确认，其他游戏先确认 game-camera，再送核心玩法与流程。三组定稿后输出 core-loop 试玩卡，等待人工确认再进入技术方案。'] : []),
       ...(gameCamera ? ['沿用 metadata.gameCamera 的主视角与 additionalViews 中所有已选视角的操作和实签参数。技术方案、画风、V0 资产范围和 V1–V4 机位与可读性验证保持一致，逐项核对切换与恢复。实质变化先复核受影响的视角决定。'] : []),
       ...(analysis?.instruction ? [analysis.instruction] : []),
       ...(foundationDraft && styleGuide ? [styleGuide] : []),
@@ -354,7 +366,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(content?.instruction ? [content.instruction] : []),
       ...(levelTask ? [levelTask.instruction] : []),
       ...(task ? [`由 ${sceneOwner(work)} 在 V1 完成本批正式场景／关卡设计。核实可复用部分，明确目标、路线、挑战节奏、胜负条件、场景衔接、生成规则和验收。`] : []),
-      ...(task?.designRoute === 'world-3d' ? ['先确认机位稿再制作正式场景。在空间规格填写 spatialRisk，低风险直接推进，中风险验证关键组件或搭建局部灰模，高风险运行分区或完整灰模。按 skills/app-workflow-control/references/world3d-scenes.md#environment-rendering 用 environment 冻结光照、阴影、天空目标和画质档位帧预算。沿用空间确认和 V4 正式验收。'] : []),
+      ...(task?.designRoute === 'world-3d' ? ['V1 按玩家实际视野调整镜头。进入 V2 后先确认机位稿再制作正式场景。在空间规格填写 spatialRisk，低风险免额外空间测试，中风险验证关键组件或搭建局部灰模，高风险运行分区或完整灰模。技术验证不替代灰盒体验确认。按 skills/app-workflow-control/references/world3d-scenes.md#environment-rendering 用 environment 冻结光照、阴影、天空目标和画质档位帧预算。沿用空间确认和 V4 正式验收。'] : []),
         ...composition, ...(!pendingDesign && target?.decision !== 'REJECTED' ? next : []),
         ...(metadata.documentSyncError ? [metadata.documentSyncError] : []),
     ],

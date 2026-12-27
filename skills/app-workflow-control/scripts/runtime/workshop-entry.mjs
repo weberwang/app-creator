@@ -3,9 +3,8 @@ import { v0ReviewRecord } from './v0-review.mjs';
 import { currentFoundation, workshopDirectorySource } from './app-workshop-state.mjs';
 import { listWorkshopCardReviews } from './workshop-review-results.mjs';
 import { reviewNodes } from './workshop-review-dependencies.mjs';
-import { readJson } from './io.mjs';
-import { STAGES } from './constants.mjs';
-import { VERSION_REVIEW } from './game-content-status.mjs';
+import { readJson, withInspectionPaths } from './io.mjs';
+import { STAGES, VERSION_REVIEW } from './constants.mjs';
 import { qualitySchema } from './workshop-scoring.mjs';
 import { qualitySummary, summarizeReviewQuality } from './workshop-quality-overview.mjs';
 
@@ -73,6 +72,10 @@ export function createReviewIndex() {
   }
   /** 本地会话只提供打开凭据。材料或轮次失效后，不能用缓存快照补回已消失的审阅。 */
   function decorate(dashboard, focusReviewId) {
+    return withInspectionPaths(() => collectEntries(dashboard, focusReviewId));
+  }
+  /** 同一次同步核验可共享祖先目录的真实路径，跨次开卡必须重新读取当前槽和材料。 */
+  function collectEntries(dashboard, focusReviewId) {
     const reviewEntries = [];
     const graded = new Map();
     const warnings = [...dashboard.warnings];

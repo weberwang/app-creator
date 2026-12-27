@@ -19,7 +19,7 @@ export const STAGE2_REVIEW_UI = { resourceUri: workshopResourceUri('stage2-revie
 const config = {
   stage: 2,
   title: '阶段 2 产品定义审阅',
-  description: '先确认盈利和界面语言、产品定位，再由用户确认或跳过创意拓展。游戏先选视角（固定平面豁免除外），再审核心玩法或用户流程、范围和原型。',
+  description: '先确认盈利和界面语言、产品定位。游戏定位卡须含「### 单选：核心玩法」及 2～3 个候选，仅一项以（推荐）结尾。确认或跳过创意拓展后，游戏先选视角（固定平面豁免除外），再审流程、范围和原型。',
   show: SHOW_STAGE2_REVIEW,
   read: 'read_stage2_review',
   submit: 'submit_stage2_review',
@@ -97,11 +97,14 @@ const config = {
         const { cameraRefs, ...panel } = readGameCamera(root, text);
         return { ...panel, basis: { positioningRef: position.reviewRef, cameraRefs } };
       }
+      // 固定平面不经过视角卡，流程也要直接绑定本轮用户选择的玩法。
+      const basis = { monetizationRef, positioningRef: position.reviewRef };
       if (!position.cameraExemption) {
         const camera = results.find(row => row.kind === 'game-camera' && row.currentDecision && row.decision === 'APPROVED');
         if (!camera) throw new WorkflowError('请先在阶段 2 → 游戏视角（game-camera）确认当前视角，再审阅核心玩法与流程');
-        return { basis: { monetizationRef, cameraDecisionRef: camera.reviewRef } };
+        basis.cameraDecisionRef = camera.reviewRef;
       }
+      return { basis };
     }
     if (Object.hasOwn(PRODUCT_REVIEW_TITLES, kind)) {
       // 每一章绑定实际选择，盈利方案改变后旧章节无法拼装成新定稿。

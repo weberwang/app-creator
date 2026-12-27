@@ -9,6 +9,8 @@ import test from 'node:test';
 import { advanceVisual, initializeWork, inspect, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { validateWork } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
 import { validateWorld2DDesign } from '../../skills/app-workflow-control/scripts/runtime/scene-design-contract.mjs';
+import { assertBatchGraybox } from '../../skills/app-workflow-control/scripts/runtime/game-graybox.mjs';
+import { grayboxConsent, grayboxSkip } from './graybox-fixture.mjs';
 import { response } from '../../skills/app-workflow-control/scripts/runtime/responses.mjs';
 import { bindMonetizationSource } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
 import { reuseVisualReviews } from '../../skills/app-workflow-control/scripts/runtime/visual-reuse.mjs';
@@ -299,6 +301,32 @@ test('二维世界与游戏 UI 不得跨路线复用视觉确认', async (t) => 
   for (const [workItem, sourceWorkItem] of [[world.workPath, result.metadata.workItemPath], [result.metadata.workItemPath, world.workPath]]) {
     await assert.rejects(reuseVisualReviews({ repo: world.repo, workItem, sourceWorkItem, impact: 'implementation', reason: '路线不同' }), /路线|world-2d|game-ui/i);
   }
+});
+
+test('二维灰盒只跟随空间和布局变化，补充审阅记录或修改美术稿不影响确认', async t => {
+  const f = await fixture(t);
+  await f.bind();
+  const { spatialSpecRef, layoutRef } = f.contract;
+  const manifest = { stage: 'V1', kind: 'module-plan', mode: 'all', items: [{ title: '起跳段' }],
+    graybox: { ...grayboxSkip, spatialSpecRef, layoutRef } };
+  const decision = { ...grayboxConsent, decision: 'APPROVED', userText: '跳过灰盒申请：我明确同意本批跳过灰盒验证' };
+  /** 每次重新读取相同关卡，只更换场景合同里的附属材料或布局。 */
+  async function check() {
+    const work = await readWork(f.repo, f.workPath);
+    assertBatchGraybox(f.repo, work, manifest, decision);
+  }
+  await check();
+  await f.approve();
+  await check();
+  // 灰盒有独立试玩证据，附加布局报告不属于试玩依据，正式场景仍要核对它。
+  f.contract.layoutRunRef = await f.json(f.evidenceRoot + '/stale-run.json', { phase: 'layout' });
+  await f.bind();
+  await check();
+  const current = await readWork(f.repo, f.workPath);
+  assert.throws(() => validateWorld2DDesign(f.repo, current), /运行记录/);
+  f.contract.layoutRef = await f.json('assets/changed.json', { platformGap: 4 });
+  await f.bind();
+  await assert.rejects(check(), /灰盒 layoutRef/);
 });
 
 test('二维场景不能用新的 MODULE 功能证据替换已冻结的 V1 方案', async (t) => {

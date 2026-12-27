@@ -29,7 +29,7 @@ export function assertLevelRelease(repo, work, { enteringV2 = false, plan } = {}
     assertBatchChoice(repo, work, validateProductionScope(repo, work));
   }
   try {
-    if ((work.visual?.stage ?? work.moduleStage) === 'V1' || (work.workflowMode === 'light' && !work.planningRef)) {
+    if ((work.visual?.stage ?? work.moduleStage) === 'V1') {
       // 依赖检查沿实际工作项递归核对 V4 决定和运行材料。查询、开卡均不能改写用户的工作项。
       freezeProductionDependencies(repo, enteringV2 ? work : { ...work }, inspectProductionDependencySource);
     } else {

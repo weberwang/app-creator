@@ -1,6 +1,6 @@
 # 游戏策划的执行与交接
 
-数值模型查 app-game-balance，心流与路径推演查 app-experience-review。
+首次设计、新增或实质重做核心玩法时，按[玩法推导](../task-details.md#gameplay-design)比较 2～3 个方向，由主代理在原卡交用户选择。沿用已选方向时直接深化。数值模型查 app-game-balance，心流与路径推演查 app-experience-review。
 
 阶段 2 定位通过后受派[创意拓展](../../../app-workflow-control/references/product-expansion.md)时，只围绕本次请求、已确认的构想和玩家体验目标，联想同类内容、变体、配套或自然组合，也可单纯扩量。每条给标题和一句玩法描述，由用户勾选确认，不做下方制作评估。
 

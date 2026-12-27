@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, utimes } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,6 +50,59 @@ async function fixture(t) {
   return { repo, rows };
 }
 
+test('阶段 1–4 按更新时间读取单项，跨阶段项目、聚焦与附件均限定在同项目同技术栈', async t => {
+  const repo = await mkdtemp(join(tmpdir(), 'workshop-early-stages-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const shared = await frozenReview(repo, await put(repo, 'reports/shared.md', '共用材料'));
+  /** 两项引用同一路径、同一摘要，验证附件身份仍与本页工作项绑定。 */
+  async function create(type, suffix, time, projectId = 'test', stack = 'phaser') {
+    const id = type + '-' + suffix;
+    const path = '.workflow-control/work-items/' + id + '.json';
+    const work = { schemaVersion: '1.0', workItemType: type, workItemId: id, projectId, stack,
+      stageId: type === 'PROJECT' ? STAGES[2] : STAGES[3], objective: '同名工作项',
+      globalState: suffix === 'old' ? 'INTAKE' : 'COMPLETE', evidenceRoot: 'audit/' + id };
+    if (type === 'PROJECT') {
+      work.gameStageRefs = {};
+      for (const stage of [1, 2, 3]) {
+        const field = ['conceptRef', 'productRef', 'architectureRef'][stage - 1];
+        work.gameStageRefs[stage] = await frozenReview(repo, await putJson(repo, 'reports/' + id + stage + '.json',
+          { stage, workItemId: id, [field]: shared }));
+      }
+    } else work.planningRef = shared;
+    await putJson(repo, path, work);
+    await utimes(join(repo, path), time, time);
+    return { path, id, title: work.objective };
+  }
+  for (const type of ['PROJECT', 'FOUNDATION']) {
+    const older = await create(type, 'old', 100);
+    const latest = await create(type, 'recent', 200);
+    const foreign = await create(type, 'foreign', 300, 'other');
+    const otherStack = await create(type, 'stack', 400, 'test', 'threejs');
+    // 预热目录后观察读盘，避免将发现工作项所需的目录索引误算为正文读取。
+    readAppWorkshop(repo, { workItemPath: older.path });
+    for (const stageId of type === 'PROJECT' ? STAGES.slice(0, 3) : [STAGES[3]]) {
+      const args = { stageId, workItemPath: older.path, view: 'summary' };
+      const { data, paths } = observe(t, stageId, () => readAppWorkshopStage(repo, args));
+      assert.deepEqual(data.workPage, { offset: 0, limit: 1, total: 2, items: [latest] });
+      assert.equal(data.imageScope, undefined);
+      assert.ok(!paths.some(path => String(path).endsWith('.md') || [older, foreign, otherStack].some(row => String(path).includes(row.id))));
+      const second = readAppWorkshopStage(repo, { ...args, offset: 1 });
+      assert.deepEqual(second.workPage, { offset: 1, limit: 1, total: 2, items: [older] });
+      if (type === 'FOUNDATION') assert.equal(second.imageScope.workItemPath, older.path);
+      assert.deepEqual(readAppWorkshopStage(repo, { ...args, focusPath: older.path }).workPage, second.workPage);
+      for (const row of [foreign, otherStack]) {
+        assert.throws(() => readAppWorkshopStage(repo, { ...args, focusPath: row.path }), /不属于/);
+      }
+      const attachment = { ...args, view: 'attachment', attachmentId: second.outputs[0].attachmentId };
+      assert.notEqual(data.outputs[0].attachmentId, attachment.attachmentId);
+      assert.throws(() => readAppWorkshopStage(repo, attachment), /附件/);
+      for (const target of [{ offset: 1 }, { focusPath: older.path }]) {
+        assert.equal(readAppWorkshopStage(repo, { ...attachment, ...target }).output.path, shared.path);
+      }
+    }
+  }
+});
+
 test('阶段 6–8 目录、单项和附件独立读取，跨项请求和过期附件不可用', async t => {
   const { repo, rows } = await fixture(t);
   const workItemPath = rows[0].path;
@@ -66,11 +119,12 @@ test('阶段 6–8 目录、单项和附件独立读取，跨项请求和过期�
   assert.notEqual(next.data.stageStamp, warm.data.stageStamp);
   assert.equal(next.data.current.changeStamp, warm.data.current.changeStamp);
   for (const stageId of STAGES.slice(5)) {
-    const args = { stageId, workItemPath, view: 'summary', limit: 1 };
+    const args = { stageId, workItemPath, view: 'summary' };
     const { data, paths } = observe(t, stageId, () => readAppWorkshopStage(repo, args));
     assert.equal(paths.length, 0);
     assert.equal(data.stagePage.total, 2);
     assert.equal(data.stagePage.items.length, 1);
+    assert.equal(readAppWorkshopStage(repo, { ...args, limit: 2 }).stagePage.items.length, 2);
     assert.equal(data.outputs.length, 0);
     const ownerPath = data.stagePage.items[0].path;
     const other = readAppWorkshopStage(repo, { ...args, offset: 1 }).stagePage.items[0].path;
@@ -126,6 +180,39 @@ function find(root, label) {
     if (match) return match;
   }
 }
+
+test('产品阶段展开失败可重试，重复点击不重发，合并后的正文只读取原工作项', async () => {
+  const calls = [];
+  let fail = true;
+  const ui = panel(args => {
+    calls.push(args);
+    const { stageId, offset = 0, view, attachmentId } = args;
+    if (view === 'attachment') return { stageId, attachmentId, output: { kind: 'markdown', html: '内容', title: '原稿' } };
+    if (offset && fail) { fail = false; throw new Error('暂时不可用'); }
+    return { stageId, workPage: { total: 2, limit: 1, offset, items: [{ path: offset + '.json', title: '方案' + offset }] },
+      outputs: [{ kind: 'markdown', title: '正文', attachmentId: String(offset) }], reviews: [] };
+  });
+  const list = ui.get('workshop-preview-content');
+  const outputs = ui.get('workshop-outputs');
+  ui.click(2);
+  await ui.settle();
+  assert.equal(calls.length, 1);
+  const more = find(list, '加载剩余全部');
+  more.emit('click');
+  more.emit('click');
+  await ui.settle();
+  assert.equal(calls.length, 2);
+  assert.ok(find(list, '暂时不可用'));
+  assert.equal(outputs.children.length, 1);
+  find(list, '加载剩余全部').emit('click');
+  await ui.settle();
+  assert.equal(find(list, '加载剩余全部'), undefined);
+  assert.equal(outputs.children.length, 2);
+  find(outputs.children[1], '查看正文').emit('click');
+  await ui.settle();
+  assert.equal(calls.at(-1).focusPath, '1.json');
+  assert.equal(calls.at(-1).attachmentId, '1');
+});
 
 test('首屏不请求详情，重复点击合并读取，迟到的响应不能覆盖新阶段', async () => {
   const calls = [];

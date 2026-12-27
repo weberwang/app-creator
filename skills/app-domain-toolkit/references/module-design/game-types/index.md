@@ -10,13 +10,16 @@
 | 反复开局并选择随机能力 | [Roguelike](strategy.md#roguelike) | 本局选择如何影响未来候选 |
 | 布置防线，阻止单位抵达终点 | [塔防](strategy.md#tower-defense) | 布置后可通行性与费用怎样联动 |
 | 扮演角色，完成任务并成长 | [RPG](strategy.md#rpg) | 能力、任务与奖励能否跨区衔接 |
+| 根据人物关系作出会影响后续的选择 | [分支叙事](strategy.md#narrative) | 后续反应能否让玩家认出自己选择的影响 |
 | 按回合使用手牌和费用 | [卡牌](strategy.md#card) | 提交与实际生效间的变化如何处理 |
 | 交换格子形成连续匹配 | [三消](board.md#match3) | 连锁何时结束并交还控制 |
 | 拖拽同类物品生成高阶物品 | [合成](board.md#merge) | 空间不足时是否还能继续 |
 | 观察线索并尝试解法 | [解谜](board.md#puzzle) | 合法变化是否破坏可解性 |
 | 分配稀缺资源完成生产和交易 | [模拟经营](economy.md#simulation) | 哪种选择会使生产停滞 |
 | 等待自动产出并选择领取或升级 | [放置](economy.md#idle) | 离线期间用什么速率结算 |
+| 自定目标，组合物件改变环境 | [沙盒](economy.md#sandbox) | 规则相互作用后还能否继续试验 |
 | 选择起跳点和落点 | [平台跳跃](movement.md#platformer) | 关卡尺度与实际移动能力能否匹配 |
+| 依据不完整的威胁线索探路或躲避 | [恐怖探索](movement.md#horror) | 哪些未知制造悬念，哪些信息必须让人知道 |
 | 通过赛道节点争取排名 | [赛车](movement.md#racing) | 仍在赛道上是否等于有效进度 |
 | 与其他玩家共享状态 | [多人游戏](multiplayer.md#multiplayer) | 谁最终确认结果，参与者何时看见 |
 

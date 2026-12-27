@@ -34,7 +34,7 @@ export function recoveryInstruction(work) {
   const assessment = missing.length ? '先用 reassess --spec 补交 ' + missing.join('、') + ' 的复核结论，再' : '';
   const note = record.returnState === 'RELEASING' ? '先核实平台是否已执行原动作及原回执，不得重复发布。' : '';
   // 返工只能走原恢复点，影响评估并入同一条指令，避免状态页把它显示为另一条恢复路径。
-  const impact = returning ? '修改前先评估影响范围，核对同步修改与仅复验的部分。涉及显示时检查宿主、布局、尺寸、位置、输入、适配和外观。新增或修改显示物体须先出设计稿并确认。'
+  const impact = returning ? '修改前先评估影响范围，核对同步修改与仅复验的部分。涉及显示时检查宿主、布局、尺寸、位置、输入、适配和外观。增改正式显示物体须先出设计稿并确认，游戏 V1 灰盒占位可直接调整。'
     + moduleFontInstruction(work) : '';
   return note + impact + assessment + '解决' + (returning ? '返工' : '阻断') + '原因后提供 --return-resolution 并恢复 ' + record.returnState;
 }
@@ -48,12 +48,12 @@ export function visualHandoff(work, repo) {
   }
   if (work.globalState === 'VALIDATING') {
     if (stage === 'V3') return '核对运行验证后执行 visual-stage --to V4，交付实际体验。';
-    if (stage === 'V4') return '在工坊审阅当前版本。有修改先执行 assess-change --spec 评估本轮 changes，按分流结果执行 revise-module --spec，确认后执行 transition --to PASSED --decision <决定路径>。';
+    if (stage === 'V4') return '在工坊输出当前版本的 runtime-acceptance 审阅卡，等待用户确认。有修改先执行 assess-change --spec 评估本轮 changes，按分流结果执行 revise-module --spec，确认后执行 transition --to PASSED --decision <决定路径>。';
   }
   if (!['PROPOSAL', 'REVIEW'].includes(work.globalState)) return;
   if (stage === 'V1' && isDesignProposal(work)) return '完成 V0 需求与生产分析，绑定 visual.modulePlanRef，核对视觉调研后执行 visual-stage --to V2，仅交付设计提案。';
   if (repo && stage === 'V1' && canFreezeIncrement(repo, work)) return '完成本批 V0，补齐本批增量方案和验收，执行 visual-stage --to V2 自动冻结，不附人工决定。';
-  if (stage === 'V1') return '在工坊确认模块方案后执行 visual-stage --to V2 --decision <决定路径>。';
+  if (stage === 'V1') return '完成 V0 后在工坊输出 module-plan 审阅卡，等待用户确认模块方案后执行 visual-stage --to V2 --decision <决定路径>。';
   if (stage === 'V2') return isDesignProposal(work)
     ? '确认设计提案后执行 transition --to COMPLETE，交付 V2 提案。'
     : needsVisualTarget(work)

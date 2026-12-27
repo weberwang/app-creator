@@ -8,7 +8,7 @@ import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, re
 import { homedir } from 'node:os';
 import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
+import { atomicWriteJson, fileIdentityKey, readJson, repoPath, withInspectionPaths, WorkflowError } from './io.mjs';
 import { bindingFor, consumesReview, currentDecision, currentSlot, digest, HASH, imageType, originalManifestRef, previewFields,
   readReferenced, readReviewSlotFiles, registerReviewSlot, reviewStageRoot, slotKey, slotPath } from './stage5-review-records.mjs';
 import { isTargetReview } from './target-review.mjs';
@@ -93,7 +93,7 @@ export const stage5ReviewTools = [
   visualTuningTool,
   {
     name: STAGE5_REVIEW_SHOW, title: '展示阶段 5 审阅卡片',
-    description: 'V1 module-plan 合并审阅模块设计、适用实体字段和本批范围，首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。内容批次绑定 productionBatchId 和范围附件。首批 V4 归档后滚动追加。跨模块增量用 content-plan 统一确认，纯扩关用 level-content，同一前置 V4 覆盖全部行为的内容增量可用 content-delta。仅新增对象图用 formal-design 的 content-design 图集集中确认。按需先用 module-art-design 整卡确认 V2.0 专项设定，再将 artReferences 交给 V2.1。V2.1 界面主稿用交稿返回的 reviewManifestRef.path 作 manifestPath，formal-design 整批人工确认后自主拆解、生产与冻结。V3 自主验证。V4 runtime-acceptance 用 evidenceRef、productionGroupsRef 整卡验收。可附 productionScopeRef 和 closeVersion 一并收尾，事后可用 version-scope 确认。',
+    description: 'V1 module-plan 合并审阅模块设计、适用实体字段和本批范围，首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。游戏场景与关卡、内容批次在 module-plan 顶层提交 graybox，默认 play，申请 skip 须说明依据和风险，逐批人工明确勾选。内容批次绑定 productionBatchId 和范围附件。首批 V4 归档后滚动追加。跨模块增量用 content-plan 统一确认，纯扩关用 level-content，同一前置 V4 覆盖全部行为的内容增量可用 content-delta。仅新增对象图用 formal-design 的 content-design 图集集中确认。按需先用 module-art-design 整卡确认 V2.0 专项设定，再将 artReferences 交给 V2.1。V2.1 界面主稿用交稿返回的 reviewManifestRef.path 作 manifestPath，formal-design 整批人工确认后自主拆解、生产与冻结。V3 自主验证。V4 runtime-acceptance 用 evidenceRef、productionGroupsRef 整卡验收。可附 productionScopeRef 和 closeVersion 一并收尾，事后可用 version-scope 确认。',
     inputSchema: { type: 'object', properties: { ...common,
       deliveryManifests: { type: 'array', minItems: 1, description: '同一冻结范围、同一 reviewGroup 或关卡交付计划内的其他同阶段工作项。逐项保留确认或退修，不重复主项。',
         items: { type: 'object', required: ['workItemPath', 'manifestPath'], additionalProperties: false,
@@ -151,7 +151,7 @@ export const stage5ReviewTools = [
         feedback: { type: 'string', maxLength: 4000 }, selectedId: { type: 'string' },
         choiceAnswers: choiceAnswersSchema,
         deliveryDecisions: { type: 'array', items: { type: 'object', required: ['key', 'decision'], additionalProperties: false,
-          properties: { key: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+          properties: { key: { type: 'string', pattern: '^[a-f0-9]{64}$' }, choiceAnswers: choiceAnswersSchema,
             decision: { type: 'string', enum: ['APPROVED', 'REJECTED'] }, feedback: { type: 'string', maxLength: 4000 } } } },
         changes: { type: 'array', items: { type: 'object' }, description: 'V2 卡片提交的结构化修改。' },
         exportRef: { type: 'object', properties: { path: { type: 'string' }, sha256: { type: 'string' } },
@@ -462,10 +462,11 @@ async function show(repo, args, signal, kind, reopen = false, grading) {
   /** 仅显式整组登记时收窄到调用方列出的已验证工作项。 */
   const open = async (requestedPaths) => {
     signal?.throwIfAborted();
-    const requested = loadCurrent(root, { ...args, projectPath: root }, kind);
+    // 只在各段同步核对中复用目录解析，不让预览、锁等待或写入前的路径结果跨越异步边界。
+    const requested = withInspectionPaths(() => loadCurrent(root, { ...args, projectPath: root }, kind));
     let { content, work } = requested;
     checkAcceptanceQuality(content.finalAcceptance, grading);
-    if (!reopen) assertSubmissionReady(root, work, content.manifest);
+    if (!reopen) withInspectionPaths(() => assertSubmissionReady(root, work, content.manifest));
     if (!kind && EVIDENCE_KINDS.includes(requested.binding.kind)) throw new WorkflowError('工程证据须使用对应阶段的审阅入口');
     if (!kind && content.v3) throw new WorkflowError('V2 拆解和布局须通过各自的专用审阅卡片展示');
     if (!kind && requested.binding.kind === 'asset-review') throw new WorkflowError('正式图片、模型和音视频须使用 V2 正式资产卡片');
@@ -474,7 +475,7 @@ async function show(repo, args, signal, kind, reopen = false, grading) {
     if (content.v3?.revised) await assertRevisionCanvas(root, content);
     const animation = content.animation ? animationCardState(await loadV4Animation(root, content.animation)) : undefined;
     // 异步预览准备完成后再读取槽，避免重开过程中漏掉重置。保留已计算好图片尺寸的展示副本。
-    const resolved = resolveManifest(requested, !reopen && !requestedPaths);
+    const resolved = withInspectionPaths(() => resolveManifest(requested, !reopen && !requestedPaths));
     let { binding, slot } = resolved;
     // 在切换原审阅槽之前核验评分和图件。只读重开不接受交稿参数。
     const draft = !reopen && await checkDraftSubmission(root, workItemPath, content.manifest, { grading, generation: slot?.generation });
@@ -498,9 +499,9 @@ async function show(repo, args, signal, kind, reopen = false, grading) {
     const panel = panelState(binding, content, slot);
     if (animation) await verifyApprovedAnimation(binding, slot, panel);
     // 成员在签发令牌之前确定。历史只归档本项材料，防止把相邻场景的证据记到当前项。
-    const delivery = deliveryPanel({ binding, content, slot, work }, {
+    const delivery = withInspectionPaths(() => deliveryPanel({ binding, content, slot, work }, {
       load: loadCurrent, list: listGenericWorkshopReviewResults, ready: assertSubmissionReady, panel: panelState,
-    }, requestedPaths);
+    }, requestedPaths));
     signal?.throwIfAborted();
     const token = reopen ? saveMemoryReviewToken({ ...binding, generation: slot.generation }) : saveBinding({ ...binding, generation: slot.generation });
     const snapshot = { ...panel, token, ...(animation && { animation }), ...(resolved.manifestRef && { manifestRef: resolved.manifestRef }) };

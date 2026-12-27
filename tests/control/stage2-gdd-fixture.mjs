@@ -18,6 +18,15 @@ const gddSections = [
 /** 测试固定预期三组，避免按运行时代码动态生成分组掩盖遗漏。 */
 export const gddGroups = ['gdd-positioning', 'gdd-game-loop', 'gdd-release-scope'];
 
+/** 推荐理由写在正文中，两个候选只描述玩家要做的不同操作。 */
+export const miningQuestion = [
+  '推荐逐次采矿，每次点击都能看到入库数量变化，新玩家更容易学会操作。',
+  '', '### 单选：核心玩法 · 采矿', '- 逐次采矿，点击一次采一块矿石（推荐）', '- 蓄力开采，按住后找准时机松开',
+].join('\n');
+
+/** 采矿原型按次计数，模拟用户明确选择与该原型对应的玩法。 */
+export const miningChoice = { choiceAnswers: [{ groupId: 'q1', optionIds: ['o1'] }] };
+
 /** 显式模拟用户确认单语，避免用服务端推荐项替代用户选择。 */
 export const chineseOnly = { languages: ['zh-CN'], defaultLanguage: 'zh-CN', allowLanguageSwitch: false };
 
@@ -76,6 +85,7 @@ export function gddText(changed = '', mode = 'none') {
   return ['# 产品定义', ...gddSections.flatMap(([kind, title]) => [
     '', `## ${title}`, ...(title === '体验表达' ? ['视角豁免：固定平面｜仅点击固定采矿面板，无场景移动。'] : []),
     kind === 'gdd-rules' && changed ? changed : `${title}的具体方案。`,
+    ...(kind === 'gdd-positioning' ? ['', miningQuestion] : []),
     ...(title === '首版范围与产品决定' ? ['', scopeFixture(mode)] : []),
     ...(kind === 'gdd-progression' ? ['', '| 内容类别 | 本版规模 | 解锁条件 |', '| --- | --- | --- |', '| 矿区 | 至少2 | 首个默认开放，采矿后解锁第二个 |'] : []),
   ])].join('\n');
@@ -108,7 +118,9 @@ export async function approveGdd(repo, workItemPath, briefPath, ideas) {
       approvals[kind] = card.approval;
       continue;
     }
-    const result = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: card.token, decision: 'APPROVED' });
+    const result = await callStage2ReviewTool(repo, 'submit_stage2_review', {
+      token: card.token, decision: 'APPROVED', ...(kind === 'gdd-positioning' && miningChoice),
+    });
     approvals[kind] = result.approval;
   }
   return approvals;

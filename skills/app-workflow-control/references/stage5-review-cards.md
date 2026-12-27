@@ -4,10 +4,10 @@
 
 ## 按进度浏览
 
-普通打开工坊先看进度。点击阶段按钮只展开所选阶段，查看不会推进工程。明确送审、重新审阅和回填通知可以直达对应卡片。自动推进更新进度提示，用户点击后再加载下游材料。
+普通打开工坊先看进度。点击阶段只加载该阶段最近更新的一个工作项，点击「加载剩余全部」按时间顺序补齐。明确送审、重新审阅和回填通知可以直达指定工作项。查看不会推进工程。
 
 - 阶段 1–4 先看本阶段审阅和产出摘要。点击正文、图片、历史稿或出图任务后再查看对应内容。
-- 阶段 5 按工作项最后修改时间从新到旧排列，每页默认展示 10 个模块。选中模块后可在同一排切换已到达的 V0–V4。点击「查看清理建议」才核对项目内的删除影响。
+- 阶段 5 选中模块后可在同一排切换已到达的 V0–V4。点击「查看清理建议」才核对项目内的删除影响。
 - 阶段 6、7 先选集成批次或验收工作项，再点开具体报告、截图、音视频等证据。阶段 8 先选发布工作项或平台及构建模式。浏览不会触发构建、上传或发布。
 - 审阅历史默认按当前范围分页，支持按阶段、模块 ID、V 阶段和状态筛选。打开记录后再点选附件。设计稿整批确认仍需逐张查看，提交时重新核对当前材料和上游依据。
 
@@ -31,6 +31,8 @@
 <a id="review-choices"></a>
 
 **卡内选择**
+
+游戏新增独立核心玩法时按[V0 玩法单选](requirement-exploration.md#gameplay-choice)先选方向。V1 在已确认方向内深化，直接引用原选择。`module-plan` 和 `display-requirements` 禁止再出「核心玩法」方向题，其他不改变灰盒行为的取舍沿用普通选项。改选产品方向时回阶段 2。
 
 凡是需要用户在多个方案中做决定，都在对应的卡片中提供可点击的选项。互斥方案用单选，可组合的选项用多选。仅供了解的对照表、需求清单、验收步骤和已有明确答案的事项保持原文。盈利与语言、视角、技术路线、风格和选稿用各自的专用控件。允许整批选一稿的清单用 `mode: "select-one"`。
 
@@ -83,6 +85,8 @@
 
 ## 关卡交付的集中审阅
 
+游戏 V1 在 `module-plan` 顶层填写 [graybox](game-graybox.md)。主项和附项分别由用户勾选确认试玩或明确同意跳过。退修不签发授权，其他含独立选择题的方案仍需单独审阅。
+
 首关所有必要场景完成 V4 并归档后，按[工作量与增量范围](game-content-plan.md)规划后续交付。在本次增量填写 `deliveryPlan`，写清共用能力、独有工作、风险与代表关。跨批次先用 `content-plan` 确认共同范围，需要调整时填写意见退回，更新方案再送审。
 
 每个工作项仍登记自己的材料和审阅槽。按原入口送审或重开同组最后一张就绪的卡，工坊合并展示同一项目、同一份增量和同一阶段已就绪的 `module-plan`、`formal-design`（`visual-target`）或 `runtime-acceptance` 同类整卡。首关、待补材料、已有逐项修改草稿的附项、同一批次来源不唯一的项和另有收尾决定的项保持独立。不要为凑齐同组而提前送审或等待尚未完成的依赖。
@@ -126,14 +130,14 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 | 4 | 完整画面合成定稿或独立来源的全局视觉基线 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-visual-baseline"` |
 | 4 | [场景内等待层与跳转加载进度页](#loading-design) | `art_review`，`stage: "4"`，`kind: "loading-design"`，`mode: "all"` |
 | 4 | 正式工程设置和公共能力回读 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "4"`，`kind: "foundation-review"` |
-| V0 | 项目与模块流程、盈利设计和可编辑建议 | 有待决建议用 `v0_review` 和当前模块的 `workItemPath`，卡内确认自动保存 |
+| V0 | 新增核心玩法的互斥方向、项目与模块流程、盈利设计和可编辑建议 | 有待决建议用 `v0_review` 和当前模块的 `workItemPath`，输出后等待确认，卡内实选自动保存 |
 | V1 | [数据实体和属性](../../app-creator-workflow/references/module-entity-review.md)、[本批内容](game-content-plan.md#阶段-5-按批交付) | 与 `module-plan` 同卡确认。待处理请求、删除和移交影响沿用专用实体工具。跨批次或跨模块增量先由牵头项用 `content-plan` 统一确认 |
-| V1 | 模块方案与[模块设计图](#v1-module-design-diagram)、适用的[技术取舍](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)、多状态显示需求、[按风险选用的灰模](world3d-scenes.md#spatial-risk)（可随方案确认，无独立审批要求） | `show_app_workshop`（`review: "stage5_review"`），类型 `module-plan`、`display-requirements`、`blockout` |
+| V1 | 模块方案与[模块设计图](#v1-module-design-diagram)、适用的[技术取舍](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)、多状态显示需求、[灰盒体验或跳过确认](game-graybox.md)、[三维空间技术验证](world3d-scenes.md#spatial-risk) | `show_app_workshop`（`review: "stage5_review"`），类型 `module-plan`、`display-requirements`、`blockout` |
 | V2.0 | [共享资产和专项美术设定](art-direction.md#阶段-5-的共享美术资产) | `stage5_review`，`stage: "V2"`，`kind` 和 `reviewId` 均为 `module-art-design`，仅确认新增或换版对象 |
 | V2.1 设计稿确认 | [完整主稿与必要差异图](visual-target.md#v21-设计稿人工确认)同卡送审。原样复用有效确认稿不重审 | `stage5_review`，类型 `formal-design`，传控制器返回的 `reviewManifestRef.path` 作为 `manifestPath` |
 | V2.2–V2.5 生产 | 拆解与布局推理、独立素材、组合预览和冻结 | 确认设计稿后自动推进 |
 | V3 实现与验证 | 正式功能、素材消费、实际布局与运行证据 | 按需查看进度，自动修复和复验 |
-| V4 审阅与定稿 | 模块实际体验、三图对照和验证记录 | `show_app_workshop`（`review: "stage5_review"`），类型 `runtime-acceptance`。末批可同时确认交付范围，事后决定收尾用 `version-scope` |
+| V4 审阅与定稿 | [模块实际体验](#gameplay-playtest)、三图对照和验证记录 | `show_app_workshop`（`review: "stage5_review"`），类型 `runtime-acceptance`。末批可同时确认交付范围，事后决定收尾用 `version-scope` |
 | 6 | 同一联调工作项的流程回归与接入证据整卡确认，按需关联已有流程图节点 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "6"`，`kind: "cross-module-review"` |
 | 7 | 当前验收候选、交付清单、需求结果、人工体验和未验证事项整卡确认 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "7"`，`kind: "final-acceptance"` |
 | 8 | 真实本地平台构建候选及构建证据 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "8"`，`kind: "release-candidate"` |
@@ -190,6 +194,24 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 3. 需要等待用户输入或工程门禁时，用 `record_workshop_continuation` 的 `status: "blocked"` 登记实际缺项。到达本轮终点后，先由现有控制器记录真实完成，再登记 `status: "completed"`。相同请求使用已有领取凭据恢复，按已存在的产物与决定续作。
 
 V4 反馈按实际影响选择生产或实现范围。更新后的正式体验和证据必须重新提交。
+
+<a id="gameplay-playtest"></a>
+
+### 游戏正式试玩
+
+从同一候选的实际运行记录提取可复现结果，按[体验评审](../../app-experience-review/SKILL.md#game-flow-experience)推演目标、操作、反馈、学习或节奏是否出现断点。例行工程问题先修正。需要玩家判断的 1～3 个问题在本次 `runtime-acceptance` 清单顶层用 `playtest` 呈现，首项展示试玩入口、工程核对和体验问题，依据仍是原有 `evidenceRef`、`productionGroupsRef` 和运行冻结记录。未验证内容如实说明，不从模拟推断玩家感受。示例数字只作说明。
+
+```json
+{
+  "playtest": {
+    "entry": "从营地选择林场，进入第一关，沿河走到断桥",
+    "observed": "同一起点连续测试三次，均能在落水后从桥头重试。未覆盖高延迟输入",
+    "focus": ["起跳前能否判断平台落点？", "第一次失误后，能否看出下一次应该怎样调整？"]
+  }
+}
+```
+
+在工坊输出审阅，等待用户实际试玩确认。用户可以直接写感受。按[反馈诊断](../../app-experience-review/references/task-details.md#playtest-feedback)复用已有观察，证据不足时每轮最多追问一个关键问题。退回后展示改前、改后、原因和复玩入口，更新原卡并再次等待确认。无新增玩法的纯工程复验沿用适用规则，不加体验问卷。
 
 正式交接的聊天显示审阅结论和 `requestId`。领取后由工具读回既有决定或待执行请求。账本只保存跨进程所需的路由参数和收件状态，禁止保存对话正文、工具指令和意见副本；结束时清除执行参数，防重状态保留 7 天。见[工坊落盘规则](persistence.md)。
 

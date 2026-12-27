@@ -35,6 +35,146 @@ async function image(ui, read, data = 'YQ==') {
   await ui.deliver({ id: read.id, result: { content: [{ type: 'image', mimeType: 'image/png', data }] } });
 }
 
+/** 与服务端约定一致，灰盒声明总是整稿最后一组，且只有一个勾选框。 */
+function graybox(mode, id = 'q1') {
+  return { id, graybox: mode, title: mode === 'play' ? '灰盒试玩确认' : '跳过灰盒申请', multiple: true,
+    options: [{ id: 'o1', label: mode === 'play' ? '我已试玩并确认本批灰盒体验' : '我明确同意本批跳过灰盒验证' }] };
+}
+
+/** 模拟用户主动勾选或取消，触发提交状态刷新。 */
+function check(input, checked = true) {
+  input.checked = checked;
+  input.dispatch('change');
+}
+
+test('V1 普通题不能代答灰盒声明，试玩与跳过均须手动勾选并核对回执语义', async () => {
+  const question = { id: 'q1', title: '操作', multiple: false, options: [{ id: 'o1', label: '点击' }, { id: 'o2', label: '拖动' }] };
+  for (const mode of ['play', 'skip']) {
+    const declaration = graybox(mode, 'q2');
+    const state = group({ choiceGroups: [question, declaration] });
+    delete state.delivery;
+    const ui = await card(state);
+    const root = ui.getNode('choice-groups');
+    const approve = ui.getNode('approve');
+    const [ordinary, field] = root.children;
+    const input = field.children[1].children[0];
+    assert.equal(input.type, 'checkbox');
+    assert.equal(input.checked, false);
+    assert.equal(field.children[1].children[1].textContent, declaration.options[0].label);
+    check(ordinary.children[1].children[0]);
+    assert.equal(approve.disabled, true);
+    approve.dispatch('click');
+    assert.equal(calls(ui, 'submit_stage5_review').length, 0);
+    check(input);
+    assert.equal(approve.disabled, false);
+    check(input, false);
+    assert.equal(approve.disabled, true);
+    check(input);
+    approve.dispatch('click');
+    const choiceAnswers = ['q1', 'q2'].map(groupId => ({ groupId, optionIds: ['o1'] }));
+    assert.deepEqual(structuredClone(ui.current().params.arguments.choiceAnswers), choiceAnswers);
+    const saved = { ...state, decision: 'APPROVED', choiceAnswers, decisionRef: { path: 'approval.json' } };
+    await ui.deliver({ id: ui.current().id, result: { structuredContent: { ...saved,
+      choiceGroups: [question, { ...declaration, graybox: mode === 'play' ? 'skip' : 'play' }] } } });
+    assert.match(ui.getNode('notice').textContent, /无法核实/u);
+    assert.equal(input.disabled, false);
+    approve.dispatch('click');
+    await ui.deliver({ id: ui.current().id, result: { structuredContent: saved } });
+    const locked = root.children[1].children[1].children[0];
+    assert.equal(locked.checked, true);
+    assert.equal(locked.disabled, true);
+  }
+});
+
+test('单稿允许退回制作灰盒或填写试玩修改意见，均不附带勾选答案', async () => {
+  for (const mode of ['skip', 'play']) {
+    const state = group({ choiceGroups: [graybox(mode)] });
+    delete state.delivery;
+    const ui = await card(state);
+    const request = nodes(ui.getNode('choice-groups')).find(node => node.textContent === '先制作灰盒');
+    const feedback = mode === 'skip' ? '请先制作可玩灰盒，供我试玩确认。' : '调低第二次跳跃高度';
+    if (mode === 'skip') request.dispatch('click');
+    else {
+      assert.equal(request, undefined);
+      ui.getNode('feedback').value = feedback;
+      ui.getNode('feedback').dispatch('input');
+      ui.getNode('approve').dispatch('click');
+    }
+    assert.deepEqual(structuredClone(ui.current().params.arguments), { token: state.token, decision: 'REJECTED', feedback });
+  }
+});
+
+test('单项选择仅限模块方案的灰盒末组，集中审阅不能接受其他题或预填答案', async () => {
+  const declaration = graybox('play');
+  const ordinary = { ...declaration, graybox: undefined, options: [...declaration.options, { id: 'o2', label: '其他' }] };
+  for (const state of [
+    { ...group(), delivery: undefined, choiceGroups: [{ ...declaration, graybox: undefined }] },
+    { ...group(), delivery: undefined, choiceGroups: [declaration, { ...ordinary, id: 'q2' }] },
+    group({ kind: 'display-requirements', choiceGroups: [declaration] }),
+    group({ choiceGroups: [ordinary] }),
+    group({ choiceGroups: [{ ...declaration, multiple: false }] }),
+    group({ choiceGroups: [declaration], choiceAnswers: [{ groupId: 'q1', optionIds: ['o1'] }] }),
+  ]) assert.equal((await card(state)).getNode('review').hidden, true);
+  const state = group();
+  state.delivery.peers[0].choiceGroups = [ordinary];
+  assert.equal((await card(state)).getNode('review').hidden, true);
+});
+
+test('集中审阅的灰盒逐批勾选，退修仅作用于本批，附项回执缺答案不交接', async () => {
+  const state = group({ choiceGroups: [graybox('skip')] });
+  const peer = state.delivery.peers[0];
+  const ui = await card(state);
+  const primary = nodes(ui.getNode('choice-groups'));
+  const entries = nodes(ui.getNode('delivery-peers'));
+  const approve = ui.getNode('approve');
+  const input = entries.find(node => node.type === 'checkbox');
+  const feedback = '请先制作可玩灰盒，供我试玩确认。';
+  assert.equal(input.checked, false);
+  assert.ok(entries.some(node => node.textContent === peer.choiceGroups[0].options[0].label));
+  primary.find(node => node.textContent === '先制作灰盒').dispatch('click');
+  assert.equal(ui.getNode('feedback').value, feedback);
+  assert.equal(approve.disabled, true);
+  approve.dispatch('click');
+  assert.equal(calls(ui, 'submit_stage5_review').length, 0);
+  check(input);
+  assert.equal(approve.disabled, false);
+  approve.dispatch('click');
+  const choice = { key: peer.key, decision: 'APPROVED', choiceAnswers: [{ groupId: 'q1', optionIds: ['o1'] }] };
+  assert.deepEqual(structuredClone(ui.current().params.arguments), {
+    token: state.token, decision: 'REJECTED', feedback, deliveryDecisions: [choice],
+  });
+  const result = { ...state, decision: 'REJECTED', feedback, decisionRef: { path: 'a.json' },
+    deliveryResults: [{ ...choice, batchId: 'B', decisionRef: { path: 'b.json' } }] };
+  delete result.delivery;
+  await ui.deliver({ id: ui.current().id, result: { structuredContent: { ...result,
+    deliveryResults: [{ ...result.deliveryResults[0], choiceAnswers: undefined }] } } });
+  assert.match(ui.getNode('notice').textContent, /无法核实/u);
+  assert.equal(input.checked, true);
+  approve.dispatch('click');
+  await ui.deliver({ id: ui.current().id, result: { structuredContent: result } });
+  assert.equal(ui.current().method, 'ui/message');
+  const locked = nodes(ui.getNode('delivery-peers')).find(node => node.type === 'checkbox');
+  assert.equal(locked.checked, true);
+  assert.equal(locked.disabled, true);
+});
+
+test('主项试玩确认不能替附项同名题作答，附项要求先制作灰盒时仅提交其退修意见', async () => {
+  const state = group({ choiceGroups: [graybox('play')] });
+  const peer = state.delivery.peers[0];
+  peer.choiceGroups = [graybox('skip')];
+  const ui = await card(state);
+  check(nodes(ui.getNode('choice-groups')).find(node => node.type === 'checkbox'));
+  assert.equal(ui.getNode('approve').disabled, true);
+  nodes(ui.getNode('delivery-peers')).find(node => node.textContent === '先制作灰盒').dispatch('click');
+  assert.equal(calls(ui, 'submit_stage5_review').length, 0);
+  assert.equal(ui.getNode('approve').disabled, false);
+  ui.getNode('approve').dispatch('click');
+  assert.deepEqual(structuredClone(ui.current().params.arguments), {
+    token: state.token, decision: 'APPROVED', choiceAnswers: [{ groupId: 'q1', optionIds: ['o1'] }],
+    deliveryDecisions: [{ key: peer.key, decision: 'REJECTED', feedback: '请先制作可玩灰盒，供我试玩确认。' }],
+  });
+});
+
 test('集中审阅分开展示同名主项与附项的模块 ID，不能用批次或条目编号代替', async () => {
   const state = group({ workItemId: 'module-home' });
   Object.assign(state.delivery.peers[0], { title: state.title, workItemId: 'module-detail' });

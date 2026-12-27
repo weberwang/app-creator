@@ -1,8 +1,8 @@
 # 全局视觉与模块阶段门禁
 
-以下描述首次交付。[日常增改](change-impact.md#module-change)使用同一套工程校验，自动登记非视觉增量，不重复确认方案或实体。V1 按 [F 功能与依赖](../../app-creator-workflow/references/decision-f.md)确认方案，V2 按 [G 视觉与制作](../../app-creator-workflow/references/decision-g.md)交付设计稿，用户确认后自主生产，V3 自主实现与验证，V4 按实际体验修改并由用户定稿。
+以下描述首次交付。[日常增改](change-impact.md#module-change)使用同一套工程校验，自动登记不涉及游戏体验的非视觉增量，不重复确认未变化的方案或实体。V1 按 [F 功能与依赖](../../app-creator-workflow/references/decision-f.md)确认方案，V2 按 [G 视觉与制作](../../app-creator-workflow/references/decision-g.md)交付设计稿，用户确认后自主生产，V3 自主实现与验证，V4 按实际体验修改并由用户定稿。
 
-所有正式 `PAGE`、`SCENE`、`DISPLAY_LAYER` 都执行此合同。新增或修改显示物体须先出设计稿并确认，局部工作可沿用未变部分。绑定[生产总范围](../schemas/production-scope.schema.json)时，用 `versionVisual.workItemPaths` 登记第 7 阶段必须纳入的正式来源。各模块按自身批次推进。
+所有正式 `PAGE`、`SCENE`、`DISPLAY_LAYER` 都执行此合同。新增或修改正式显示物体须先出设计稿并确认，局部工作可沿用未变部分。游戏 V1 灰盒占位和试玩调整无需出稿，纯美术改稿不影响灰盒确认。绑定[生产总范围](../schemas/production-scope.schema.json)时，用 `versionVisual.workItemPaths` 登记第 7 阶段必须纳入的正式来源。各模块按自身批次推进。
 
 ## 视觉路由与初始化
 
@@ -39,6 +39,8 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 阶段 5 的用户选稿、确认和修改意见统一使用[工坊审阅卡片](stage5-review-cards.md)。
 
 ## V1 确认方案
+
+游戏场景、首关和新增内容批次按[灰盒试玩与跳过确认](game-graybox.md)处理。默认提供可玩版本，用户确认体验或明确同意跳过后才能进入相关正式制作。普通批准与自动冻结增量不能代替该决定。
 
 阶段 5 各模块必须核对同版项目依据，登记[本批模块需求分析](requirement-exploration.md)，处理适用范围内的未决建议并完成 [V0 生产分析](content-production.md#v0-生产分析卡)。正式模块在 V1 送审和冻结前完成，设计提案在进入 V2 前完成，轻量模块在冻结实施包前完成。视觉和无视觉方案都在 JSON 顶层记录 `productionAnalysis`，专项评分使用 `productionAnalysisQuality`。生产分析自动检查，无需另行审批。
 
@@ -100,7 +102,7 @@ V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/ref
 
 `rules.combinations` 登记流程中机制组合的适用触发及裁决，每条记录 `id`、`functionIds`、`trigger`、`resolution` 以及指向该流程内 V1 条目的 `verification: {kind,id}`。逐对核对同一流程的机制是否能同时生效，以及结果、互斥、相互独立或优先级。若流程含三个及以上机制，`simultaneousGroups` 列出会共同触发的机制 ID 组，每组引用覆盖整体裁决的组合规则；已确认无此类组合时用空数组。单机制流程的组合清单可为空。正常、异常、暂停恢复、数据归属和玩家感知按实际需求归入流程、规则与可验证预期。
 
-对照本轮玩法、内容、配置和产品资料补齐上述内容，按[模块核心定稿](../../app-creator-workflow/references/workflow.md#module-core-decisions)在冻结前完成适用体验审查及关键假设验证。`rules.openQuestions` 记录仍影响制作、实现或验收的核心取舍，按既有 grilling 或单项变更流程向用户追问。将答复写回方案，关闭未决核心问题后记录 F0、F1 并进入 V2。3D 世界先确认机位稿再制作正式场景，按[空间风险](world3d-scenes.md#spatial-risk)选择关键组件验证或局部、分区、完整灰模。2D 使用正式工程、平面布局与功能用例。控制器检查引用、覆盖和结构，规则含义及产品来源由执行者结合项目事实核对。
+对照本轮玩法、内容、配置和产品资料补齐上述内容，按[模块核心定稿](../../app-creator-workflow/references/workflow.md#module-core-decisions)在冻结前完成适用体验审查及关键假设验证。`rules.openQuestions` 记录仍影响制作、实现或验收的核心取舍，按既有 grilling 或单项变更流程向用户追问。将答复写回方案，关闭未决核心问题后记录 F0、F1。游戏场景与内容批次还须取得本轮灰盒试玩确认或明确跳过授权才能进入 V2。3D 世界先确认机位稿再制作正式场景，按[空间风险](world3d-scenes.md#spatial-risk)选择关键组件验证或局部、分区、完整灰模。2D 使用正式工程、平面布局与功能用例。控制器检查引用、覆盖和结构，规则含义及产品来源由执行者结合项目事实核对。
 
 ## V2 设计与生产
 
@@ -188,6 +190,8 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 
 **V2 交接 Game Feel 与 Juice。** 每个 `new` 事件由一个 `world`、`logic`、`ui` 或 `hud` 组负责，在 `groups[].feedbackEvents` 中按 `event` 与 `functionId` 绑定 V1。其他组通过 `dependsOn` 消费。独立显示层仅在本层 `ui` 或 `hud` 组交接新增反馈。示例为同一组的事件清单，时长是调试初值。
 
+沿 V1 的动作与判定，在 `gameFeel` 说明何时响应、何时能接下一步，在 `juice` 说明主反馈及辅助通道。用 `timing` 对齐触发点、峰值和复位，按玩家下一次判断所需的时间给出可调初值、单位与依据。影响输入窗口或结算的参数由玩法维护。
+
 ~~~json
 [
   {
@@ -195,7 +199,7 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
     "gameFeel": "判定成功立即更新数量，移动与下次拾取无需等待演出。",
     "juice": "木材图标轻弹，合并同窗增量，逐件入账。",
     "level": "L1", "channels": ["motion", "text"],
-    "timing": "入账即显示增量，图标回弹 100 毫秒。", "stop": "合并窗口结束或离开场景时移除提示。",
+    "timing": "入账即显示增量。按常见拾取间隔 150 毫秒，图标在 100 毫秒内回弹，为下次拾取留出 50 毫秒。", "stop": "合并窗口结束或离开场景时移除提示。",
     "repeat": {"policy": "merge", "maxConcurrent": 1, "windowMs": 200, "reset": "末件入账 200 毫秒后清空合并计数。"},
     "fallback": "减少动态时只更新静态增量和总数。"
   },
@@ -231,7 +235,9 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 
 除 V1 的 `checks` 外，`repeat` 必测 `rapid`，有升级必测 `chain`。采用动作、粒子或镜头时测 `reduced`，声音测 `silent`，触觉测 `no-haptic`。复用在本地实际消费组以本地事件名记录 `reuse` 和所选风险，不重复登记来源事件。本地复用由原组或沿 `dependsOn` 消费该组的下游观察，独立显示层在 `ui` 或 `hud` 组观察。按需用 `app-feedback` 的 `analyze-feedback.mjs` 和 `compare-feedback.mjs` 比较同输入和场景下的响应、漏发、重复、帧时与恢复。
 
-**V4 由用户试玩。** 给出可重复的操作路径和关注点，例如连续拾取、满包拒绝、整理后再拾取时能否一直辨路并看清所得。机器只核对证据与覆盖，手感、节奏、强弱与显示效果由用户判断。返修按事件追溯到所属组和消费者，复验受影响的组合。
+若实测节奏偏离预期，V3 主动按[同条件对照](../../app-feedback/references/game-feel.md#选用与交付)调整。例如连续拾取时图标来不及复位，先核对实际拾取间隔，再只缩短回弹，复测总数、复位余量和下一步输入。沿用本轮运行证据，标明仍需用户感受的差异。
+
+**V4 由用户试玩。** 给出可重复的操作路径和关注点，例如连续拾取、满包拒绝、整理后再拾取时能否一直辨路并看清所得。机器只核对证据与覆盖，手感、节奏、强弱与显示效果由用户判断。用户可自由描述感受，按[试玩反馈诊断](../../app-experience-review/references/task-details.md#playtest-feedback)仅在改法仍有歧义时每轮最多追问一个关键问题。返修按事件追溯到所属组和消费者，复验受影响的组合。
 
 ## 实现、验收与返工
 

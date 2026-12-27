@@ -5,6 +5,7 @@ import { changesDisplay } from './change-display.mjs';
 import { moduleChangeHash } from './module-change-history.mjs';
 import { changeFileIdentity } from './change-peers.mjs';
 import { PROTECTED_ACTIONS } from './constants.mjs';
+import { needsGraybox } from './game-graybox.mjs';
 import { bindWorkSource, getWorkSource } from './work-source.mjs';
 
 /** 只有原始变更归档可证明本轮来源，不能从当前方案的说明文字推断已获得批准。 */
@@ -22,6 +23,8 @@ function eligibleSource(archive, work) {
 
 /** 保存实际具备续作资格的变更来源，避免混合变更时误用最后一行的草稿。 */
 export function incrementSource(repo, work) {
+  // 玩法增量即使沿用全部资源，也不能自动继承上一轮的试玩或跳过授权。
+  if (needsGraybox(repo, work)) return;
   for (const row of work.moduleChanges ?? []) {
     if (row.status !== 'pending') continue;
     // 同一条规则可能在制作前多次调整，最后一稿仍沿用最初登记时的已确认来源。
@@ -61,6 +64,7 @@ export function canFreezeIncrement(repo, work) {
 
 /** 自动冻结只表示本次计划已经核验，不返回 APPROVED 或模拟人工凭据。 */
 export function assertIncrementPlan(repo, work) {
+  if (needsGraybox(repo, work)) throw new WorkflowError('游戏增量须在本批 V1 人工确认灰盒体验或明确同意跳过');
   const ref = work.moduleIncrementRef;
   const plan = readJson(repo, productionIdentity(repo, ref, '增量方案'));
   const event = work.transitionHistory?.findLast(item => item.to?.endsWith('/V2') && item.moduleIncrementRef);
@@ -78,6 +82,8 @@ export function assertIncrementPlan(repo, work) {
 export function engineeringIncrement(repo, work) {
   const pending = work.moduleChanges?.filter(row => row.status === 'pending');
   if (!pending?.length || work.action?.effects?.some(effect => PROTECTED_ACTIONS.has(effect)) || work.moduleAcceptanceRef) return false;
+  // 即使只改规则或关卡数据，已触发灰盒确认的玩法仍要让玩家验收正式版本。
+  if (needsGraybox(repo, work)) return false;
   if (!work.visual) return work.workItemType === 'MODULE';
   if (work.visual.designIntent === 'proposal' || pending.some(row => row.kind === 'content')) return false;
   let prior;

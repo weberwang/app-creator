@@ -36,9 +36,9 @@ test('三栈项目模板先验证功能并声明完整 V1–V4', async () => {
     const design = templates.CORE_TEMPLATES['visual-design.md'];
     const tdd = templates.CORE_TEMPLATES['TDD.md'];
     const assets = templates.OPTIONAL_TEMPLATES.assets['asset-license-register.md'];
-    // 世界场景按空间风险选用灰模，不给纯界面增加空间确认要求。
-    assert.match(design, /3D 世界先确认机位稿再制作正式场景，按空间风险选用灰模，2D／UI 原型按需；空间和界面要求在 V1 一并确认/);
-    assert.match(tdd, /低风险免灰模，确认机位稿后制作正式场景，中风险验证关键组件或使用局部灰模，高风险使用分区或完整灰模并在引擎中运行/);
+    // 用户体验确认与三维技术验证分开，纯数据批次也需明确本批灰盒决定。
+    assert.match(design, /玩法、场景和每个新增关卡默认制作可玩灰盒.*玩法 UI 和纯数据扩关.*工坊确认试玩或明确同意跳过后进入相关 V2/);
+    assert.match(tdd, /低风险可免额外空间灰模.*中风险验证关键组件或使用局部灰模.*高风险使用分区或完整灰模并在引擎中运行.*V2 先确认机位稿再制作正式场景/);
     assert.match(tdd, /空间、UI 与 HUD 分组复用/);
     assert.doesNotMatch(design, /UI 原型按需）→ 本批整体空间人工确认/);
     assert.doesNotMatch(tdd, /不得注册正式入口或实现正式场景功能/);
@@ -76,7 +76,7 @@ test('Unity 桌面与移动模板将运行测量绑定到 V3，拒绝五阶段�
   }
 });
 
-test('Unity 正式场景报告允许直接制作，已使用的灰模仍需通过验证', () => {
+test('Unity 场景报告只核对适用的空间灰模证据，不代替玩法灰盒确认', () => {
   const root = new URL('../skills/unity-development-workflow/', import.meta.url);
   const ajv = new Ajv2020({ strict: false });
   addFormats(ajv);

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { sharedConsumerDetails } from './entity-difference.mjs';
 import { projectWorkItems } from './project-presence.mjs';
+import { needsGraybox } from './game-graybox.mjs';
 
 /** 按决定的实际归属推导级别，不用文件数量、是否新增或是否跨模块猜测。 */
 const types = new Map([
@@ -92,7 +93,7 @@ export function expansionTarget(repo, work, spec) {
 }
 
 /** 只把需要改变的原决定列入审阅。多项变化从最早受影响的本地环节一次恢复。 */
-export function moduleChangeRoute(work, spec, directGroupIds, target) {
+export function moduleChangeRoute(work, spec, directGroupIds, target, repo) {
   if (spec.changes === undefined) return;
   const current = work.visual?.stage ?? work.moduleStage;
   const readOnly = work.stageId !== 'scene-production';
@@ -101,11 +102,12 @@ export function moduleChangeRoute(work, spec, directGroupIds, target) {
   }
   if (!Array.isArray(spec.changes) || !spec.changes.length) throw new WorkflowError('changes 须列出本轮实际变化');
   const rows = spec.changes.map(row => parseChange(work, row, spec.reason));
-  // 既有功能内的规则变化直接复验。新增契约或点位才需更新方案结构。
+  // 玩法与内容决定实质变化时回到 V1，不能按普通业务增量直接进入实现。
+  const refreshExperience = !readOnly && !target && needsGraybox(repo, work);
   if (spec.refreshPlan !== undefined && typeof spec.refreshPlan !== 'boolean') throw new WorkflowError('refreshPlan 须为布尔值');
   if (current > 'V1' && !target) for (const row of rows) {
     if (row.upstream || row.kind === 'withdraw') continue;
-    if (spec.refreshPlan && ['feature', 'decision', 'product', 'architecture'].includes(row.kind)) row.phase = 'V1';
+    if ((spec.refreshPlan || refreshExperience) && ['feature', 'decision', 'product', 'architecture'].includes(row.kind)) row.phase = 'V1';
     else if (['feature', 'decision'].includes(row.kind)) row.phase = 'V3';
   }
   const ids = new Set(work.moduleChanges?.map(row => row.id));
@@ -142,12 +144,15 @@ export function moduleChangeRoute(work, spec, directGroupIds, target) {
 }
 
 /** 分流提示不产生人工决定，也不自动修改关联工作项。 */
-export function changeInstruction(route) {
+export function changeInstruction(route, graybox = false) {
   const { action, upstream, level, phase } = route;
   if (action === 'assess-only') return '仅评估影响。' + (upstream.length ? '核对阶段 ' + upstream.join('、') + ' 的实际冲突。' : '在所属模块核对 ' + phase + ' 的实际变化。') + '保留无关决定，按原入口复验交付与授权。';
   if (action === 'review-upstream') return 'L3 仅复核阶段 ' + upstream.join('、') + ' 中冲突的决定和实际依赖。先拆出独立变化，勿重置其余阶段。';
   if (action === 'content-delta') return '按 content-delta 和实际生产批次交付同类内容，仍须核对前置验收。';
   if (action === 'new-module') return '用 revise-module 登记独立业务模块，补全 V1 方案直接推进，保留原模块进度及验收。';
+  if (graybox && phase === 'V1' && ['continue', 'new-batch'].includes(action)) {
+    return '用 revise-module 更新本批 V1 方案。游戏场景与内容批次须重新确认受影响的灰盒体验或明确批准跳过，未变部分沿用原决定。';
+  }
   if (action === 'continue' || action === 'new-batch') return '用 revise-module 续做本模块 ' + phase + ' 增量。沿用原决定并同步当前版文档，只确认实际变化的视觉设计。';
   return level + ' 从 ' + phase + ' 处理。核对 assessment 后用 revise-module 登记本批差异，'
     + ({ merge: '沿当前进度推进。', revise: '仅返修已评估的组。', return: '只回退本模块的受影响环节。' })[action];

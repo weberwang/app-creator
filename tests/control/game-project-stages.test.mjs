@@ -1,3 +1,4 @@
+import { grayboxConsent, grayboxSkip } from './graybox-fixture.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -27,7 +28,7 @@ import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 import { withModuleRules } from './module-rules-fixture.mjs';
 import { confirmExpansion } from './product-expansion-fixture.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
-import { approveGdd, approveMonetization, gddText, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { approveGdd, approveMonetization, gddText, miningChoice, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
 import { callStage4StyleReviewTool, SHOW_STAGE4_STYLE_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
@@ -59,7 +60,7 @@ function passed(result) {
 /** 主视角和辅助视角分别改参数，保留一项未被勾选的推荐，验证下游只接收用户实际选择。 */
 async function approveMiningCamera(repo, workItemPath, briefPath) {
   const positioning = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind: 'gdd-positioning', briefPath });
-  await callStage2ReviewTool(repo, 'submit_stage2_review', { token: positioning.token, decision: 'APPROVED' });
+  await callStage2ReviewTool(repo, 'submit_stage2_review', { token: positioning.token, decision: 'APPROVED', ...miningChoice });
   await confirmExpansion(repo, workItemPath);
   const settings = { 运动: '平面八向', 朝向与镜像: '按移动方向旋转', 镜头移动: '跟随矿车', 显示范围: '周围十格', 遮挡: '无' };
   const candidates = [
@@ -501,7 +502,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   proposal.visual.modulePlanRef = write(repo, 'docs/level.json', levelPlan);
   item.artifacts.push(proposal.visual.modulePlanRef, scene.productionScopeRef);
   write(repo, module, proposal);
-  const scenePlan = write(repo, 'docs/scene-plan.json', { schemaVersion: '1.0', stage: 'V1', kind: 'module-plan',
+  const scenePlan = write(repo, 'docs/scene-plan.json', { schemaVersion: '1.0', stage: 'V1', kind: 'module-plan', graybox: grayboxSkip,
     workItemId: scene.workItemId, productionBatchId: 'first', reviewId: 'level', title: '首批采矿场景', mode: 'all', items: [item] });
   /** 同一份 V1 正式稿应在工程完成后才能送审。 */
   const reviewScene = () => callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath: module, manifestPath: scenePlan.path });
@@ -539,7 +540,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const proposed = await reviewScene();
   assert.equal(proposed.decision, 'PENDING');
   assert.match(proposed.items[0].feedbackPlan.details.join(' '), /矿石确认入账.*连续高频/);
-  await callStage5ReviewTool(repo, 'submit_stage5_review', { token: proposed.token, decision: 'APPROVED' });
+  await callStage5ReviewTool(repo, 'submit_stage5_review', { token: proposed.token, decision: 'APPROVED', ...grayboxConsent });
   assert.doesNotThrow(() => assertGameProjectReady(repo, scene, verifyFoundation));
   write(repo, report.nativeSourceRef.path, '已变化的正式宿主');
   assert.throws(() => assertGameProjectReady(repo, scene, verifyFoundation), /SHA-256/);

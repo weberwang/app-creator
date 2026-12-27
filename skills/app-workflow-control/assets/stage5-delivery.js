@@ -1,5 +1,5 @@
 /** 集中审阅以已展示的待审成员为准，不把计划中的其他批次自动列入决定。 */
-window.validStage5Delivery = function validStage5Delivery({ delivery, stage, kind, mode }) {
+window.validStage5Delivery = function validStage5Delivery({ delivery, stage, kind, mode }, choices) {
   const { batchId, peers, batchIds, levelIds, representativeLevels } = delivery;
   /** 分组内所有成员使用同一标记类型，缺少标识时不允许静默显示成关卡。 */
   function validContent(item) {
@@ -14,6 +14,7 @@ window.validStage5Delivery = function validStage5Delivery({ delivery, stage, kin
     && new Set([batchId, ...peers.map(peer => peer?.batchId)]).size === peers.length + 1
     && peers.every(peer => typeof peer?.key === 'string' && peer.key && batchIds.includes(peer.batchId)
       && validContent(peer) && peer.mode === 'all' && peer.stage === stage && peer.kind === kind && peer.decision === 'PENDING'
+      && ((peer.choiceGroups === undefined && peer.choiceAnswers === undefined) || choices?.valid({ ...peer, delivery }))
       && (!peer.comparison || Array.isArray(peer.comparison.views))
       && Array.isArray(peer.levelIds) && Array.isArray(peer.items) && peer.items.length
       && peer.items.every(item => typeof item?.id === 'string' && typeof item.title === 'string'));
@@ -214,6 +215,12 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
       }
     }
     for (const item of peer.items) addItem(root, row, item);
+    if (peer.choiceGroups) {
+      // 各批可以复用同一题号，控件和意见必须绑定到自己的成员。
+      const container = make('div');
+      row.choices = window.createProjectReviewChoices(renderStatus, { stage5: true, container, feedback: field });
+      root.append(container);
+    }
     const buttons = make('div');
     addMarks(buttons, peer, field);
     row.jump.type = 'button';
@@ -234,12 +241,15 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
   addMarks(marks, delivery, elements.feedback);
   const rows = delivery.peers.map(addPeer);
   list.hidden = !rows.length;
+  const hasGraybox = panel.choiceGroups || rows.some(row => row.choices);
   if (rows.length) scope.append(make('p', 'meta', '本次只提交下方展示的 ' + (rows.length + 1)
-    + ' 项。各项分别填写意见，有意见的退修，留空的确认。附件和标签修改只属于第一项。'));
+    + ' 项。各项分别填写意见，有意见的退修，'
+    + (hasGraybox ? '含灰盒声明的批次须逐项勾选才能确认。' : '留空的确认。') + '附件和标签修改只属于第一项。'));
 
-  /** 退修仅放宽对应成员的图片要求，不能借另一项的意见确认缺图稿件。 */
+  /** 退修只放宽对应成员的材料要求，其他批次仍须分别看图和确认灰盒。 */
   function blocked() {
-    return rows.some(row => !row.field.value.trim() && (!row.valid || row.pending.size));
+    return rows.some(row => !row.field.value.trim() && (!row.valid || row.pending.size
+      || row.choices?.answers().some(({ optionIds }) => !optionIds.length)));
   }
 
   return {
@@ -253,19 +263,22 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
     /** 单项继续使用普通提交，集中提交时明确传入每一项决定。 */
     submission() {
       if (!rows.length) return {};
-      return { deliveryDecisions: rows.map(({ peer, field }) => {
+      return { deliveryDecisions: rows.map(({ peer, field, choices }) => {
         const feedback = field.value.trim();
-        return { key: peer.key, decision: feedback ? 'REJECTED' : 'APPROVED', ...(feedback && { feedback }) };
+        if (feedback) return { key: peer.key, decision: 'REJECTED', feedback };
+        return { key: peer.key, decision: 'APPROVED', ...(choices && { choiceAnswers: choices.answers() }) };
       }) };
     },
     /** 回执顺序可以变化，成员、批次、决定和具体意见必须和本轮输入完全一致。 */
     matches(next, choices) {
       const results = next.deliveryResults ?? [];
-      return Array.isArray(results) && results.length === rows.length && rows.every(({ peer }, index) => {
+      return Array.isArray(results) && results.length === rows.length && rows.every(({ peer, choices: review }, index) => {
         const result = results.find(item => item?.key === peer.key);
         const choice = choices[index];
         return result?.batchId === peer.batchId && result.decision === choice.decision
-          && (result.feedback ?? '') === (choice.feedback ?? '') && Boolean(result.decisionRef?.path);
+          && (result.feedback ?? '') === (choice.feedback ?? '') && Boolean(result.decisionRef?.path)
+          // 附项回执只带答案，须用本批原题核对，不能借用主项或相邻批次的勾选。
+          && (review ? review.matches(peer, { ...peer, ...result }, choice.choiceAnswers) : result.choiceAnswers === undefined);
       });
     },
     /** 没有宿主续作消息时也逐批说明结果，避免把主项的确认当成整组通过。 */
@@ -288,10 +301,15 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
         if (row.summary) row.summary.hidden = complete;
         row.jump.hidden = !Array.from(row.pending.values()).some(group => group !== current);
         row.jump.disabled = busy;
-        if (complete) row.field.value = snapshot.deliveryResults.find(item => item.key === row.peer.key).feedback ?? '';
+        if (complete && !row.saved) {
+          row.saved = { ...row.peer, ...snapshot.deliveryResults.find(item => item.key === row.peer.key) };
+          row.field.value = row.saved.feedback ?? '';
+        }
         const revise = Boolean(row.field.value.trim());
+        const missing = row.choices?.sync(row.saved ?? row.peer, busy || complete, revise);
         if (revise) rejected++;
         row.status.textContent = complete ? (revise ? '已退修' : '已确认') : revise ? '将退修此项'
+          : missing ? '请勾选本批灰盒声明或填写修改意见。'
           : !row.valid ? '材料不完整，请填写修改意见。' : row.pending.size ? '还有 ' + row.pending.size + ' 张图片待核对。' : '将确认此项';
       }
       if (busy) return;
@@ -301,7 +319,8 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
       else {
         elements.approve.disabled ||= blocked();
         elements.approve.textContent = '一次提交 ' + total + ' 项';
-        if (blocked()) elements.status.textContent = '同组材料未就绪，请核对图片或填写对应修改意见。';
+        if (blocked()) elements.status.textContent = hasGraybox ? '请核对同组未完成项，或填写对应修改意见。'
+          : '同组材料未就绪，请核对图片或填写对应修改意见。';
         else if (!elements.approve.disabled) elements.status.textContent = summary;
       }
     },

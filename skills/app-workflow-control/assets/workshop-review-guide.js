@@ -113,6 +113,7 @@
           : designReview ? elements.imageNext?.hidden ? '等待当前设计稿显示后再核对。'
             : '当前图显示后，点击「查看下一张未读设计稿」或切换标签逐张核对。'
           : retry && !retry.hidden ? '点击「重试读取对照图」，或填写修改意见退修。' : '等待对照图加载完成，再核对差异。'
+      : groupBlocked && snapshot.delivery?.peers?.some(peer => peer.choiceGroups) ? '请核对同组灰盒声明和图片，或在对应项填写修改意见。'
       : groupBlocked ? '请展开同组未就绪的图片逐一核对，或在对应项填写修改意见。' : '';
     const complete = snapshot.decision !== 'PENDING';
     const revise = complete ? snapshot.decision === 'REJECTED' || snapshot.feedbackOnly

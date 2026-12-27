@@ -101,7 +101,7 @@ export function buildChangeScope(repo, workItem, work, spec, data) {
   const repair = repairPlan(work, spec);
   if (repair && !direct.length) throw new WorkflowError('返修须指定现有生产组 groupIds 或对应源文件');
   const target = expansionTarget(repo, work, spec);
-  const route = moduleChangeRoute(work, spec, direct, target);
+  const route = moduleChangeRoute(work, spec, direct, target, repo);
   // 结构调整允许引用尚未冻结的新功能，留到 V1 校验。直接续做须能在当前方案定位。
   if (route?.phase > 'V1' && !route.upstream.length && route.rows.some(row => row.functionIds)) {
     const ref = work.moduleIncrementRef ?? work.visual?.modulePlanRef ?? work.modulePlanRef;

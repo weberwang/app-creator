@@ -5,7 +5,8 @@
   const elements = Object.fromEntries(['title', 'source', 'status', 'content', 'charts', 'stage', 'stage-detail',
     'axis-label', 'axis-description', 'metric-editors', 'parameters', 'stage-scenarios', 'columns',
     'export-path', 'baseline-mode', 'undo', 'save-model', 'export', 'rows', 'rows-previous', 'rows-next', 'rows-range',
-    'model-details', 'model-editor', 'stage-comparison', 'scenario-comparison']
+    'model-details', 'model-editor', 'stage-comparison', 'scenario-comparison', 'experience', 'experience-metric',
+    'experience-scenario', 'experience-reference', 'experience-rule', 'experience-head', 'experience-rows']
     .map((id) => [id, document.getElementById(id)]));
   const pending = new Map();
   const charts = [];
@@ -101,6 +102,7 @@
   async function preview() {
     const revision = ++generation;
     valid = false;
+    renderExperience();
     status('正在计算候选，图表暂时显示上一次有效结果。');
     try {
       const result = await callTool('preview_game_balance', { token: snapshot.token, model: structuredClone(model) });
@@ -219,6 +221,88 @@
   /** 临时预览与已提交草稿分开保存，取消手势可以立即恢复整组图表。 */
   function displayedCandidate() {
     return drag?.candidate ?? candidate;
+  }
+
+  /** 观察对象仅属于视图。重建结构时按稳定标识保留选择，已删除的项回到首项。 */
+  function setupExperienceSelect(control, entries) {
+    const selection = control.value;
+    control.replaceChildren();
+    for (const entry of entries) {
+      const option = document.createElement('option');
+      option.value = entry.id;
+      option.textContent = `${entry.label}${entry.unit ? `（${entry.unit}）` : ''} · ${entry.id}`;
+      control.append(option);
+    }
+    control.value = entries.some(({ id }) => id === selection) ? selection : entries[0].id;
+  }
+
+  /** 按求值器的精度把结果转换为整数再相减，避免小数尾差被误读为变化。 */
+  function experienceDelta(value, reference, metric) {
+    if (!Number.isFinite(value) || !Number.isFinite(reference)) return '—';
+    const factor = 10 ** (metric.precision ?? 0);
+    const delta = (Math.round(value * factor) - Math.round(reference * factor)) / factor;
+    if (!delta) return '不变';
+    return `${delta > 0 ? '+' : ''}${format(delta)}${metric.unit ? ` ${metric.unit}` : ''}`;
+  }
+
+  /** 只比较同一已配置指标，复用预览快照的可见值，不推测游戏公式或把隐藏值当作零。 */
+  function renderExperience() {
+    if (!model || !elements.experience.open) return;
+    const head = elements['experience-head'];
+    const rows = elements['experience-rows'];
+    head.replaceChildren();
+    rows.replaceChildren();
+    if (!valid) {
+      elements['experience-rule'].textContent = '当前草稿尚无有效计算结果，请等待预览或修正输入。';
+      return;
+    }
+    const metric = model.metrics.find(({ id }) => id === elements['experience-metric'].value);
+    const display = displayedCandidate();
+    const compare = !metric.strategy && model.scenarios.length > 1;
+    const reference = elements['experience-scenario'].value;
+    elements['experience-reference'].hidden = !compare;
+    const rule = metric.strategy ? ruleText(metric.strategy, selected + 1)
+      : `公式 ${metric.expression}${metric.visibleWhen ? ` · 显示条件 ${metric.visibleWhen}` : ''}`;
+    const point = display.points[selected];
+    const override = point.metrics[metric.id]?.override;
+    elements['experience-rule'].textContent = `${point.label} · ${metric.label} · ${rule}`
+      + (Number.isFinite(override) ? ` · 单点覆盖 ${format(override)}` : '')
+      + ` · 小数位 ${metric.precision ?? 0}`;
+    const baseline = snapshot.baselineMode === 'structure' ? '无覆盖参考'
+      : snapshot.baselineMode === 'candidate' ? '候选参考' : '已保存基线';
+    const titles = ['情景', '候选', baseline, '较基线', display.points[selected - 1]?.label ?? '无上一节点', '较上一节点'];
+    if (compare) titles.push('较参照情景');
+    for (const title of titles) {
+      const cell = document.createElement('th');
+      cell.textContent = title;
+      head.append(cell);
+    }
+    /** 共享指标在所有情景下相同，只展示一次。情景结果按标识匹配基线。 */
+    function read(result, id, index) {
+      return metric.strategy ? result.points[index]?.metrics[metric.id]?.value
+        : scenario(result, id)[index]?.values[metric.id];
+    }
+    /** 零是有效结果，未满足显示条件的空值不能与零混用。 */
+    function quantity(value) {
+      if (value === null) return '未显示';
+      return Number.isFinite(value) ? `${format(value)}${metric.unit ? ` ${metric.unit}` : ''}` : '—';
+    }
+    const referenceValue = compare ? read(display, reference, selected) : undefined;
+    for (const entry of metric.strategy ? [{ label: '共享' }] : model.scenarios) {
+      const value = read(display, entry.id, selected);
+      const base = read(snapshot.baseline, entry.id, selected);
+      const previous = read(display, entry.id, selected - 1);
+      const values = [entry.label, quantity(value), quantity(base), experienceDelta(value, base, metric),
+        quantity(previous), experienceDelta(value, previous, metric)];
+      if (compare) values.push(entry.id === reference ? '参照' : experienceDelta(value, referenceValue, metric));
+      const row = document.createElement('tr');
+      for (const text of values) {
+        const cell = document.createElement('td');
+        cell.textContent = text;
+        row.append(cell);
+      }
+      rows.append(row);
+    }
   }
 
   /** 绘制全范围曲线并保留每个节点的可选位置。 */
@@ -568,6 +652,7 @@
     });
     elements['stage-scenarios'].textContent = summaries.join('\n');
     elements['export-path'].textContent = `导出位置 ${snapshot.exportPath}`;
+    renderExperience();
     renderRows();
     charts.forEach(drawChart);
     elements['baseline-mode'].textContent = snapshot.baselineMode === 'structure'
@@ -585,6 +670,8 @@
     elements.charts.replaceChildren();
     setupCharts();
     setupControls();
+    setupExperienceSelect(elements['experience-metric'], [...scenarioMetrics(), ...sharedMetrics()]);
+    setupExperienceSelect(elements['experience-scenario'], model.scenarios);
     elements.columns.replaceChildren();
     for (const title of [model.axis.label + ' / 情景', ...sharedMetrics().map((metric) =>
       `${metric.label}${metric.unit ? `（${metric.unit}）` : ''} 基础 / 覆盖 / 最终`),
@@ -702,6 +789,9 @@
     edit(() => setOverride(model, key, model.axis.points[selected].id, empty ? null : value));
   }
 
+  elements.experience.addEventListener('toggle', renderExperience);
+  elements['experience-metric'].addEventListener('change', renderExperience);
+  elements['experience-scenario'].addEventListener('change', renderExperience);
   elements.stage.addEventListener('change', () => selectStage(Number(elements.stage.value)));
   elements['rows-previous'].addEventListener('click', () => {
     const { start, size } = detailPage();

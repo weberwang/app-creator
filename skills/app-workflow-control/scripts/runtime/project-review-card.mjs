@@ -14,7 +14,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
 import { isGameProject } from './game-project.mjs';
 import { assertIdeaSelection } from './product-expansion-record.mjs';
-import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
+import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, withInspectionPaths, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { markReviewPhase, scheduleReviewCleanup } from './review-submission.mjs';
@@ -179,6 +179,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work, phase) {
       if (active && item.kind === 'gdd-game-loop') {
         const camera = results.find(row => row.kind === 'game-camera' && row.currentDecision && row.decision === 'APPROVED');
         if (!positioning?.productCurrent || positioning.decision !== 'APPROVED' || positioning.productPath !== slot.reviewRef?.path
+          || !sameRef(slot.basis?.positioningRef, positioning.reviewRef)
           || (positioning.cameraExemption ? slot.basis?.cameraDecisionRef
             : !camera || !sameRef(slot.basis?.cameraDecisionRef, camera.reviewRef))) sourceChanged = true;
       }
@@ -682,7 +683,8 @@ async function show(config, root, workItemPath, args, signal) {
 
 /** 由阶段提交与重审共用相同的锁内入口。自动复核只能沿用，不能签发待审令牌。 */
 async function presentLocked(config, root, workItemPath, args, signal, recheck, reuseOnly = false) {
-  const target = loadTarget(config, root, workItemPath, args, Boolean(args.reopenGeneration || recheck || reuseOnly));
+  // 项目卡的正文、图源和前置决定常共用证据目录。只复用同步读稿期间的路径，不跨越后续槽写入。
+  const target = withInspectionPaths(() => loadTarget(config, root, workItemPath, args, Boolean(args.reopenGeneration || recheck || reuseOnly)));
   let slot = recheck ? undefined : readSlot(target);
   if (reuseOnly && slot) return;
   // 只允许服务端用当前槽恢复，浏览器不能提交代次或据此创建新轮次。

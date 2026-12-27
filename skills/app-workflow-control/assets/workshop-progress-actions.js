@@ -59,23 +59,6 @@ function renderWorkshopModuleProgress(card, item, stages, currentStage, makeElem
   card.append(progress);
 }
 
-/** 翻页只提交新偏移量，保留阶段视图对请求代次和滚动位置的管理。 */
-function renderWorkshopModulePager(container, makeElement, page, count, onPage) {
-  if (!page || !onPage || (!page.offset && page.total <= count)) return;
-  const { offset, limit, total } = page;
-  // 短页按真实返回条数前进，末页后退仍按设定页长定位。
-  const end = offset + count;
-  const nav = makeElement('nav', 'workshop-history-nav');
-  nav.setAttribute('aria-label', '模块分页');
-  const previous = makeWorkshopModuleAction(makeElement, '上一页', '上一页模块', () => onPage(Math.max(0, offset - limit)));
-  const next = makeWorkshopModuleAction(makeElement, '下一页', '下一页模块', () => onPage(end));
-  previous.disabled = !offset;
-  next.disabled = !count || end >= total;
-  const range = count ? '第 ' + (offset + 1) + (count > 1 ? '–' + end : '') + ' 项，共 ' + total + ' 项' : '本页暂无模块';
-  nav.append(previous, makeElement('span', 'workshop-muted', range), next);
-  container.append(nav);
-}
-
 /** 当前阶段仍可能显示 current，真实阻断以工作项为准。 */
 function workshopItemBlocked(item) {
   return item.state === 'BLOCKED' || item.diagnosticStatus === 'BLOCKED' || Boolean(item.blocking?.length);
@@ -136,7 +119,7 @@ function renderWorkshopProgressLinks(container, snapshot, makeElement, selectSta
 }
 
 /** 阶段标题与详情使用相同的项目和模块范围，避免把其他工作项的阻断显示在当前卡片。 */
-function renderWorkshopHeading(elements, snapshot, stage, modulePath, labels) {
+function renderWorkshopHeading(elements, snapshot, stage, modulePath, labels, data) {
   const current = snapshot.current;
   const module = stage.id === 'scene-production';
   const items = (snapshot.workItems || []).filter((item) => item.stageId === stage.id
@@ -148,7 +131,9 @@ function renderWorkshopHeading(elements, snapshot, stage, modulePath, labels) {
     || (stage.status === 'current' && current?.stateLabel) || labels[stage.status] || stage.statusLabel || '';
   elements.stageState.hidden = !elements.stageState.textContent;
   const engineering = ['foundation-engineering', 'cross-module-integration', 'global-integration-validation'].includes(stage.id);
-  elements.stageSummary.textContent = engineering && !blocked.length ? items.map(({ title, stateLabel }) =>
+  // 目录以本次回读为准，不能通过工程摘要提前列出尚未加载的工作项。
+  const shown = data?.workPage?.items ?? data?.stagePage?.items ?? items;
+  elements.stageSummary.textContent = (engineering || data?.workPage) && !blocked.length ? shown.map(({ title, stateLabel }) =>
     [title, stateLabel].filter(Boolean).join(' · ')).filter(Boolean).join('\n') : '';
   elements.stageSummary.hidden = !elements.stageSummary.textContent;
 }

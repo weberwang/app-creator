@@ -23,9 +23,28 @@ function question(title) {
   return { title: name, multiple: (prefix ? prefix[1] : suffix[2]) === '多选' };
 }
 
+/** 核心方向须早于灰盒确定。V1 只确认已选玩法的实现，不能在同一张卡改选另一套规则。 */
+function checkGameplayChoices(groups, kind) {
+  if (!['gdd-positioning', 'module-plan', 'display-requirements'].includes(kind)) return;
+  const titles = new Set();
+  for (const { title, multiple, options } of groups) {
+    if (!/^核心玩法(?:\s*·\s*\S.*)?$/u.test(title)) continue;
+    if (kind !== 'gdd-positioning') throw new WorkflowError('新增独立核心玩法须在 V0 先选定方向，再提交 V1 方案和灰盒');
+    const names = options.map(({ label }) => label.split('｜')[0].trim());
+    if (titles.has(title) || multiple || options.length < 2 || options.length > 3
+      || names.includes('') || new Set(names).size !== names.length || options.filter(item => item.recommended).length !== 1) {
+      throw new WorkflowError('「' + title + '」须为独立单选题，列出 2～3 个不同名称的核心玩法，恰好一项以（推荐）结尾');
+    }
+    titles.add(title);
+  }
+  if (kind === 'gdd-positioning' && !titles.size) {
+    throw new WorkflowError('产品定位须提供「### 单选：核心玩法」，列出 2～3 个方案并标明一项（推荐）');
+  }
+}
+
 /** 只转换紧随问题的平级列表。正文另行展示，原文及其摘要不因卡片排版而改变。 */
 export function projectReviewChoices(text, variant = {}) {
-  if (!/单选|多选|请选择|选项|备选方案|[二三]选一/u.test(text)) return;
+  if (variant.kind !== 'gdd-positioning' && !/单选|多选|请选择|选项|备选方案|[二三]选一/u.test(text)) return;
   const lines = text.split(/\r?\n/u);
   const groups = [];
   for (const heading of workshopMarkdownHeadingRanges(text, true)) {
@@ -52,6 +71,7 @@ export function projectReviewChoices(text, variant = {}) {
     groups.push({ id: 'q' + (groups.length + 1), ...group, options });
     lines.fill('', heading.start, end);
   }
+  checkGameplayChoices(groups, variant.kind);
   if (groups.length) return { groups, displayText: lines.join('\n').trim() };
 }
 
@@ -62,7 +82,7 @@ export function moduleReviewChoices(manifest, items) {
   for (const item of items) {
     for (const row of [item, ...(item.children ?? [])]) {
       if (!row.description) continue;
-      const choices = projectReviewChoices(row.description);
+      const choices = projectReviewChoices(row.description, { kind: manifest.kind });
       if (!choices) continue;
       if (manifest.mode !== 'all') throw new WorkflowError('候选卡已使用选稿控件，分组问题须写入整卡审阅的方案');
       // 只改展示副本。各标签里的问题共用整卡编号，组名标明来源，避免切换后认错同名问题。

@@ -451,14 +451,16 @@ export function validateProductionScope(repo, work) {
   if (result && work.gameProjectRef) {
     const plan = currentGameContentPlan(repo, work);
     Object.assign(result, checkGameContentScope(result, plan, !result.batch));
-    if (result.contentPlan.has(work.productionBatchId) && work.workflowMode === 'light') {
-      throw new WorkflowError('游戏正式内容须用标准模式完成方案与实际体验验收');
-    }
     if (!result.batch && !gameContentProgress(repo, work, result, { closing: true }).frozen) {
       throw new WorkflowError('最终集成前须由用户在末批 V4 或 version-scope 卡确认本版交付范围');
     }
   }
   return result;
+}
+
+/** 纯数据扩关和游戏内容都按实际批次确认，避免因交付物没有场景文件漏掉试玩。 */
+export function isGameContentBatch(batch) {
+  return Boolean(batch?.levelContent || batch?.contentIds);
 }
 
 /** 加载、诊断和重绑须能读取旧范围，项目回退后仍检查其文件摘要及内部结构。 */
@@ -475,6 +477,10 @@ export function readBoundProductionScope(repo, work) {
   text(work.productionBatchId, 'productionBatchId');
   const batch = result.batches.get(work.productionBatchId);
   if (!batch) throw new WorkflowError('工作项绑定了未知生产批次');
+  // 轻量模式没有 V1 人工确认入口。纯数据扩关同样须在制作前确认本批体验。
+  if (work.workflowMode === 'light' && GAME_STACKS.includes(work.stack) && isGameContentBatch(batch)) {
+    throw new WorkflowError('游戏关卡和内容批次须使用标准模式，在 V1 人工确认灰盒体验或跳过申请');
+  }
   if (result.deliveryPlans?.get(work.productionBatchId)?.deliveryId !== result.currentDelivery?.deliveryId) {
     throw new WorkflowError('工作项须绑定本批所属的原交付增量范围');
   }

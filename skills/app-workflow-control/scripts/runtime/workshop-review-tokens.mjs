@@ -1,9 +1,9 @@
 import { lstatSync, readdirSync, unlinkSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
+import { atomicWriteJson, readJson, repoPath, withInspectionPaths, WorkflowError } from './io.mjs';
 
 const TTL = 24 * 60 * 60 * 1000;
 const TOKEN_NAME = /^[A-Za-z0-9_-]{32}\.json$/u;
@@ -14,25 +14,40 @@ const REUSE_SCAN_LIMIT = 128;
 export async function issueProjectReviewToken(binding, tokenFile) {
   const token = randomBytes(24).toString('base64url');
   const file = tokenFile(token);
-  pruneWorkshopReviewTokens(file.root, file.path);
-  const directory = dirname(repoPath(file.root, file.path, '审阅令牌').absolute);
-  const prefix = file.path.slice(0, file.path.lastIndexOf('/') + 1);
-  if (lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
-    const names = readdirSync(directory).filter((name) => TOKEN_NAME.test(name));
-    if (names.length <= REUSE_SCAN_LIMIT) {
-      for (const name of names) {
-        try {
-          const target = repoPath(file.root, prefix + name, '审阅令牌').absolute;
-          const stat = lstatSync(target);
-          // 不能复活过期令牌，也不能通过链接读取不属于该目录的凭据。
-          if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 65536 || stat.mtimeMs + TTL <= Date.now()) continue;
-          if (isDeepStrictEqual(readWorkshopReviewToken(file.root, prefix + name, '审阅令牌'), binding)) return name.slice(0, -5);
-        } catch { /* 其他进程可能正在清理或替换该凭据。 */ }
-      }
-    }
+  const names = pruneAndListTokens(file.root, file.path);
+  if (names.length <= REUSE_SCAN_LIMIT) {
+    const existing = withInspectionPaths(() => matchingProjectToken(file.root, names, binding));
+    if (existing) return existing;
   }
   await atomicWriteJson(file.root, file.path, binding);
   return token;
+}
+
+/** 使用纳秒时间戳核对有效期，避免转换文件身份时丢失精度。 */
+function expired(stat) {
+  return stat.mtimeNs <= BigInt(Date.now() - TTL) * 1_000_000n;
+}
+
+/** 只允许处理同一个未被替换或新增硬链接的普通文件。 */
+function sameTokenFile(before, after) {
+  return after.isFile() && after.nlink === 1n && before.ino !== 0n
+    && before.dev === after.dev && before.ino === after.ino && before.ctimeNs === after.ctimeNs;
+}
+
+/** 仅用已核验的目录和固定格式文件名预筛，读取仍由 readJson 检查完整路径。 */
+function matchingProjectToken(root, names, binding) {
+  for (const name of names) {
+    try {
+      const target = join(root, name);
+      const stat = lstatSync(target, { bigint: true });
+      if (!stat.isFile() || stat.nlink !== 1n || stat.size > 65536n || expired(stat)) continue;
+      if (!isDeepStrictEqual(readJson(root, name, '审阅令牌'), binding)) continue;
+      // 匹配后复核，防止读取期间被替换或过期的凭据重新获得授权。
+      const current = lstatSync(target, { bigint: true });
+      if (sameTokenFile(stat, current) && !expired(current)) return basename(name, '.json');
+    } catch { /* 其他进程可能正在清理或替换该凭据。 */ }
+  }
+  return null;
 }
 
 /** 总览重开现有审阅时只在当前插件进程保留访问凭据。 */
@@ -57,13 +72,17 @@ export function findExistingReviewToken(kind, expected, score = () => 0) {
   if (configured !== undefined && !isAbsolute(configured)) return null;
   const root = resolve(configured ?? join(homedir(), '.codex', 'plugins', 'data', 'app-creator-skills',
     kind === 'stage5' ? 'stage5-review' : 'v2-sketch-review', 'tokens'));
-  if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory() || lstatSync(root).isSymbolicLink()) return null;
+  if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) return null;
+  return withInspectionPaths(() => findDraftToken(root, expected, score));
+}
+
+/** 旧绑定只用于查找草稿和提交锁，实际操作仍须独立校验令牌有效期。 */
+function findDraftToken(root, expected, score) {
   let best = null;
   let bestScore = -1;
   for (const name of readdirSync(root).filter((entry) => TOKEN_NAME.test(entry))) {
     try {
-      const target = repoPath(root, name, '审阅令牌');
-      const stat = lstatSync(target.absolute);
+      const stat = lstatSync(join(root, name));
       if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 65536) continue;
       const binding = readJson(root, name, '审阅令牌');
       if (!Object.entries(expected).every(([key, value]) => JSON.stringify(binding[key]) === JSON.stringify(value))) continue;
@@ -87,16 +106,33 @@ export function readWorkshopReviewToken(root, name, label) {
 
 /** 签发时只回收同一专用目录下过期的普通令牌，跳过链接、草稿和其他文件。 */
 export function pruneWorkshopReviewTokens(root, name) {
-  const { absolute } = repoPath(root, name, '审阅令牌');
+  pruneAndListTokens(root, name);
+}
+
+/** 一次枚举同时回收过期凭据并收集候选，预算按回收后仍存在的令牌文件名计算。 */
+function pruneAndListTokens(root, name) {
+  const { absolute, relative } = repoPath(root, name, '审阅令牌');
   const directory = dirname(absolute);
-  if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return;
+  if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return [];
+  const prefix = relative.slice(0, relative.lastIndexOf('/') + 1);
+  const remaining = [];
   for (const entry of readdirSync(directory)) {
     if (!TOKEN_NAME.test(entry)) continue;
-    const prefix = name.slice(0, name.lastIndexOf('/') + 1);
     try {
-      const target = repoPath(root, prefix + entry, '审阅令牌').absolute;
-      const stat = lstatSync(target, { throwIfNoEntry: false });
-      if (stat?.isFile() && stat.nlink === 1 && stat.mtimeMs + TTL <= Date.now()) unlinkSync(target);
+      // 固定文件名不能含路径分隔符，预筛仅查元数据，删除前重新检查路径边界与身份。
+      const stat = lstatSync(join(directory, entry), { bigint: true, throwIfNoEntry: false });
+      if (!stat) continue;
+      if (stat.isFile() && stat.nlink === 1n && expired(stat)) {
+        const target = repoPath(root, prefix + entry, '审阅令牌').absolute;
+        const current = lstatSync(target, { bigint: true });
+        if (sameTokenFile(stat, current) && expired(current)) {
+          unlinkSync(target);
+          continue;
+        }
+      }
     } catch { /* 其他进程可能已在回收该令牌，本卡仍可签发。 */ }
+    // 多留一个名字标记超限，后续仍要完成同目录其余令牌的清理。
+    if (remaining.length <= REUSE_SCAN_LIMIT) remaining.push(prefix + entry);
   }
+  return remaining;
 }

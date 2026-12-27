@@ -15,8 +15,8 @@ const REVIEW_TYPES = ['SCENE', 'MODULE', 'PAGE', 'DISPLAY_LAYER'];
 
 /** 只有同一增量中的整卡方案、正式稿或运行验收可以集中展示。末批收尾仍须单独核齐正式归档。 */
 function eligible({ manifest, choices }) {
-  // 集中卡只收逐项通过或退回。含独立取舍的方案留在原卡，不能由批量确认跳过问题。
-  if (choices) return false;
+  // 集中卡支持逐项明确确认灰盒，其余独立取舍仍须在原卡作答。
+  if (choices && !(choices.groups.length === 1 && choices.groups[0].graybox)) return false;
   if (manifest.mode !== 'all' || manifest.closeVersion) return false;
   return (manifest.stage === 'V1' && manifest.kind === 'module-plan')
     || (manifest.stage === 'V2' && manifest.kind === 'formal-design' && manifest.reviewId === 'visual-target')
@@ -164,6 +164,7 @@ export function deliveryReceipts(binding, read) {
     const saved = currentDecision(current, slot);
     if (saved?.deliverySubmissionId !== record.deliverySubmissionId) throw new WorkflowError('同批审阅记录已变化，请逐项核对');
     return { key: entry.key, batchId: entry.batchId, workItemPath: current.workItemPath, decision: saved.decision,
+      ...(saved.choiceAnswers && { choiceAnswers: saved.choiceAnswers }),
       ...(saved.feedback && { feedback: saved.feedback }), decisionRef: slot.decisionRef };
   });
 }
@@ -194,7 +195,7 @@ export async function submitDelivery(binding, args, signal, api) {
   const peers = delivery.members.map(member => {
     const choice = choices.find(row => row?.key === member.key);
     if (!choice) throw new WorkflowError('同批审阅成员已变化，请刷新后重试');
-    return { ...member, args: { decision: choice.decision, feedback: choice.feedback } };
+    return { ...member, args: { decision: choice.decision, feedback: choice.feedback, choiceAnswers: choice.choiceAnswers } };
   });
   const entries = [{ binding, batchId: delivery.batchId, args }, ...peers];
   const paths = entries.map(entry => entry.binding.workItemPath).sort();

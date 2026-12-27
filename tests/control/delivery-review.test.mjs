@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { grayboxConsent, grayboxSkip } from './graybox-fixture.mjs';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { advanceVisual, initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
@@ -50,7 +51,7 @@ async function openDelivery(t, together = false) {
       // 没有任何旧审阅槽时，同一次工坊请求仍需登记两份独立清单。
       const manifestPath = await putJson(repo, 'review/' + batchId + '/plan.json', {
         schemaVersion: '1.0', workItemId: batchId, stage: 'V1', kind: 'module-plan', reviewId: 'module',
-        mode: 'all', title: '本批关卡', productionBatchId: batchId,
+        mode: 'all', title: '本批关卡', productionBatchId: batchId, graybox: grayboxSkip,
         items: [{ id: 'level-content', title: '棋盘扩关', description: '增加布局并回归首关解锁。',
           artifacts: [work.productionScopeRef, work.modulePlanRef] }],
       });
@@ -74,7 +75,7 @@ async function openDelivery(t, together = false) {
   }
   /** 原卡和集中入口共享真实活动槽，不允许通过不同令牌重复签发决定。 */
   const submit = deliveryDecisions => callStage5ReviewTool(repo, 'submit_stage5_review',
-    { token: lead.card.token, decision: 'APPROVED', deliveryDecisions });
+    { token: lead.card.token, decision: 'APPROVED', ...grayboxConsent, deliveryDecisions });
   return { repo, lead, peer, key, submit };
 }
 
@@ -107,7 +108,7 @@ test('集中审阅拒绝缺项、冒用和换稿，按成员退修并支持回�
     assert.equal(opened.approvalSource, undefined);
   });
   assert.deepEqual((await submit(decisions)).decisionRef, result.decisionRef);
-  await assert.rejects(submit([{ key, decision: 'APPROVED' }]), /已有审阅决定/);
+  await assert.rejects(submit([{ key, decision: 'APPROVED', ...grayboxConsent }]), /已有审阅决定/);
   await advanceVisual({ repo, workItem: lead.args.workItemPath, to: 'V2', decision: result.decisionRef.path });
   assert.equal((await readWork(repo, lead.args.workItemPath)).moduleStage, 'V2');
   assert.equal((await readWork(repo, peer.args.workItemPath)).moduleStage, 'V1');
@@ -115,7 +116,7 @@ test('集中审阅拒绝缺项、冒用和换稿，按成员退修并支持回�
 
 test('单项已先行确认时旧集中卡不能追加另一项决定', async t => {
   const { repo, lead, peer, key, submit } = await openDelivery(t);
-  await callStage5ReviewTool(repo, 'submit_stage5_review', { token: peer.card.token, decision: 'APPROVED' });
+  await callStage5ReviewTool(repo, 'submit_stage5_review', { token: peer.card.token, decision: 'APPROVED', ...grayboxConsent });
   await assert.rejects(submit([{ key, decision: 'APPROVED' }]), /单独提交/);
   assert.equal(readStage5Submission(lead.card.token).decision, 'PENDING');
   assert.equal((await showLevelPlan(repo, lead.args.workItemPath)).card.delivery.peers.length, 0);
@@ -123,7 +124,9 @@ test('单项已先行确认时旧集中卡不能追加另一项决定', async t 
 
 test('单次集中登记并确认两个关卡工作项，各自的决定均可回读', async t => {
   const { repo, lead, peer, key, submit } = await openDelivery(t, true);
-  const result = await submit([{ key, decision: 'APPROVED' }]);
+  await assert.rejects(submit([{ key, decision: 'APPROVED' }]), /每一项选择/);
+  const result = await submit([{ key, decision: 'APPROVED', ...grayboxConsent }]);
+  assert.deepEqual(result.deliveryResults[0].choiceAnswers, grayboxConsent.choiceAnswers);
   const item = await callStage5ReviewTool(repo, 'read_stage5_review', peer.args);
   assert.deepEqual(item.decisionRef, result.deliveryResults[0].decisionRef);
   assert.notDeepEqual(item.decisionRef, result.decisionRef);

@@ -197,17 +197,16 @@ export function validateSceneApproval(repo, work, ref, { stage, purpose, subject
   basis(repo, record.basisRefs, basisRefs, `${purpose} 确认`, work);
 }
 
-/** 读取当前二维世界封套；它记录现有事实而不是第二套状态机。 */
-function world2dEnvelope(repo, work) {
+/** 灰盒与正式场景共用空间和布局校验，独立运行记录及审批只由对应阶段核验。 */
+export function readWorld2DSpace(repo, work) {
   insist(isWorld2D(work) && GAME_STACKS.has(work.stack), 'world-2d 仅用于游戏世界 SCENE');
   const contract = frozenJson(repo, work.visual.sceneDesignRef, '二维场景设计依据', work);
   identity(contract, work, '二维场景设计依据');
   insist(contract.designRoute === 'world-2d', '二维场景路线错绑');
   for (const key of Object.keys(contract)) insist(WORLD_2D_FIELDS.has(key), `二维场景设计依据不支持字段 ${key}`);
   identifiers(contract.scopeIds, 'scopeIds');
-  // 模块可先用人工确认的平面布局定稿；实际布局运行是可选验证。
-  for (const field of ['spatialSpecRef', 'layoutRef']) sceneFile(repo, contract[field], `二维场景.${field}`, work);
-  if (contract.layoutRunRef || !work.visual.modulePlanRef) sceneFile(repo, contract.layoutRunRef, '二维场景.layoutRunRef', work);
+  sceneFile(repo, contract.layoutRef, '二维场景.layoutRef', work);
+  world2dSpatialSpec(repo, work, contract);
   return contract;
 }
 
@@ -238,8 +237,9 @@ function frozenWorld2DRoot(repo, work, snapshot, contract) {
 
 /** 校验二维空间依据、布局运行及适用的审查与人工确认。 */
 function validate2D(repo, work, requireConfirmation, snapshot) {
-  const contract = world2dEnvelope(repo, work);
-  world2dSpatialSpec(repo, work, contract);
+  const contract = readWorld2DSpace(repo, work);
+  // 模块可先用人工确认的平面布局定稿；实际布局运行是可选验证。
+  if (contract.layoutRunRef || !work.visual.modulePlanRef) sceneFile(repo, contract.layoutRunRef, '二维场景.layoutRunRef', work);
   if (work.visual.modulePlanRef) {
     // 空间来源随 V2 稿件冻结。V3 的实际运行仍由完整工程验收记录验证。
     const basisRefs = [contract.spatialSpecRef, contract.layoutRef];

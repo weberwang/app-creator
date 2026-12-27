@@ -34,6 +34,10 @@
 
 绑定游戏 `PROJECT` 时，首批全部完成 V4 验收归档后再按反馈确定新增关卡。沿用已确认的扩展方式时，在 V1 审阅实际增量。改变原产品承诺、模块职责或扩展方式才回到对应上游更新并重绑。
 
+按[关卡与内容生产](../../app-domain-toolkit/references/game-content-playtesting.md#levels)对照上一段的试玩记录，在本批计划说明玩家已有能力、本次新增判断或练习目的、压力与喘息安排，以及失误后能据什么调整。若只延长路程或加血，检查重复是否仍有练习价值。这里讨论玩家学会的技能，下方的 `sharedCapabilities` 和 `newCapabilities` 仍记录制作能力。
+
+例如玩家往返港口时已学会辨认航标。若已有潮汐规则，本批可让玩家先在安全水域观察潮位，再决定等涨潮走近路还是绕礁。搁浅后能看清水位与礁石的关系，重试可改变出发时机。返程沿熟悉航道放松。若需新做潮汐机制，就不能按纯数据扩关。
+
 已登记批次直接使用原范围。新增关卡按[纯数据增量](../templates/level-extension.json)另存文件，用 `extendsLevelScopeRef` 引用上一版范围或扩关文件的路径和实际 SHA-256。在顶层与 `batches` 并列填写 `deliveryPlan`。[交付计划示例](../templates/level-delivery-plan.json)仅为该字段的对象值，需放入增量后再用 `--production-scope` 引用整份文件。原场景、批次、计划和批准文件保持原样。
 
 - `deliveryId` 标识这次共同交付，`productionType` 取 `data`、`light-mechanism`、`assembly`、`bespoke` 或 `complex`，说明主要工作。各生产批次仍用自身的 `batchId`、`kind` 和 `mode`。
@@ -45,6 +49,8 @@
 首关验收后才细化的独立场景可按[新增灯塔场景示例](../templates/level-scene-extension.json)继续引用上一版范围。L06 采用 `scene` 和 `bespoke`，在同一扩关文件中按需追加 `objects`、`regions`、`states`、`steps`、`transitions`、`paths`。若原版使用 `versionVisual`，把新增工作项路径追加到 `versionVisual.workItemPaths`。纯数据批次不允许添加场景字段。需要改写旧对象、已有步骤或原有规则时，按影响范围重新规划与复验。阶段 7 绑定最新文件，复测 L01–L06。
 
 ## V1 一次确定制作方式
+
+首关和每个新增批次都要[提交灰盒试玩或申请跳过](game-graybox.md)。即使仅有一个执行单元，纯数据扩关也要用标准模式。每批可列出多个关卡和代表样本，明确覆盖和未验证项，不能把上一批的人工决定用于本批。
 
 在原模块方案中说明正式入口、数据归属、组件与编辑方式。游戏世界的 `levelAssembly.representativeLevelId` 取本批编号。首关、独立制作的场景、新宿主或没有已验收同模式来源的场景须建立装配，配置或生成用 `level-data` 或 `mixed`，独立场景用 `editor` 或 `mixed`，混合装配用 `mixed`。数据由哪个工具编辑与运行时怎样装配分别确定。
 
@@ -63,7 +69,7 @@ V1 使用同一张 `module-plan` 卡，整卡 `mode: "all"`，清单填写 `prod
 
 首关在正式入口验证完成、失败、重试、恢复和适用的跨场景衔接。可使用同关的临时边界输入或种子重放检查装配能力，恢复并复验交付版本。只检查首关进度的写入和读取，实际进入下一关、相邻难度及跨关解锁留到扩关。
 
-1. 正式入口、玩法世界、UI 与 HUD 分组生产，场景的 `world`、`ui`、`hud` 组可用 `targetIds` 关联总范围内的一组场景目标。配置、生成和混合装配用 `data` 组的 `sourceRef` 指向正式关卡目录文件、配置或生成参数集，可跨关共享。纯数据批次只交接 `data` 组。多个场景分别加载不同来源时，在每个数据组的 `sceneIds` 标出消费场景，防止同名关卡错用他处数据。单场景或一份共享目录通常可省略。UI 或 HUD 容器所引用的供数组默认不参与关卡验收。关卡与容器共用同一数据源时，在该 `data` 组显式填写 `sceneIds`。符合既有轻量条件时仍须提交本批实际运行证据。
+1. 正式入口、玩法世界、UI 与 HUD 分组生产，场景的 `world`、`ui`、`hud` 组可用 `targetIds` 关联总范围内的一组场景目标。配置、生成和混合装配用 `data` 组的 `sourceRef` 指向正式关卡目录文件、配置或生成参数集，可跨关共享。纯数据批次只交接 `data` 组。多个场景分别加载不同来源时，在每个数据组的 `sceneIds` 标出消费场景，防止同名关卡错用他处数据。单场景或一份共享目录通常可省略。UI 或 HUD 容器所引用的供数组默认不参与关卡验收。关卡与容器共用同一数据源时，在该 `data` 组显式填写 `sceneIds`。每批仍须提交实际运行证据。
 2. 在[生产覆盖记录](../schemas/production-coverage.schema.json)中，让对应 `cases[].evidenceRef` 引用当前证据目录中独立、列入清单的[关卡运行输出](../schemas/level-run.schema.json)。可与 V3 组观察复用同一输出。按实际加载的 `sceneId` 和 `sourceRef` 分组，每个 `levelId` 报告实际结果。同一场景可消费多个文件。同一文件只登记一次即可覆盖多关。外层 `levelIds` 摘要可省略，填写时须与本用例去重后的编号吻合。
 3. [运行输出示例](../templates/level-run.json)对应上述扩关批次的两个场景、两关和四条实际加载结果。模板里的全零摘要、编号、结果仅示意格式，须用真实运行输出和加载文件的 SHA-256 替换。生成玩法在每个规则组保留 `generatorVersion` 和非空 `samples`，按 `seed` 重放，核对 `outputSha256` 和 `replaySha256` 相同。抽样结论只适用于所测条件。
 4. 交付扩展或自研工具时，选择一次典型修改，记录 `editorRoundTrip.entryRef`、`savedSha256`、`reopenedSha256`。工具入口与选型一致，保存和重开摘要等于正式入口实际加载源的摘要。扩关和最终集成沿用已验证的工具，无需逐关重测编辑器。

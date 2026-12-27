@@ -394,6 +394,7 @@
       elements.feedback.disabled = busy || complete;
       elements.feedbackLabel.textContent = activePlanSection ? `${activePlanSection.title}的修改说明` : '修改说明';
       if (snapshot.reviewKind === 'game-camera') elements.feedbackLabel.textContent = '修改说明（填写后将退回本轮候选）';
+      if (coreLoop) elements.feedbackLabel.textContent = '试玩感受（想调整哪里？直接说感受即可，填写后退回修改）';
       elements.feedback.value = planNotes.get(activePlanSection?.id)?.value || '';
       elements.submittedFeedback.textContent = complete ? snapshot.feedback || '' : '';
       elements.submittedFeedback.hidden = !elements.submittedFeedback.textContent;
@@ -427,7 +428,7 @@
       return ({
         'critical-decisions': [`核对${snapshot.reviewLabel || '关键决定'}是否符合立项目标。`, '将按这些决定核对立项材料。'],
         monetization: [languageSelection ? '核对盈利模式、支持语言、默认语言和手动切换设置。' : '核对本版盈利模式。', '将按所选设置准备产品方案。'],
-        'gdd-positioning': ['核对游戏定位和预期的游玩体验。', '将按游戏需要准备视角选择或核心玩法审阅。'],
+        'gdd-positioning': ['选择核心玩法并核对体验目标。', '将按你的选择细化玩法。想混搭或换一组，请填写修改说明退回。'],
         'game-camera': ['对比示意图，核对主视角和操作方式。', '将按所选视角准备核心玩法与流程。'],
         'gdd-game-loop': ['核对一轮游戏的流程、规则和状态变化。', '将继续梳理版本范围、成长与验收。'],
         'gdd-release-scope': ['核对首版内容、成长节奏和验收标准。', '将按定稿准备完整游戏循环试玩。'],
@@ -449,7 +450,7 @@
       const feedback = complete ? snapshot.feedback || '' : reviewFeedback();
       const rejecting = Boolean(snapshot.choiceGroups && !complete && feedback);
       const missingChoices = choiceReview.sync(snapshot, busy || complete, rejecting);
-      if (rejecting) elements.approve.textContent = '提交修改意见';
+      if (rejecting || (!complete && feedback && snapshot.reviewKind === 'core-loop')) elements.approve.textContent = '提交修改意见';
       if (camera) elements.approve.textContent = feedback ? '提交修改意见' : '确认游戏视角';
       elements.approve.hidden = complete && handoffSent;
       // 门禁和提示使用同一判断。退回可跳过必答项，但不能遗漏未保存的编辑或半份路线。

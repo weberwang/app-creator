@@ -380,10 +380,10 @@ test('首关由正式场景交付，后续纯数据批次使用无视觉模块�
   assert.match(resumed.next.join(' '), /首关.*V4/);
   assert.doesNotMatch(resumed.next.join(' '), /#v1-display-requirements|场景／关卡设计/);
   assert.equal(validateProductionScope(repo, next).batch.levelContent.kind, 'content');
-  // 单单元可简化流程，但仍须验证本批关卡，不能省略覆盖记录。
+  // 单单元也须保留本批人工决定，标准路径的运行覆盖记录仍不可省略。
   const light = { ...next, workflowMode: 'light' };
-  assert.doesNotThrow(() => validateProductionScope(repo, light));
-  assert.throws(() => validateProductionBatchEvidence(repo, light, { items: [] }), /production-coverage/);
+  assert.throws(() => validateProductionScope(repo, light), /标准模式.*灰盒/);
+  assert.throws(() => validateProductionBatchEvidence(repo, next, { items: [] }), /production-coverage/);
   assert.throws(() => validateProductionScope(repo, { ...next, workItemType: 'SCENE', visual: work.visual }), /关卡/);
   // 即使历史检查器接受了合成来源，普通模块或仅有 V2 的场景也不能充当首批。
   const acceptSyntheticSource = () => ({ status: 'PASS', blocking: [] });

@@ -202,7 +202,7 @@
       return result.structuredContent;
     }
     const tabs = createWorkshopReviewTabs({ list: elements.itemNav, panel: document.getElementById('item-panel'), onSelect: activate });
-    const choiceReview = window.createProjectReviewChoices?.(renderStatus, { stage5: true });
+    const choiceReview = window.createProjectReviewChoices?.(renderStatus, { stage5: true, onRevision: submit, feedback: elements.feedback });
     const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('tab-actions'), callTool, onChange: renderTabActions,
       renderDescription: renderChildDescription });
 
@@ -350,7 +350,7 @@
       renderStage4ArtProgress(document.getElementById('stage4-art-progress'), artPhase, snapshot.decision, snapshot.hasCharacters, snapshot.appArt);
       const selectedItem = snapshot.items.find(({ id }) => id === selectedItemId);
       const needsRevision = Boolean(tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments());
-      const missingChoices = choiceReview?.sync(snapshot, busy || complete, needsRevision);
+      const missingChoices = choiceReview?.sync(snapshot, busy || complete, needsRevision, tabEdits.pending());
       const mustSelect = !complete && !needsRevision && snapshot.mode === 'select-one' && !selectedItem;
       elements.status.textContent = busy ? (complete ? '正在发送给 Codex…' : '正在提交审阅…')
         : snapshot.decision === 'APPROVED' ? '审阅已确认。'
@@ -367,7 +367,7 @@
         : artPhase === 'characters' ? '角色修改意见（可选）'
         : snapshot.kind === 'content-plan' ? '调整范围（可直接填写要增减的关卡和原因，无需选择批次操作）'
         : designReview ? '设计稿修改意见（可注明画面和区域）'
-        : snapshot.kind === 'runtime-acceptance' ? '体验后填写修改意见，可注明步骤和影响区域' : '修改说明';
+        : snapshot.kind === 'runtime-acceptance' ? '体验后直接说感受，可注明发生在哪一步。填写后退回修改' : '修改说明';
       elements.approve.textContent = busy ? (complete ? '发送中…' : '提交中…')
         : complete ? (handoffFailed ? '重试发送' : '发送给 Codex')
           : designReview ? (needsRevision ? '提交修改意见' : '确认设计稿')
@@ -750,7 +750,7 @@
         && next.items.every((item) => typeof item?.id === 'string' && typeof item?.title === 'string');
       if (result?.isError || typeof next?.token !== 'string' || !validItems
         || ((next.choiceGroups !== undefined || next.choiceAnswers !== undefined) && !choiceReview?.valid(next))
-        || (next.delivery && !window.validStage5Delivery?.(next))
+        || (next.delivery && !window.validStage5Delivery?.(next, choiceReview))
         || !['all', 'select-one'].includes(next.mode) || !['PENDING', 'APPROVED', 'REJECTED'].includes(next.decision)) {
         elements.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取审阅内容，请重新打开。';
         return;
@@ -820,12 +820,12 @@
       throw new Error('无法核实本次审阅结果，已保留输入，请刷新工坊核对。');
     }
 
-    /** 真实按钮操作才会提交审阅，失败时保留当前意见及选项。 */
-    async function submit() {
+    /** 灰盒退回请求和已有意见一起提交，失败时保留当前意见及选项。 */
+    async function submit(extraFeedback = '') {
       if (!snapshot || busy) return;
       if (snapshot.decision !== 'PENDING') return handoff();
       if (tabEdits.pending() || deliveryReview?.blocked()) return;
-      const feedback = [tabEdits.feedback(), elements.feedback.value.trim(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n\n');
+      const feedback = [extraFeedback, tabEdits.feedback(), elements.feedback.value.trim(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n\n');
       // 草图返修保留用户选择的底稿，仍需在原卡确认修订结果。
       const decision = feedback ? 'REJECTED' : 'APPROVED';
       const choiceAnswers = decision === 'APPROVED' ? choiceReview?.answers() : undefined;

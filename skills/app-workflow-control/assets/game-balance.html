@@ -41,6 +41,8 @@
     th:first-child, td:first-child { text-align: left; }
     tbody tr { cursor: pointer; }
     tbody tr.selected { background: color-mix(in srgb, #5599e8 18%, transparent); }
+    #experience-rows tr { cursor: default; }
+    #experience-reference[hidden] { display: none; }
     @media (max-width: 760px) { main { padding: 12px; } .layout { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -53,6 +55,21 @@
       <details id="model-details" class="panel">
         <summary>配置数值模型</summary>
         <div id="model-editor"></div>
+      </details>
+      <details id="experience" class="panel">
+        <summary>体验分析</summary>
+        <div class="layout">
+          <label>观察指标<select id="experience-metric"></select></label>
+          <label id="experience-reference">参照情景<select id="experience-scenario"></select></label>
+        </div>
+        <p id="experience-rule" class="rule"></p>
+        <div class="scroll">
+          <table aria-label="当前节点的体验指标对比">
+            <thead><tr id="experience-head"></tr></thead>
+            <tbody id="experience-rows"></tbody>
+          </table>
+        </div>
+        <p class="muted rule">差值用当前候选减去对照值。首个节点没有前值，隐藏或缺失的数据不参与比较。需要其他指标时，在「配置数值模型」中按项目规则新增情景公式和单位。</p>
       </details>
       <div class="layout">
         <section class="panel workshop-review-evidence" aria-label="数值曲线">

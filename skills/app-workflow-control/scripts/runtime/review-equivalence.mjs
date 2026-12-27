@@ -130,6 +130,9 @@ export function sameReviewMaterials(target, previousBasis) {
       || record.stage !== (kind ? 2 : 1) || !record.generation || !isReviewDecisionIdentity(record)) {
       throw new WorkflowError('无法核对联动审阅依据');
     }
+    // 原型间接依赖定位。用户改选时，即使说明和原型字节未变，也不能继承另一种玩法的试玩确认。
+    if (kind === 'gdd-release-scope') return parent(record.basis.sectionDecisions['gdd-positioning'], 'gdd-positioning');
+    if (kind === 'gdd-positioning') return [kind, record.userText];
     // 同一盈利说明可改写，实际签署的模式和语言属于产品分组的适用范围。
     return kind === 'monetization' ? [record.selectedId, record.selectionDetails] : kind;
   }

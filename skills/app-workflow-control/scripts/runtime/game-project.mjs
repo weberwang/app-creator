@@ -225,6 +225,10 @@ function checkGameGddApprovals(repo, work, spec, product) {
       throw new WorkflowError('盈利模式已变化，须重新确认 GDD');
     }
     if (kind === 'gdd-game-loop') {
+      // 即使章节正文相同，玩家选择的方向也可能不同，不能拼接旧循环与新定位。
+      if (!isDeepStrictEqual(card.basis?.positioningRef, sectionDecisions['gdd-positioning'])) {
+        throw new WorkflowError('核心玩法选择已变化，请按当前产品定位重新确认玩法与流程');
+      }
       camera = checkGameCamera(repo, work, text, sectionDecisions['gdd-positioning'], card.basis?.cameraDecisionRef);
     }
     if (kind === GDD_FINAL_REVIEW && JSON.stringify(card.basis?.sectionDecisions) !== JSON.stringify(sectionDecisions)) {

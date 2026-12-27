@@ -4,7 +4,7 @@ import { localPendingReview } from './workshop-entry.mjs';
 import { v0ReviewRecord, v0ReviewSnapshot, V0_REVIEW_UI } from './v0-review.mjs';
 import { listProjectWorkshopReviewResults } from './project-review-card.mjs';
 import { readJson, WorkflowError } from './io.mjs';
-import { readAppWorkshop } from './app-workshop-state.mjs';
+import { readWorkshopReviewTarget } from './app-workshop-state.mjs';
 import { findEntityPanelToken } from './module-entity-panel-links.mjs';
 import { callEntityPanelTool, ENTITY_PANEL_UI } from './module-entity-panel-tools.mjs';
 import { reopenStage5Review, stage5ReviewResource } from './stage5-review-tools.mjs';
@@ -46,7 +46,7 @@ export async function pendingReviewSnapshot(session, args, signal, dispatch) {
   if (session.scope.view !== 'project-workshop.html' || projectPath !== session.scope.projectPath) {
     throw new WorkflowError('审阅不属于当前工坊');
   }
-  const dashboard = readAppWorkshop(projectPath, { workItemPath });
+  const dashboard = readWorkshopReviewTarget(projectPath, { workItemPath });
   const owner = session.snapshot.current;
   const item = dashboard.current;
   if (!item || item.projectId !== owner?.projectId) {

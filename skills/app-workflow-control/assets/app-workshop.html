@@ -100,8 +100,7 @@
     }
     // 概览和详情共用正在投递的请求，切换视图不重复发消息。
     const stageReader = createStageReader(callTool), beginReading = createWorkshopReviewMask(root);
-    const pagePositions = new Map();
-    let stageTarget = {}, moduleOffset = 0;
+    let stageTarget = {}, primaryPath;
     const repairDelivery = { projectPath, callTool, sendMessage, pending: new Map() };
     // 只替换阶段详情，审阅时仍可查看阶段进度并切换待办。
     const inlineReview = window.mountWorkshopInlineReview?.({ root: document.getElementById('workshop-preview'),
@@ -207,7 +206,7 @@
     }
 
     /** 阶段重置始终使用当前视图的作用范围。 */
-    const stageResetTarget = () => workshopStageResetTarget(currentData, fixedItem, selectedStageId, selectedModulePath, selectedVisualStage);
+    const stageResetTarget = () => workshopStageResetTarget(currentData, fixedItem, selectedStageId, selectedModulePath, selectedVisualStage, primaryPath);
 
     /** 三个入口共用一次确认，打开表单时只展示用户选中的目标。 */
     function openReset(target) {
@@ -441,7 +440,8 @@
         ...artifacts.filter((item) => item?.kind !== 'image')] : artifacts;
       for (const output of ordered) {
         const card = output.attachmentId ? deferredWorkshopOutput(output, makeElement,
-          attachmentId => stageReader.read(currentData, { ...args, view: 'attachment', attachmentId }), outputCard) : outputCard(output);
+          attachmentId => stageReader.read(currentData, { ...args, view: 'attachment', attachmentId,
+            ...(output.sourcePath && { focusPath: output.sourcePath }) }), outputCard) : outputCard(output);
         if (!card) continue;
         const isStage4Design = !designGroup.hidden && output.kind === 'image' && output.category === 'stage4-design';
         (isStage4Design ? designs : outputs).append(card);
@@ -620,7 +620,7 @@
       reviewResetButton = null;
     }
     /** 使用请求序号避免快速切换时旧响应覆盖新模块或阶段。 */
-    async function selectStage(stageId, afterReset = false, reviewId, upstream, reviewed) {
+    async function selectStage(stageId, afterReset = false, reviewId, upstream, reviewed, firstPage) {
       const stage = currentData?.stages?.find((item) => item.id === stageId);
       if (!stage || updates?.blocked?.() || (resetBusy && !afterReset) || (upstream && resetTarget)
         || inlineReview?.leave?.() === false) return;
@@ -628,6 +628,7 @@
       updates?.settled();
       const stageChanged = selectedStageId !== stageId;
       if (stageChanged) stageTarget = {};
+      primaryPath = undefined;
       if (upstream?.workItemPath && ['cross-module-integration', 'global-integration-validation', 'release'].includes(stageId))
         stageTarget = { ownerPath: upstream.workItemPath };
       if (selectedStageId && selectedStageId !== stageId) {
@@ -665,7 +666,7 @@
       // 每次显式送审只跳转一次，关闭、刷新或切换阶段不会把用户再次带回审阅区。
       focusReviewId = '';
       let restoreLocation;
-      const finishReading = beginReading(analysisView ? '正在读取生产分析…' : undefined);
+      const finishReading = beginReading(firstPage ? '正在加载剩余工作项…' : analysisView ? '正在读取生产分析…' : undefined);
       let visible = isModuleStage && !moduleOverview ? entries.filter((entry) => entry.workItemPath === selectedModulePath
         && (!entry.visualStage || entry.visualStage === selectedVisualStage)) : entries;
       try {
@@ -673,11 +674,8 @@
         const workItemPath = isModuleStage && !moduleOverview ? selectedModulePath : fixedItem || currentData.current?.path;
         diagnosis?.select(stageId, workItemPath);
         if (workItemPath) args.workItemPath = workItemPath;
-        if (moduleOverview) {
-          args.moduleOverview = true;
-          if (moduleOffset) args.offset = moduleOffset;
-          if (focus?.workItemPath && focus.workItemPath !== '@project') args.focusPath = focus.workItemPath;
-        } else if (isModuleStage && selectedVisualStage) args.visualStage = selectedVisualStage;
+        if (moduleOverview) args.moduleOverview = true;
+        else if (isModuleStage && selectedVisualStage) args.visualStage = selectedVisualStage;
         if (!analysisView) args.view = 'summary';
         const late = ['cross-module-integration', 'global-integration-validation', 'release'].includes(stageId);
         if (late) {
@@ -689,25 +687,31 @@
             Object.assign(args, stageTarget, { view: 'detail' });
             visible = entries.filter(row => row.workItemPath === args.ownerPath);
           }
-          else if (pagePositions.get(stageId)) args.offset = pagePositions.get(stageId);
-        }
+        } else if (!isModuleStage || moduleOverview) workshopListFocus(args, focus, upstream, reviewed);
+        if (args.view === 'summary' && (moduleOverview || late)) args.limit = 1;
         reviewHistory?.selectScope?.(args);
         restoreLocation = stageReader.remember(currentData, args, elements.previewContent);
-        const data = await stageReader.read(currentData, args, Boolean(focus || reviewed || afterReset));
+        const current = () => version === previewVersion;
+        const result = await stageReader.list(currentData, args, Boolean(focus || reviewed || afterReset), current, firstPage);
+        const data = { ...result.data };
         if (version !== previewVersion) return;
         if (data?.stageId !== stageId) throw new Error('阶段输出与所选阶段不一致。');
         // 详情读取成功后才替换内容，断线时原页面和输入仍可查看。
         clearPreview();
-        renderWorkshopHeading(elements, currentData, stage, selectedModulePath, statusLabels);
+        primaryPath = data.workPage?.items[0]?.path || data.stagePage?.items[0]?.path || args.ownerPath;
+        visible = visibleWorkshopEntries(visible, data);
+        renderRemainingWork(elements.previewContent, result, makeElement, first => {
+          if (current() && !resetBusy) void selectStage(stageId, false, undefined, undefined, undefined, first);
+        });
+        renderWorkshopHeading(elements, currentData, stage, selectedModulePath, statusLabels, data);
         renderStageReset();
         if (isModuleStage && !moduleOverview && (data.workItemPath !== workItemPath || (args.visualStage && data.visualStage !== args.visualStage))) {
           throw new Error('模块输出与所选范围不一致。');
         }
         if (late) {
-          /** 选择批次或平台后保留所在页，返回目录时不重新展开其他目标。 */
+          /** 详情只读取选中的批次或平台。 */
           function change(target) {
             if (version !== previewVersion || resetBusy) return;
-            if (target.offset !== undefined) pagePositions.set(stageId, target.offset);
             stageTarget = target;
             void selectStage(stageId);
           }
@@ -725,7 +729,7 @@
           return true;
         }
         // 只有整阶段回读才能替换节点摘要，单个模块不能覆盖其他模块的得分。
-        if ((!isModuleStage || moduleOverview) && !late && !(data.modulePage?.total > data.moduleOverview?.length)) {
+        if ((!isModuleStage || moduleOverview) && !late && !data.workPage && !(data.modulePage?.total > 1)) {
           currentData.stages = currentData.stages.map((row) => row === stage
             ? { ...row, quality: data.quality, outputQuality: data.outputQuality } : row);
           workshopStageQuality(stageButtons.get(stageId), undefined, data, makeElement);
@@ -741,7 +745,6 @@
           if (!Array.isArray(data.moduleOverview)) throw new Error('未能读取工作项概览，请刷新后重试。');
           const items = joinWorkshopModules(data.moduleOverview, entries, expired);
           currentModuleOverview = items;
-          moduleOffset = data.modulePage?.offset ?? 0;
           elements.previewStatus.textContent = items.length ? `${data.modulePage?.total ?? items.length} 个工作项` : '该项目暂无阶段 5 工作项。';
           // 从实体文件进入时可能还未关联工作项，仍提供独立入口，不伪造模块或重置目标。
           const unbound = entries.filter(entry => entry.workItemPath === '@project'
@@ -766,8 +769,7 @@
           }
           const mounts = [];
           renderWorkshopModuleOverview({ container: elements.previewContent, items, stage, visualStages: currentData.visualStages,
-            makeElement, repairDelivery, deletion: deletion || ((...args) => mounts.push(args)), modulePage: data.modulePage,
-            onPage: offset => { if (!resetBusy && version === previewVersion) { moduleOffset = offset; void selectStage(stageId); } },
+            makeElement, repairDelivery, deletion: deletion || ((...args) => mounts.push(args)),
             openDetails: openModuleDetails, openReview: openPendingReview, openHistory: reviewHistory?.open, reviewStatus, selectStage });
           if (reviewed) elements.nextStep.textContent = workshopReviewHint(currentData, stage, reviewed, activeReviews, { items });
           return true;
@@ -812,7 +814,7 @@
           }
         } else {
           elements.outputsGroup.hidden = false;
-          renderReviews(data, late ? workshopDetailPane(elements, makeElement) : elements.previewContent);
+          renderReviews(data, late || data.workPage ? workshopDetailPane(elements, makeElement) : elements.previewContent);
           renderOutputs(data, args);
         }
         if (reviewed) elements.nextStep.textContent = workshopReviewHint(currentData, stage, reviewed, activeReviews,

@@ -3,6 +3,7 @@ import { currentImpactPlan } from './impact-recheck.mjs';
 import { changeImpactPlan } from './impact-plan.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { assertLevelRelease } from './level-production.mjs';
+import { needsGraybox } from './game-graybox.mjs';
 import { buildChangeScope } from './change-scope.mjs';
 import { rateProductionAnalysis } from './production-analysis.mjs';
 import { assertRequirementExploration } from './requirement-exploration.mjs';
@@ -700,6 +701,9 @@ async function advanceVisualLocked({ repo, workItem, to, decision, groups }) {
     assertRequirementExploration(repo, work);
     assertStageReviews(repo, work, 'V1');
     if (decision) work.modulePlanDecisionRef = fileDigest(repo, decision);
+    if (!work.modulePlanDecisionRef && needsGraybox(repo, work)) {
+      throw new WorkflowError('进入 V2 前须在本批 module-plan 卡确认灰盒试玩体验或明确同意跳过灰盒');
+    }
     if (!decision && !work.modulePlanDecisionRef) incrementSourceRef = incrementSource(repo, work);
     if (incrementSourceRef) {
       // 与人工首版共用原方案合同和运行门禁，不签发虚拟审批决定。
@@ -775,7 +779,8 @@ export function assessChange({ repo, workItem, spec }) {
     return response({ repo, work, status: 'PASS', metadata: { impact }, next });
   }
   if (impact.displayRequired) next.push('核对宿主和同级控件，逐项判断布局、尺寸、位置、输入、适配和可见内容与外观。新增或修改显示物体，先在所属模块 V2 出设计稿并确认。');
-  if (impact.route) return response({ repo, work, status: 'PASS', metadata: { impact }, next: [...next, changeInstruction(impact.route)] });
+  if (impact.route) return response({ repo, work, status: 'PASS', metadata: { impact },
+    next: [...next, changeInstruction(impact.route, needsGraybox(repo, work))] });
   const phase = currentModuleStage(work);
   if (work.stageId === 'scene-production' && phase && workflowMode(work) === 'standard' && !isDesignProposal(work)) {
     // V1–V3 正常推进时由持续模式提示相同边界，避免在同一响应重复输出。
