@@ -73,7 +73,8 @@ function stageSnapshot() {
 
 const moduleOverview = [
   { workItemPath: 'work/done.json', title: '完成页', state: 'COMPLETE', visualStage: 'V4', reviews: [] },
-  { workItemPath: 'work/blocked.json', title: '登录服务', state: 'BLOCKED', blockedReason: '等待接口', reviews: [] },
+  { workItemPath: 'work/blocked.json', title: '登录服务', state: 'BLOCKED', blockedReason: '等待接口', reviews: [],
+    productionAnalysis: { status: 'ready', coveredCount: 1, functionCount: 1 } },
   { workItemPath: 'work/pending.json', title: '首页', state: 'REVIEW', visualStage: 'V2',
     reviews: [{ id: 'layout', title: '布局审阅', decision: 'PENDING' }] },
 ];
@@ -101,15 +102,15 @@ test('阶段 5 按服务端返回的最后修改时间降序展示工作项，�
   const progress = cards[2].children.find(row => row.tag === 'ol');
   assert.deepEqual(progress.children.map(row => row.textContent), ['V0', 'V1', 'V2', 'V3', 'V4']);
   assert.equal(progress.children[2].attributes.get('aria-current'), 'step');
-  assert.equal(cards[1].children.some(row => row.tag === 'ol'), false);
+  assert.deepEqual(cards[1].children.find(row => row.tag === 'ol').children.map(row => row.textContent), ['V0']);
   assert.equal(panel.get('workshop-module-overview-back').hidden, true);
 });
 
-test('首次进入 V1 且分析未完成时详情定位 V0，轻量模块不提供分析标签', async () => {
-  for (const skipAnalysis of [false, true]) {
-    const item = { ...moduleOverview[2], visualStage: 'V1', state: 'PROPOSAL', reviews: [], skipAnalysis };
-    const analysis = { status: 'missing', coveredCount: 0, functionCount: 1, issues: [], rows: [] };
-    if (!skipAnalysis) item.productionAnalysis = analysis;
+test('阶段 5 缺生产或需求分析时定位 V0，轻量模块仍可回到无视觉阶段的详情', async () => {
+  for (const visualStage of ['V1', undefined]) {
+    const analysis = { status: visualStage ? 'missing' : 'ready', requirementsPending: !visualStage,
+      coveredCount: visualStage ? 0 : 1, functionCount: 1, issues: [], rows: [] };
+    const item = { ...moduleOverview[2], visualStage, reviews: [], productionAnalysis: analysis };
     const stages = [];
     const panel = await createView(async (_, args) => {
       if (args.moduleOverview) return { stageId: args.stageId, moduleOverview: [item] };
@@ -119,15 +120,17 @@ test('首次进入 V1 且分析未完成时详情定位 V0，轻量模块不提�
     await panel.wait();
     const content = panel.get('workshop-preview-content');
     const progress = content.children[0].children.find(row => row.tag === 'ol');
-    assert.equal(progress.children[0].textContent, skipAnalysis ? 'V1' : 'V0');
+    assert.equal(progress.children[0].textContent, 'V0');
     assert.equal(progress.children[0].attributes.get('aria-current'), 'step');
     buttonFor(content, '查看详情').dispatch('click');
     await panel.wait();
     const tabs = panel.get('workshop-visual-tabs');
-    assert.deepEqual(stages, [skipAnalysis ? 'V1' : 'V0']);
-    assert.equal(tabs.children.length, skipAnalysis ? 1 : 2);
+    assert.deepEqual(stages, ['V0']);
+    assert.deepEqual(tabs.children.map(node => node.textContent), ['V0 · 生产分析', visualStage ? 'V1 · 模块方案' : '模块详情']);
     assert.equal(tabs.children[0].attributes.get('aria-selected'), 'true');
-    assert.equal(item.visualStage, 'V1');
+    tabs.children[1].dispatch('click');
+    await panel.wait();
+    assert.deepEqual(stages, ['V0', visualStage]);
   }
 });
 
@@ -164,8 +167,6 @@ async function createAnalysisView({ editable = true, localHost = false, status =
   assert.equal(buttonFor(content, 'V0 · 生产分析'), null);
   buttonFor(content, '查看详情').dispatch('click');
   await panel.wait();
-  buttonFor(panel.get('workshop-visual-tabs'), 'V0 · 生产分析').dispatch('click');
-  await panel.wait();
   return { panel, content, calls, messages, fresh, overview };
 }
 
@@ -173,8 +174,7 @@ test('V0 与其他阶段同级，统一从查看详情进入，V1 不重复展�
   const { panel, content, calls, overview } = await createAnalysisView();
   assert.match(overview, /首页.*V2.*待审阅.*V0 V1 V2 V3 V4/);
   assert.doesNotMatch(overview, /生产分析|专项评分/);
-  assert.equal(calls[1].visualStage, 'V2');
-  assert.deepEqual(calls[2], { name: 'read_app_workshop_stage', stageId: 'scene-production', projectPath: 'D:/项目',
+  assert.deepEqual(calls[1], { name: 'read_app_workshop_stage', stageId: 'scene-production', projectPath: 'D:/项目',
     workItemPath: 'work/pending.json', visualStage: 'V0' });
   const tabs = panel.get('workshop-visual-tabs');
   assert.deepEqual(tabs.children.map(node => node.textContent), ['V0 · 生产分析', 'V1 · 模块方案', 'V2 · 设计与生产']);
@@ -210,8 +210,8 @@ test('V0 按评分改进只投递一次，绑定分析稿和专项评分，不�
   assert.equal(messages.length, 0);
   buttonFor(content, '按评分改进').dispatch('click');
   await panel.wait();
-  assert.equal(calls.length, 4);
-  assert.deepEqual(calls[3], calls[2]);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls[2], calls[1]);
   assert.equal(messages.length, 1);
   assert.equal(messages[0]._workshopFeedbackOnly, true);
   assert.match(messages[0].content[0].text, /V0 生产分析卡/);

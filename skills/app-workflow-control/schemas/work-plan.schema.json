@@ -8,6 +8,25 @@
   "required": ["executionUnits", "systemCoverage"],
   "properties": {
     "systemCoverage": {"$ref": "https://app-creator-skills.local/app-workflow-control/system-coverage.schema.json"},
+    "productionAnalysis": {
+      "description": "仅阶段 5 轻量模块必填。唯一执行单元的 unitId 作为功能编号。",
+      "type": "array", "minItems": 1, "maxItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["functionIds", "operation", "shared", "changes", "sources", "samples", "dependencies", "review", "verification"],
+        "properties": {
+          "functionIds": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string", "minLength": 1}},
+          "operation": {"type": "string", "minLength": 1},
+          "shared": {"type": "string", "minLength": 1},
+          "changes": {"type": "string", "minLength": 1},
+          "sources": {"type": "string", "minLength": 1},
+          "samples": {"type": "string", "minLength": 1},
+          "dependencies": {"type": "string", "minLength": 1},
+          "review": {"type": "string", "minLength": 1},
+          "verification": {"type": "string", "minLength": 1}
+        }
+      }
+    },
     "executionUnits": {
       "type": "array",
       "minItems": 1,

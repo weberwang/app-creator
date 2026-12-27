@@ -52,7 +52,7 @@ export function modulePlan(repo, work, options) {
   assertPlacementPlan(work, plan, repo);
   if (!options?.historical) assertPlacementPeers(repo, work, plan);
   if (!options?.historical) assertModuleGlobalData(repo, work, plan);
-  if (work.moduleStage === 'V1' && work.workflowMode !== 'light') assertProductionAnalysis(plan, repo, work);
+  if (work.moduleStage === 'V1') assertProductionAnalysis(plan, repo, work);
   return plan;
 }
 

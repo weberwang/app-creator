@@ -6,10 +6,36 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { readModulePage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-module-overview.mjs';
 import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
+import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, putJson, readWork } from './controller-fixture.mjs';
 import { mount } from './workshop-refresh-view-harness.mjs';
 
 const stageId = 'scene-production';
+
+test('阶段 5 的轻量修复与设计提案都能读取 V0，不为轻量模块补造 V1 或向其他阶段开放 V0', async t => {
+  const { repo, workPath } = await createFixture();
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  assert.throws(() => readAppWorkshopStage(repo, { stageId, workItemPath: workPath, visualStage: 'V0' }), /没有模块阶段/);
+  for (const args of [{ type: 'MODULE', mode: 'light', id: 'fix' }, { type: 'PAGE', 'design-intent': 'proposal', id: 'design' }]) {
+    const { metadata: { workItemPath } } = await initializeWork({ repo, args: { stack: 'flutter', objective: '限定交付', ...args } });
+    const target = { stageId, workItemPath };
+    const original = await readWork(repo, workItemPath);
+    const summary = readAppWorkshopStage(repo, { ...target, moduleOverview: true }).moduleOverview
+      .find(item => item.workItemPath === workItemPath);
+    assert.equal(summary.productionAnalysis.status, 'missing');
+    assert.match(summary.nextStep, /V0/);
+    const detail = readAppWorkshopStage(repo, { ...target, visualStage: 'V0' });
+    assert.equal(detail.productionAnalysis.status, 'missing');
+    assert.ok(detail.requirementExploration.module);
+    assert.deepEqual(detail.reviews, []);
+    if (args.mode === 'light') {
+      assert.equal(summary.visualStage, undefined);
+      assert.throws(() => readAppWorkshopStage(repo, { ...target, visualStage: 'V1' }), /没有模块阶段/);
+      assert.equal(readAppWorkshopStage(repo, target).workItemPath, workItemPath);
+    } else assert.equal(summary.visualStage, 'V1');
+    assert.deepEqual(await readWork(repo, workItemPath), original);
+  }
+});
 
 /** 每个工作项绑定单独方案，借此区分只读摘要、读取当前页和提前加载其他页。 */
 async function moduleFixture(t) {

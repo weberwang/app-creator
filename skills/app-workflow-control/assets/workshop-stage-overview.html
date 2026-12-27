@@ -499,10 +499,11 @@
   }
 
   /** 分析完成度只统计本模块的功能覆盖，独立于正式阶段进度与评分。 */
-  function workshopAnalysisSummary({ status, coveredCount, functionCount, delta }) {
+  function workshopAnalysisSummary({ status, coveredCount, functionCount, delta, requirementsPending }) {
     const states = { missing: '未填写', incomplete: '待补全', ready: '已就绪', stale: '已过期' };
     const count = delta && delta.pendingCount + delta.effectiveCount;
-    return `${states[status]} · 已覆盖 ${coveredCount}/${functionCount} 项功能` + (count ? ` · 登记变化 ${count} 项` : '');
+    const label = requirementsPending && status === 'ready' ? '需求分析待补齐' : states[status];
+    return `${label} · 已覆盖 ${coveredCount}/${functionCount} 项功能` + (count ? ` · 登记变化 ${count} 项` : '');
   }
 
   /** 增量可能使同一稿件的评分过期，展示和投递前都要检查最新依据。 */
@@ -918,7 +919,8 @@
       const card = makeElement('article', `workshop-output workshop-module-card${completed ? ' is-complete' : ''}`);
       const heading = makeElement('div', 'workshop-preview-head');
       const title = makeElement('div', 'workshop-preview-heading');
-      const currentStage = item.visualStage === 'V1' ? workshopModuleFocus(item) : item.visualStage;
+      // V2 之后重开分析时仍展示真实工程进度，详情优先定位 V0。
+      const currentStage = !item.visualStage || item.visualStage === 'V1' ? workshopModuleFocus(item) : item.visualStage;
       title.append(makeElement('h4', 'workshop-preview-title', item.title),
         makeElement('span', 'workshop-muted', [currentStage, status].filter(Boolean).join(' · ')));
       window.workshopReviewVisual?.moduleId?.(title, item.workItemId);
@@ -945,7 +947,7 @@
       } else if (!item.blockedReason && !syncing && !pending.length && item.state === 'RETURN') {
         // 在概览和阶段回读之间换稿时，先刷新核对工作项，避免生成指向过期批次的指令。
         card.append(makeElement('p', 'workshop-review-text', '请刷新工坊，核对当前返修进度。'));
-      } else if (!completed && nextStep && (!hasReviewAction || item.blockedReason)) {
+      } else if (!completed && nextStep && (!hasReviewAction || item.blockedReason || workshopAnalysisRequired(item))) {
         appendWorkshopReviewText(card, makeElement, nextStep, '查看后续安排');
       }
       if (!completed && !hasReviewAction && (item.state === 'BLOCKED' || item.blockedReason || item.unavailable || pending.length)) {

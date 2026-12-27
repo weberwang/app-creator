@@ -10,6 +10,9 @@ import { completeUnit, initializeWork, inspectWork, loadWork, transitionWork } f
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { attachWorkshopContinuation, callWorkshopContinuation, canAdvance } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { rebindUpstream } from '../../skills/app-workflow-control/scripts/runtime/upstream-rebinding.mjs';
+import { prepareWorkRecords } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
+import { prepareExploration, putJson } from './controller-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { coverageMappings } from './integration-coverage-fixture.mjs';
 
@@ -38,20 +41,30 @@ function runCommand(repo, args, outputPath) {
 /** 用实际源码和测试输出完成一个非视觉工作项的执行单元。 */
 async function executeUnit(repo, workPath, sourceFile, scopeRef) {
   let work = loadWork(repo, workPath);
-  const packPath = `.workflow-control/implementation-packages/${work.workItemId}.json`;
   const resultPath = `${work.evidenceRoot}/unit-run.json`;
   const check = `node --check ${sourceFile}`;
   const suite = 'node --test tests/add.test.mjs';
-  const pack = { schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack, workItemType: work.workItemType, executionUnits: [{ unitId: 'run', sequence: 1, type: 'MODULE', owner: 'fixture', paths: [sourceFile], resultPath, acceptanceCommands: [check, suite] }] };
-  pack.systemCoverage = createSystemCoverage(repo, work, pack.executionUnits);
-  // 最终组合用例复用已登记的真实测试命令和原始输出，不另造通过记录。
-  if (work.integrationPurpose === 'final') pack.systemCoverage.modules[0].verifications = [{ unitId: 'run', command: suite }];
-  put(repo, packPath, pack);
-  work.implementationPackageRef = { path: packPath };
-  if (scopeRef) work.integrationScopeRef = scopeRef;
-  put(repo, workPath, work);
+  const unit = { unitId: 'run', type: 'MODULE', owner: 'fixture', paths: [sourceFile], acceptanceCommands: [check, suite] };
+  const systemCoverage = createSystemCoverage(repo, work, [unit]);
+  if (work.workItemType === 'MODULE') {
+    await prepareExploration(repo, workPath);
+    const planPath = await putJson(repo, 'spec/add-plan.json', {
+      executionUnits: [unit], productionAnalysis: productionAnalysisFixture(unit.unitId), systemCoverage,
+    });
+    await prepareWorkRecords({ repo, workItem: workPath, planPath });
+  } else {
+    // 最终组合用例复用已登记的真实测试命令和原始输出，不另造通过记录。
+    systemCoverage.modules[0].verifications = [{ unitId: 'run', command: suite }];
+    const path = `.workflow-control/implementation-packages/${work.workItemId}.json`;
+    put(repo, path, { schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack, workItemType: work.workItemType,
+      executionUnits: [{ ...unit, sequence: 1, resultPath }], systemCoverage });
+    work.implementationPackageRef = { path };
+    work.integrationScopeRef = scopeRef;
+    put(repo, workPath, work);
+  }
   await transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} });
   work = loadWork(repo, workPath);
+  const packPath = work.implementationPackageRef.path;
   const outputs = [runCommand(repo, ['--check', sourceFile], `${work.evidenceRoot}/check.log`), runCommand(repo, ['--test', 'tests/add.test.mjs'], `${work.evidenceRoot}/tests.log`)];
   put(repo, resultPath, { schemaVersion: '1.0', status: 'PASS', workItemId: work.workItemId, stack: work.stack, implementationPackageRef: packPath, unitId: 'run', sequence: 1, exitCode: 0, files: [sourceFile], commandOutputs: outputs });
   await completeUnit({ repo, workItem: workPath, resultPath });

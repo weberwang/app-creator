@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
+import { prepareExploration } from './controller-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
+import { prepareWorkRecords } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { advanceVisual, canVerifyEngineering, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertWorkflowPolicy } from '../../skills/app-workflow-control/scripts/runtime/task-policy.mjs';
 import { STAGES } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
@@ -99,13 +102,37 @@ test('轻量初始化直接进入REVIEW，但没有质量门和实施包不能�
   const work = read(repo, result.metadata.workItemPath);
   assert.equal(work.globalState, 'REVIEW');
   assert.equal(work.workflowMode, 'light');
+  assert.equal(result.metadata.progress, '进度 5/V0·分析中');
+  assert.equal(result.metadata.requirementExploration.project.state, 'suggest');
+  assert.equal(result.metadata.requirementExploration.module.state, 'suggest');
   assert.ok(Object.values(work.gateStatus).every((status) => status === 'NOT_RUN'));
   const check = call(repo, 'check', ['--work-item', result.metadata.workItemPath], 2);
   assert.equal(check.status, 'BLOCKED');
   const run = call(repo, 'run', ['--work-item', result.metadata.workItemPath], 2);
   assert.equal(run.status, 'BLOCKED');
-  await assert.rejects(transitionWork({ repo, workItem: result.metadata.workItemPath, to: 'IMPLEMENTING', args: {} }), /F0|F1|F2|实施包/);
+  const workItem = result.metadata.workItemPath;
+  await assert.rejects(transitionWork({ repo, workItem, to: 'IMPLEMENTING', args: {} }), /V0.*项目/);
+  // 即使完成 V0 并生成实施包，未评估的工程质量门仍独立阻止开工。
+  await prepareExploration(repo, workItem);
+  const executionUnits = [{ unitId: 'fix', owner: 'test', paths: ['lib/fix.dart'], acceptanceCommands: ['node --version'] }];
+  const planPath = 'spec/small.json';
+  put(repo, planPath, { executionUnits, productionAnalysis: productionAnalysisFixture('fix'), systemCoverage: createSystemCoverage(repo, work, executionUnits) });
+  await prepareWorkRecords({ repo, workItem, planPath });
+  await assert.rejects(transitionWork({ repo, workItem, to: 'IMPLEMENTING', args: {} }), /F0.*F1.*F2/);
   assert.ok(!existsSync(join(repo, work.evidenceRoot, 'execution-state.json')));
+});
+
+test('阶段 4 轻量基础工程无需提交阶段 5 的需求或生产分析即可冻结计划', async t => {
+  const repo = temporaryProject(t);
+  const { metadata } = await initializeWork({ repo, args: { id: 'base', type: 'FOUNDATION', mode: 'light', stack: 'nodejs', objective: '本地工程配置' } });
+  const workItem = metadata.workItemPath;
+  const work = read(repo, workItem);
+  assert.equal(metadata.requirementExploration, undefined);
+  const executionUnits = [{ unitId: 'setup', owner: 'test', paths: ['src/config.mjs'], acceptanceCommands: ['node --version'] }];
+  const planPath = 'spec/setup.json';
+  put(repo, planPath, { executionUnits, systemCoverage: createSystemCoverage(repo, work, executionUnits) });
+  await prepareWorkRecords({ repo, workItem, planPath });
+  assert.equal(read(repo, workItem).planningRef.path, planPath);
 });
 
 test('标准 REVIEW 汇报未决拷问和损坏实施包，正常待规划时仍停在审查', (t) => {
@@ -169,14 +196,67 @@ test('轻量模式拒绝视觉、项目、集成、发布、外部动作及多�
   await assert.rejects(initializeWork({ repo, args: { id: 'wrong-intent', type: 'MODULE', 'release-intent': 'publish', stack: 'flutter', objective: '错误参数' } }), /只有 RELEASE/);
 });
 
-test('轻量任务通过plan与record生成关联记录，实际命令结果仍经既有单元与工程门完成', (t) => {
+test('轻量模块冻结前逐项检查两级 V0、未决建议及唯一单元的八栏分析，实施前复核新建议', async t => {
+  const repo = temporaryProject(t);
+  const args = { id: 'retry', type: 'MODULE', mode: 'light', stack: 'flutter', objective: '失败后允许手动重试' };
+  const { metadata: { workItemPath: workItem } } = await initializeWork({ repo, args });
+  const work = read(repo, workItem);
+  const planPath = 'spec/retry-plan.json';
+  const executionUnits = [{ unitId: 'retry', owner: 'test', paths: ['lib/retry.dart'], acceptanceCommands: ['node --version'] }];
+  const productionAnalysis = productionAnalysisFixture('retry');
+  const plan = { executionUnits, systemCoverage: createSystemCoverage(repo, work, executionUnits), productionAnalysis,
+    gateAssessments: Object.fromEntries(['F0', 'F1', 'F2'].map(gate => [gate, { status: 'PASS', reason: '核对单次重试的范围与验收条件' }])) };
+  /** 计划拒绝时不应留下冻结引用或占用下次提交的生成路径。 */
+  async function rejectPlan(reason, changes = {}) {
+    put(repo, planPath, { ...plan, ...changes });
+    await assert.rejects(prepareWorkRecords({ repo, workItem, planPath }), reason);
+    assert.deepEqual(read(repo, workItem), work);
+    assert.ok(!existsSync(join(repo, work.evidenceRoot, 'manifest.json')));
+  }
+  /** 每一轮都从 CLI 读取当前摘要，待选项必须由独立的用户决定解除。 */
+  function discuss(scope, round) {
+    const flags = ['--work-item', workItem, '--scope', scope];
+    const { basisSha256 } = call(repo, 'explore-requirements', flags).metadata.requirementExploration[scope];
+    const spec = 'spec/' + scope + '.json';
+    put(repo, spec, { ...round, basisSha256 });
+    return call(repo, 'explore-requirements', [...flags, '--spec', spec]).metadata.requirementExploration[scope];
+  }
+  const proposal = { action: 'propose', analysis: '失败时保留输入，连续重试须避免重复提交。', recommendation: '建议重试期间锁定提交入口，减少重复请求。',
+    flow: ['请求失败', '点按重试', '核对结果'], assistantMessageRef: '测试展示重试方案',
+    monetization: { recommendation: '沿用已有权益', reason: '重试不改变服务范围' },
+    proposals: [{ id: 'lock', title: '锁定提交', priority: 'recommended', decisionType: 'suggestion', design: '等待响应时锁定提交入口',
+      benefit: '避免重复提交', cost: '增加等待状态', impact: '影响重试操作' }] };
+  await rejectPlan(/V0.*项目/);
+  // 同项目共用全局结论，但其他模块的分析和选择不能替代本模块。
+  const peer = await initializeWork({ repo, args: { ...args, id: 'other' } });
+  await prepareExploration(repo, peer.metadata.workItemPath);
+  await rejectPlan(/V0.*模块/);
+  assert.equal(discuss('module', proposal).state, 'discussing');
+  await rejectPlan(/V0.*待确认/);
+  assert.equal(discuss('module', { action: 'defer', userMessageRef: '测试用户暂缓锁定', reason: '这次先解决手动重试' }).state, 'deferred');
+  await rejectPlan(/V0.*productionAnalysis/, { productionAnalysis: undefined });
+  await rejectPlan(/V0.*未知功能 other/, { productionAnalysis: productionAnalysisFixture('other') });
+  await rejectPlan(/V0.*验证范围/, { productionAnalysis: [{ ...productionAnalysis[0], verification: '待定' }] });
+  put(repo, planPath, plan);
+  await prepareWorkRecords({ repo, workItem, planPath });
+  const frozen = read(repo, workItem);
+  // 计划冻结后项目讨论仍可重开。未决期间不可依靠旧实施包跳过复核。
+  assert.equal(discuss('project', proposal).state, 'discussing');
+  await assert.rejects(transitionWork({ repo, workItem, to: 'IMPLEMENTING', args: {} }), /V0.*项目.*待确认/);
+  assert.deepEqual(read(repo, workItem), frozen);
+  assert.ok(!existsSync(join(repo, work.evidenceRoot, 'execution-state.json')));
+});
+
+test('轻量任务通过plan与record生成关联记录，实际命令结果仍经既有单元与工程门完成', async (t) => {
   const repo = temporaryProject(t);
   const initialized = call(repo, 'init', ['--id', 'local-fix', '--stack', 'flutter', '--type', 'MODULE', '--mode', 'light', '--objective', '验证轻量编排的机器记录闭环']);
   const workPath = initialized.metadata.workItemPath;
+  await prepareExploration(repo, workPath);
   const planPath = '.workflow-control/input/local-fix-plan.json';
   const command = 'node --version';
   const executionUnits = [{ unitId: 'fix', owner: 'test', paths: ['lib/fix.dart'], acceptanceCommands: [command] }];
   put(repo, planPath, {
+    productionAnalysis: productionAnalysisFixture('fix'),
     gateAssessments: {
       F0: { status: 'PASS', reason: '合成工程中只允许当前测试文件' },
       F1: { status: 'PASS', reason: '验收控制记录引用与真实版本命令输出' },

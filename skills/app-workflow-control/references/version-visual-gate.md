@@ -6,7 +6,7 @@
 
 ## 视觉路由与初始化
 
-游戏场景、App 页面和独立显示层各自建立 Work Item。第 4 阶段冻结全局方向，第 5 阶段按 V1–V4 完成对象闭环。多个 `PAGE` 按[多页面推进顺序](../../app-domain-toolkit/references/incremental-production.md#多页面推进顺序)选代表页、复用共享部分并按依赖独立推进。实施包批次门禁约束包内单元。
+游戏场景、App 页面和独立显示层各自建立 Work Item。第 4 阶段冻结全局方向，第 5 阶段各模块先完成 V0，正式实现再按 V1–V4 完成对象闭环。多个 `PAGE` 按[多页面推进顺序](../../app-domain-toolkit/references/incremental-production.md#多页面推进顺序)选代表页、复用共享部分并按依赖独立推进。实施包批次门禁约束包内单元。
 
 游戏世界 `SCENE` 默认 `world-2d`，纯界面用 `--design-route game-ui`。独立的 `--mount-layer hud` 自动使用 `game-ui`，不重复装配关卡。三维空间按[三维机位设计路线](world3d-scenes.md)用 `--design-route world-3d`，只适用于五游戏栈 SCENE。V1 保留空间、玩法、进度与风险要求，常驻 HUD 和场景分组，世界模型不建界面节点。按需关联[样本依赖](implementation-execution.md#sample-dependencies)。
 
@@ -40,7 +40,7 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 ## V1 确认方案
 
-正式模块在 V1 送审和冻结前，须核对同版项目与本批模块的[两级需求拓展分析记录](requirement-exploration.md)，确认两级均无未决建议并完成[V0 生产分析](content-production.md#v0-生产分析卡)。视觉和无视觉方案都在 JSON 顶层记录 `productionAnalysis`，专项评分使用 `productionAnalysisQuality`。生产分析自动检查，无需另行审批。
+阶段 5 各模块必须核对同版项目依据，登记[本批模块需求分析](requirement-exploration.md)，处理适用范围内的未决建议并完成 [V0 生产分析](content-production.md#v0-生产分析卡)。正式模块在 V1 送审和冻结前完成，设计提案在进入 V2 前完成，轻量模块在冻结实施包前完成。视觉和无视觉方案都在 JSON 顶层记录 `productionAnalysis`，专项评分使用 `productionAnalysisQuality`。生产分析自动检查，无需另行审批。
 
 草案完成后、首次送审前，结合六轮反查做一次[内部自检](../../app-domain-toolkit/references/module-design/design-completeness.md#送审前自检)。将必要修正和验收结果写回原方案，再去重送审。可选优化与本批承诺分开，不增加用户确认步骤。
 
@@ -253,7 +253,7 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 
 ## 视觉工作项字段
 
-标准视觉对象声明 `visual.stageModel: "module-four-phase-v1"`，使用 `visual.stage` 和 `visual.modulePlanRef`，标准无视觉 MODULE 使用 `moduleStage` 和 `modulePlanRef`。二者都在工作项根记录 `productionGroupsRef`。`light` 局部工程修复独立执行。以下命令均传入 `--work-item <工作项路径>`，需要时使用 `--repo`。
+标准视觉对象声明 `visual.stageModel: "module-four-phase-v1"`，使用 `visual.stage` 和 `visual.modulePlanRef`，标准无视觉 MODULE 使用 `moduleStage` 和 `modulePlanRef`。二者都在工作项根记录 `productionGroupsRef`。`light` 模块修复完成 V0 后按单个执行单元实施。以下命令均传入 `--work-item <工作项路径>`，需要时使用 `--repo`。
 
 1. V1 用工坊 `stage5_review` 的 `module-plan` 确认实际方案。用 `visual-stage --to V2 --decision <决定路径>` 冻结本版。
 2. V2 先完成适用的[五步生产](visual-target.md)，用 `visual-stage --to V3 --groups <冻结生产分组文件>` 交接。组和状态覆盖应与 V1 一致。

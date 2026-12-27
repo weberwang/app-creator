@@ -414,7 +414,7 @@ function assertSubmissionReady(repo, work, manifest) {
     if (plan.placements?.length || plan.controls?.some(row => row.semantic?.sharedKey)) {
       assertPlacementPeers(repo, work, plan, validateProductionScope(repo, work));
     }
-    if (work.workflowMode !== 'light' && !canExploreRequirements(work)) assertProductionAnalysis(plan, repo, work);
+    if (!canExploreRequirements(work)) assertProductionAnalysis(plan, repo, work);
   }
   assertGameReviewStates(repo, work, manifest, plan?.entries);
 }

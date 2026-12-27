@@ -50,7 +50,7 @@
 | A01 | 判 | [查询、方案、审查与实施](../skills/app-creator-workflow/references/decision-a.md#decision-a01) | 按用户要求的交付结果分流。查询提供可核实的事实，审查列问题和证据，方案明确选择及影响，实施才按受影响工程进入对应流程。 | 已有项目只追溯所需入口、依赖与当前证据。 |
 | A02 | 判 | [同仓多个技术栈](../skills/app-creator-workflow/references/decision-a.md#decision-a02) | 按实际入口、运行进程和生命周期所有者识别目标模块。客户端与服务端一同变化时分别安排工作项，写明双方接口与联调用例。 | 依赖声明、锁文件和目录提供线索，仍需核对真实调用链。 |
 | A03 | 判 | [选择工作项类型](../skills/app-creator-workflow/references/decision-a.md#decision-a03) | 项目级立项用 PROJECT，共享工程骨架用 FOUNDATION，非视觉逻辑用 MODULE。游戏场景及常驻 HUD 用 SCENE，应用页面含 Taro 用 PAGE，独立瞬态弹窗和提示用 DISPLAY_LAYER。 | 跨模块或最终集成用 INTEGRATION，发布用 RELEASE。 |
-| A04 | 验 | [判断 light 是否适用](../skills/app-creator-workflow/references/decision-a.md#decision-a04) | 默认 standard。light 限无视觉生产、无视觉基线要求的本地 FOUNDATION 或 MODULE，不能包含受保护动作。执行包只能有一个独立单元，无并行组和跨单元依赖。 | 初始化只检查当时可知的条件，提供执行包时还要核对单元约束。 |
+| A04 | 验 | [判断 light 是否适用](../skills/app-creator-workflow/references/decision-a.md#decision-a04) | 默认 standard。light 限无视觉生产、无视觉基线要求的本地 FOUNDATION 或 MODULE，不能包含受保护动作。执行包只能有一个独立单元，无并行组和跨单元依赖。 | 初始化只检查当时可知的条件，提供执行包时还要核对单元约束。阶段 5 的轻量 MODULE 在冻结实施包前必须完成 V0 需求分析和生产分析。 |
 | A05 | 判 | [按可验证结果划分功能](../skills/app-creator-workflow/references/decision-a.md#decision-a05) | 从用户入口追到状态变化、可观察结果和适用的异常恢复。跨页面完成同一结果时保留一条完整验收路径，独立结果分别说明。 | 列出参与对象及交接点，不逐按钮建模块。 |
 | A06 | 判 | [跨页面复用导航](../skills/app-creator-workflow/references/decision-a.md#decision-a06) | 路由、参数和返回恢复归导航逻辑。Flutter、Expo 跨页常驻且能独立验收的显示框架可单列 PAGE，单页专属导航留在该页。 | 游戏大厅按真实 SCENE 交付。复用导航控件不自动产生独立页面。 |
 | A07 | 判 | [根因未明或反复出现的缺陷](../skills/app-creator-workflow/references/decision-a.md#decision-a07) | 固定可复现输入和环境，依次对照输入、规则、权威结果、资源加载和表现，定位最早偏离预期的环节，再交给对应责任方修复。 | 沿原入口和原触发条件复验，未复现的推测单独标明。 |
@@ -143,6 +143,8 @@
 
 ## F 阶段 5 · V1 功能、流程与依赖
 
+阶段 5 各模块每批先完成 [V0 需求分析](../skills/app-workflow-control/references/requirement-exploration.md)和[生产分析](../skills/app-workflow-control/references/content-production.md#v0-生产分析卡)。全局需求可继承，已有方案或无新增建议也须记录本批分析。适用范围内的未决建议须先处理，无待决项不增加审批。
+
 依据见 [模块拆分](../skills/app-creator-workflow/references/workflow.md#module-composition)、[方案检查](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs)、[审阅卡](../skills/app-workflow-control/references/stage5-review-cards.md)、[功能依赖](../skills/app-workflow-control/references/function-dependencies.md)、[需求映射](../skills/app-creator-workflow/references/system-module-coverage.md)、[内容装配](../skills/app-domain-toolkit/references/level-assembly.md)。
 
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
@@ -171,7 +173,7 @@
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
 | G01 | 判 | [选择游戏场景路线](../skills/app-creator-workflow/references/decision-g.md#decision-g01) | 按实际对象选择 world-2d、game-ui 或显式 world-3d，三维场景使用对应空间合同。 | 二维世界无需三维灰模，三维世界中的真实 HUD 仍按自身图片链路处理。 |
-| G02 | 判 | [选择应用页面路线](../skills/app-creator-workflow/references/decision-g.md#decision-g02) | Flutter 和 Expo 的 PAGE 默认 figma-app，ESP32 按实际需求选择，纯设计提案明确标记 proposal。 | 交付等级与出图工具分别判定，提案不能冒充工程验收。 |
+| G02 | 判 | [选择应用页面路线](../skills/app-creator-workflow/references/decision-g.md#decision-g02) | Flutter 和 Expo 的 PAGE 默认 figma-app，ESP32 按实际需求选择，纯设计提案明确标记 proposal。 | 交付等级与出图工具分别判定。阶段 5 的设计提案进入 V2 前必须完成 V0 需求分析和生产分析，提案不能冒充工程验收。 |
 | G03 | 审 | [应用确定稿件来源](../skills/app-creator-workflow/references/decision-g.md#decision-g03) | App 默认使用 imagegen，直接采用 Figma 设计时记录用户明确决定、实际范围和来源。 | 设计路线名称本身不能推导稿件由 Figma 制作。 |
 | G04 | 判 | [准备 V2 输入](../skills/app-creator-workflow/references/decision-g.md#decision-g04) | 从已确认的 V1 行为独立形成文字方案及视觉设计。阶段 4 全局稿仅作美术参考，不能作为正式候选、编辑底稿或模块确认依据。 | 发现影响业务规则或数据实体的遗漏时回 V1。 |
 | G05 | 验 | [核对 V2 覆盖](../skills/app-creator-workflow/references/decision-g.md#decision-g05) | 对照 V1 的要素、步骤、状态及转换登记生产组和实际来源。 | 多状态核对 groups 和 states 的使用关系，同一组只维护一份结构。 |

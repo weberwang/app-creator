@@ -141,6 +141,7 @@ test('初始化及恢复时都沿用各宿主和已冻结方式，禁止无关�
     'production-dependencies': 'spec/deps.json',
   } });
   assert.equal(light.metadata.levelProductionBlocked, true);
+  assert.equal(light.metadata.requirementExploration.module.state, 'suggest');
   assert.match(light.next.join(' '), /只保留规划/);
   for (const [change, expected] of [
     [s => s.batches[2].dependsOn.pop(), /正式制作批次/],

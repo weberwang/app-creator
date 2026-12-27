@@ -7,6 +7,11 @@ export function workflowMode(work) {
   return work.workflowMode ?? 'standard';
 }
 
+/** 轻量模块从工程审查开始，V0 随计划校验。阶段 4 轻量基础工程不属于此路径。 */
+export function isLightModule(work) {
+  return work?.stageId === 'scene-production' && work.workItemType === 'MODULE' && work.workflowMode === 'light';
+}
+
 /** 宿主控制会话模式。只从模块当前进度推导执行要求，不把它当成已开启的状态写入工程。 */
 export function persistentModulePhase(work) {
   if (work?.stageId !== 'scene-production' || workflowMode(work) !== 'standard'
@@ -33,7 +38,8 @@ export const moduleChangeBoundary = '模块内新增或修改留在阶段 5，�
 export function persistentModuleInstruction(work) {
   const phase = persistentModulePhase(work);
   if (!phase) return '';
-  const start = '阶段 5 ' + phase + ' 使用 Codex 持续模式。仅开始或恢复执行时，若未开启，提示用户用 /persistent 或 ∞ 开启，同一会话只提醒一次。客户端不支持时说明限制。';
+  const start = '阶段 5 ' + phase + ' 使用 Codex 持续模式。仅开始或恢复执行时，若未开启，提示用户用 /persistent 或 ∞ 开启，同一会话只提醒一次。客户端不支持时说明限制。'
+    + (phase === 'V1' ? '先核对本批 V0 需求与生产分析，未完成不得送审或冻结。' : '');
   // 仅交付设计提案的任务在 V2 结束，不能按正式模块要求自动进入工程实现。
   if (work.visual?.designIntent === 'proposal') return start + '按设计提案范围推进，交付 V2 后停止。';
   const design = needsVisualTarget(work);

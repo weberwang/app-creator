@@ -28,7 +28,7 @@
 | 2. 产品定义 `requirements-scope` | 将本版用户价值落实到需求、规则、关键状态与流程。写明可观察的成功表现、失败信号和验证方式，区分承诺与待验证假设 | 先确认盈利模式与适用语言并记入规格。按[产品审阅](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review)分三组确认游戏 GDD 或非游戏 PRD，定位后确认创意或跳过，再确认适用视角和核心流程。末组确认交付范围与验收。游戏在末组一并审阅内容与进程、持续游玩设计，再实际试玩并确认完整 HTML 游戏循环。盈利决定变化后重审对应章节及适用试玩 | 阶段启动时按需一次 |
 | 3. 制作技术方案 `global-baseline` | 按需求确定模块、接口、全局数据权威及消费者、启动与显示宿主、平台限制、质量预算和实施顺序。[游戏技术方案](game-architecture.md#stage-3-technical-plan)在模块规划后列出[首批内容和扩展方式](../../app-workflow-control/references/game-content-plan.md) | 走查代表路径与适用异常。确认路线前查明影响选型的关键事实，其余风险明确由谁、在哪一步验证及失败后如何处理。路线与方案[同卡确认](../../app-workflow-control/references/game-project-stages.md#stage-3-technical-plan-review)并登记，游戏同时核对模板版本 | 阶段启动时按需一次 |
 | 4. 基础工程与架构实现 `foundation-engineering` | 让首个正式模块能直接使用[最小工程骨架](../../app-project-foundation/SKILL.md#foundation-scope)、公共接口、共享数据契约和适用的视觉基线。落实[项目基础设置](../../app-project-foundation/SKILL.md#project-base-settings)。全局视觉确定后按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分别设计场景内等待层与跳转加载进度页，确认后在本阶段实现 | 标准 FOUNDATION 实施前审阅并冻结适用的[全局数据实体](../../app-workflow-control/references/foundation-data.md)，或登记无实体的走查理由。独立 `light` 修复沿用已有依据。按[基础工程交接](#foundation-to-module)核对正式工程回读、定向检查和适用的人工确认 | 阶段启动时按需一次 |
-| 5. 模块实现与体验整合 `scene-production` | 在正式宿主交付本批模块的完整行为、状态、反馈及恢复路径，标明仍需跨模块验证的部分 | 按[对象闭环](#对象闭环)推进。V1–V3 使用[持续模式](#stage5-persistent)。用户确认 V1 方案，适用的二维设计稿在 V2.1 整卡确认后连续生产并完成 V3。V4 按实际成果集中修改并人工定稿 | 仅 V1 启动时按需一次 |
+| 5. 模块实现与体验整合 `scene-production` | 在正式宿主交付本批模块的完整行为、状态、反馈及恢复路径，标明仍需跨模块验证的部分 | 各模块每批先完成 V0，按[对象闭环](#对象闭环)推进。正式实现的 V1–V3 使用[持续模式](#stage5-persistent)。用户确认 V1 方案，适用的二维设计稿在 V2.1 整卡确认后连续生产并完成 V3。V4 按实际成果集中修改并人工定稿 | 仅 V1 启动时按需一次 |
 | 6. 跨模块集成 `cross-module-integration` | 证明本批模块能共同完成用户或调用方的任务。将[跨模块交接](decision-m.md#decision-m01)的运行结果、回归和遗留问题关联到实际用例 | 从真实入口检查上游输出、下游使用结果及适用的中断恢复。必要路径通过，失败项修复后按原条件复验。交接时区分已验证范围和遗留问题 | 阶段启动时按需一次 |
 | 7. 模块集成与整体验收 `global-integration-validation` | 用同一候选逐项核实本版承诺，沿[完整体验](decision-m.md#decision-m08)回查立项目标，列出缺陷、未验证项和实际观察 | 游戏按[七项整体验收](../../app-workflow-control/references/game-final-acceptance.md)核齐 GDD 与本版内容、试玩、平衡、视听交互、盈利运营、性能和综合评估。自动修复后复验，最终由用户整卡确认 | 阶段启动时按需一次 |
 | 8. 接入平台 `release` | 按渠道和构建模式说明[准备到哪一步](decision-p.md#decision-p05)，交付本次委托的材料、SDK 核查结果或本地候选 | [平台审阅卡](../../app-workflow-control/references/platform-release-review.md)的必需项齐备后导出对应构建候选，核对实际产物与证据。签名、上传及发布分别核对明确授权 | 按实际渠道及构建方式处理未决取舍 |
@@ -184,7 +184,7 @@ Unity、Cocos、Phaser、Three.js 的 Android/iOS 按[移动 SDK 复用](../../a
 | 事实查询、纯文案或注释 | 直接完成，通常无需 Work Item | 本次差异检查和真实交付说明 |
 | 独立核对已列规格的 PNG 批次 | 直接调用[素材批检](../../app-asset-workflow/references/technical-processing.md#raster-batch-review) | 既有规格、逐项技术结果及按需人工预览 |
 | 独立生成或制作三维模型 | 直接调用 `$app-3d-modeling` 的独立模型任务入口，无需先进入场景阶段 | 模型简报、适用人工确认、实际产物及回读结果 |
-| 单个本地工程修复 | `init --mode light --type MODULE`，从 REVIEW 开始 | F0范围、F1验收、F2方案质量、F3工程证据，且仅一个独立执行单元 |
+| 单个本地工程修复 | `init --mode light --type MODULE`，从 REVIEW 开始 | 冻结实施包前完成 [V0](../../app-workflow-control/references/content-production.md#v0-生产分析卡)。保留 F0 范围、F1 验收、F2 方案质量、F3 工程证据，且仅一个独立执行单元 |
 | 普通功能、视觉、跨模块或完整项目 | 默认 `standard`，从 INTAKE 开始 | 现有阶段、质量门、原生专业规范及必要人工确认 |
 
 轻量模式减少的是独立状态操作和记录填写，不会自动设置 PASS。它仅接受无视觉生产的 FOUNDATION/MODULE，拒绝项目、集成、发布、设备及其他受保护动作，也不接受多单元或并行依赖。`PROJECT` 默认初始化进入立项阶段；普通功能及其他工作类型继续按各自阶段起步。
@@ -277,7 +277,7 @@ V1 明确本批规则、操作、空间与镜头风险。`world-3d` 由 AI 根�
 
 SCENE 是真实游戏场景及常驻 HUD；PAGE 是 Flutter、Expo 应用页面、ESP32 设备页面，以及实际存在的公共导航框架及其语义状态。框架可以是工作项层面的显示对象，不要求为其虚构新的应用路由。DISPLAY_LAYER 是 modal、popup、drawer、toast 等瞬态层，具有独立 objectId、单一 hostId 和关闭/恢复行为；同一实现跨多个宿主时复用代码和资源，按实际宿主上下文分别验证，不能把一个宿主的结果当作全部宿主通过。宿主只提供运行上下文，不要求宿主 V3 完成、不能替瞬态层完成验收；同一个实施包不能混装三种对象类型。
 
-第 4 阶段按[共同设计依据](../../app-asset-workflow/references/interface-intent.md#design-basis)冻结全局风格。阶段 5 的正式 PAGE、SCENE、DISPLAY_LAYER 和标准 MODULE 必须先完成 V0 分析，再按 V1–V4 推进。无界面模块按逻辑、数据和服务分组。`light` 仅适用于允许的局部工程修复。
+第 4 阶段按[共同设计依据](../../app-asset-workflow/references/interface-intent.md#design-basis)冻结全局风格。阶段 5 的 PAGE、SCENE、DISPLAY_LAYER 和 MODULE 每批都必须完成 [V0 需求分析](../../app-workflow-control/references/requirement-exploration.md)和[生产分析](../../app-workflow-control/references/content-production.md#v0-生产分析卡)。正式实现再按 V1–V4 推进，无界面模块按逻辑、数据和服务分组。`light` 模块修复只分析受影响路径，仍按单个单元实施。仅设计提案按约定交付设计，不扩展到工程实现。
 
 阶段 5 涉及可见文字时必须按[工坊字体规范](../../app-asset-workflow/references/font-production.md#阶段交接)实施。V1 对应文字角色与实际组件，V2 随资源冻结样式和字体，V3 在正式组件上核对实际绑定，V4 由用户确认排版。局部改动、模板复用与返修同样适用。
 
@@ -387,9 +387,9 @@ V1 先区分原生文字、纯色基础填充与需要交付的美术素材。V2
 
 立项和首次试玩只需足以验证核心目标。游戏 V0 沿用已确认的 GDD，遇到新证据或缺少项目结论时再[判断是否需要更多内容](../../app-workflow-control/references/requirement-exploration.md#游戏内容够不够)。只有两关或少数解锁点也可以足够。先判断玩家是否需要改变策略，再决定保留、先试玩、在原场景加深玩法或建议最小增量。后续方向经勾选仍须等首批验收与批次确认。
 
-首次成功移交阶段 5 时，按 [V0 模块设计深化](../../app-workflow-control/references/requirement-exploration.md#首次进入阶段-5)核对当前模块的系统设计。按正式需求和技术方案只读继承项目范围，仅在模块内讨论新增、深化或冲突。只有独立存量项目才补做全局分析。先在聊天中用短流程图展示从操作到结果的路径，按需说明盈利、玩法和运营影响。建议按范围编号，默认不勾选，每项附一句理由。核心取舍和盈利策略变化须当轮明确提问。有待决建议时用 `review: "v0_review"` 和正式模块的 `workItemPath` 送审，卡内选择自动保存。
+首次成功移交阶段 5 时，按 [V0 模块设计深化](../../app-workflow-control/references/requirement-exploration.md#首次进入阶段-5)核对当前模块的系统设计。按正式需求和技术方案只读继承项目范围，仅在模块内讨论新增、深化或冲突。只有独立存量项目才补做全局分析。先在聊天中用短流程图展示从操作到结果的路径，按需说明盈利、玩法和运营影响。建议按范围编号，默认不勾选，每项附一句理由。核心取舍和盈利策略变化须当轮明确提问。有待决建议时用 `review: "v0_review"` 和当前模块的 `workItemPath` 送审，卡内选择自动保存。
 
-有建议时等待用户分范围勾选、编辑并确认，按[真实答复登记选择](../../app-workflow-control/references/requirement-exploration.md#按答复推进)。沉默或只说「继续」不算确认。无差异用 `analyze`，不送空卡。每个正式模块在 V1 正式送审和冻结前须具备已确认的系统设计或存量项目的同版全局记录、本模块本批次的专项记录和完整的[生产分析](../../app-workflow-control/references/content-production.md#v0-生产分析卡)，适用范围内不得有未决建议。复用有效记录，新增模块只补模块专项，续作和 V1 不重复询问。
+有建议时等待用户分范围勾选、编辑并确认，按[真实答复登记选择](../../app-workflow-control/references/requirement-exploration.md#按答复推进)。沉默或只说「继续」不算确认。无差异也用 `analyze` 登记本批模块分析，继续完成[生产分析](../../app-workflow-control/references/content-production.md#v0-生产分析卡)，不送空卡。已确认的系统设计或存量项目的同版全局记录可复用，不能替代模块分析。正式模块送审或冻结 V1、轻量模块冻结实施包、设计提案进入 V2 前均须完成 V0 并处理适用范围内的未决建议。续作不重复询问已明确事项。
 
 沿已确认的技术路线推进到首个适用审阅。接续原卡时用 `refresh_app_workshop`，目标为新模块，`previousReview` 指向原基础工程的续作。仅在缺少必要决定、证据或授权时说明具体阻断。
 

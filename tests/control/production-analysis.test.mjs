@@ -34,6 +34,7 @@ test('V0 允许同组功能共用一行，遗漏、重复、未知和占位均�
   plan.productionAnalysis = productionAnalysisFixture('a', 'b');
   assert.doesNotThrow(() => assertProductionAnalysis(plan));
   for (const [change, message] of [
+    [{ verification: '跳过' }, /验证范围/], [{ operation: 'skip' }, /用户操作/],
     [{ functionIds: ['a', 'b', 'a'] }, /重复关联功能 a/], [{ functionIds: ['idle'] }, /未知功能 idle/],
     [{ samples: '待定' }, /代表样本与边界/], [{ dependencies: null }, /生产依赖/],
     [{ verification: plan.productionAnalysis[0].review }, /验证范围/],

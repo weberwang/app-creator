@@ -6,7 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after, before } from 'node:test';
 import { appWorkshopTools, callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
-import { bindImplementation, createFixture, frozenReview, put, putJson, readWork, submitPassingUnits } from './controller-fixture.mjs';
+import { createFixture, frozenReview, prepareExploration, prepareReviewAnalysis, put, putJson, readWork, submitPassingUnits } from './controller-fixture.mjs';
+import { productionAnalysisFixture } from './module-rules-fixture.mjs';
+import { createSystemCoverage } from './system-coverage-fixture.mjs';
+import { prepareWorkRecords } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { completeUnit, initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { encodePngRgba } from '../../skills/app-asset-workflow/scripts/png-raster.mjs';
@@ -54,11 +57,16 @@ test('阶段 5 概览隔离不同项目并包含同项目其他技术栈', async
   foreign.projectId = 'different-project';
   await putJson(repo, otherStack.metadata.workItemPath, api);
   await putJson(repo, another.metadata.workItemPath, foreign);
-  const result = callAppWorkshopTool('read_app_workshop_stage', {
+  /** 同一概览在两级需求和生产分析齐备前后应给出不同指引。 */
+  const overview = () => callAppWorkshopTool('read_app_workshop_stage', {
     projectPath: repo, stageId: 'scene-production', workItemPath: workPath, moduleOverview: true,
   });
+  const result = overview();
   assert.deepEqual(new Set(result.moduleOverview.map(({ workItemPath: path }) => path)), new Set([workPath, otherStack.metadata.workItemPath]));
-  assert.ok(result.moduleOverview.every(({ nextStep }) => nextStep.includes('/persistent')));
+  assert.ok(result.moduleOverview.every(({ nextStep }) => nextStep.includes('V0')));
+  await prepareReviewAnalysis(repo, workPath, anchor);
+  await prepareReviewAnalysis(repo, otherStack.metadata.workItemPath, api);
+  assert.ok(overview().moduleOverview.every(({ nextStep }) => nextStep.includes('/persistent')));
 });
 
 test('阶段 5 待审 V2 直达复核原轮次且不创建令牌文件', async (t) => {
@@ -486,9 +494,16 @@ test('同时确认两类清理后只移出预览中的文件，并在项目内�
   const evidence = work.evidenceRoot;
   const newFile = 'lib/new.dart';
   const existing = await put(repo, 'lib/existing.dart', '实施前已有');
-  const draft = await put(repo, `${evidence}/drafts/definition.md`, '本轮草稿');
   await putJson(repo, workPath, work);
-  const { packPath, units } = await bindImplementation({ repo, work, workPath, stage, unitPaths: ['lib/**'] });
+  // 冻结计划前先完成轻量模块的 V0。待清理的草稿属于本轮执行，随后再写入证据目录。
+  await prepareExploration(repo, workPath);
+  const executionUnits = [{ unitId: 'update', owner: 'test-owner', paths: ['lib/**'], acceptanceCommands: ['node --version'] }];
+  const planPath = await putJson(repo, 'spec/update-plan.json', {
+    executionUnits, productionAnalysis: productionAnalysisFixture('update'), systemCoverage: createSystemCoverage(repo, work, executionUnits),
+  });
+  const { metadata: { implementationPackagePath: packPath } } = await prepareWorkRecords({ repo, workItem: workPath, planPath });
+  const { executionUnits: units } = await readWork(repo, packPath);
+  const draft = await put(repo, `${evidence}/drafts/definition.md`, '本轮草稿');
   await transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} });
   await submitPassingUnits({ repo, work, workPath, packPath, units, declaredPaths: [[newFile, existing]] });
   await put(repo, newFile, '新建');

@@ -5,6 +5,8 @@ import { normalizeQuality } from './workshop-scoring.mjs';
 import { qualitySummary } from './workshop-quality-overview.mjs';
 import { projectAnalysis } from './production-analysis-delta.mjs';
 import { validateModuleChanges } from './module-change-history.mjs';
+import { isLightModule } from './task-policy.mjs';
+import { assertRequirementExploration, requirementExploration, requirementsPending } from './requirement-exploration.mjs';
 
 /** V0 只投影分析表，避免把方案中的其他技术字段或审阅材料带入卡片。 */
 const fields = {
@@ -15,7 +17,7 @@ const fields = {
 /** 没有独有变化等情况应说明沿用范围和理由，单个占位词不能代替分析。 */
 function meaningful(value) {
   return typeof value === 'string' && value.trim()
-    && !/^(?:无|不适用|待定|待补充|待确认|暂无|通过|同上|tbd|todo|n\/?a|null|[-—.。…]+)[。！!]?$/iu.test(value.trim());
+    && !/^(?:无|不适用|待定|待补充|待确认|暂无|通过|同上|跳过|略|暂缓|无须分析|无需分析|skip|tbd|todo|n\/?a|null|[-—.。…]+)[。！!]?$/iu.test(value.trim());
 }
 
 /** 只允许分析量表的五项等权判断，总分从本次依据重新计算。 */
@@ -132,6 +134,25 @@ export async function rateProductionAnalysis(repo, work, spec) {
   await atomicWriteJson(repo, ratingPath(card.analysisBasis), spec, { maxBytes: 256 * 1024 });
 }
 
+/** 轻量任务只有一个执行单元，用其真实编号覆盖本次工作，不另造 V1 功能清单。 */
+function lightAnalysisPlan(plan) {
+  return { entries: plan.executionUnits?.map(unit => ({ kind: 'function', id: unit.unitId })),
+    productionAnalysis: plan.productionAnalysis };
+}
+
+/** 轻量计划必须同时具备需求结论与完整生产分析，冻结前不写任何实施记录。 */
+export function assertLightAnalysis(repo, work, plan) {
+  assertRequirementExploration(repo, work);
+  assertProductionAnalysis(lightAnalysisPlan(plan));
+}
+
+/** 轻量实施和设计提案没有标准模块冻结步骤，实际推进时复核同一份已绑定材料。 */
+export function assertBoundAnalysis(repo, work) {
+  assertRequirementExploration(repo, work);
+  const card = readProductionAnalysis(repo, work);
+  if (card?.status !== 'ready') throw new WorkflowError('V0 生产分析未完成。' + (card?.issues[0] ?? '请先绑定本次分析。'));
+}
+
 /** 生产分析自动检查，建议确认由两级需求拓展入口单独核对。 */
 export function assertProductionAnalysis(plan, repo, work) {
   const { issues } = repo && work?.moduleChanges?.length
@@ -142,16 +163,20 @@ export function assertProductionAnalysis(plan, repo, work) {
 /** 从已绑定方案的同一份字节核对来源和评分。旧版本、撤销或跨模块引用不能继续显示分数。 */
 export function readProductionAnalysis(repo, work, options = {}) {
   const stage = work.visual?.stage ?? work.moduleStage;
-  if (!stage || work.workflowMode === 'light') return;
-  const ref = work.moduleIncrementRef ?? work.visual?.modulePlanRef ?? work.modulePlanRef;
-  const empty = { rows: [], coveredCount: 0, functionCount: 0, editable: false };
+  const light = isLightModule(work);
+  if (!light && (!stage || work.workflowMode === 'light')) return;
+  const ref = light ? work.planningRef : work.moduleIncrementRef ?? work.visual?.modulePlanRef ?? work.modulePlanRef;
+  const pending = (light || stage === 'V1') && requirementsPending(options.exploration
+    ?? requirementExploration(repo, work, options.workItemPath));
+  const empty = { rows: [], coveredCount: 0, functionCount: 0, editable: false, ...(pending && { requirementsPending: true }) };
   const stale = { ...empty, status: 'stale', issues: ['模块方案已变化、失效或无法读取，请核对并重新绑定当前方案。'] };
   try {
     // 工坊可直接读取未经过控制器加载的工作项。先核验变更归档，避免展示手改的生效状态。
     if (work.moduleChanges?.length) validateModuleChanges(repo, work);
     if (!ref) {
+      if (light) return { ...empty, status: 'missing', issues: ['请在轻量实施计划中填写 productionAnalysis，关联本次执行单元。'] };
       const provisional = currentProductionAnalysis(repo, work, undefined, { ...options, working: true });
-      if (provisional?.delta) return { ...provisional, editable: false };
+      if (provisional?.delta) return { ...empty, ...provisional };
       return { ...empty, status: 'missing', issues: ['请先填写生产分析并绑定模块方案 modulePlanRef。'] };
     }
     const invalidated = new Set((work.invalidatedRefs ?? []).map(item => fileIdentityKey(repo, item.path)));
@@ -162,7 +187,8 @@ export function readProductionAnalysis(repo, work, options = {}) {
       || (plan.projectId !== undefined && plan.projectId !== work.projectId)
       || (plan.stack !== undefined && plan.stack !== work.stack)
       || (plan.objectId !== undefined && plan.objectId !== work.visual?.objectId)) return stale;
-    const analysis = currentProductionAnalysis(repo, work, plan, { ...options, working: true });
+    const analysis = light ? inspectProductionAnalysis(lightAnalysisPlan(plan))
+      : currentProductionAnalysis(repo, work, plan, { ...options, working: true });
     if (Buffer.byteLength(JSON.stringify(analysis)) > 4 * 1024 * 1024) {
       return { ...stale, issues: ['生产分析超出卡片容量，请精简说明后重新绑定。'] };
     }
@@ -174,7 +200,7 @@ export function readProductionAnalysis(repo, work, options = {}) {
     }
     const editable = stage === 'V1' && !work.modulePlanDecisionRef && !work.moduleIncrementRef
       && ['INTAKE', 'BASELINE', 'PROPOSAL', 'REVIEW'].includes(work.globalState);
-    return { ...analysis, editable };
+    return { ...analysis, editable, ...(pending && { requirementsPending: true }) };
   } catch { return stale; }
 }
 
@@ -183,6 +209,7 @@ export function productionAnalysisSummary(analysis) {
   if (!analysis) return;
   const { status, functionCount, coveredCount, quality } = analysis;
   const { items, ...summary } = analysis.delta ?? {};
-  return { status, functionCount, coveredCount, ...(items && { delta: summary, analysisBasis: analysis.analysisBasis }),
+  return { status, functionCount, coveredCount, ...(analysis.requirementsPending && { requirementsPending: true }),
+    ...(items && { delta: summary, analysisBasis: analysis.analysisBasis }),
     ...(quality && { quality: qualitySummary(quality) }) };
 }

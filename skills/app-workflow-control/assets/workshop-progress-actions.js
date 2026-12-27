@@ -1,36 +1,49 @@
-/** 概览与详情使用同一套阶段标签。轻量任务没有可读取的分析，不展示空入口。 */
+/** 概览和详情共用阶段顺序。轻量模块只展示 V0，不虚构后续阶段。 */
 function workshopModuleStages(item, stages = []) {
-  if (!item?.visualStage) return [];
+  if (!item || (item.stageId && item.stageId !== 'scene-production')) return [];
+  if (!item.visualStage && !item.productionAnalysis && item.type !== 'MODULE') return [];
   // 进度可以先于阶段说明到达。只允许访问模块的五个固定视图，名称由工坊提供。
-  const ids = ['V0', 'V1', 'V2', 'V3', 'V4'];
-  return ids.slice(item.skipAnalysis ? 1 : 0).map(id => stages.find(step => step.id === id) ?? { id });
+  const ids = item.visualStage ? ['V0', 'V1', 'V2', 'V3', 'V4'] : ['V0'];
+  return ids.map(id => stages.find(step => step.id === id) ?? { id });
+}
+
+/** 无视觉阶段的模块仍有独立的工程详情，空标识沿用不传 visualStage 的读取方式。 */
+function workshopModuleTabs(item, stages) {
+  const steps = workshopModuleStages(item, stages);
+  if (!steps.length) return steps;
+  if (!item.visualStage) return [...steps, { id: '', label: '模块详情' }];
+  return steps.slice(0, steps.findIndex(step => step.id === item.visualStage) + 1);
 }
 
 /** 返修时可以重开需求讨论，不把已进入 V2 至 V4 的模块标成尚未开始。 */
 function workshopAnalysisPending(item) {
-  return !item.skipAnalysis && item.state !== 'COMPLETE'
+  return item.state !== 'COMPLETE'
     && item.reviews?.some(row => row.visualStage === 'V0' && workshopReviewState(row) === 'PENDING');
 }
 
-/** 只改变详情的初始落点，避免用工程阶段代替用户正在确认的 V0 建议。 */
+/** 需求与生产分析分别核对，一方就绪不能代替另一方。 */
+function workshopAnalysisRequired(item) {
+  const analysis = item.productionAnalysis;
+  return item.state !== 'COMPLETE' && analysis && (analysis.requirementsPending || analysis.status !== 'ready');
+}
+
+/** 只改变详情的初始落点，不改动工作项真实的工程阶段。 */
 function workshopModuleFocus(item) {
-  if (item.skipAnalysis || !item.visualStage || item.state === 'COMPLETE') return item.visualStage;
-  if (workshopAnalysisPending(item) || (item.visualStage === 'V1' && item.productionAnalysis && item.productionAnalysis.status !== 'ready'
-    && !item.reviews?.some(row => workshopReviewState(row) === 'PENDING'))) return 'V0';
+  if (workshopAnalysisPending(item) || workshopAnalysisRequired(item)) return 'V0';
   return item.visualStage;
 }
 
 /** 概览只指示进度，统一从“查看详情”进入对应模块的同级标签。 */
 function renderWorkshopModuleProgress(card, item, stages, currentStage, makeElement) {
   const steps = workshopModuleStages(item, stages);
-  const current = steps.findIndex(row => row.id === currentStage);
-  if (current < 0) return;
+  const current = currentStage ? steps.findIndex(row => row.id === currentStage) : steps.length;
+  if (!steps.length || current < 0) return;
   const progress = makeElement('ol', 'workshop-module-progress');
   progress.setAttribute('aria-label', item.title + '的模块进度');
   for (const [index, step] of steps.entries()) {
     const info = step.id === 'V0' && item.productionAnalysis;
     const pending = step.id === 'V0' && workshopAnalysisPending(item);
-    const needsAnalysis = pending || (info && info.status !== 'ready');
+    const needsAnalysis = pending || (step.id === 'V0' && workshopAnalysisRequired(item));
     const done = item.state === 'COMPLETE' || (index < current && !needsAnalysis);
     const active = !done && index === current;
     const node = makeElement('li', done ? 'is-done' : needsAnalysis && !active ? 'is-incomplete' : '', step.id);

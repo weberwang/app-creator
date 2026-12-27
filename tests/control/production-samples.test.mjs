@@ -15,7 +15,7 @@ import { prepareWorkRecords, recordWorkResult } from '../../skills/app-workflow-
 import { put, putJson, readWork } from './controller-fixture.mjs';
 import { attachWorld3DPhase, createWorld3DFixture } from './world3d-fixture.mjs';
 import { finishWorldFoundation } from './module-world-fixture.mjs';
-import { withModuleRules } from './module-rules-fixture.mjs';
+import { productionAnalysisFixture, withModuleRules } from './module-rules-fixture.mjs';
 import { attachLevelAssembly, prepareWorld3DStage } from './world3d-completed-fixture.mjs';
 
 /** 构造覆盖一组模型或图片的样本、稳定批量执行单元。 */
@@ -249,6 +249,11 @@ test('计划和执行报告 Schema 保留样本声明并拒绝缺失必要字段
   const f = createWorld3DFixture(t);
   source.systemCoverage = createSystemCoverage(f.repo, { stack: 'unity', workItemId: 'schema' }, source.executionUnits);
   assert.equal(plan(source), true);
+  // 轻量计划复用八栏生产分析，执行单元的对应关系由控制器按工作项核对。
+  const productionAnalysis = productionAnalysisFixture('sample');
+  assert.equal(plan({ ...source, productionAnalysis }), true);
+  delete productionAnalysis[0].verification;
+  assert.equal(plan({ ...source, productionAnalysis }), false);
   delete source.executionUnits[0].sampleDecisionRequired;
   assert.equal(plan(source), false);
   const input = { files: ['src/a.ts'], commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile: 'evidence/out.log' }], evidence: [], sampleEvidenceRef: { path: 'evidence/sample.json', sha256: 'b'.repeat(64) } };

@@ -2,6 +2,7 @@ import { readBoundProductionScope } from './production-scope.mjs';
 import { productionAnalysisSummary, readProductionAnalysis } from './production-analysis.mjs';
 import { sameContentRef, staticContentProgress } from './game-content-status.mjs';
 import { WorkflowError } from './io.mjs';
+import { isLightModule } from './task-policy.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 
 /** 各阶段沿用同一份范围，早期只分析和提示，不新增阶段或强制用户逐项确认。 */
@@ -16,8 +17,15 @@ const guidance = {
 };
 
 /** V0 的生产分析由助手自动完成，需求推荐另行展示。正式可提交的成员由审阅工具在锁内判断。 */
-export function productionAnalysis(repo, work, phase) {
-  if (!work || work.workflowMode === 'light' || ['RETURN', 'BLOCKED'].includes(work.globalState)) return;
+export function productionAnalysis(repo, work, phase, exploration) {
+  if (!work || ['RETURN', 'BLOCKED'].includes(work.globalState)) return;
+  if (isLightModule(work)) {
+    if (work.globalState === 'COMPLETE') return;
+    const card = repo && readProductionAnalysis(repo, work, { exploration });
+    return { ...(card && { card: { ...productionAnalysisSummary(card), issues: card.issues } }),
+      ...(!work.planningRef && { instruction: '轻量模块也必须执行 V0。完成需求分析与待选项处理后，按 skills/app-workflow-control/references/content-production.md 在实施计划填写 productionAnalysis，functionIds 对应唯一执行单元的 unitId，再用 plan 冻结。' }) };
+  }
+  if (work.workflowMode === 'light') return;
   const archived = work.globalState === 'COMPLETE';
   if (work.stageId !== 'scene-production') {
     if (guidance[work.stageId] && ['INTAKE', 'BASELINE', 'PROPOSAL'].includes(work.globalState)) {
@@ -27,7 +35,7 @@ export function productionAnalysis(repo, work, phase) {
   }
   if (!['V1', 'V2', 'V3', 'V4'].includes(phase)) return;
   const analysis = {};
-  const card = repo && readProductionAnalysis(repo, work);
+  const card = repo && readProductionAnalysis(repo, work, { exploration });
   if (phase === 'V3' && !card?.delta) return;
   const archivedScope = phase === 'V4' && !work.gameProjectRef && work.productionScopeRef;
   if (repo && work.productionScopeRef && work.productionBatchId && phase !== 'V3' && (!archived || archivedScope)) {
@@ -49,7 +57,9 @@ export function productionAnalysis(repo, work, phase) {
       instructions.push('评分开启时按 content-production.md 依据当前分析补评，单独提交 analysisBasis 和 productionAnalysisQuality，不等待用户确认。');
     }
   }
-  if (phase === 'V1') {
+  if (phase === 'V1' && work.visual?.designIntent === 'proposal') {
+    instructions.push('设计提案也必须执行 V0。完成需求分析并处理待选项，按 skills/app-workflow-control/references/content-production.md 在 visual.modulePlanRef 引用的方案中填写 entries 和 productionAnalysis。完成后再进入 V2 交付设计提案。');
+  } else if (phase === 'V1') {
     instructions.push('按 skills/app-workflow-control/references/content-production.md 核对 V0 项目与模块推荐已向用户展示。沿用有效结论，不重复确认。自动完成 productionAnalysis 和适用的专项评分，绑定 modulePlanRef 后查看独立 V0 卡片，补齐缺口再送审或冻结 V1。先验通用能力，合并同类内容，分别划分生产、审阅和验证。已有前置 V4 且行为范围未变时可用 content-delta 复用方案图。');
   }
   if (phase === 'V2') instructions.push('先核实已确认母稿能否复用。仅内容对象变化时用 content-design 集中审阅对象图，纯配置用清单；新机制、新布局和关键视觉差异仍按原合同送审。');

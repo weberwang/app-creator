@@ -51,7 +51,8 @@ export function visualHandoff(work, repo) {
     if (stage === 'V4') return '在工坊审阅当前版本。有修改先执行 assess-change --spec 评估本轮 changes，按分流结果执行 revise-module --spec，确认后执行 transition --to PASSED --decision <决定路径>。';
   }
   if (!['PROPOSAL', 'REVIEW'].includes(work.globalState)) return;
-  if (repo && stage === 'V1' && canFreezeIncrement(repo, work)) return '补齐本批增量方案和验收，执行 visual-stage --to V2 自动冻结，不附人工决定。';
+  if (stage === 'V1' && isDesignProposal(work)) return '完成 V0 需求与生产分析，绑定 visual.modulePlanRef，核对视觉调研后执行 visual-stage --to V2，仅交付设计提案。';
+  if (repo && stage === 'V1' && canFreezeIncrement(repo, work)) return '完成本批 V0，补齐本批增量方案和验收，执行 visual-stage --to V2 自动冻结，不附人工决定。';
   if (stage === 'V1') return '在工坊确认模块方案后执行 visual-stage --to V2 --decision <决定路径>。';
   if (stage === 'V2') return isDesignProposal(work)
     ? '确认设计提案后执行 transition --to COMPLETE，交付 V2 提案。'

@@ -9,17 +9,23 @@ import { moduleBaseline, moduleDeltaGuidance, validateModuleDelta } from './modu
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { getWorkMonetization, getWorkSource } from './work-source.mjs';
 import { withWorkLock } from './work-lock.mjs';
+import { isLightModule } from './task-policy.mjs';
 
 /** 讨论独立于工作项和审批。基础工程、首模块、后续模块按同一批准版本共享项目级记录。 */
 function digest(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
-/** 只有成功移交的基础工程与正式模块有需求拓展入口，设计提案和轻量修复保持原边界。 */
+/** 阶段 5 一律执行 V0。轻量模块没有 V1 标签，不能按标签判断是否需要分析。 */
 export function canExploreRequirements(work) {
-  if (!work || work.workflowMode === 'light' || work.visual?.designIntent === 'proposal') return false;
-  if (work.workItemType === 'FOUNDATION') return work.stageId === 'foundation-engineering' && work.globalState === 'COMPLETE';
-  return work.stageId === 'scene-production' && Boolean(work.visual?.stage ?? work.moduleStage);
+  if (work?.stageId === 'scene-production') return true;
+  return work?.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
+    && work.workflowMode !== 'light' && work.globalState === 'COMPLETE';
+}
+
+/** 轻量模块在实施计划冻结前完成分析，其他模块在 V1 完成。 */
+function preparingModule(work) {
+  return isLightModule(work) ? !work.planningRef : (work.visual?.stage ?? work.moduleStage) === 'V1';
 }
 
 /** 模块按工作项与批次隔离，返修或证据目录轮换不重新发起整轮讨论。 */
@@ -269,7 +275,7 @@ function readScope(repo, work, scope, workItem) {
   const data = existsSync(repoPath(repo, path).absolute) ? readJson(repo, path, '需求拓展记录') : { path, rounds: [] };
   if (data?.path !== path || !Array.isArray(data.rounds)) throw new WorkflowError('需求拓展记录与当前范围不一致');
   // 方案已绑定、登记增量或其他模块已开工，均不能替代本范围内的实际分析记录。
-  const suggest = work.workItemType === 'FOUNDATION' || (work.visual?.stage ?? work.moduleStage) === 'V1';
+  const suggest = work.workItemType === 'FOUNDATION' || preparingModule(work);
   const view = { state: suggest ? 'suggest' : 'inactive', revision: 0, proposals: [] };
   if (registered) {
     view.moduleOnly = true;
@@ -315,6 +321,12 @@ function explicitChanges(work) {
 function needsAnalysis(view) {
   if (view.state === 'inherited') return false;
   return !view.analysis || !view.recommendation || (view.playDepthRequired && !view.playDepth);
+}
+
+/** 生产表填完也不能掩盖未分析、待选择或与正式需求冲突的项目。 */
+export function requirementsPending(view) {
+  return Boolean(view?.conflicts?.length || [view?.project, view?.module].some(row =>
+    row && (row.error || needsAnalysis(row) || row.state === 'discussing')));
 }
 
 /** 送审、批准和自动冻结都重新回放两级记录，防止在预览之后新增的建议漏过确认。 */
@@ -412,7 +424,7 @@ export function pendingExploration(view) {
   if (view?.project?.state === 'discussing') waiting.push('项目');
   if (view?.module?.state === 'discussing') waiting.push('模块');
   if (waiting.length) return 'V0 ' + waiting.join('、') + '建议待确认。用 show_app_workshop（已有卡用 refresh_app_workshop）送审 review=v0_review，'
-    + '传 projectPath、阶段 5 正式模块 workItemPath。等待用户勾选、修改并确认，暂停 V1 送审和冻结。'
+    + '传 projectPath、阶段 5 模块 workItemPath。等待用户勾选、修改并确认，暂停 V1 送审和冻结，也不得冻结轻量实施计划。'
     + '自定义想法和附件只作讨论资料，重评后把新增取舍列为可勾选建议。卡内确认自动保存，不重复登记。仅聊天答复时核对范围、revision、basisSha256 和建议 ID，用 decide 登记选择。未答复不代选、不自动暂缓。';
 }
 
@@ -421,7 +433,7 @@ export function explorationInstruction(view, work, explicitScope) {
   if (!view) return;
   const waiting = pendingExploration(view);
   if (!explicitScope && waiting) return waiting;
-  if (!explicitScope && work.workItemType !== 'FOUNDATION' && (work.visual?.stage ?? work.moduleStage) !== 'V1') return;
+  if (!explicitScope && work.workItemType !== 'FOUNDATION' && !preparingModule(work)) return;
   if (view.project?.state === 'inherited') {
     if (waiting) return waiting;
     const business = view.module && !view.module.analysis && !view.project.error && getWorkMonetization(work)

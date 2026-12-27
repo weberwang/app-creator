@@ -154,20 +154,24 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   const current = dashboard.current;
   if (!current) return { stageId, outputs: [], reviews: [], unavailableCount: 0,
     ...(designHistoryPage !== undefined && { designHistory: { page: 1, total: 0 } }) };
-  if (visualStage && (current.stageId !== 'scene-production' || !current.visualStage)) throw new WorkflowError('当前工作项没有模块阶段');
+  // 轻量模块也有 V0，但不能据此开放并不存在的 V1 至 V4。
+  if (visualStage && (current.stageId !== 'scene-production' || (visualStage !== 'V0' && !current.visualStage))) {
+    throw new WorkflowError('当前工作项没有模块阶段');
+  }
   const identity = stageId === 'scene-production' ? { workItemPath: current.path, ...(visualStage && { visualStage }) } : {};
   // V0 对话与生产分析各自读取，不借用当前阶段的审批、重置或图片生产动作。
   if (visualStage === 'V0') {
     const work = readJson(root, current.path, '工作项');
     if (fileIdentityKey(root, current.path) !== fileIdentityKey(root, workItemPath)
       || work.workItemId !== current.id || work.projectId !== current.projectId || work.stageId !== stageId
-      || work.workflowMode === 'light') throw new WorkflowError('当前工作项没有可读取的 V0 生产分析');
-    const productionAnalysis = readProductionAnalysis(root, work, { workItemPath: current.path });
+      || work.workItemType !== current.type) throw new WorkflowError('当前工作项没有可读取的 V0 生产分析');
+    const exploration = requirementExploration(root, work, current.path, { resolvePlan: true });
+    const productionAnalysis = readProductionAnalysis(root, work, { workItemPath: current.path, exploration });
+    if (!productionAnalysis) throw new WorkflowError('当前工作项没有可读取的 V0 生产分析');
     // 人工确认到控制器推进之间，决定可能只在审阅记录中，不能再向已确认方案发出改进请求。
-    if (productionAnalysis?.editable && productionAnalysis.quality
+    if (productionAnalysis.editable && productionAnalysis.quality
       && listWorkshopCardReviews(root, current.path, work, stageId, 'V1')
         .some(row => row.kind === 'module-plan' && row.decision === 'APPROVED')) productionAnalysis.editable = false;
-    const exploration = requirementExploration(root, work, current.path, { resolvePlan: true });
     const review = v0ReviewRecord(root, current, work, exploration);
     return { stageId, ...identity, productionAnalysis, ...(exploration && { requirementExploration: exploration }),
       outputs: [], records: [], summaries: [], reviews: review ? [review] : [], unavailableCount: 0 };

@@ -91,7 +91,6 @@ function itemSnapshot(repo, path, { file, work }, directory) {
     path: target.relative, id: work.workItemId, projectId: work.projectId, stack: work.stack,
     title: work.objective, type: work.workItemType, stageId: work.stageId, stageLabel: STAGE_LABELS[work.stageId],
     visualStage: work.visual?.stage ?? work.moduleStage ?? null, state: work.globalState,
-    ...(work.workflowMode === 'light' && { skipAnalysis: true }),
     // V2.1 是真实的整批确认节点，其他生产步骤的 REVIEW 仍为内部检查点。
     stateLabel: designLabel ?? (work.globalState === 'REVIEW' && ['V2', 'V3'].includes(work.visual?.stage ?? work.moduleStage)
       ? '自主推进' : workflowStateLabel(work.globalState)),

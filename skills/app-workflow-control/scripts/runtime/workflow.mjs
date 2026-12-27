@@ -6,6 +6,7 @@ import { assertLevelRelease } from './level-production.mjs';
 import { buildChangeScope } from './change-scope.mjs';
 import { rateProductionAnalysis } from './production-analysis.mjs';
 import { assertRequirementExploration } from './requirement-exploration.mjs';
+import { assertBoundAnalysis } from './production-analysis.mjs';
 import { commitVerifiedStage, gitDeliveryBasis } from './stage-git-commit.mjs';
 import { confirmRevisionImpact } from './change-assessment.mjs';
 import { acceptChanges, registerChanges } from './module-change-history.mjs';
@@ -34,7 +35,7 @@ import { withWorld3DModelReuse } from './world3d-model-reuse.mjs';
 import { requireOneOf, requireText, validateWork } from './validation.mjs';
 import { createExecutionPlanSnapshot, expectedActiveBatch } from './execution-batches.mjs';
 import { withWorkLock } from './work-lock.mjs';
-import { assertWorkflowPolicy, moduleChangeBoundary, persistentModulePhase, workflowMode } from './task-policy.mjs';
+import { assertWorkflowPolicy, isLightModule, moduleChangeBoundary, persistentModulePhase, workflowMode } from './task-policy.mjs';
 import { assertReleaseTransition, releaseIdentity } from './release-policy.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
 import { assertStageReviews } from './engineering-review-gate.mjs';
@@ -428,6 +429,10 @@ async function transitionWorkLocked({ repo, workItem, to, args, automaticVerific
   if (work.moduleStage || work.workItemType === 'FOUNDATION' || (work.visual && work.visual.stage !== 'V1')) moduleStage(repo, work);
   // 暂停前可能仍在补门（如轻量任务直接从 REVIEW 起步）。原路恢复不提升状态，后续推进仍校验全部前置门。
   if (from !== 'BLOCKED') assertGates(work, transitionGates(to));
+  // 轻量模块没有 V1 冻结步骤，提案也没有正式实现。推进前须拦截改稿、失效或新增的待选项。
+  if (proposalCompletion || (isLightModule(work) && ['IMPLEMENTING', 'VALIDATING', 'PASSED', 'COMPLETE'].includes(to))) {
+    assertBoundAnalysis(repo, work);
+  }
   if (needsFoundationData(work)) {
     // 工作项锁与全局实体提交锁共用。开始实施后，以冻结的字节身份持续检查。
     if (to === 'IMPLEMENTING' && !work.globalDataRef) work.globalDataRef = readFoundationData(repo, work, { requireApproved: true }).ref;
@@ -689,6 +694,7 @@ async function advanceVisualLocked({ repo, workItem, to, decision, groups }) {
   const previousState = work.globalState;
   let batches;
   let incrementSourceRef;
+  if (to === 'V2' && isDesignProposal(work)) assertBoundAnalysis(repo, work);
   if (to === 'V2' && !isDesignProposal(work)) {
     // 人工决定和自动冻结共用 V0 入口，不能借增量路径绕过两级分析。
     assertRequirementExploration(repo, work);

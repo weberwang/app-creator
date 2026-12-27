@@ -126,7 +126,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 | 4 | 完整画面合成定稿或独立来源的全局视觉基线 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-visual-baseline"` |
 | 4 | [场景内等待层与跳转加载进度页](#loading-design) | `art_review`，`stage: "4"`，`kind: "loading-design"`，`mode: "all"` |
 | 4 | 正式工程设置和公共能力回读 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "4"`，`kind: "foundation-review"` |
-| V0 | 项目与模块流程、盈利设计和可编辑建议 | 有待决建议用 `v0_review` 和正式模块的 `workItemPath`，卡内确认自动保存 |
+| V0 | 项目与模块流程、盈利设计和可编辑建议 | 有待决建议用 `v0_review` 和当前模块的 `workItemPath`，卡内确认自动保存 |
 | V1 | [数据实体和属性](../../app-creator-workflow/references/module-entity-review.md)、[本批内容](game-content-plan.md#阶段-5-按批交付) | 与 `module-plan` 同卡确认。待处理请求、删除和移交影响沿用专用实体工具。跨批次或跨模块增量先由牵头项用 `content-plan` 统一确认 |
 | V1 | 模块方案与[模块设计图](#v1-module-design-diagram)、适用的[技术取舍](../../app-creator-workflow/references/workflow.md#v1-module-technical-plan)、多状态显示需求、[按风险选用的灰模](world3d-scenes.md#spatial-risk)（可随方案确认，无独立审批要求） | `show_app_workshop`（`review: "stage5_review"`），类型 `module-plan`、`display-requirements`、`blockout` |
 | V2.0 | [共享资产和专项美术设定](art-direction.md#阶段-5-的共享美术资产) | `stage5_review`，`stage: "V2"`，`kind` 和 `reviewId` 均为 `module-art-design`，仅确认新增或换版对象 |
@@ -207,7 +207,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 ## V0 生产分析
 
-V0 有待决建议时通过 `review: "v0_review"` 和阶段 5 正式模块的 `workItemPath` 送审「V0 · 需求与盈利建议」。卡内按项目、模块分别展示流程图和可勾选、编辑的建议。[用户确认](requirement-exploration.md#按答复推进)后自动登记该范围选择。任一范围仍有未决建议时不得送审或冻结 V1。无新增建议不生成空卡。
+阶段 5 各模块每批都要做 V0。仅在有待决建议时通过 `review: "v0_review"` 和当前模块的 `workItemPath` 送审「V0 · 需求与盈利建议」。卡内按项目、模块分别展示流程图和可勾选、编辑的建议。[用户确认](requirement-exploration.md#按答复推进)后自动登记该范围选择。适用范围内仍有未决建议时，正式模块不得送审或冻结 V1，轻量模块不得冻结实施包，设计提案不得进入 V2。无新增建议也须记录分析，不生成空卡。
 
 从模块「查看详情」进入与 V1 至 V4 同级的 [V0 生产分析](content-production.md#v0-生产分析卡)，核对功能覆盖并补齐缺口。专项评分随当前方案保存，无需另交审阅清单或顶层 `quality`。V0 不占用 V1 设计图或审阅评分的位置。
 

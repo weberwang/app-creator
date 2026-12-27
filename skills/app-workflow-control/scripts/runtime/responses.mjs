@@ -41,7 +41,7 @@ function sceneDesignTask(work) {
 
 /** 只在正式模块的方案阶段提示拆解，避免把后续验收或局部修复当作新方案。 */
 function needsModuleComposition(work) {
-  if (work?.stageId !== 'scene-production' || work.workflowMode === 'light'
+  if (work?.stageId !== 'scene-production' || work.workflowMode === 'light' || work.visual?.designIntent === 'proposal'
     || !['INTAKE', 'BASELINE', 'PROPOSAL'].includes(work.globalState)) return false;
   return (work.workItemType === 'MODULE' && work.moduleStage === 'V1') || (['SCENE', 'PAGE', 'DISPLAY_LAYER'].includes(work.workItemType) && work.visual?.stage === 'V1');
 }
@@ -91,11 +91,16 @@ export function workflowStateLabel(globalState, status) {
 }
 
 /** 将控制状态和实际阶段压缩为一行。 */
-function progress(work, status, target) {
+function progress(work, status, target, analysis) {
   const index = STAGES.indexOf(work.stageId);
   if (index < 0) return '进度 未登记';
   // 本地平台候选属于阶段 8，实际发布继续沿用独立授权的进度标签。
   const phase = work.stageId === 'release' && work.releaseIntent !== 'prepare' ? '发布' : String(index + 1);
+  // V0 属于当前模块的准备工作，不改写真实的 V1 或轻量工程状态。
+  if (analysis?.card && (analysis.card.requirementsPending || analysis.card.status !== 'ready')
+    && (work.visual?.stage ?? work.moduleStage ?? 'V1') === 'V1' && work.globalState !== 'COMPLETE') {
+    return '进度 5/V0·分析中';
+  }
   const visual = (work.visual?.stage ?? work.moduleStage) ? `/${work.visual?.stage ?? work.moduleStage}` : '';
   if (status === 'PASS' && ['PROPOSAL', 'REVIEW'].includes(work.globalState)) {
     if (target?.decision === 'PENDING') return '进度 5/V2.1·设计稿待确认';
@@ -212,11 +217,11 @@ export function response({ status, work = null, changed = false, blocking = [], 
   // 只有已登记变更归档的工作项才走增量路径，首次立项仍提示原阶段要求。
   const increment = repo && work?.moduleChanges?.length && (work.visual?.stage ?? work.moduleStage) === 'V1' && canFreezeIncrement(repo, work);
   const verifyOnly = repo && work?.globalState === 'VALIDATING' && (work.visual?.stage ?? work.moduleStage) === 'V4' && engineeringIncrement(repo, work);
-  if (increment) composition.push('增量 V1 保留实体合同与用例检查。登记完整方案后直接 visual-stage --to V2，不重复开方案或实体卡。');
+  if (increment) composition.push('先完成本批 V0，增量 V1 保留实体合同与用例检查。登记完整方案后直接 visual-stage --to V2，不重复开方案或实体卡。');
   if (verifyOnly) composition.push('沿用已确认的视觉范围，按本轮工程证据执行 transition --to PASSED，不重复开启 V4 整卡。');
   const composingModule = !contentOnly && draftingModule;
   const preparingPlan = draftingModule || (work?.stageId === 'scene-production' && (work.visual?.stage ?? work.moduleStage) === 'V1'
-    && work.globalState === 'REVIEW' && work.workflowMode !== 'light');
+    && work.globalState === 'REVIEW' && work.workflowMode !== 'light' && work.visual?.designIntent !== 'proposal');
   if (composingModule) {
     composition.push(`先读 skills/app-domain-toolkit/references/module-design/overview.md，从粗略需求递归推导隐含机制、边界、反馈与关联影响。${designFocus(work, isGame)}给一套有依据的方案，只复核本批变化及其消费者。`);
     if (status !== 'BLOCKED') composition.push(moduleMonetizationGuidance(work));
@@ -247,7 +252,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   // V2 出稿前仍可跨会话接手；沿用已有审查结论，已绑定模块稿后停止提示。
   const visual = work?.visual;
   const phase = visual?.stage ?? work?.moduleStage;
-  const analysis = status === 'PASS' && !pendingBatch && !pendingDesign && productionAnalysis(repo, work, phase);
+  const analysis = status === 'PASS' && !pendingBatch && !pendingDesign && productionAnalysis(repo, work, phase, exploration);
   if (work && ['PROPOSAL', 'REVIEW', 'IMPLEMENTING', 'VALIDATING'].includes(work.globalState)) {
     composition.push('修改前按 skills/app-workflow-control/references/change-impact.md 先查影响范围，区分直接修改、同步修改和仅复验。显示变化检查宿主、布局、尺寸、位置、输入、适配和外观。新增或修改任何显示物体都须先出设计稿并确认，再制作和实现。');
   }
@@ -382,7 +387,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(!pendingBatch && sceneOwner(work) && ['V1', 'V2'].includes(visual.stage) && !['BLOCKED', 'RETURN', 'COMPLETE'].includes(work.globalState)
         && { sceneHandoff: { owner: sceneOwner(work), objectId: visual.objectId, stage: visual.stage } }),
       ...metadata,
-        ...(work && { progress: progress(work, status, target) }),
+        ...(work && { progress: progress(work, status, target, analysis) }),
     },
   };
 }

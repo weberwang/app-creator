@@ -592,24 +592,21 @@
       }
       elements.moduleControls.hidden = !current;
       elements.visualTabs.replaceChildren();
-      elements.visualTabs.hidden = !current?.visualStage;
-      if (!current?.visualStage) selectedVisualStage = '';
-      if (current?.visualStage) {
-        const steps = workshopModuleStages(current, currentData.visualStages);
-        const stages = steps.map(step => step.id);
-        if (!stages.includes(selectedVisualStage) || stages.indexOf(selectedVisualStage) > stages.indexOf(current.visualStage)) {
-          selectedVisualStage = current.visualStage;
-          selectedReviewId = '';
-        }
-        for (const { id, label } of steps.slice(0, stages.indexOf(current.visualStage) + 1)) {
-          const button = makeElement('button', '', label ? `${id} · ${label}` : id);
-          button.type = 'button';
-          selectWorkshopTab(button, id === selectedVisualStage);
-          button.addEventListener('click', () => {
-            if (id !== selectedVisualStage) openModuleDetails(current, id);
-          });
-          elements.visualTabs.append(button);
-        }
+      const steps = workshopModuleTabs(current, currentData.visualStages);
+      elements.visualTabs.hidden = !steps.length;
+      if (!steps.length) selectedVisualStage = '';
+      else if (!steps.some(step => step.id === selectedVisualStage)) {
+        selectedVisualStage = current?.visualStage || '';
+        selectedReviewId = '';
+      }
+      for (const { id, label } of steps) {
+        const button = makeElement('button', '', [id, label].filter(Boolean).join(' · '));
+        button.type = 'button';
+        selectWorkshopTab(button, id === selectedVisualStage);
+        button.addEventListener('click', () => {
+          if (id !== selectedVisualStage) openModuleDetails(current, id);
+        });
+        elements.visualTabs.append(button);
       }
     }
 

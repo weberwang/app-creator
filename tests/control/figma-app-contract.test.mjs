@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
+import { prepareExploration, prepareReviewAnalysis } from './controller-fixture.mjs';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -709,6 +710,11 @@ test('仅设计提案沿现有控制器V2交付，不预建工程且不能进入
   await assert.rejects(advanceVisual({ repo: f.repo, workItem: path, to: 'V2' }), /全局视觉产品调研与美术参考/);
   work.visual.visualResearchRef = visualResearchFixture(f.repo, work.projectId, work.stack);
   write(f.repo, path, work);
+  // 提案不生成实施包，但调研材料也不能替代两项 V0 分析。
+  await assert.rejects(advanceVisual({ repo: f.repo, workItem: path, to: 'V2' }), /V0 项目全局/);
+  await prepareExploration(f.repo, path);
+  await assert.rejects(advanceVisual({ repo: f.repo, workItem: path, to: 'V2' }), /V0 生产分析/);
+  await prepareReviewAnalysis(f.repo, path, work);
   await advanceVisual({ repo: f.repo, workItem: path, to: 'V2' });
   work = loadWork(f.repo, path); work.visual.candidateId = 'direction-a';
   const doc = { schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: 'flutter', workItemType: 'PAGE', visualStageModel: 'module-four-phase-v1', visualStage: 'V2', objectId: work.visual.objectId, candidateId: 'direction-a', referenceTarget: f.doc.referenceTarget };
@@ -722,6 +728,10 @@ test('仅设计提案沿现有控制器V2交付，不预建工程且不能进入
   assert.doesNotMatch(next, /visual-stage --to LAYOUT|IMPLEMENTING/);
   await assert.rejects(advanceVisual({ repo: f.repo, workItem: path, to: 'V3' }), /设计提案/);
   await assert.rejects(transitionWork({ repo: f.repo, workItem: path, to: 'REVIEW', args: {} }).then(() => transitionWork({ repo: f.repo, workItem: path, to: 'IMPLEMENTING', args: {} })), /F2|提案/);
+  const original = readFileSync(join(f.repo, work.visual.modulePlanRef.path));
+  write(f.repo, work.visual.modulePlanRef.path, { ...JSON.parse(original), productionAnalysis: [] });
+  await assert.rejects(transitionWork({ repo: f.repo, workItem: path, to: 'COMPLETE', args: {} }), /V0 生产分析/);
+  write(f.repo, work.visual.modulePlanRef.path, original);
   await transitionWork({ repo: f.repo, workItem: path, to: 'COMPLETE', args: {} });
   work = loadWork(f.repo, path); assert.equal(work.visual.stage, 'V2'); assert.equal(work.globalState, 'COMPLETE'); assert.equal(inspectWork(f.repo, work, { strict: true }).status, 'PASS');
 });

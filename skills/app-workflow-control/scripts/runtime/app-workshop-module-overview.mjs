@@ -5,6 +5,7 @@ import { listWorkshopCardReviews } from './workshop-review-results.mjs';
 import { qualitySummary, summarizeReviewQuality } from './workshop-quality-overview.mjs';
 import { readOutputQuality } from './workshop-output-quality.mjs';
 import { productionAnalysisSummary, readProductionAnalysis } from './production-analysis.mjs';
+import { requirementExploration } from './requirement-exploration.mjs';
 import { v0ReviewRecord } from './v0-review.mjs';
 import { findEntityPanelToken } from './module-entity-panel-links.mjs';
 import { persistentModulePhase } from './task-policy.mjs';
@@ -119,23 +120,25 @@ export function readModulePage(root, dashboard, { offset = 0, limit = 10, focusP
           ...(feedback && { feedback: feedback.slice(0, 500) }) };
       });
       // V0 与当前 V 阶段并列展示，优先处理会阻止正式送审的建议，不改工作项的实际进度。
-      const v0 = v0ReviewRecord(root, item, work);
+      const exploration = requirementExploration(root, work, item.path);
+      const v0 = v0ReviewRecord(root, item, work, exploration);
       if (v0) entries.unshift(v0);
-      // 待审与阻断信息优先，仅在当前可执行步骤提示用法，不推断客户端已开启。
-      const productionAnalysis = stage && productionAnalysisSummary(readProductionAnalysis(root, work, { sources, workItemPath: item.path }));
+      // 轻量模块没有 V1 至 V4，仍需独立读取 V0 的需求和生产分析。
+      const productionAnalysis = productionAnalysisSummary(readProductionAnalysis(root, work, { sources, workItemPath: item.path, exploration }));
       if (productionAnalysis && incompleteStacks.has(item.stack)) {
         delete productionAnalysis.quality;
         delete productionAnalysis.delta;
         delete productionAnalysis.analysisBasis;
         productionAnalysis.partial = true;
       }
-      const firstAnalysis = stage === 'V1' && productionAnalysis && productionAnalysis.status !== 'ready'
-        && !entries.some(row => row.decision === 'PENDING');
-      const summary = dashboard.visualStages?.find(({ id }) => id === (firstAnalysis ? 'V0' : stage))?.summary || '继续当前工作项';
+      const summary = dashboard.visualStages?.find(({ id }) => id === stage)?.summary || '继续当前工作项';
       const guidance = persistentModulePhase(work) ? '使用持续模式（/persistent）。' + summary : summary;
       const autonomous = stage === 'V2' || stage === 'V3';
       const nextStep = item.state === 'COMPLETE' ? '本工作项已完成'
-        : v0 ? '等待确认 V0 需求与盈利建议' : autonomous ? guidance
+        : v0 ? '等待确认 V0 需求与盈利建议'
+        : productionAnalysis?.requirementsPending ? '请先在 V0 核对需求分析与待确认建议。'
+        : productionAnalysis && productionAnalysis.status !== 'ready' ? '请先在 V0 补齐生产分析。'
+        : autonomous ? guidance
         : entries.some(({ decision, openable }) => decision === 'PENDING' && !openable)
         ? '待审材料尚未建立可打开的审阅卡，请继续送审' : entries.some(({ decision }) => decision === 'PENDING')
         ? '等待审阅' : item.state === 'REVIEW' ? '等待送审' : guidance;
@@ -144,13 +147,11 @@ export function readModulePage(root, dashboard, { offset = 0, limit = 10, focusP
       const outputQuality = qualitySummary(readOutputQuality(root, item.path, item.stageId, stage));
       return { workItemPath: item.path, workItemId: item.id, title: item.title, state: item.state, stateLabel: item.stateLabel,
         ...(productionAnalysis && { productionAnalysis }),
-        ...(item.skipAnalysis && { skipAnalysis: true }),
         ...(quality && { quality }), ...(outputQuality && { outputQuality }),
         ...(levelPlan && { levelPlan }), ...(repair && { repair }),
         ...(stage && { visualStage: stage }), ...(item.blocking?.length && { blockedReason: item.blocking[0] }), nextStep, reviews: entries };
     } catch {
       return { workItemPath: item.path, workItemId: item.id, title: item.title, state: item.state, stateLabel: item.stateLabel,
-        ...(item.skipAnalysis && { skipAnalysis: true }),
         ...(item.visualStage && { visualStage: item.visualStage }), unavailable: true, reviews: [] };
     }
   });

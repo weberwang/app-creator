@@ -29,6 +29,8 @@ import { assertPlanningStyleReviewFiles } from './project-review-card.mjs';
 import { FOUNDATION_STYLE_REVIEW_DIRECTORY } from './project-review-storage.mjs';
 import { assertPlanningReviewFiles } from './planning-review-files.mjs';
 import { withFoundationSubmission } from './foundation-evolution.mjs';
+import { isLightModule } from './task-policy.mjs';
+import { assertLightAnalysis } from './production-analysis.mjs';
 
 const PLAN_FIELDS = new Set(['executionUnits', 'gateAssessments', 'systemCoverage']);
 const PLAN_UNIT_FIELDS = new Set(['unitId', 'owner', 'paths', 'acceptanceCommands', 'type', 'parallelGroup', 'dependsOn', 'foundationChanges', 'sampleRole', 'sampleScopeIds', 'sampleBasisRef', 'sampleDecisionRequired']);
@@ -55,11 +57,12 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
   const workSourcePath = repoPath(repo, workItem, 'Work Item 路径').relative;
   const sourcePath = repoPath(repo, planPath, 'Work Plan 路径').relative;
   const { plan, sha256: planSha256 } = readCoveragePlan(repo, sourcePath);
-  validatePlanShape(plan);
+  validatePlanShape(plan, work);
   // 先检查需求、设计与任务闭环，缺项时不创建实施包或证据目录。
   const systemCoverage = validateSystemCoverage(repo, work, plan);
   if (work.workItemType === 'FOUNDATION') assertFoundationDesignPack(repo, work, plan);
   assertPlanningState(repo, work);
+  if (isLightModule(work)) assertLightAnalysis(repo, work, plan);
   if (work.gameProjectRef && work.visual?.stage === 'V1') freezeGameGrilling(repo, work);
   freezeProductionDependencies(repo, work, inspectProductionDependencySource);
 
@@ -346,8 +349,9 @@ function loadWorkItem(repo, workItem) {
 }
 
 /** 验证 Work Plan 仅包含可由调用者提供的计划字段。 */
-function validatePlanShape(plan) {
-  assertObjectFields(plan, PLAN_FIELDS, 'Work Plan');
+function validatePlanShape(plan, work) {
+  // 标准模块的分析只认模块方案，不允许实施计划另外提交一套结论。
+  assertObjectFields(plan, isLightModule(work) ? new Set([...PLAN_FIELDS, 'productionAnalysis']) : PLAN_FIELDS, 'Work Plan');
   if (!Array.isArray(plan.executionUnits) || !plan.executionUnits.length) throw new WorkflowError('Work Plan.executionUnits 不能为空');
   for (const [index, unit] of plan.executionUnits.entries()) {
     assertObjectFields(unit, PLAN_UNIT_FIELDS, `executionUnits[${index}]`);

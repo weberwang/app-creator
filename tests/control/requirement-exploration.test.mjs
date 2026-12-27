@@ -716,13 +716,17 @@ test('工坊从模块概览及 V0 详情打开待审卡，按范围保存，重�
   assert.deepEqual(await readFile(join(repo, workItem)), original);
 });
 
-test('CLI 支持读取和写入，轻量修复、设计提案及未完成基础工程没有拓展入口', async t => {
+test('CLI 支持读取和写入，轻量修复与设计提案均从 V0 开始，未完成基础工程没有拓展入口', async t => {
   const { repo, workItem, run } = await setup(t, { type: 'FOUNDATION' });
   await assert.rejects(run('project'), /正式模块/);
   for (const args of [{ type: 'MODULE', mode: 'light', id: 'fix' }, { type: 'PAGE', 'design-intent': 'proposal', id: 'design' }]) {
     const init = await initializeWork({ repo, args: { stack: 'flutter', objective: '限定交付', ...args } });
-    assert.equal(init.metadata.requirementExploration, undefined);
-    await assert.rejects(run('module', undefined, init.metadata.workItemPath), /正式模块/);
+    assert.equal(init.metadata.requirementExploration.module.state, 'suggest');
+    assert.equal(init.metadata.progress, '进度 5/V0·分析中');
+    assert.match(init.next.join(' '), /V0/);
+    const read = await run('module', undefined, init.metadata.workItemPath);
+    assert.equal(read.metadata.requirementExploration.module.state, 'suggest');
+    assert.equal(init.metadata.productionAnalysis.card.status, 'missing');
   }
   const init = await initializeWork({ repo, args: { type: 'MODULE', stack: 'flutter', id: 'new', objective: '新业务' } });
   const cli = fileURLToPath(new URL('../../skills/app-workflow-control/scripts/workflow-control.mjs', import.meta.url));
