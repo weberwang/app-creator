@@ -95,14 +95,29 @@ test('阶段 5 在同项目内按修改时间倒序分页，同时间顺序稳�
   assert.deepEqual(last.moduleOverview.map(row => row.workItemId), ['e']);
 });
 
-test('阶段 5 重新读取时，刚修改的工作项从后页移到首页首位', async t => {
+test('阶段 5 默认只读过去 72 小时的工作项，旧项可聚焦，更新后回到首位', async t => {
   const { repo, dashboard } = await moduleFixture(t);
   const [done, , , , review] = dashboard.workItems;
   const args = { stageId, workItemPath: done.path, moduleOverview: true, view: 'summary' };
   // 明确设置文件时间，避免依赖文件系统的写入间隔和时间精度。
-  const next = Date.now() / 1000 + 10;
+  const next = Math.floor(Date.now() / 1000);
+  const before = next - 72 * 3600 - 10;
+  for (const name of fs.readdirSync(join(repo, '.workflow-control/work-items'))) {
+    fs.utimesSync(join(repo, '.workflow-control/work-items', name), before, before);
+  }
+  const empty = readAppWorkshopStage(repo, args);
+  assert.equal(empty.modulePage.recentCount, 0);
+  assert.ok(empty.modulePage.total > 0);
+  assert.deepEqual(empty.moduleOverview, []);
+  assert.equal(readAppWorkshopStage(repo, { ...args, focusPath: done.path }).moduleOverview[0].workItemId, done.id);
+  assert.equal(readAppWorkshopStage(repo, { ...args, limit: 1 }).moduleOverview.length, 1);
+  const within = before + 70;
+  fs.utimesSync(join(repo, done.path), within, within);
   fs.utimesSync(join(repo, review.path), next, next);
-  assert.deepEqual(readAppWorkshopStage(repo, args).moduleOverview.map(row => row.workItemId), [review.id]);
+  const recent = readAppWorkshopStage(repo, args);
+  assert.deepEqual(recent.moduleOverview.map(row => row.workItemId), [review.id, done.id]);
+  assert.equal(recent.modulePage.recentCount, 2);
+  assert.equal(recent.modulePage.recentUntil, (within + 72 * 3600) * 1000);
   fs.utimesSync(join(repo, done.path), next + 10, next + 10);
   assert.equal(readAppWorkshopStage(repo, args).moduleOverview[0].workItemId, done.id);
   assert.equal(readAppWorkshopStage(repo, { ...args, offset: 1 }).moduleOverview[0].workItemId, review.id);
@@ -163,15 +178,17 @@ test('从居中待办进入后只补齐前后两段，过期入口不会重复�
   assert.deepEqual(ui.opens, []);
 });
 
-test('阶段 5 至 8 独立按需加载剩余全部，跨批次保序且换项目后恢复单项', async () => {
+test('阶段 5 至 8 自动补齐最近三天，手动展开不重读，跨项目恢复近期范围', async () => {
   const calls = [];
   const stages = STAGES.slice(4).map((id, index) => ({ id, number: index + 5, label: id, status: 'current' }));
   const current = { path: 'p.json', stageId, projectId: 'p' };
   const ui = mount({ current, workItems: [current], stages, refreshRevision: undefined }, {}, {
     /** 每次只返回请求窗口，标题标明所属项目和阶段，防止复用上一目录。 */
-    read_app_workshop_stage({ stageId: id, view, moduleOverview, workItemPath, offset = 0, limit }) {
-      calls.push({ id, view, moduleOverview, workItemPath, offset, limit });
-      const page = { offset, limit, total: 33 };
+    read_app_workshop_stage({ stageId: id, view, moduleOverview, workItemPath, offset = 0, limit: requested }) {
+      const recentCount = workItemPath === 'q.json' ? 1 : [32, 0, 2, 3][STAGES.indexOf(id) - 4];
+      const limit = requested ?? Math.min(30, recentCount);
+      calls.push({ id, view, moduleOverview, workItemPath, offset, limit, requested });
+      const page = { offset, limit, total: 33, ...(requested === undefined && { recentCount }) };
       const items = Array.from({ length: Math.min(limit, page.total - offset) }, (_, index) => ({
         path: id + '/' + (offset + index) + '.json', title: workItemPath + '/' + id + '/' + (offset + index),
       }));
@@ -190,7 +207,7 @@ test('阶段 5 至 8 独立按需加载剩余全部，跨批次保序且换项�
     if (id === 'release') expected.push('安卓');
     assert.deepEqual(titles, expected);
     const buttons = nodes.filter(node => node.textContent === '加载剩余全部');
-    assert.equal(buttons.length, count === 1 ? 1 : 0);
+    assert.equal(buttons.length, count < 33 ? 1 : 0);
     return buttons[0];
   }
   await ui.settle();
@@ -199,9 +216,9 @@ test('阶段 5 至 8 独立按需加载剩余全部，跨批次保序且换项�
     const start = calls.length;
     ui.get('workshop-stages').children[index].children[0].emit('click');
     await ui.settle();
-    assert.equal(calls.length, start + 1);
-    assert.equal(calls[start].limit, 1);
-    checkList(id, 1, current.path).emit('click');
+    assert.equal(calls.length, start + (index === 0 ? 2 : 1));
+    assert.equal(calls[start].requested, undefined);
+    checkList(id, [32, 0, 2, 3][index], current.path).emit('click');
     await ui.settle();
     // 检查连续偏移和每批上限，允许末批按剩余数收窄窗口。
     let cursor = 0;
@@ -210,6 +227,7 @@ test('阶段 5 至 8 独立按需加载剩余全部，跨批次保序且换项�
       assert.equal(call.view, 'summary');
       assert.equal(Boolean(call.moduleOverview), id === stageId);
       assert.equal(call.offset, cursor);
+      if (call.requested === undefined && call.limit === 0) continue;
       assert.ok(Number.isInteger(call.limit) && call.limit > 0 && call.limit <= 30);
       assert.ok(cursor < 33);
       cursor = Math.min(33, cursor + call.limit);
@@ -223,7 +241,7 @@ test('阶段 5 至 8 独立按需加载剩余全部，跨批次保序且换项�
   ui.get('workshop-refresh').emit('click');
   await ui.settle();
   assert.equal(calls.length, before + 1);
-  assert.equal(calls.at(-1).limit, 1);
+  assert.equal(calls.at(-1).requested, undefined);
   checkList('release', 1, ui.latest.current.path);
   assert.deepEqual(ui.opens, []);
 });

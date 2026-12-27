@@ -371,6 +371,7 @@
       elements.approve.textContent = busy ? (complete ? '发送中…' : '提交中…')
         : complete ? (handoffFailed ? '重试发送' : '发送给 Codex')
           : designReview ? (needsRevision ? '提交修改意见' : '确认设计稿')
+          : snapshot.kind === 'loading-design' ? (needsRevision ? '提交修改意见' : '确认加载与 Toast 方案')
           : artPhase === 'baseline' ? (needsRevision ? '提交修改意见' : '确认合成稿与全局视觉规范')
           : artPhase === 'boards' || snapshot.kind === 'module-art-design' ? (needsRevision ? '提交修改意见' : '确认专项设定')
           : snapshot.closeVersion ? (needsRevision ? '提交修改意见' : '验收并确认本版范围')
@@ -394,17 +395,16 @@
       window.workshopReviewGuide?.stage5?.(elements, snapshot, { busy, sent: handoffSent, feedback: needsRevision, mustSelect, missingChoices,
         pending: tabEdits.pending(), designReview, ready: approvalReady(), groupBlocked: deliveryReview?.blocked() });
     }
-    /** 同一创意在两个场景中有不同表现，只展示当前标签的动作，备选不占用稿件预览空间。 */
+    /** Toast 与加载稿一起确认，但没有加载动作。切换标签时先清空上一稿的创意和备选。 */
     function renderLoadingIdeas(item) {
       const root = elements.loadingIdeas;
       root.replaceChildren();
-      root.hidden = snapshot.kind !== 'loading-design' || !snapshot.loadingIdeas?.length;
+      root.hidden = snapshot.kind !== 'loading-design' || item.id === 'toast' || !snapshot.loadingIdeas?.length;
       if (root.hidden) return;
       const [chosen, ...alternatives] = snapshot.loadingIdeas;
-      const action = make('div', 'description', chosen[item.id]);
+      const action = make('div', 'description', chosen[item.id]), comparison = make('details');
       window.workshopReviewVisual?.compact(action, '查看本稿动作');
       root.append(make('h3', '', '本稿 · ' + chosen.name), action);
-      const comparison = make('details');
       comparison.append(make('summary', '', '创意来源、取舍与备选方向'),
         make('p', '', chosen.source), make('p', '', snapshot.recommendationReason));
       for (const idea of alternatives) {
@@ -412,7 +412,6 @@
       }
       root.append(comparison);
     }
-
     /** 原图和模型优先，读取失败时补充当前项图解，错误和重试入口仍保留。 */
     function renderItemVisual(item, failed = false) {
       const visual = elements.itemVisual;
@@ -468,6 +467,7 @@
         : designReview
         ? (item.id === 'master' ? '请检查整体画风、布局比例和操作区域，确认文字清晰、关键信息无遮挡。'
           : '请对照主稿检查状态变化，留意控件位置、文字和遮挡。')
+        : snapshot.kind === 'loading-design' && item.id === 'toast' ? '请核对 Toast 的显示位置和停留时长。长文案能否读完？多条提示并发时如何显示，是否遮挡关键信息或妨碍操作？'
         : snapshot.kind === 'loading-design' ? (item.id === 'scene-wait'
           ? '请检查透明、紧凑的等待组件叠在实际宿主画面上时，是否遮挡关键信息。小动作能体现项目特色、让人看出仍在等待吗？'
           : '请检查全局全屏跳转组件的完整画面。独立背景能否等比铺满，主体能否等比完整显示？进度与提示是否在安全区内独立布局、清晰可见？可在修改说明中指定备选方向。') + '纯本地加载不设重试。仅远程数据或资源加载失败且可安全重试时，才按需提供重试。'

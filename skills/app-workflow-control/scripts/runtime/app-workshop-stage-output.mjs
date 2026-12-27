@@ -65,9 +65,21 @@ function manifestFor(file, work, stage, limit = MAX_TEXT) {
   }
 }
 
+/** 目录已按修改时间倒序。按滚动 72 小时划界，最早一项过期时通知前端重读缓存。 */
+function recentWork(items) {
+  const duration = 72 * 60 * 60 * 1000;
+  const cutoff = Date.now() - duration;
+  const end = items.findIndex(item => item.updatedAt < cutoff);
+  const recentCount = end < 0 ? items.length : end;
+  return { recentCount, ...(recentCount && { recentUntil: items[recentCount - 1].updatedAt + duration }) };
+}
+
 /** 节点只读取当前项目工作项中已登记的阶段产物。 */
 export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage, designHistoryPage, moduleOverview,
-  view, offset = 0, limit = view === 'summary' ? 1 : 10, focusPath, ownerPath, platformId, selectedMode, attachmentId, ...other } = {}) {
+  view, offset = 0, limit: requestedLimit, focusPath, ownerPath, platformId, selectedMode, attachmentId, ...other } = {}) {
+  const limit = requestedLimit === undefined ? (view === 'summary' ? 1 : 10) : requestedLimit;
+  // 显式分页、指定工作项和单独查看附件均可访问三天前的记录。
+  const recent = view === 'summary' && !offset && requestedLimit === undefined && !focusPath;
   if (!STAGES.includes(stageId)) throw new WorkflowError('阶段标识无效');
   if (Object.keys(other).length) throw new WorkflowError('只接受当前目录内的工作项路径');
   if (moduleOverview !== undefined && (moduleOverview !== true || stageId !== 'scene-production'
@@ -95,26 +107,33 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   const dashboard = readStageDirectory(root, { workItemPath, stageId: pagedWork ? undefined : stageId, moduleOverview });
   const phased = view === 'summary' || view === 'detail' || view === 'attachment';
   const scoped = dashboard.workItems.filter(row => row.projectId === dashboard.current?.projectId
-    && row.stageId === stageId && row.stack === dashboard.current.stack);
+    && row.stageId === stageId && (moduleOverview || row.stack === dashboard.current.stack));
   if (ownerPath && !scoped.some(row => row.path === ownerPath)) throw new WorkflowError('所选记录不属于当前阶段和项目');
   // 集成、整体验收、平台接入只在选中具体批次后展开证据。
   if (phased && STAGES.slice(5, 8).includes(stageId) && !ownerPath && !platformId) {
     if (view !== 'summary') throw new WorkflowError('请先选择阶段内的记录或平台');
-    const start = Math.min(offset, Math.max(0, Math.floor((scoped.length - 1) / limit) * limit));
-    const stages = scoped.slice(start, start + limit).map(({ path, id, title, stateLabel }) => ({ path, id, title, stateLabel }));
+    const window = recent ? recentWork(scoped) : undefined;
+    const size = window ? Math.min(30, window.recentCount) : limit;
+    const start = recent ? 0 : Math.min(offset, Math.max(0, Math.floor((scoped.length - 1) / limit) * limit));
+    const stages = scoped.slice(start, start + size).map(({ path, id, title, stateLabel }) => ({ path, id, title, stateLabel }));
     return { stageId, outputs: [], reviews: [], unavailableCount: 0,
-      stagePage: { offset: start, limit, total: scoped.length, items: stages,
+      stagePage: { offset: start, limit: size, total: scoped.length, items: stages, ...window,
         ...(stageId === 'release' && { platforms: platformDirectory(root, platformReleaseContext(dashboard)) }) } };
   }
   if (moduleOverview) {
     if (view === 'deletion') return { stageId, deletionReview: dashboard.current && readDeletionReview(root, dashboard.current.projectId) };
-    const { moduleOverview: modules, modulePage } = readModulePage(root, dashboard, { offset, limit, focusPath });
+    const window = recent ? recentWork(scoped) : undefined;
+    // 没有近期工作时保留历史总数，但不提前打开旧工作项的方案和审阅材料。
+    if (window?.recentCount === 0) return { stageId, moduleOverview: [],
+      modulePage: { offset: 0, limit: 0, total: scoped.length, ...window } };
+    const { moduleOverview: modules, modulePage } = readModulePage(root, dashboard,
+      { offset, limit: window ? Math.min(30, window.recentCount) : limit, focusPath });
     // 不能用当前页的平均分冒充整个项目。清理建议的全局依赖扫描只在主动查看时进行。
     const complete = modules.length === modulePage.total;
     const quality = complete && summarizeReviewQuality(modules.flatMap((item) => item.reviews));
     const outputQuality = complete && summarizeReviewQuality(modules.map(({ workItemPath, outputQuality }) => ({ workItemPath, quality: outputQuality })));
     const deletionReview = !phased && modules.length && readDeletionReview(root, dashboard.current.projectId);
-    return { stageId, moduleOverview: modules, modulePage, ...(deletionReview && { deletionReview }),
+    return { stageId, moduleOverview: modules, modulePage: { ...modulePage, ...window }, ...(deletionReview && { deletionReview }),
       ...(quality && { quality }), ...(outputQuality && { outputQuality }) };
   }
   /** 产出按本阶段的实际工作项逐条展示。整合阶段可能同时有多个工作项，改进时须绑定原路径。 */
@@ -167,13 +186,17 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   const foundationItems = phase === 4 ? scoped.filter(item => item.type === 'FOUNDATION') : [];
   // 产品工作项跨前三个阶段复用。历史图集仍由当前基础工程排重，独立于工作项分页。
   const candidates = phase <= 3 ? projectItems.filter(item => item.type === 'PROJECT' || item.stageId === stageId) : foundationItems;
+  // 前四阶段的正文与附件必须逐项绑定，首个响应只告知需自动补齐的数量。
+  const window = pagedWork && recent && candidates.length ? recentWork(candidates) : undefined;
+  if (window?.recentCount === 0) return { stageId, outputs: [], reviews: [], unavailableCount: 0,
+    workPage: { offset: 0, limit: 0, total: candidates.length, items: [], ...window } };
   const focus = focusPath ? candidates.findIndex(item => item.path === focusPath) : -1;
   if (focusPath && focus < 0) throw new WorkflowError('所选工作项不属于当前阶段和项目');
   const start = focus >= 0 ? focus : Math.min(offset, Math.max(0, candidates.length - 1));
   const selected = pagedWork ? candidates[start] : undefined;
-  if (selected && candidates.length > 1) {
+  if (selected) {
     const { path, title, id } = selected;
-    identity.workPage = { offset: start, limit: 1, total: candidates.length, items: [{ path, title, id }] };
+    identity.workPage = { offset: start, limit: 1, total: candidates.length, items: [{ path, title, id }], ...window };
   }
   const foundation = phase === 4 && pagedWork ? selected : currentFoundation(foundationItems, current);
   // V0 对话与生产分析各自读取，不借用当前阶段的审批、重置或图片生产动作。
@@ -513,7 +536,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
         const candidate = readJson(root, item.path, '模块变更来源');
         if (!candidate.moduleChanges?.length || candidate.projectId !== current.projectId || candidate.stack !== current.stack) continue;
         // 同一阶段有多份项目稿时，只有明确引用本页原稿的变更才能归入当前工作项。
-        if (phase <= 3 && identity.workPage && (candidate.productProjectRef ?? candidate.gameProjectRef)?.path !== selected.path) continue;
+        if (phase <= 3 && identity.workPage?.total > 1 && (candidate.productProjectRef ?? candidate.gameProjectRef)?.path !== selected.path) continue;
         const { metadata } = currentRequirements(root, item.path, loadWork, verifyFoundation);
         if (phase === 4 && foundation && metadata.baseline.foundation?.path !== foundation.path) continue;
         const rows = Object.values(metadata.workingDocuments).flat().filter(row => {

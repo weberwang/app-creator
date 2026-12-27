@@ -50,7 +50,7 @@ async function fixture(t) {
   return { repo, rows };
 }
 
-test('阶段 1–4 按更新时间读取单项，跨阶段项目、聚焦与附件均限定在同项目同技术栈', async t => {
+test('阶段 1–4 近期为空时不预读，显式分页、聚焦与附件均限定在同项目同技术栈', async t => {
   const repo = await mkdtemp(join(tmpdir(), 'workshop-early-stages-'));
   t.after(() => rm(repo, { recursive: true, force: true }));
   const shared = await frozenReview(repo, await put(repo, 'reports/shared.md', '共用材料'));
@@ -82,7 +82,12 @@ test('阶段 1–4 按更新时间读取单项，跨阶段项目、聚焦与附�
     readAppWorkshop(repo, { workItemPath: older.path });
     for (const stageId of type === 'PROJECT' ? STAGES.slice(0, 3) : [STAGES[3]]) {
       const args = { stageId, workItemPath: older.path, view: 'summary' };
-      const { data, paths } = observe(t, stageId, () => readAppWorkshopStage(repo, args));
+      const empty = observe(t, stageId + ' 近期空目录', () => readAppWorkshopStage(repo, args));
+      assert.equal(empty.data.workPage.recentCount, 0);
+      assert.equal(empty.data.workPage.total, 2);
+      assert.deepEqual(empty.data.workPage.items, []);
+      assert.equal(empty.paths.length, 0);
+      const { data, paths } = observe(t, stageId, () => readAppWorkshopStage(repo, { ...args, limit: 1 }));
       assert.deepEqual(data.workPage, { offset: 0, limit: 1, total: 2, items: [latest] });
       assert.equal(data.imageScope, undefined);
       assert.ok(!paths.some(path => String(path).endsWith('.md') || [older, foreign, otherStack].some(row => String(path).includes(row.id))));
@@ -123,8 +128,9 @@ test('阶段 6–8 目录、单项和附件独立读取，跨项请求和过期�
     const { data, paths } = observe(t, stageId, () => readAppWorkshopStage(repo, args));
     assert.equal(paths.length, 0);
     assert.equal(data.stagePage.total, 2);
-    assert.equal(data.stagePage.items.length, 1);
-    assert.equal(readAppWorkshopStage(repo, { ...args, limit: 2 }).stagePage.items.length, 2);
+    assert.equal(data.stagePage.recentCount, 2);
+    assert.equal(data.stagePage.items.length, 2);
+    assert.equal(readAppWorkshopStage(repo, { ...args, limit: 1 }).stagePage.items.length, 1);
     assert.equal(data.outputs.length, 0);
     const ownerPath = data.stagePage.items[0].path;
     const other = readAppWorkshopStage(repo, { ...args, offset: 1 }).stagePage.items[0].path;
@@ -180,6 +186,57 @@ function find(root, label) {
     if (match) return match;
   }
 }
+
+test('产品阶段自动补齐近期工作项，再展开历史时保留每份附件原属路径和标题', async () => {
+  const calls = [];
+  const ui = panel(args => {
+    calls.push(args);
+    const { stageId, offset = 0, view, attachmentId } = args;
+    if (view === 'attachment') return { stageId, attachmentId, output: { kind: 'markdown', html: '内容', title: '原稿' } };
+    return { stageId, workPage: { total: 3, recentCount: 2, limit: 1, offset,
+      items: [{ path: offset + '.json', title: '方案' + offset }] },
+      outputs: [{ kind: 'markdown', title: '正文', attachmentId: String(offset) }], reviews: [] };
+  });
+  const list = ui.get('workshop-preview-content');
+  const outputs = ui.get('workshop-outputs');
+  ui.click(2);
+  await ui.settle();
+  assert.deepEqual(calls.map(row => row.offset ?? 0), [0, 1]);
+  assert.equal(outputs.children.length, 2);
+  find(list, '加载剩余全部').emit('click');
+  await ui.settle();
+  assert.deepEqual(calls.map(row => row.offset ?? 0), [0, 1, 2]);
+  for (const [index, card] of outputs.children.entries()) {
+    assert.ok(find(card, '方案' + index + ' · 正文'));
+    find(card, '查看正文').emit('click');
+    await ui.settle();
+    assert.equal(calls.at(-1).focusPath, index + '.json');
+  }
+});
+
+test('工作项移出最近三天后重读目录，历史仅一项时仍可主动查看', async () => {
+  const calls = [];
+  const ui = panel(args => {
+    calls.push(args);
+    const visible = calls.length === 1 || args.limit === 1;
+    const items = visible ? [{ path: 'a.json', title: '旧稿' }] : [];
+    return { stageId: args.stageId, workPage: { total: 1, limit: items.length, offset: 0, items,
+      recentCount: items.length, recentUntil: Date.now() - 1 },
+      outputs: visible ? [{ kind: 'markdown', title: '正文', attachmentId: '1' }] : [], reviews: [] };
+  });
+  const list = ui.get('workshop-preview-content');
+  ui.click(2);
+  await ui.settle();
+  ui.click(2);
+  await ui.settle();
+  assert.equal(calls.length, 2);
+  // 空目录仍展示状态文案，以正文入口是否存在判断旧稿是否已移出。
+  assert.equal(find(ui.get('workshop-outputs'), '查看正文'), undefined);
+  find(list, '加载剩余全部').emit('click');
+  await ui.settle();
+  assert.equal(calls.at(-1).limit, 1);
+  assert.ok(find(ui.get('workshop-outputs'), '查看正文'));
+});
 
 test('产品阶段展开失败可重试，重复点击不重发，合并后的正文只读取原工作项', async () => {
   const calls = [];

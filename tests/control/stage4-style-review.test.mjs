@@ -55,7 +55,7 @@ test('仅为准备方案的标准客户端提示全局视觉推荐，应用首�
 });
 
 /** 仅给已绑定全局视觉的标准客户端交接加载设计，不能把风格预览当成定稿。 */
-test('阶段 4 全局视觉之后分别交接共享等待层和跳转加载进度页', () => {
+test('阶段 4 全局视觉之后同卡交接共享等待层、跳转加载进度页和 Toast', () => {
   const base = { stack: 'phaser', workItemType: 'FOUNDATION', stageId: 'foundation-engineering',
     workflowMode: 'standard', globalState: 'PROPOSAL', foundationVisualRef: { path: 'frozen-visual.json' } };
   /** 直接读取状态响应，覆盖首次出稿和跨会话恢复。 */
@@ -64,6 +64,8 @@ test('阶段 4 全局视觉之后分别交接共享等待层和跳转加载进�
     assert.match(next({ stack }), /场景内加载、前台远程请求.*共用场景内等待层.*独立的跳转加载进度页.*分别出设计稿.*确认后在阶段 4 实现/u);
     assert.match(next({ stack }), /广告在后台静默准备.*不显示等待层.*不阻断输入/u);
     assert.match(next({ stack }), /脑暴至少两种.*真实事件.*推荐一组.*分别出设计稿/u);
+    assert.match(next({ stack }), /id 为 toast.*独立代表图.*长文案.*并发.*不拦截输入.*不加入 loadingIdeas.*与 Toast 同批送审/u);
+    assert.match(next({ stack, globalState: 'VALIDATING' }), /Toast.*非阻塞.*自动退场/u);
     assert.match(next({ stack, globalState: 'IMPLEMENTING' }), /designRefs/u);
     for (const globalState of ['PROPOSAL', 'IMPLEMENTING', 'VALIDATING']) {
       assert.match(next({ stack, globalState }), /透明紧凑等待组件.*全局宿主上的全屏组件.*独立背景.*完整画面稿.*背景等比覆盖.*主体等比完整.*安全区.*拦截下层输入/u);

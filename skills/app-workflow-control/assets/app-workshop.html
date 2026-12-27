@@ -688,7 +688,7 @@
             visible = entries.filter(row => row.workItemPath === args.ownerPath);
           }
         } else if (!isModuleStage || moduleOverview) workshopListFocus(args, focus, upstream, reviewed);
-        if (args.view === 'summary' && (moduleOverview || late)) args.limit = 1;
+        if (moduleOverview && args.focusPath) args.limit = 1;
         reviewHistory?.selectScope?.(args);
         restoreLocation = stageReader.remember(currentData, args, elements.previewContent);
         const current = () => version === previewVersion;
@@ -729,7 +729,7 @@
           return true;
         }
         // 只有整阶段回读才能替换节点摘要，单个模块不能覆盖其他模块的得分。
-        if ((!isModuleStage || moduleOverview) && !late && !data.workPage && !(data.modulePage?.total > 1)) {
+        if ((!isModuleStage || moduleOverview) && !late && !result.remaining && !(data.workPage?.total > 1) && !(data.modulePage?.total > 1)) {
           currentData.stages = currentData.stages.map((row) => row === stage
             ? { ...row, quality: data.quality, outputQuality: data.outputQuality } : row);
           workshopStageQuality(stageButtons.get(stageId), undefined, data, makeElement);
@@ -745,7 +745,7 @@
           if (!Array.isArray(data.moduleOverview)) throw new Error('未能读取工作项概览，请刷新后重试。');
           const items = joinWorkshopModules(data.moduleOverview, entries, expired);
           currentModuleOverview = items;
-          elements.previewStatus.textContent = items.length ? `${data.modulePage?.total ?? items.length} 个工作项` : '该项目暂无阶段 5 工作项。';
+          elements.previewStatus.textContent = items.length ? `${items.length} 个工作项` : result.remaining ? '最近三天无更新' : '该项目暂无阶段 5 工作项。';
           // 从实体文件进入时可能还未关联工作项，仍提供独立入口，不伪造模块或重置目标。
           const unbound = entries.filter(entry => entry.workItemPath === '@project'
             || (!data.modulePage && !items.some(item => item.workItemPath === entry.workItemPath)));

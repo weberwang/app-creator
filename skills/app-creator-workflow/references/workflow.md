@@ -43,7 +43,7 @@
 | 1. 玩法与题材立项 `commercial-initiation` | 用[具体场景](decision-b.md#decision-b01)说明谁会选择这个产品、预期获得什么、哪个假设最影响立项。游戏说明玩法、题材与核心吸引力。成本估算交独立商业或制作管理流程 | 用[工坊卡片](../../app-workflow-control/references/game-project-stages.md#stage-1-concept-review)确认构想，完成一次 Grilling。构想实质变化时同卡确认关键决定与修订稿 | 人工确认构想后固定一次 |
 | 2. 产品定义 `requirements-scope` | 将本版用户价值落实到需求、规则、关键状态与流程。写明可观察的成功表现、失败信号和验证方式，区分承诺与待验证假设 | 先确认盈利模式与适用语言并记入规格。按[产品审阅](../../app-workflow-control/references/game-project-stages.md#stage-2-product-review)分三组确认游戏 GDD 或非游戏 PRD，定位后确认创意或跳过，再确认适用视角和核心流程。末组确认交付范围与验收。游戏在末组一并审阅内容与进程、持续游玩设计，再实际试玩并确认完整 HTML 游戏循环。盈利决定变化后重审对应章节及适用试玩 | 阶段启动时按需一次 |
 | 3. 制作技术方案 `global-baseline` | 按需求确定模块、接口、全局数据权威及消费者、启动与显示宿主、平台限制、质量预算和实施顺序。[游戏技术方案](game-architecture.md#stage-3-technical-plan)在模块规划后列出[首批内容和扩展方式](../../app-workflow-control/references/game-content-plan.md) | 走查代表路径与适用异常。确认路线前查明影响选型的关键事实，其余风险明确由谁、在哪一步验证及失败后如何处理。路线与方案[同卡确认](../../app-workflow-control/references/game-project-stages.md#stage-3-technical-plan-review)并登记，游戏同时核对模板版本 | 阶段启动时按需一次 |
-| 4. 基础工程与架构实现 `foundation-engineering` | 让首个正式模块能直接使用[最小工程骨架](../../app-project-foundation/SKILL.md#foundation-scope)、公共接口、共享数据契约和适用的视觉基线。落实[项目基础设置](../../app-project-foundation/SKILL.md#project-base-settings)。全局视觉确定后按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分别设计场景内等待层与跳转加载进度页，确认后在本阶段实现 | 标准 FOUNDATION 实施前审阅并冻结适用的[全局数据实体](../../app-workflow-control/references/foundation-data.md)，或登记无实体的走查理由。独立 `light` 修复沿用已有依据。按[基础工程交接](#foundation-to-module)核对正式工程回读、定向检查和适用的人工确认 | 阶段启动时按需一次 |
+| 4. 基础工程与架构实现 `foundation-engineering` | 让首个正式模块能直接使用[最小工程骨架](../../app-project-foundation/SKILL.md#foundation-scope)、公共接口、共享数据契约和适用的视觉基线。落实[项目基础设置](../../app-project-foundation/SKILL.md#project-base-settings)。全局视觉确定后按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)为适用的加载视图分别出稿，与一份 Toast 提示层方案同卡确认后在本阶段实现加载服务和视图 | 标准 FOUNDATION 实施前审阅并冻结适用的[全局数据实体](../../app-workflow-control/references/foundation-data.md)，或登记无实体的走查理由。独立 `light` 修复沿用已有依据。按[基础工程交接](#foundation-to-module)核对正式工程回读、定向检查和适用的人工确认 | 阶段启动时按需一次 |
 | 5. 模块实现与体验整合 `scene-production` | 在正式宿主交付本批模块的完整行为、状态、反馈及恢复路径，标明仍需跨模块验证的部分 | 各模块每批先完成 V0，按[对象闭环](#对象闭环)推进。正式实现的 V1–V3 使用[持续模式](#stage5-persistent)。用户确认 V1 方案，适用的二维设计稿在 V2.1 整卡确认后连续生产并完成 V3。V4 按实际成果集中修改并人工定稿 | 仅 V1 启动时按需一次 |
 | 6. 跨模块集成 `cross-module-integration` | 证明本批模块能共同完成用户或调用方的任务。将[跨模块交接](decision-m.md#decision-m01)的运行结果、回归和遗留问题关联到实际用例 | 从真实入口检查上游输出、下游使用结果及适用的中断恢复。必要路径通过，失败项修复后按原条件复验。交接时区分已验证范围和遗留问题 | 阶段启动时按需一次 |
 | 7. 模块集成与整体验收 `global-integration-validation` | 用同一候选逐项核实本版承诺，沿[完整体验](decision-m.md#decision-m08)回查立项目标，列出缺陷、未验证项和实际观察 | 游戏按[七项整体验收](../../app-workflow-control/references/game-final-acceptance.md)核齐 GDD 与本版内容、试玩、平衡、视听交互、盈利运营、性能和综合评估。自动修复后复验，最终由用户整卡确认 | 阶段启动时按需一次 |
@@ -82,7 +82,7 @@ Roblox 根据已确认目标设备、Roblox 客户端支持及实际配置记录
 | 阶段 1 | 一份玩法与题材构想，写清目标玩家、核心动作、题材、首要吸引力和本作的差异。通过立项构想卡送审。 |
 | 阶段 2 | 按[玩法推导](../../app-product-planning/references/task-details.md#gameplay-design)在定位卡比较核心玩法，按实选写一套 GDD 方案，覆盖完整循环、关键规则、反馈和[完整体验曲线](../../app-domain-toolkit/references/complete-game-experience.md#experience-curve)，说明推进至收尾或继续游玩的理由。定位后先确认创意或跳过，再按[游戏视角选择](../../app-workflow-control/references/game-camera.md)比较和确认适用的 2D 或 3D 视角，再送核心玩法与流程、版本范围和实际 HTML 试玩。 |
 | 阶段 3 | 按已确认 GDD、试玩结论、技术栈和目标平台给一套可实施的技术方案。写清模块边界、关键接口、数据归属、性能预算及验证方式。按[方案取舍与依赖](../../app-architecture/references/task-details.md#方案取舍与依赖)逐目标检查制作方式和运行方式。对尚需选择的多条可行路线生成 `technicalRoutes`，随正文和适用的设计图直接送审。用户在「技术路线」页选择。改选影响正文时按原选择自动同步相关章节，校验一致后直接推进。仅新增选项、待决问题或超范围改动回原卡询问。 |
-| 阶段 4 | 在首次出稿或全局方向实质变化时，确认画法并生成三张配色、光影和氛围各异的草图，由用户反馈和确认。将适用的专项设定合并审阅，确认完整合成稿。全局视觉确定后按实际流程分析两类加载显示，分别出稿，确认后实现。 |
+| 阶段 4 | 在首次出稿或全局方向实质变化时，确认画法并生成三张配色、光影和氛围各异的草图，由用户反馈和确认。将适用的专项设定合并审阅，确认完整合成稿。全局视觉确定后按实际流程分析两类加载显示，适用加载稿与一份 Toast 代表稿同卡确认。 |
 | 阶段 5 V1 | 依据已确认 GDD、试玩结论和本批范围，给出可直接实施的正式游戏模块方案。明确玩法循环、适用的场景与关卡、内容生成、可达状态、失败重试和验收。适用的模块设计图及显示需求随原卡送审。 |
 | 阶段 5 V2 | 正式二维显示按阶段 4 风格和 V1 方案制作完整效果图。用户确认后推理布局、分组生产、组合预览并冻结 |
 
@@ -128,7 +128,7 @@ Roblox 根据已确认目标设备、Roblox 客户端支持及实际配置记录
 
 有显示界面的非游戏项目由 AI 结合 PRD、目标用户、竞品调研和核心任务推荐一套视觉风格与界面策略。用[阶段 4 App 全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)展示调研、缺口和推荐依据，说明用户如何识别信息、执行操作和获得反馈。用户可直接确认或填写修改意见。收到意见后更新方案并在原卡重新送审，确认后写入视觉 brief。
 
-通过 `check-global-visual-draft` 后，图片路线按[App 代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)为同一真实核心任务分别制作三张完整代表页，探索构图、配色、光影、氛围和控件形态。选稿后在同一任务下独立比较三套 UI，合并审阅专项设定。按[基线确认规则](../../app-workflow-control/references/stage4-style-review.md#选稿与基线确认)确认完整合成稿作为基线，再进入加载设计。直接 Figma 设计沿用实际节点预览。等待答复期间可继续与视觉方向无依赖的工作。
+通过 `check-global-visual-draft` 后，图片路线按[App 代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)为同一真实核心任务分别制作三张完整代表页，探索构图、配色、光影、氛围和控件形态。选稿后在同一任务下独立比较三套 UI，合并审阅专项设定。按[基线确认规则](../../app-workflow-control/references/stage4-style-review.md#选稿与基线确认)确认完整合成稿作为基线，再进入加载与 Toast 设计。直接 Figma 设计沿用实际节点预览。等待答复期间可继续与视觉方向无依赖的工作。
 
 ## 性能预算与优化闭环
 
@@ -138,7 +138,7 @@ Roblox 根据已确认目标设备、Roblox 客户端支持及实际配置记录
 
 ## 场景、弹出层与全局加载约束
 
-阶段 4 全局视觉确定后，按[加载显示任务拆解与交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析项目的操作、导航、等待时长及进度来源。先[结合项目内容脑暴加载创意](../../app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation)，比较不同动作或叙事，说明推荐理由。按推荐方向为场景内等待层和跳转加载进度页分别出稿，用户确认后在基础工程实现并交接。后续模块引用已确认的公共视图，接入并验证实际业务。
+阶段 4 全局视觉确定后，按[加载显示任务拆解与交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析项目的操作、导航、等待时长及进度来源。先[结合项目内容脑暴加载创意](../../app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation)，比较不同动作或叙事，说明推荐理由。按推荐方向为适用的场景内等待层和跳转加载进度页分别出稿，另附一份 Toast 提示层代表稿，[同卡确认](../../app-workflow-control/references/stage5-review-cards.md#loading-design)后在基础工程实现加载服务与视图，交接 Toast 公共样式。后续模块引用已确认的公共视图，接入并验证实际业务。
 
 各栈按[场景与弹出层统一加载](../../app-domain-toolkit/references/reference-domain-display-ownership.md#场景与弹出层统一加载)复用一个加载服务。留在当前页面的前台阻塞任务，包括场景内资源、异步弹窗与远程请求，共用默认透明的紧凑等待组件。页面／场景切换默认由全局宿主的全屏组件接管，提交含独立背景的完整画面稿，确认后分层适配背景、主题主体和安全区内的功能控件。两类显示均全屏隔离下层输入。纯本地加载不提供重试，仅本次必需的远程数据或远程资源加载失败且可安全重试时按需提供。目标所需的请求一并计入，跳转优先且两者不叠加。各请求独立释放令牌，后台预取、自动重试和同步命中不闪现等待。
 
@@ -395,9 +395,9 @@ V1 先区分原生文字、纯色基础填充与需要交付的美术素材。V2
 | 工程入口与设置 | 从保存后的正式文件或原生编辑器回读入口、目标平台配置及与方案的差异。区分结构已落地和实际启动成功 |
 | 公共能力 | 从首条功能路径定位公共服务、宿主或接口的调用位置、初始化和清理责任，核对适用的定向检查结果 |
 | 共享数据 | 按冻结契约找到写入方、读取方和恢复规则。没有全局实体时沿用走查理由 |
-| 全局视觉 | 有界面时引用用户确认并冻结的基线、适用的角色设定和加载设计，核对本阶段应实现的加载入口。无界面服务跳过 |
+| 全局视觉 | 有界面时引用用户确认并冻结的基线、适用的角色设定、加载与 Toast 设计，核对本阶段应实现的加载入口。无界面服务跳过 |
 
-对按技术栈约定后置的编译、运行、性能采样或打包，注明由哪个后续任务从何处验证。缺少本阶段必需的证据时先补齐。已送审的工程卡须等当前批次确认，未送审时按工程证据自动核验，不补开过渡卡。按实际状态推进到 `PASSED`、`COMPLETE`。加载设计确认、全局视觉确认和单项工程确认都不能替代工程完成。
+对按技术栈约定后置的编译、运行、性能采样或打包，注明由哪个后续任务从何处验证。缺少本阶段必需的证据时先补齐。已送审的工程卡须等当前批次确认，未送审时按工程证据自动核验，不补开过渡卡。按实际状态推进到 `PASSED`、`COMPLETE`。加载与 Toast 设计确认、全局视觉确认和单项工程确认都不能替代工程完成。
 
 项目授权覆盖后续开发时，在同一轮继续阶段 5。先检查同项目、同技术栈、同一方案和目标的工作项，已有模块按实际进度恢复，没有则用 `init` 新建独立工作项，保留原基础工程。用户限定只做基础工程、明确暂停或独立轻量修复时不扩展范围。
 

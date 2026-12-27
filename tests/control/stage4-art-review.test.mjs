@@ -257,8 +257,9 @@ for (const stack of ['phaser', 'flutter']) for (const hasCharacters of [true, fa
     assert.throws(() => assertEngineeringReviews(repo, currentWork), /专项设定.*合成定稿/);
     assert.throws(() => assertPlanningReviews(repo, currentWork), /专项设定.*合成定稿/);
     await assert.rejects(show({ ...baseline, artDecisionRef: decision.decisionRef }), /global-art-boards/);
-    const loading = { stage: '4', kind: 'loading-design', reviewId: 'loading', title: '加载等待',
-      items: [await page('scene-wait', '等待')], recommendationReason: '图标容易识别', omittedReason: '单场景无跳转',
+    const loading = { stage: '4', kind: 'loading-design', reviewId: 'loading', title: '加载与 Toast 方案',
+      items: [await page('scene-wait', '等待'), await page('toast', '航线已收藏')],
+      recommendationReason: '图标容易识别', omittedReason: '单场景无跳转',
       loadingIdeas: [{ name: '信标', source: '灯塔', 'scene-wait': '闪光' }, { name: '海浪', source: '海港', 'scene-wait': '波浪起伏' }] };
     await assert.rejects(show({ ...loading, baselineDecisionRef: decision.decisionRef }), /global-visual-baseline/);
     const characterStyle = await page('character-style', '角色比例示范');
@@ -293,8 +294,8 @@ for (const stack of ['phaser', 'flutter']) for (const hasCharacters of [true, fa
     assert.deepEqual(targets(), []);
     const loadingManifest = { ...loading, baselineDecisionRef: approvedBaseline.decisionRef };
     const loadingCard = await show(loadingManifest);
-    // 选中的草图、整份专项和合成稿都属于定稿依据，任何一张被替换都不能继续使用。
-    for (const { image } of [images[0], ...items, ...baseline.items]) {
+    // 整批确认须同时校验上游依据和本批原图，替换 Toast 也会使本次提交失效。
+    for (const { image } of [images[0], ...items, ...baseline.items, ...loading.items]) {
       const original = await readFile(join(repo, image.path));
       await put(repo, image.path, syntheticDesignPng('替换原稿', 24, 24));
       await assert.rejects(submit(loadingCard), /变化/);

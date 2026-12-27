@@ -143,7 +143,11 @@ function createStageReader(callTool) {
     const key = keyOf(data, args);
     const stored = pages.get(key);
     const cacheable = data.stageStamp && args.stageId !== 'release' && args.view !== 'deletion';
-    if (!force && stored && cacheable) return JSON.parse(JSON.stringify(stored.value));
+    const cachedPage = stored?.value.modulePage ?? stored?.value.stagePage ?? stored?.value.workPage;
+    // 工作项文件未改变时也可能移出三天范围，不能只按文件版本判断缓存。
+    if (!force && stored && cacheable && Date.now() <= (cachedPage?.recentUntil ?? Infinity)) {
+      return JSON.parse(JSON.stringify(stored.value));
+    }
     const revision = generation;
     if (!pending.has(key)) {
       const request = callTool('read_app_workshop_stage', args).then(result => {
@@ -181,25 +185,27 @@ function createStageReader(callTool) {
   return { read, reset, remember, scored, list: createWorkshopStageList(read) };
 }
 
-/** 切换项目或阶段恢复首项，同阶段返回目录时保留展开状态。 */
+/** 切换项目或阶段恢复最近三天，同阶段返回目录时保留展开状态。 */
 function createWorkshopStageList(read) {
   let expanded;
-  /** 点击加载时复用已显示的首项，避免重复打开它的方案和审阅。 */
+  /** 首次只补齐近期记录，点击加载后复用已显示的全部工作项。 */
   return async function list(snapshot, args, force, current, first) {
     const scope = JSON.stringify([args.projectPath, snapshot.current?.projectId, args.stageId]);
     if (scope !== expanded) expanded = undefined;
     const initial = first ?? await read(snapshot, args, force);
     const page = initial?.modulePage ?? initial?.stagePage ?? initial?.workPage;
     const count = initial?.moduleOverview?.length ?? page?.items?.length;
-    if (!current() || !page || !count || count >= page.total) return { data: initial };
+    if (!current() || !page || count === undefined || count >= page.total) return { data: initial };
     const remaining = page.total - count;
-    if (!first && expanded !== scope) return { data: initial, remaining };
+    const all = Boolean(first) || expanded === scope;
+    const target = all ? page.total : page.recentCount ?? count;
+    if (target <= count) return { data: initial, remaining };
     try {
-      const data = await readRemainingWork(snapshot, args, initial, page, read, current);
-      if (current()) expanded = scope;
-      return { data };
+      const data = await readRemainingWork(snapshot, args, initial, page, read, current, target);
+      if (current() && all) expanded = scope;
+      return { data, remaining: page.total - target };
     } catch (error) {
-      // 任一批失败保留首项和重试入口，不把部分结果当作完整列表。
+      // 任一批失败保留已显示的记录和重试入口，不把部分结果当作完整列表。
       if (current()) expanded = undefined;
       return { data: initial, remaining, error };
     }
@@ -207,18 +213,19 @@ function createWorkshopStageList(read) {
 }
 
 /** 显式送审可能先打开中间项，按全局位置分别补齐两侧，保留服务端单次读取上限。 */
-async function readRemainingWork(snapshot, args, first, page, read, current) {
+async function readRemainingWork(snapshot, args, first, page, read, current, target) {
   const key = first.modulePage ? 'modulePage' : first.stagePage ? 'stagePage' : 'workPage';
   const pages = [], rows = [];
   const paths = new Set();
   const base = { ...args };
   delete base.focusPath;
   const changed = '工作项列表已变化，请刷新工坊后重试。';
-  while (rows.length < page.total) {
+  const loaded = first.moduleOverview ?? page.items;
+  while (rows.length < target) {
     const offset = rows.length;
-    const until = offset < page.offset ? page.offset : page.total;
+    const until = offset < page.offset ? page.offset : target;
     const limit = key === 'workPage' ? 1 : Math.min(30, until - offset);
-    const part = offset === page.offset ? first : await read(snapshot, { ...base, offset, limit }, true);
+    const part = loaded.length && offset === page.offset ? first : await read(snapshot, { ...base, offset, limit }, true);
     if (!current()) return first;
     const info = part?.[key];
     const items = part?.moduleOverview ?? info?.items;
@@ -232,17 +239,18 @@ async function readRemainingWork(snapshot, args, first, page, read, current) {
     }
     pages.push(part);
   }
-  const info = { ...page, offset: 0 };
+  if (pages.length === 1) return pages[0];
+  const info = { ...page, offset: 0, limit: rows.length };
   if (first.modulePage) return { ...first, modulePage: info, moduleOverview: rows };
   info.items = rows;
   if (first.stagePage) return { ...first, stagePage: info };
   // 早期阶段的附件和审阅需保留来源，不能把首项分数当作全阶段均分。
-  const data = { ...first, workPage: info, quality: undefined, outputQuality: undefined };
+  const data = { ...pages[0], workPage: info, quality: undefined, outputQuality: undefined };
   for (const field of ['outputs', 'summaries', 'reviews', 'outputQualities']) {
     data[field] = pages.flatMap(part => {
       const owner = part.workPage.items[0];
       // 审阅标题也参与原卡匹配，不得用展示名称替换。
-      if (field === 'outputQualities' || field === 'reviews') return part[field] || [];
+      if (part.workPage.items.length > 1 || field === 'outputQualities' || field === 'reviews') return part[field] || [];
       return (part[field] || []).map(item => ({ ...item, title: (owner.title || owner.id) + ' · ' + item.title,
         ...(field === 'outputs' && { sourcePath: owner.path }) }));
     });
@@ -253,7 +261,7 @@ async function readRemainingWork(snapshot, args, first, page, read, current) {
   return data;
 }
 
-/** 直接打开待办、回到原审阅时优先定位来源；普通导航始终由服务端选择最近项。 */
+/** 直接打开待办、回到原审阅时优先定位来源，普通导航由服务端按更新时间筛选。 */
 function workshopListFocus(args, focus, upstream, reviewed) {
   const path = focus?.workItemPath || upstream?.workItemPath || reviewed?.workItemPath;
   if (path && path !== '@project') args.focusPath = path;
@@ -271,7 +279,9 @@ function visibleWorkshopEntries(entries, data) {
 function renderRemainingWork(container, result, make, expand) {
   if (!result.remaining) return;
   const nav = make('div', 'workshop-module-actions workshop-load-more');
-  const note = make('span', 'workshop-muted', result.error?.message || '还有 ' + result.remaining + ' 个工作项');
+  const page = result.data.modulePage ?? result.data.stagePage ?? result.data.workPage;
+  const period = page.recentCount === undefined ? '' : page.recentCount ? '已显示最近三天的更新，' : '最近三天无更新，';
+  const note = make('span', 'workshop-muted', result.error?.message || period + '还有 ' + result.remaining + ' 个工作项');
   note.setAttribute('role', 'status');
   const first = { ...result.data };
   nav.append(note, makeWorkshopModuleAction(make, '加载剩余全部', '加载剩余全部工作项，共 ' + result.remaining + ' 项', () => expand(first)));
@@ -280,9 +290,9 @@ function renderRemainingWork(container, result, make, expand) {
 
 /** 集成批次、验收工作项和平台均从目录选择，不在列表中装载正文或触发构建。 */
 function renderStageDirectory(elements, page, make, change) {
-  const { total, items, platforms } = page;
+  const { items, platforms } = page;
   const list = elements.previewContent;
-  elements.previewStatus.textContent = platforms ? platforms.length + ' 个平台' : total ? total + ' 项记录' : '本阶段暂无记录';
+  elements.previewStatus.textContent = platforms ? platforms.length + ' 个平台' : items.length ? items.length + ' 项记录' : page.total ? '最近三天无更新' : '本阶段暂无记录';
   /** 使用固定字段发起下一层请求，避免客户端自行指定任意材料路径。 */
   function row(title, note, selection, modes) {
     const card = make('article', 'workshop-output workshop-module-card');

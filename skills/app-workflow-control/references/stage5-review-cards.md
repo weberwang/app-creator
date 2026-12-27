@@ -4,7 +4,7 @@
 
 ## 按进度浏览
 
-普通打开工坊先看进度。点击阶段只加载该阶段最近更新的一个工作项，点击「加载剩余全部」按时间顺序补齐。明确送审、重新审阅和回填通知可以直达指定工作项。查看不会推进工程。
+普通打开工坊先看进度。点击阶段默认按修改时间倒序加载最近三天（过去 72 小时）更新的工作项。即使近期没有更新，也可点击「加载剩余全部」查看更早的工作项。明确送审、重新审阅和回填通知可以直达指定工作项。查看不会推进工程。
 
 - 阶段 1–4 先看本阶段审阅和产出摘要。点击正文、图片、历史稿或出图任务后再查看对应内容。
 - 阶段 5 选中模块后可在同一排切换已到达的 V0–V4。点击「查看清理建议」才核对项目内的删除影响。
@@ -128,7 +128,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 | 4 | [专项设定集](art-direction.md)，有 UI 时在同卡独立三选一 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-art-boards"` |
 | 4 | 仅确需提前制作的核心角色 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-character-design"` |
 | 4 | 完整画面合成定稿或独立来源的全局视觉基线 | `show_app_workshop`（`review: "art_review"`），`stage: "4"`，`kind: "global-visual-baseline"` |
-| 4 | [场景内等待层与跳转加载进度页](#loading-design) | `art_review`，`stage: "4"`，`kind: "loading-design"`，`mode: "all"` |
+| 4 | [场景内等待层、跳转加载进度页与 Toast 提示层](#loading-design) | `art_review`，`stage: "4"`，`kind: "loading-design"`，`mode: "all"` |
 | 4 | 正式工程设置和公共能力回读 | `show_app_workshop`（`review: "workflow_evidence_review"`），`stage: "4"`，`kind: "foundation-review"` |
 | V0 | 新增核心玩法的互斥方向、项目与模块流程、盈利设计和可编辑建议 | 有待决建议用 `v0_review` 和当前模块的 `workItemPath`，输出后等待确认，卡内实选自动保存 |
 | V1 | [数据实体和属性](../../app-creator-workflow/references/module-entity-review.md)、[本批内容](game-content-plan.md#阶段-5-按批交付) | 与 `module-plan` 同卡确认。待处理请求、删除和移交影响沿用专用实体工具。跨批次或跨模块增量先由牵头项用 `content-plan` 统一确认 |
@@ -144,18 +144,19 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 
 <a id="loading-design"></a>
 
-## 阶段 4 加载显示设计稿
+## 阶段 4 加载显示与 Toast 提示层设计稿
 
-全局视觉确定后按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析实际项目。使用原基础工程的美术审阅清单格式，另取稳定的 `reviewId`，用 `baselineDecisionRef` 引用同一工作项已通过的 `global-visual-baseline` 决定（路径与摘要）。两项均填写标题、实际稿件 `image` 和针对项目的 `description`。
+全局视觉确定后按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析实际项目。使用原基础工程的美术审阅清单格式，另取稳定的 `reviewId`，用 `baselineDecisionRef` 引用同一工作项已通过的 `global-visual-baseline` 决定（路径与摘要）。在同一张 `loading-design` 卡中提交适用的加载视图和一份 Toast 提示层方案，用 `mode: "all"` 一起确认。每项均填写标题、独立稿件 `image` 和针对项目的 `description`。
 
 - `scene-wait` 在实际宿主中展示默认透明的紧凑等待组件，说明哪些资源、异步弹窗及前台远程请求会触发，如何退出。广告准备不触发等待层，也不计入跳转进度。
 - `navigation-progress` 按目标视口提交含独立背景、主题主体和进度反馈的完整画面稿。送审合成稿每帧应覆盖整幅画布，导出为不透明图像，拆分后的主体和动效素材可透明。用 `description` 说明跳转目标、真实进度或阶段来源、失败恢复及[分层适配](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载组件的表现与适配)。默认由全局全屏组件承载，确需独立加载场景时说明原因和交接方式。
+- `id: "toast"` 必须且只能有一项。在实际宿主画面上展示一张[非阻塞短时业务提示](../../app-domain-toolkit/references/ui-copy-principles.md#toast-视觉任务)代表图。`description` 写明触发示例和提示原文、显示位置、停留时长、[自动上飘淡出](../../app-domain-toolkit/references/ui-copy-principles.md#toast-上飘与淡出动画)、长文案换行和并发排布。即使文案相同，每次有效触发也立即独立显示，不去重、不排队、不覆盖，不拦截输入或抢焦点。
 
-两类稿件均按本次加载的实际依赖设计。纯本地读取和缓存命中不画重试按钮，也不预留位置。仅必需的远程数据或远程资源加载失败且能安全重试时，才按需设计重试状态。
+两类加载稿均按本次加载的实际依赖设计。纯本地读取和缓存命中不画重试按钮，也不预留位置。仅必需的远程数据或远程资源加载失败且能安全重试时，才按需设计重试状态。
 
 卡片中的屏幕比例和模拟安全区仅用于查找平面稿的裁切风险。确认后在实际组件中分别核对背景覆盖、主体完整、长文案和适用操作的排布。文件解码及透明通道检查不代替用户对画面和动效的确认。
 
-出稿前[结合项目内容脑暴](../../app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation)至少两种动作或叙事不同的创意。清单顶层的 `loadingIdeas` 按推荐顺序记录名称、具体内容来源和各适用视图的表现，`recommendationReason` 说明项目条件如何影响选择。只为首项出稿，卡片按当前视图展示本稿动作，展开可看来源、取舍和备选。以下为清单片段，分析文字不入画。
+出稿前[结合项目内容脑暴](../../app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation)至少两种动作或叙事不同的加载创意。清单顶层的 `loadingIdeas` 按推荐顺序记录名称、具体内容来源和各适用加载视图的表现，`recommendationReason` 说明项目条件如何影响选择。加载稿只绘制首选方向，卡片按当前加载视图展示本稿动作，展开可看来源、取舍和备选。Toast 单独出稿，不参与加载创意比较。以下为清单片段，分析文字不入画。
 
 ```json
 {
@@ -177,7 +178,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 }
 ```
 
-两项同批确认。若项目只有其中一种入口，在清单顶层写明另一项不适用的 `omittedReason`，每个创意只需描述适用视图。两种都不涉及时在原方案说明，不建空卡。用户可在修改意见里改选备选方向，返修时将选定创意移到首项，更新取舍和受影响的稿件，沿用原标识。确认后在阶段 4 实施包引用决定与实际稿件，按确认的范围实现。
+只有一种加载入口时，在清单顶层用 `omittedReason` 说明另一种加载视图不适用的原因，每个创意只描述适用视图，仍须同卡提交 Toast。两种加载入口都不涉及时在原方案说明，不单为 Toast 建加载卡。用户可在修改意见里改选加载方向，返修时将选定创意移到首项，更新取舍和受影响的稿件，沿用原标识。确认后在阶段 4 实施包引用决定与实际稿件。加载服务按确认范围实现，Toast 公共样式交给独立的 `DISPLAY_LAYER` 工作项。
 
 ## Codex 卡片交接与下一审阅
 

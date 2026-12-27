@@ -131,7 +131,7 @@ test('V1 方案先退回再确认可冻结计划并关闭，拒绝混入无关�
   await complete([result]);
 });
 
-test('阶段 4 全局视觉、加载稿和全局数据同轮确认后可冻结计划并完成工程验收', async (t) => {
+test('阶段 4 全局视觉确认、加载稿与 Toast 同卡通过后可冻结计划并完成工程验收', async (t) => {
   const { repo, show, submit, complete } = await planningFixture(t, 'FOUNDATION');
   /** 图片只提供测试用文件身份，显示效果不在此断言。 */
   const image = async (id) => frozenReview(repo, await put(repo, 'docs/' + id + '.png', syntheticDesignPng(id, 6, 6)));
@@ -139,6 +139,7 @@ test('阶段 4 全局视觉、加载稿和全局数据同轮确认后可冻结�
   const items = [
     { id: 'scene-wait', title: '场景内等待', description: '接口等待层', image: await image('wait') },
     { id: 'navigation-progress', title: '跳转进度', description: '地图加载', image: await image('progress') },
+    { id: 'toast', title: 'Toast 提示', description: '标记地点后短暂提示保存成功', image: await image('toast') },
   ];
   const loading = await submit(await show('loading-design', items, {
     baselineDecisionRef: base.decisionRef, recommendationReason: '地图包支持连续进度',

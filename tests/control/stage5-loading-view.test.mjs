@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { panel, open, sample } from './stage5-review-harness.mjs';
 
-/** 两张稿件共用创意，分别描述宿主中的等待动作和完整跳转画面。 */
+/** 等待层和跳转页共用创意，Toast 只提供自己的图稿与行为说明。 */
 function loadingReview() {
-  return sample({ stage: '4', kind: 'loading-design', mode: 'all',
-    items: [{ id: 'scene-wait', title: '等待层', hasImage: true }, { id: 'navigation-progress', title: '进度页', hasImage: true }],
+  return sample({ stage: '4', kind: 'loading-design', mode: 'all', title: '加载与 Toast 方案',
+    items: [
+      { id: 'scene-wait', title: '等待层', hasImage: true },
+      { id: 'navigation-progress', title: '进度页', hasImage: true },
+      { id: 'toast', title: 'Toast 提示', hasImage: true, description: '底部显示 2 秒，长文案换行，多条提示依次显示。' },
+    ],
     loadingIdeas: [
       { name: '出航', source: '送信航线', 'scene-wait': '罗盘轻摆', 'navigation-progress': '按进度航行' },
       { name: '折船', source: '折信操作', 'scene-wait': '信纸掀角', 'navigation-progress': '逐步折船' },
@@ -45,7 +49,7 @@ test('加载审阅按当前视图展示本稿动作、项目来源、取舍与�
   assert.equal(other.getNode('image-design').hidden, true);
 });
 
-test('跳转平面稿可切换横竖屏、平板和模拟安全区，切换条目复位且不改变原图与提交', async () => {
+test('跳转平面稿切换到 Toast 后复位适配预览，分别显示图稿和核对提醒，整批确认', async () => {
   const ui = await panel(undefined, 'inline');
   const state = loadingReview();
   await open(ui, state);
@@ -53,7 +57,6 @@ test('跳转平面稿可切换横竖屏、平板和模拟安全区，切换条�
   const get = ui.getNode;
   get('item-nav').children[1].dispatch('click');
   await supplyImage(ui, 'Yg==');
-  const count = ui.requests.length;
   const preview = get('image-design');
   const frame = get('image-frame');
   const [modes, hint] = preview.children;
@@ -84,20 +87,66 @@ test('跳转平面稿可切换横竖屏、平板和模拟安全区，切换条�
   ratio.dispatch('change');
   safe.checked = true;
   safe.dispatch('change');
-  get('item-nav').children[0].dispatch('click');
+  get('item-nav').children[2].dispatch('click');
+  assert.equal(ui.current().params.arguments.itemId, 'toast');
+  await supplyImage(ui, 'Yw==');
+  const count = ui.requests.length;
+  assert.equal(get('image').src, 'data:image/png;base64,Yw==');
+  assert.equal(get('item-description').textContent, state.items[2].description);
+  assert.equal(get('item-description').hidden, false);
+  assert.equal(get('loading-ideas').hidden, true);
+  assert.equal(get('loading-ideas').children.length, 0);
+  assert.equal(get('visual-checks').hidden, false);
+  assert.match(get('visual-checks').textContent, /Toast.*位置.*时长.*长文案.*并发.*遮挡/u);
+  assert.doesNotMatch(get('visual-checks').textContent, /加载|等待|进度|背景|重试|备选/u);
   assert.equal(preview.hidden, true);
   assert.equal(frame.style.aspectRatio, '');
   assert.equal(frame.style.maxWidth, '');
   assert.equal(frame.classList.contains('loading-safe'), false);
   assert.equal(frame.classList.contains('loading-viewport'), false);
   assert.equal(get('image-size').hidden, false);
+  get('item-nav').children[0].dispatch('click');
+  assert.equal(get('loading-ideas').hidden, false);
+  assert.equal(get('loading-ideas').children[1].textContent, '罗盘轻摆');
+  assert.equal(get('item-description').hidden, true);
+  assert.doesNotMatch(get('visual-checks').textContent, /Toast/u);
   get('item-nav').children[1].dispatch('click');
+  assert.equal(preview.hidden, false);
   assert.equal(preview.children[0].children[0].value, '');
   assert.equal(get('image').src, 'data:image/png;base64,Yg==');
   assert.equal(ui.requests.length, count);
+  assert.match(get('status').previousElementSibling.textContent, /逐图核对加载画面与 Toast 提示.*整批确认/u);
+  assert.equal(get('approve').textContent, '确认加载与 Toast 方案');
   assert.equal(get('approve').disabled, false);
   get('approve').dispatch('click');
   assert.deepEqual({ ...ui.current().params.arguments }, { token: state.token, decision: 'APPROVED' });
+});
+
+test('Toast 修改意见按图保存，切回等待层后整卡退修仍标明 Toast', async () => {
+  const ui = await panel();
+  const state = loadingReview();
+  await open(ui, { ...state, tabReview: { token: state.token, edits: [] } });
+  const get = ui.getNode;
+  get('item-nav').children[2].dispatch('click');
+  const [actions, form] = get('tab-actions').children;
+  actions.children[0].dispatch('click');
+  const description = '多条提示之间留出间隔';
+  form.children[0].value = description;
+  form.children[0].dispatch('input');
+  assert.equal(get('approve').disabled, true);
+  form.children[1].children[0].dispatch('click');
+  const save = ui.current();
+  assert.equal(save.params.name, 'save_workshop_review_tab');
+  assert.deepEqual({ ...save.params.arguments }, { token: state.token, id: 'toast', operation: 'edit', description });
+  const edit = { id: 'toast', label: state.items[2].title, operation: 'edit', description };
+  await ui.deliver({ id: save.id, result: { structuredContent: { token: state.token, edits: [edit] } } });
+  get('item-nav').children[0].dispatch('click');
+  assert.equal(get('approve').textContent, '提交修改意见');
+  assert.equal(get('approve').disabled, false);
+  get('approve').dispatch('click');
+  assert.equal(ui.current().params.name, 'submit_stage5_review');
+  assert.equal(ui.current().params.arguments.decision, 'REJECTED');
+  assert.match(ui.current().params.arguments.feedback, /修改.*Toast 提示.*多条提示之间留出间隔/u);
 });
 
 test('跳转稿解码失败后可重试，重试保留当前预览比例', async () => {

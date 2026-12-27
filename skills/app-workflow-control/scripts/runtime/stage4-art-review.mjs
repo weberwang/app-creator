@@ -109,14 +109,13 @@ function validateArtBoards(manifest, sketch) {
   }
 }
 
-/** 核对每个构思的项目来源与适用画面，语义差异和视觉效果仍交由审阅者判断。 */
-function validateLoadingIdeas({ loadingIdeas, recommendationReason, items }) {
+/** 仅按适用的加载视图比较创意，独立提交的 Toast 不参与备选方向的去重。 */
+function validateLoadingIdeas({ loadingIdeas, recommendationReason }, views) {
   if (!Array.isArray(loadingIdeas) || loadingIdeas.length < 2 || typeof recommendationReason !== 'string' || !recommendationReason.trim()) {
     throw new WorkflowError('加载设计须提供至少两种项目创意 loadingIdeas 和推荐理由 recommendationReason');
   }
   const names = new Set();
   const actions = new Set();
-  const views = items.map(({ id }) => id);
   for (const idea of loadingIdeas) {
     if (!['name', 'source', ...views].every((key) => typeof idea?.[key] === 'string' && idea[key].trim())) {
       throw new WorkflowError('每种加载创意须写明名称、项目内容来源和每个适用视图的具体表现');
@@ -150,20 +149,29 @@ function validateNavigationImage(repo, ref) {
   verifiedNavigationImages.add(ref.sha256);
 }
 
-/** 加载显示是两个不同的使用场景，不能选一张替代另一张或沿用失效的全局方向。 */
+/** 同卡确认适用的加载视图和一份 Toast 方案，二者共用已确认的全局视觉依据。 */
 function validateLoadingDesign(repo, workItemPath, work, manifest) {
   if (work.stack === 'nodejs' || work.workflowMode === 'light') throw new WorkflowError('加载设计仅适用于标准客户端基础工程');
   const ref = manifest.baselineDecisionRef;
   if (!ref?.path) throw new WorkflowError('加载设计须绑定已确认的全局视觉决定 baselineDecisionRef');
   requireArtDecision(repo, workItemPath, work, ref, 'global-visual-baseline');
-  const items = manifest.items;
-  if (manifest.mode !== 'all' || !items.every(({ id, image, description }) =>
-    ['scene-wait', 'navigation-progress'].includes(id) && image && description?.trim())
-    || new Set(items.map(({ image }) => image.sha256)).size !== items.length
-    || (items.length === 1 && !(typeof manifest.omittedReason === 'string' && manifest.omittedReason.trim()))) {
-    throw new WorkflowError('场景内等待层与跳转加载进度页须分项提供独立设计图及项目分析，整批确认；缺一项时须说明不适用原因');
+  const { items, omittedReason } = manifest;
+  if (manifest.mode !== 'all' || items.filter(({ id }) => id === 'toast').length !== 1) {
+    throw new WorkflowError('加载设计须与一份 Toast 方案（id 为 toast）同卡整批确认');
   }
-  validateLoadingIdeas(manifest);
+  // Toast 不计入加载场景数，不能用它补足缺失的等待层或跳转页。
+  const views = items.map(({ id }) => id).filter(id => id !== 'toast');
+  if (!views.length || views.some(id => !['scene-wait', 'navigation-progress'].includes(id))) {
+    throw new WorkflowError('须至少提供一个加载视图，仅可使用 scene-wait 或 navigation-progress');
+  }
+  if (views.length === 1 && !(typeof omittedReason === 'string' && omittedReason.trim())) {
+    throw new WorkflowError('只提供一个加载视图时须用 omittedReason 说明另一视图的不适用原因');
+  }
+  if (items.some(({ image, description }) => !image || !hasExplanation(description))
+    || new Set(items.map(({ image }) => image.sha256)).size !== items.length) {
+    throw new WorkflowError('加载视图和 Toast 方案须分项提供独立设计图及项目说明');
+  }
+  validateLoadingIdeas(manifest, views);
   const navigation = items.find(item => item.id === 'navigation-progress');
   if (navigation) validateNavigationImage(repo, navigation.image);
 }

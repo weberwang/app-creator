@@ -54,7 +54,7 @@ node "<技能根目录>/app-workflow-control/scripts/workflow-control.mjs" check
 
 1. **整体画风三选一**。`global-style-sketches` 通过 `styleDecisionRef` 引用首卡决定。用 `hasCharacters` 说明项目是否涉及角色，保留选中原图和 `selectedId`。
 2. **专项设定整卡确认**。`global-art-boards` 通过 `sketchDecisionRef` 引用选稿决定，按项目需要合并环境原画、造型色彩材质、角色风格示范、UI、控件图标和特效。有 UI 时在同卡独立三选一，无 UI 时说明依据。若已确认 `earlyCharacterReason`，用 `global-character-design` 提前确认指定角色，`artDecisionRef` 引用专项决定。
-3. **完整画面合成定稿**。`global-visual-baseline` 通过 `artDecisionRef` 引用专项决定，已提前确认角色时改引角色决定。根据已选原图和专项取舍另制完整画面，用户确认后冻结。适用的[加载设计](stage5-review-cards.md#loading-design)再通过 `baselineDecisionRef` 引用该定稿决定。
+3. **完整画面合成定稿**。`global-visual-baseline` 通过 `artDecisionRef` 引用专项决定，已提前确认角色时改引角色决定。根据已选原图和专项取舍另制完整画面，用户确认后冻结。适用的[加载与 Toast 联合审阅卡](stage5-review-cards.md#loading-design)再通过 `baselineDecisionRef` 引用该定稿决定。
 
 需要混搭或调整时，在原卡填写意见，保留 `reviewId` 和各图 ID，更新受影响的原图后整卡复审。冻结时在视觉 brief 或风格规格中引用确认的合成稿、专项原图、选项和人工决定。V2 依据 V1 模块方案独立出稿，保留全局风格和角色规范，不沿用代表稿构图。
 

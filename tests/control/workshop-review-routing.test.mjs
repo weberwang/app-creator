@@ -197,8 +197,8 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
   assert.deepEqual(readAppWorkshop(repo, scope).current.staleStageIds, ['global-baseline']);
 });
 
-/** 真实读写卡片决定，验证两份设计稿的归属、批次和基线变更。 */
-test('阶段 4 加载稿必须在全局视觉确认后同批送审，并按项目交接到实现', async (t) => {
+/** 真实读写卡片决定，验证加载和 Toast 设计稿的归属、批次和基线变更。 */
+test('阶段 4 全局视觉确认后，加载稿与一份 Toast 方案同批送审并交接到实现', async (t) => {
   const { repo, workPath } = await fixture(t, 'FOUNDATION', 'flutter');
   const work = await readWork(repo, workPath);
   await putJson(repo, workPath, { ...work, globalState: 'PROPOSAL' });
@@ -210,12 +210,14 @@ test('阶段 4 加载稿必须在全局视觉确认后同批送审，并按项�
   const items = [
     { id: 'scene-wait', title: '场景内等待', description: '背包接口与异步弹窗共用等待层', image: await image('wait') },
     { id: 'navigation-progress', title: '跳转进度', description: '进入地图按已加载资源显示进度', image: await image('progress') },
+    { id: 'toast', title: 'Toast 提示', description: '信件送达后短暂提示，不阻挡地图操作', image: await image('toast') },
   ];
+  const [wait, navigation, toast] = items;
   const loadingIdeas = [
     { name: '出航', source: '送信航线', 'scene-wait': '罗盘轻摆', 'navigation-progress': '按地图包进度航行' },
     { name: '折船', source: '出航前折信', 'scene-wait': '掀起信纸一角', 'navigation-progress': '资源分组就绪后逐步折出纸船' },
   ];
-  const draft = { ...base, kind: 'loading-design', reviewId: 'loading', title: '加载显示', items,
+  const draft = { ...base, kind: 'loading-design', reviewId: 'loading', title: '加载与 Toast 方案', items,
     loadingIdeas, recommendationReason: '地图包能报告连续进度，航线更易读。' };
   /** 每次从磁盘重读清单，不能用上一轮的审核结果冒充当前稿。 */
   async function show(changes = {}) {
@@ -227,19 +229,27 @@ test('阶段 4 加载稿必须在全局视觉确认后同批送审，并按项�
   const card = await callStage5ReviewTool(repo, 'show_art_review', { ...args, manifestPath: basePath });
   const decision = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' });
   draft.baselineDecisionRef = decision.decisionRef;
-  await assert.rejects(show({ items: [{ ...items[0], title: '广告准备中' }, items[1]] }), { code: 'AD_PREPARATION_VISIBLE' });
+  await assert.rejects(show({ items: [{ ...wait, title: '广告准备中' }, navigation, toast] }), { code: 'AD_PREPARATION_VISIBLE' });
   await assert.rejects(show({ mode: 'select-one' }), /整批确认/u);
-  await assert.rejects(show({ items: items.slice(0, 1) }), /不适用原因/u);
-  await assert.rejects(show({ items: [items[0], { ...items[1], image: items[0].image }] }), /独立设计图/u);
+  await assert.rejects(show({ items: [wait, navigation] }), /Toast/u);
+  await assert.rejects(show({ items: [...items, { ...toast, image: await image('toast-2') }] }), /标识重复.*toast/u);
+  await assert.rejects(show({ items: [toast], omittedReason: '单场景无跳转' }), /至少提供一个加载视图/u);
+  await assert.rejects(show({ items: [wait, { ...navigation, id: 'other' }, toast] }), /加载视图/u);
+  await assert.rejects(show({ items: [wait, toast] }), /不适用原因/u);
+  await assert.rejects(show({ items: [navigation, toast], omittedReason: ' ' }), /不适用原因/u);
+  await assert.rejects(show({ items: [wait, { ...navigation, image: wait.image }, toast] }), /独立设计图/u);
+  for (const invalid of [{ image: undefined }, { image: wait.image }, { description: undefined }, { description: ' ' }]) {
+    await assert.rejects(show({ items: [wait, navigation, { ...toast, ...invalid }] }), /独立设计图|审阅项说明/u);
+  }
   // 只检查完整画面稿的技术属性。保留透明通道但像素全不透明的稿件也可通过。
   for (const [name, edge, center] of [['仅前景', 0, 255], ['蒙层', 80, 255], ['镂空', 255, 0], ['空白', 0, 0]]) {
     const ref = await frozenReview(repo, await put(repo, 'proposal/' + name + '.png', loadingAlphaFixture(edge, center)));
-    await assert.rejects(show({ items: [items[0], { ...items[1], image: ref }] }), /独立背景.*不透明完整画面/u);
+    await assert.rejects(show({ items: [wait, { ...navigation, image: ref }, toast] }), /独立背景.*不透明完整画面/u);
   }
-  /** 单独送审跳转稿，确保校验依据条目标识而非两张稿件的排列顺序。 */
+  /** 省略等待层并将 Toast 排在前面，确保全屏校验依据条目标识。 */
   async function navigationOnly(file, bytes) {
     const ref = await frozenReview(repo, await put(repo, 'proposal/' + file, bytes));
-    return show({ reviewId: 'navigation-only', items: [{ ...items[1], image: ref }], omittedReason: '只有地图切换需要阻塞' });
+    return show({ reviewId: 'navigation-only', items: [toast, { ...navigation, image: ref }], omittedReason: '只有地图切换需要阻塞' });
   }
   // 首帧完整、次帧半透明时也须拒绝。无透明通道的 JPEG 仍需完整解码。
   const animation = await sharp(Buffer.from([255, 0, 0, 255, 0, 0, 255, 80]),
@@ -247,19 +257,24 @@ test('阶段 4 加载稿必须在全局视觉确认后同批送审，并按项�
   await assert.rejects(navigationOnly('partial.webp', animation), /不透明完整画面/u);
   const jpeg = await sharp(syntheticDesignPng('跳转', 6, 6)).jpeg().toBuffer();
   await assert.rejects(navigationOnly('broken.jpg', jpeg.subarray(0, 16)), /解码失败/u);
-  assert.equal((await navigationOnly('progress.jpg', jpeg)).items[0].id, 'navigation-progress');
+  assert.deepEqual((await navigationOnly('progress.jpg', jpeg)).items.map(({ id }) => id), ['toast', 'navigation-progress']);
   await assert.rejects(show({ loadingIdeas: loadingIdeas.slice(0, 1) }), /至少两种/u);
   await assert.rejects(show({ recommendationReason: ' ' }), /推荐理由/u);
   await assert.rejects(show({ loadingIdeas: [loadingIdeas[0], { ...loadingIdeas[1], source: '' }] }), /项目内容来源/u);
-  await assert.rejects(show({ loadingIdeas: [loadingIdeas[0], { ...loadingIdeas[0], name: '远航', 'scene-wait': '罗盘 轻摆' }] }), /不能重复/u);
+  // 两种加载创意须有不同的加载表现，另写 Toast 文案不算新方向。
+  await assert.rejects(show({ loadingIdeas: [loadingIdeas[0],
+    { ...loadingIdeas[0], name: '远航', 'scene-wait': '罗盘 轻摆', toast: '送达成功' }] }), /不能重复/u);
   const waitOnly = loadingIdeas.map(({ name, source, 'scene-wait': wait }) => ({ name, source, 'scene-wait': wait }));
   await assert.rejects(show({ loadingIdeas: waitOnly }), /具体表现/u);
-  const single = await show({ reviewId: 'wait-only', items: items.slice(0, 1), omittedReason: '单场景无跳转', loadingIdeas: waitOnly });
+  const single = await show({ reviewId: 'wait-only', items: [wait, toast], omittedReason: '单场景无跳转', loadingIdeas: waitOnly });
   assert.deepEqual(single.loadingIdeas, waitOnly);
   const ready = await show();
   assert.deepEqual(ready.loadingIdeas, loadingIdeas);
   assert.equal(ready.recommendationReason, draft.recommendationReason);
-  assert.deepEqual(ready.items.map(({ id }) => id), ['scene-wait', 'navigation-progress']);
+  assert.equal(ready.mode, 'all');
+  assert.deepEqual(ready.items.map(({ id }) => id), ['scene-wait', 'navigation-progress', 'toast']);
+  assert.equal(ready.items[2].imageSha256, toast.image.sha256);
+  assert.equal(ready.items[2].description, toast.description);
   const result = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: ready.token, decision: 'APPROVED' });
   assert.equal(result.decision, 'APPROVED');
   await putJson(repo, basePath, { ...base, title: '新全局方向' });
@@ -410,6 +425,7 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
   assert.equal(allowedTarget(revision.previous, 'loading-design'), true);
   const loading = await route('loading-design', 'approved-loading');
   for (const step of [baseline, revision, loading]) {
+    assert.match(step.instruction, /Toast/u);
     assert.match(step.instruction, /广告在后台静默准备.*不显示等待层.*按钮加载态/u);
     assert.match(step.instruction, /纯本地加载或缓存命中时不重试.*远程数据或远程资源加载失败.*可安全重试/u);
     assert.match(step.instruction, /跳转加载.*全局宿主上的全屏组件.*独立背景.*完整画面稿.*安全区.*拦截下层输入/u);

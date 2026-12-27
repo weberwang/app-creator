@@ -24,6 +24,11 @@ export const loadingComponents = '场景内默认使用透明紧凑等待组件�
   + '两类组件在纯本地加载或缓存命中时不重试，不预留重试按钮。仅本次必需的远程数据或远程资源加载失败且可安全重试时，才按需提供重试。'
   + '按目标屏幕和长文案核对重排。仅独立渲染环境、复杂 3D 演出或引擎要求可用独立加载场景。';
 
+/** Toast 与加载稿一起确认，但不参与加载创意比选和进度计算。 */
+export const toastDesign = '同卡另附唯一一项 id 为 toast 的 Toast 提示层独立代表图，在实际宿主上展示短时业务提示。'
+  + '用 description 说明触发示例与提示原文、位置、时长、自动上飘淡出、长文案换行和同文案并发排布。提示不拦截输入、不抢焦点，不加入 loadingIdeas。';
+
 /** 全局视觉确认和中途接手共用一份构思要求，已选定的方案无需重新发散。 */
 export const loadingIdeation = silentAdPreparation + loadingComponents + '出稿前按 skills/app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation 从本项目的核心动作、标志物或下一幕脑暴至少两种不同的加载创意。'
-  + '分别推演短等待循环与跳转进度如何联动真实事件，比较辨识度、遮挡和资源开销，推荐一组并说明取舍。只为推荐方向出稿，复用本轮有效构思。';
+  + '分别推演短等待循环与跳转进度如何联动真实事件，比较辨识度、遮挡和资源开销，推荐一组并说明取舍。只为推荐方向出稿，复用本轮有效构思。'
+  + toastDesign;
