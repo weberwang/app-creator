@@ -59,9 +59,11 @@ export async function panel(viewerFactory, codexPreview = false, decodeImage) {
   const helper = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-tabs.js', import.meta.url), 'utf8');
   const comparison = await readFile(new URL('../../skills/app-workflow-control/assets/stage5-comparison.js', import.meta.url), 'utf8');
   const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
+  const toast = await readFile(new URL('../../skills/app-workflow-control/assets/stage4-toast.html', import.meta.url), 'utf8');
   const progress = await readFile(new URL('../../skills/app-workflow-control/assets/stage4-art-progress.html', import.meta.url), 'utf8');
   const html = source.replace('<!-- WORKSHOP_REVIEW_TABS -->', `<script>${helper}</script>`)
     .replace('<!-- WORKSHOP_STAGE5_COMPARISON -->', () => `<script>${comparison}</script>`)
+    .replace('<!-- STAGE4_TOAST -->', () => toast)
     .replace('<!-- STAGE4_ART_PROGRESS -->', progress)
     .replace('<!-- WORKSHOP_REVIEW_MARKDOWN -->', markdown);
   const options = codexPreview === 'inline' ? { sharedCardClient: true } : { codexPreview };

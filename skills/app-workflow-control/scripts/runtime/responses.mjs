@@ -12,7 +12,7 @@ import { explorationInstruction, pendingExploration, requirementExploration } fr
 import { moduleArtStatus } from './module-art-direction.mjs';
 import { getWorkChannels, getWorkGameCamera, getWorkMonetization, getWorkSource } from './work-source.mjs';
 import { hasModulePlanReview } from './stage5-review-records.mjs';
-import { loadingIdeation, loadingComponents } from './stage4-sketch-directions.mjs';
+import { loadingIdeation, loadingComponents, toastMotion } from './stage4-sketch-directions.mjs';
 import { levelGuidance } from './level-production.mjs';
 import { contentGuidance } from './game-content-review.mjs';
 import { gameLiveOpsStep } from './game-live-ops.mjs';
@@ -122,7 +122,7 @@ function foundationLoadingStep(work) {
       + loadingIdeation + '适用的加载视图分别出设计稿，按 skills/app-workflow-control/references/stage5-review-cards.md#loading-design 与 Toast 同批送审。用户确认后在阶段 4 实现，将适用稿件和确认依据纳入 designRefs。';
   }
   if (work.globalState === 'VALIDATING') {
-    return guide + loadingComponents + '对照确认稿回读场景内等待层和跳转加载进度页的正式源、统一服务、进度来源及输入交接。核对跳转优先、两者互斥和失败恢复。核对 Toast 提示层的非阻塞显示、同文案并发和自动退场。有广告时核对准备期间无显示状态、不阻断输入，实际展示时不被遮挡。运行及人工显示未验项单独交接。';
+    return guide + loadingComponents + toastMotion + '对照确认稿回读场景内等待层和跳转加载进度页的正式源、统一服务、进度来源及输入交接。核对跳转优先、两者互斥和失败恢复。核对 Toast 提示层的非阻塞显示、同文案并发和自动退场。有广告时核对准备期间无显示状态、不阻断输入，实际展示时不被遮挡。运行及人工显示未验项单独交接。';
   }
 }
 

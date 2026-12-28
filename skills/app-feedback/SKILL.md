@@ -55,7 +55,7 @@ Unity、Cocos、Roblox 任务新增显示元素时，统一遵循[显示元素�
 
 ## 关键边界
 
-- Toast 使用[统一上飘与淡出动画](../app-domain-toolkit/references/ui-copy-principles.md#toast-上飘与淡出动画)，独立播放，消失时上飘 200 个逻辑单位并同步淡出，遵循减少动态效果设置。
+- Toast 在屏幕可用安全区上半区水平居中，按[统一缓动时间线](../app-domain-toolkit/references/ui-copy-principles.md#toast-上飘与淡出动画)独立播放原地淡入、停留和上飘淡出。上飘默认 200 个逻辑单位，最多移至提示上缘与安全区顶边齐平。启用减少动态效果时仅取消位移。
 
 - 按[提示规则](../app-domain-toolkit/references/ui-copy-principles.md#错误提示形式)校验操作身份。普通业务错误用 Toast，需要确认才弹窗，后台加载及重试失败静默。五个游戏栈的业务成功提示也用 Toast，技术错误和后台任务仅留脱敏诊断。相同 Toast 立即独立并发，按[实例规则](../app-domain-toolkit/references/ui-copy-principles.md#toast-独立实例与复用)分别清理，游戏实例不入池。
 

@@ -425,7 +425,7 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
   assert.equal(allowedTarget(revision.previous, 'loading-design'), true);
   const loading = await route('loading-design', 'approved-loading');
   for (const step of [baseline, revision, loading]) {
-    assert.match(step.instruction, /Toast/u);
+    assert.match(step.instruction, /Toast 在安全区上半区水平居中.*缓动淡入.*easeOutCubic.*上飘淡出.*easeInCubic/u);
     assert.match(step.instruction, /广告在后台静默准备.*不显示等待层.*按钮加载态/u);
     assert.match(step.instruction, /纯本地加载或缓存命中时不重试.*远程数据或远程资源加载失败.*可安全重试/u);
     assert.match(step.instruction, /跳转加载.*全局宿主上的全屏组件.*独立背景.*完整画面稿.*安全区.*拦截下层输入/u);

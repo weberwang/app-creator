@@ -68,6 +68,7 @@ test('阶段 4 全局视觉之后同卡交接共享等待层、跳转加载进�
     assert.match(next({ stack, globalState: 'VALIDATING' }), /Toast.*非阻塞.*自动退场/u);
     assert.match(next({ stack, globalState: 'IMPLEMENTING' }), /designRefs/u);
     for (const globalState of ['PROPOSAL', 'IMPLEMENTING', 'VALIDATING']) {
+      assert.match(next({ stack, globalState }), /Toast 在安全区上半区水平居中.*1\/3.*180ms.*easeOutCubic.*1800ms.*500ms.*easeInCubic.*200 个逻辑单位.*减少动态时仅取消位移/u);
       assert.match(next({ stack, globalState }), /透明紧凑等待组件.*全局宿主上的全屏组件.*独立背景.*完整画面稿.*背景等比覆盖.*主体等比完整.*安全区.*拦截下层输入/u);
       assert.match(next({ stack, globalState }), /纯本地加载或缓存命中时不重试.*不预留重试按钮.*远程数据或远程资源加载失败.*可安全重试.*按需提供重试/u);
     }

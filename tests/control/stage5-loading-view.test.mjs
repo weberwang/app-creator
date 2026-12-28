@@ -8,7 +8,7 @@ function loadingReview() {
     items: [
       { id: 'scene-wait', title: '等待层', hasImage: true },
       { id: 'navigation-progress', title: '进度页', hasImage: true },
-      { id: 'toast', title: 'Toast 提示', hasImage: true, description: '底部显示 2 秒，长文案换行，多条提示依次显示。' },
+      { id: 'toast', title: 'Toast 提示', hasImage: true, description: '安全区上半区居中缓动淡入，停留 1.8 秒后上飘淡出。长文案换行，多条提示并发显示。' },
     ],
     loadingIdeas: [
       { name: '出航', source: '送信航线', 'scene-wait': '罗盘轻摆', 'navigation-progress': '按进度航行' },
@@ -120,6 +120,42 @@ test('跳转平面稿切换到 Toast 后复位适配预览，分别显示图稿�
   assert.equal(get('approve').disabled, false);
   get('approve').dispatch('click');
   assert.deepEqual({ ...ui.current().params.arguments }, { token: state.token, decision: 'APPROVED' });
+});
+
+test('进入 Toast 页播放缓动示例，重播和离开时清理上一段动画', async () => {
+  const ui = await panel(undefined, 'inline');
+  const get = ui.getNode;
+  const runs = [];
+  // 只记录浏览器收到的时间线和取消操作，画面效果仍交给用户验收。
+  get('toast-example').animate = function recordAnimation(frames, options) {
+    const run = { frames, options, cancelled: false };
+    runs.push(run);
+    return { cancel() { run.cancelled = true; } };
+  };
+  await open(ui, loadingReview());
+  assert.equal(get('toast-motion').hidden, true);
+  assert.equal(runs.length, 0);
+  get('item-nav').children[2].dispatch('click');
+  assert.equal(get('toast-motion').hidden, false);
+  assert.match(get('visual-checks').textContent, /安全区上半区水平居中.*缓动淡入.*上飘淡出/u);
+  const [{ frames, options }] = runs;
+  assert.equal(options.duration, 2480);
+  assert.equal(options.fill, 'forwards');
+  assert.deepEqual(Array.from(frames, frame => frame.opacity), [0, 1, 1, 0]);
+  assert.equal(frames[1].offset, 180 / 2480);
+  assert.equal(frames[2].offset, 1980 / 2480);
+  assert.equal(frames[0].easing, 'cubic-bezier(.333333,1,.666667,1)');
+  assert.equal(frames[2].easing, 'cubic-bezier(.333333,0,.666667,0)');
+  assert.equal(frames[2].transform, 'none');
+  assert.equal(frames[3].transform, 'translateY(var(--toast-rise))');
+  get('toast-replay').dispatch('click');
+  assert.equal(runs.length, 2);
+  assert.equal(runs[0].cancelled, true);
+  get('item-nav').children[0].dispatch('click');
+  assert.equal(get('toast-motion').hidden, true);
+  assert.equal(runs[1].cancelled, true);
+  get('toast-replay').dispatch('click');
+  assert.equal(runs.length, 2);
 });
 
 test('Toast 修改意见按图保存，切回等待层后整卡退修仍标明 Toast', async () => {

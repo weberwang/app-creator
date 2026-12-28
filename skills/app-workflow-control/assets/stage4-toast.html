@@ -1,0 +1,59 @@
+<style>
+  /* 独立示意区按比例缩放轨迹，不移动用户送审的整张宿主原图。 */
+  #toast-motion {
+    position: relative; height: 12rem; margin-block: 10px; overflow: hidden;
+    background: var(--review-soft, color-mix(in srgb, CanvasText 4%, Canvas));
+    border: 1px solid color-mix(in srgb, CanvasText 18%, Canvas); border-radius: 8px;
+  }
+  #toast-example {
+    position: absolute; top: calc(100% / 3); left: 50%; translate: -50% -50%;
+    padding: .35rem .9rem; border-radius: .6rem; white-space: nowrap;
+    background: CanvasText; color: Canvas; font-size: .9rem; line-height: 1.4;
+    pointer-events: none; --toast-rise: -2.5rem;
+  }
+  @media (prefers-reduced-motion: reduce) { #toast-example { --toast-rise: 0rem; } }
+  #toast-motion .toast-controls {
+    position: absolute; inset: 50% 0 0; display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 0 12px; border-top: 1px dashed color-mix(in srgb, CanvasText 20%, Canvas);
+  }
+  #toast-motion button { flex: none; }
+</style>
+<section id="toast-motion" aria-label="Toast 动效示例" hidden>
+  <span id="toast-example" aria-hidden="true">已保存</span>
+  <div class="toast-controls">
+    <span>动效示例<br><small>淡入 0.18 秒 · 停留 1.8 秒 · 淡出 0.5 秒</small></span>
+    <button type="button" id="toast-replay">重播动效</button>
+  </div>
+</section>
+<script>
+  /** 为加载审阅卡提供可独立重播的 Toast 动效示例。 */
+  window.renderToastMotion = (() => {
+    const motion = document.getElementById('toast-motion');
+    const example = document.getElementById('toast-example');
+    let animation;
+
+    /** 两段三次曲线的横向控制点固定在三等分处，分别对应 easeOutCubic 和 easeInCubic。 */
+    function playToast() {
+      if (motion.hidden) return;
+      animation?.cancel();
+      const duration = 180 + 1800 + 500;
+      animation = example.animate?.([
+        { opacity: 0, transform: 'none', easing: 'cubic-bezier(.333333,1,.666667,1)' },
+        { opacity: 1, transform: 'none', offset: 180 / duration },
+        { opacity: 1, transform: 'none', offset: (180 + 1800) / duration, easing: 'cubic-bezier(.333333,0,.666667,0)' },
+        { opacity: 0, transform: 'translateY(var(--toast-rise))' },
+      ], { duration, fill: 'forwards' });
+    }
+    document.getElementById('toast-replay').addEventListener('click', playToast);
+
+    /** 按当前审阅项管理动画，避免离开页面后继续播放。 */
+    return function renderToastMotion(snapshot, item) {
+      // 只在进入 Toast 页时播放，重绘当前页或修改反馈不重启动画。
+      motion.hidden = snapshot.kind !== 'loading-design' || item.id !== 'toast';
+      if (motion.hidden) {
+        animation?.cancel();
+        animation = undefined;
+      } else if (!animation) playToast();
+    };
+  })();
+</script>

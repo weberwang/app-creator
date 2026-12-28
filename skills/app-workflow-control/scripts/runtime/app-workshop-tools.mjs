@@ -275,6 +275,11 @@ export async function readAppWorkshopResource(uri, { codexPreview = false, share
     ]);
     content.text = content.text.replace(choicesMarker, () => `<style>${style}</style><script>${script}</script>`);
   }
+  const toastMarker = '<!-- STAGE4_TOAST -->';
+  if (content.text.includes(toastMarker)) {
+    const toast = await readFile(new URL('../../assets/stage4-toast.html', import.meta.url), 'utf8');
+    content.text = content.text.replace(toastMarker, () => toast);
+  }
   const artProgressMarker = '<!-- STAGE4_ART_PROGRESS -->';
   if (content.text.includes(artProgressMarker)) {
     const progress = await readFile(new URL('../../assets/stage4-art-progress.html', import.meta.url), 'utf8');

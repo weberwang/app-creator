@@ -24,9 +24,15 @@ export const loadingComponents = '场景内默认使用透明紧凑等待组件�
   + '两类组件在纯本地加载或缓存命中时不重试，不预留重试按钮。仅本次必需的远程数据或远程资源加载失败且可安全重试时，才按需提供重试。'
   + '按目标屏幕和长文案核对重排。仅独立渲染环境、复杂 3D 演出或引擎要求可用独立加载场景。';
 
+/** 首次设计、获批实施与复验共用同一条提示层时间线。 */
+export const toastMotion = 'Toast 在安全区上半区水平居中，默认中心位于可用高度的 1/3。'
+  + '原地缓动淡入 180ms（easeOutCubic），停留 1800ms，再用 500ms 同步缓动上飘淡出（easeInCubic）。'
+  + '上飘默认 200 个逻辑单位，以提示上缘到安全区顶部的可用距离为限。减少动态时仅取消位移。'
+  + '长文案和并发提示的完整轨迹都留在上半区，不遮挡关键操作。';
+
 /** Toast 与加载稿一起确认，但不参与加载创意比选和进度计算。 */
 export const toastDesign = '同卡另附唯一一项 id 为 toast 的 Toast 提示层独立代表图，在实际宿主上展示短时业务提示。'
-  + '用 description 说明触发示例与提示原文、位置、时长、自动上飘淡出、长文案换行和同文案并发排布。提示不拦截输入、不抢焦点，不加入 loadingIdeas。';
+  + toastMotion + '用 description 说明触发示例与提示原文、上半区落位、缓动曲线与时长、长文案换行和同文案并发排布。提示不拦截输入、不抢焦点，不加入 loadingIdeas。';
 
 /** 全局视觉确认和中途接手共用一份构思要求，已选定的方案无需重新发散。 */
 export const loadingIdeation = silentAdPreparation + loadingComponents + '出稿前按 skills/app-domain-toolkit/references/reference-domain-display-ownership.md#loading-ideation 从本项目的核心动作、标志物或下一幕脑暴至少两种不同的加载创意。'

@@ -152,7 +152,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 
 - `scene-wait` 在实际宿主中展示默认透明的紧凑等待组件，说明哪些资源、异步弹窗及前台远程请求会触发，如何退出。广告准备不触发等待层，也不计入跳转进度。
 - `navigation-progress` 按目标视口提交含独立背景、主题主体和进度反馈的完整画面稿。送审合成稿每帧应覆盖整幅画布，导出为不透明图像，拆分后的主体和动效素材可透明。用 `description` 说明跳转目标、真实进度或阶段来源、失败恢复及[分层适配](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载组件的表现与适配)。默认由全局全屏组件承载，确需独立加载场景时说明原因和交接方式。
-- `id: "toast"` 必须且只能有一项。在实际宿主画面上展示一张[非阻塞短时业务提示](../../app-domain-toolkit/references/ui-copy-principles.md#toast-视觉任务)代表图。`description` 写明触发示例和提示原文、显示位置、停留时长、[自动上飘淡出](../../app-domain-toolkit/references/ui-copy-principles.md#toast-上飘与淡出动画)、长文案换行和并发排布。即使文案相同，每次有效触发也立即独立显示，不去重、不排队、不覆盖，不拦截输入或抢焦点。
+- `id: "toast"` 必须且只能有一项。在实际宿主画面上展示一张[非阻塞短时业务提示](../../app-domain-toolkit/references/ui-copy-principles.md#toast-视觉任务)代表图。提示在安全区上半区水平居中，默认中心位于可用高度的 1/3。`description` 写明触发示例和提示原文、实际落位、停留时长、[缓动淡入与上飘淡出](../../app-domain-toolkit/references/ui-copy-principles.md#toast-上飘与淡出动画)、长文案换行和并发排布。即使文案相同，每次有效触发也立即独立显示，不去重、不排队、不覆盖，不拦截输入或抢焦点。
 
 两类加载稿均按本次加载的实际依赖设计。纯本地读取和缓存命中不画重试按钮，也不预留位置。仅必需的远程数据或远程资源加载失败且能安全重试时，才按需设计重试状态。
 

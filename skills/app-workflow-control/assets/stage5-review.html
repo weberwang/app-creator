@@ -127,6 +127,7 @@
           <button id="media-mark" type="button">在修改说明中插入时间点</button>
           <button id="media-retry" type="button" hidden>重新加载音视频</button>
         </div>
+        <!-- STAGE4_TOAST -->
         <section id="loading-ideas" class="design-overview" aria-label="加载创意对比" hidden></section>
         <div id="item-description" class="description"></div>
         <section id="design-overview" class="design-overview" aria-label="模块设计概览" hidden></section>
@@ -162,15 +163,13 @@
       connection: document.getElementById('connection'), review: document.getElementById('review'),
       title: document.getElementById('title'), stage: document.getElementById('stage'),
       itemNav: document.getElementById('item-nav'), itemTitle: document.getElementById('item-title'),
-      itemVisual: document.getElementById('item-visual'),
-      feedbackPlan: document.getElementById('item-feedback-plan'),
+      itemVisual: document.getElementById('item-visual'), feedbackPlan: document.getElementById('item-feedback-plan'),
       description: document.getElementById('item-description'), imageStatus: document.getElementById('image-status'),
       imageFrame: document.getElementById('image-frame'), image: document.getElementById('image'),
       imageActions: document.getElementById('image-actions'), imageSize: document.getElementById('image-size'),
       imageRetry: document.getElementById('image-retry'), artifacts: document.getElementById('artifacts'),
       imageDimensions: document.getElementById('image-dimensions'), imageNext: document.getElementById('image-next'),
-      designOverview: document.getElementById('design-overview'),
-      loadingIdeas: document.getElementById('loading-ideas'),
+      designOverview: document.getElementById('design-overview'), loadingIdeas: document.getElementById('loading-ideas'),
       visualChecks: document.getElementById('visual-checks'),
       modelFrame: document.getElementById('model-frame'), modelCanvas: document.getElementById('model-canvas'),
       modelStatus: document.getElementById('model-status'), modelActions: document.getElementById('model-actions'),
@@ -394,6 +393,7 @@
     }
     /** Toast 与加载稿一起确认，但没有加载动作。切换标签时先清空上一稿的创意和备选。 */
     function renderLoadingIdeas(item) {
+      window.renderToastMotion(snapshot, item);
       const root = elements.loadingIdeas;
       root.replaceChildren();
       root.hidden = snapshot.kind !== 'loading-design' || item.id === 'toast' || !snapshot.loadingIdeas?.length;
@@ -464,7 +464,7 @@
         : designReview
         ? (item.id === 'master' ? '请检查整体画风、布局比例和操作区域，确认文字清晰、关键信息无遮挡。'
           : '请对照主稿检查状态变化，留意控件位置、文字和遮挡。')
-        : snapshot.kind === 'loading-design' && item.id === 'toast' ? '请核对 Toast 的显示位置和停留时长。长文案能否读完？多条提示并发时如何显示，是否遮挡关键信息或妨碍操作？'
+        : snapshot.kind === 'loading-design' && item.id === 'toast' ? '请核对 Toast 的位置和停留时长。提示应在安全区上半区水平居中，缓动淡入，停留后上飘淡出。长文案换行和多条提示并发时，是否越界或遮挡关键操作？'
         : snapshot.kind === 'loading-design' ? (item.id === 'scene-wait'
           ? '请检查透明、紧凑的等待组件叠在实际宿主画面上时，是否遮挡关键信息。小动作能体现项目特色、让人看出仍在等待吗？'
           : '请检查全局全屏跳转组件的完整画面。独立背景能否等比铺满，主体能否等比完整显示？进度与提示是否在安全区内独立布局、清晰可见？可在修改说明中指定备选方向。') + '纯本地加载不设重试。仅远程数据或资源加载失败且可安全重试时，才按需提供重试。'
