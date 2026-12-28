@@ -23,7 +23,7 @@ export function imagesAtlasHelp() {
   --output-sheet <file.png>     图集 PNG 的实际导入位置（静态引用默认建议 project-root/assets/animations/）
   --output-report <file.json>   JSON 报告（相对路径基于 project-root；默认与图集同名）
   --output-preview <file.html>  按需生成播放网页（相对路径基于 project-root）
-  --creator-resource-path <path> 声明 resources.load 动态加载（文件须位于 assets/resources，键须精确对应相对路径）
+  --creator-resource-path <path> 仅在 docs/creator-resource-plan.json 已核实动态入口后使用，不能单凭键授权输出
 
 处理选项：
   --width <pixels>              输出帧宽；单独指定时等比缩放
@@ -45,7 +45,7 @@ FPS 与 loop 固定读取来源清单，不能由 CLI 覆盖。预览提供播�
 
 示例：
   静态引用：node images-to-atlas.mjs --source-manifest source.json --project-root . --output-sheet assets/animations/hero.png --width 128 --height 128 --anchor 384,767 --no-remove-background
-  动态加载：node images-to-atlas.mjs --source-manifest source.json --project-root . --output-sheet assets/resources/animations/hero.png --width 128 --height 128 --anchor 384,767 --creator-resource-path animations/hero --no-remove-background
+  仅对已规划并有业务依据的入口执行动态加载：node images-to-atlas.mjs --source-manifest source.json --project-root . --output-sheet assets/resources/animations/hero.png --output-report reports/hero.json --width 128 --height 128 --anchor 384,767 --creator-resource-path animations/hero --no-remove-background
 `;
 }
 

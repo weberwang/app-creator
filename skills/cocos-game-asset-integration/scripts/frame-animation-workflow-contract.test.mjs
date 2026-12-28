@@ -1,3 +1,4 @@
+import { planResource } from "../../../tests/control/creator-resource-fixture.mjs";
 import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
@@ -216,6 +217,11 @@ async function runGate(root, asset) {
 /** 在临时目录上执行单个用例，并确保测试工件被清理。 */
 async function withFixture(callback, options) {
   const { root, fixture } = await writeFixture(options);
+  if (options?.dynamicResources) {
+    assert.match((await runGate(root, fixture.asset)).join(), /resource_loading/);
+    planResource(root, fixture.asset.frame_animation.spritesheet.file, "animations/hero/texture", "Texture2D");
+    fixture.asset.resource_loading = { method: "resources.load", decision: "daily" };
+  }
   try { await callback(root, fixture); }
   finally { await rm(root, { recursive: true, force: true }); }
 }

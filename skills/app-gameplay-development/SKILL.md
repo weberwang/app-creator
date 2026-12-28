@@ -5,6 +5,8 @@ description: "按已确认的玩法规则实现游戏状态、输入响应、实
 
 # 游戏玩法实现
 
+Cocos 生成代码前读 `app-stack-cocos/references/resource-policy.md`，固定对象用 Prefab 属性实例化，有限集合按 ID 选已绑定引用。
+
 连续输入或重放时固定初态、种子和逻辑时钟，按序记录输入、权威状态与反馈事件。跨渲染帧率回放定位首次分歧，暂停、切后台或重连后核对漏发与重复结算。
 
 闯关游戏按[关卡分批生产](../app-domain-toolkit/references/level-assembly.md#level-batches)只做首关及必要玩法和制关能力。首关全部必要场景通过 V4 人工验收并归档后再扩关。长流程按[分批生产](../app-domain-toolkit/references/incremental-production.md#game-progression)验证连续操作与邻区衔接，最终重验完整路径和状态。

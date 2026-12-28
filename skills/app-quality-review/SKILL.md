@@ -5,6 +5,8 @@ description: "基于可复现证据审核功能、视觉、无障碍、性能、
 
 # 质量审核与性能验证
 
+Cocos 按 `app-stack-cocos/references/resource-policy.md` 复查动态依据、真实引用与审计结果，存疑待核实。
+
 阶段 5 按[模块设计完整性](../app-domain-toolkit/references/module-design/design-completeness.md)从原始目标反查遗漏，沿实际机制的影响引用检查显示、数据与下游验收。区分设计提案、程序验证和用户体验结论。
 
 游戏按[专项验证](../app-domain-toolkit/references/game-characteristics.md#qa)安排[内容试玩与复验](../app-domain-toolkit/references/game-content-playtesting.md#playtest)。按原卡和[试玩反馈诊断](../app-experience-review/references/task-details.md#playtest-feedback)定位，区分工程事实、行为、自述和推断。涉及[渠道接入](../app-release/references/channel-platform-integration.md)时分开记录模拟、测试环境及真实平台证据。

@@ -5,11 +5,13 @@ description: 在 Cocos Creator 项目中实现或审查场景、节点、Compone
 
 # Cocos Creator 技术栈
 
+新建、续作或迁移涉及资源时，先读[资源管理规范](references/resource-policy.md)。先定消费者和加载方式，再定目录。默认使用编辑器序列化引用及普通目录，不默认创建 `assets/resources/`。动态加载和分包须事前说明必要性，按[资源审计合同](../cocos-game-asset-integration/references/resource-audit.md)检查方案与实际工程。编辑器绑定受阻不得改用路径加载。
+
 正式二维显示按[视觉生产合同](../app-workflow-control/references/visual-target.md)由用户在 V2.1 整卡确认主稿与必要差异稿，再按组拆解、推理布局、生产素材、组合预览并冻结。V3 按[本栈还原要求](references/native-contracts.md#视觉目标与运行还原)核对实际消费，V4 由用户对照三图验收。游戏禁用 SaaS 风。
 
 从零游戏在阶段 3 使用[固定工程与显示树模板](templates/game-architecture.json)，并按[统一模板流程](../app-creator-workflow/references/game-architecture.md)实施和验收。
 
-规划、导入或移动资源时遵循[资源与引用](../cocos-game-architecture/references/project-structure.md#资源与引用)。默认按类型或功能域存放，Scene、Prefab 和组件使用 UUID 引用。仅为明确由 `resources.load` 或 `resources.loadDir` 寻址的资源使用 `assets/resources/`。Asset Bundle 沿用自己的目录和键。
+工程结构按[资源与引用](../cocos-game-architecture/references/project-structure.md#资源与引用)，绑定、移动和回读按[编辑器协议](../cocos-domain-contracts/references/cocos-mcp-protocol.md)。获准编写项目 `AGENTS.md` 时带入资源管理入口和默认策略。
 
 已选 CrazyGames、微信／抖音小游戏、Google Play 或 App Store 时，按[渠道接入](../app-release/references/channel-platform-integration.md)选择当前 Creator 版本的对应平台构建与 SDK；Cocos 使用自身原生导出路线，不默认套用 WebView 包装，编辑器／浏览器结果不代替真实宿主验证。
 
@@ -28,4 +30,4 @@ description: 在 Cocos Creator 项目中实现或审查场景、节点、Compone
 
 各技术栈共用 V1–V4：V1 先验证功能，世界场景按[3D／2D 分流](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)落实搭建、整体确认和正式交接；UI 保留原图片与布局流程。
 
-来源：`README.md`、`skills/cocos-game-architecture/references/project-structure.md`、`skills/app-stack-cocos/references/native-contracts.md#mode-cocos-game-ui-layout`、`skills/app-stack-cocos/references/native-contracts.md#mode-cocos-game-asset-integration`、`skills/cocos-game-workflow-control/references/cocos-mcp-protocol.md`。
+来源：`README.md`、`skills/cocos-game-architecture/references/project-structure.md`、`skills/app-stack-cocos/references/native-contracts.md#mode-cocos-game-ui-layout`、`skills/app-stack-cocos/references/native-contracts.md#mode-cocos-game-asset-integration`、`skills/cocos-domain-contracts/references/cocos-mcp-protocol.md`。

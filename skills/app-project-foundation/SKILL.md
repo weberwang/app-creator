@@ -5,11 +5,13 @@ description: "为已支持的游戏、应用、ESP32 GUI 或 Node.js 服务器�
 
 # 项目初始化与基础运行时
 
+Cocos 先读 `app-stack-cocos/references/resource-policy.md`，默认不建 `assets/resources/`。
+
 工程含第三方服务时检查[渠道接入](../app-release/references/channel-platform-integration.md)与[SDK 初始化](../app-domain-toolkit/references/reference-architecture-sdk-initialization.md)，确认唯一入口及失败降级。
 
 基础工程与插件／SDK 接入按[工具与接入能力核实](../app-domain-toolkit/references/tool-capability-verification.md)区分指导资料、工具连接、操作可执行和结果验证；只检查本次所需操作，复用真实实例，缺口只限制受影响任务，不以插件安装或命令受理代替能力接通。
 
-为新项目建立可复现的最小启动基线，或在已有项目中围绕真实运行时问题做有限迭代。先判断模式；既有项目的修复不得默认重建脚手架或替换成熟架构。
+新项目建立可复现的最小启动基线。已有项目只围绕实际运行时问题迭代，不默认重建脚手架或替换成熟架构。
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)，遵守原生适配顺序、格式及授权边界。
 

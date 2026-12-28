@@ -192,6 +192,11 @@ test('Cocos、Phaser、ThreeJS 用各自真实 Work Item 写入技术模板', as
     const project = temporaryProject(t);
     const { workPath } = await createAuthorizedWork(project, { id: `${stack}-docs`, stack });
     const { templates, written } = await initializeStackDocuments(stack, project, workPath);
+    if (stack === 'cocos') {
+      for (const special of ['resources', 'bundles']) assert.equal(existsSync(join(project, 'assets', special)), false);
+      assert.match(templates['TDD.md'], /resource-policy\.md.*序列化引用/);
+      assert.match(templates['TDD.md'], /creator-resource-plan\.json/);
+    }
     assert.deepEqual(written.map((path) => relative(project, path).split(sep).join('/')).sort(), Object.keys(templates).map((name) => `docs/${name}`).sort());
     for (const [filename, content] of Object.entries(templates)) {
       assert.equal(readFileSync(join(project, 'docs', filename), 'utf8'), content, `${stack} 必须写入原技术栈模板 ${filename}`);

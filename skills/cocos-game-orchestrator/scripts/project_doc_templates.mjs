@@ -34,6 +34,22 @@ export const OPTIONAL_TEMPLATES = {
   }
 };
 
+// 核心与可选文档可分批单独生成，每处都直接指向当前安装的同一份规范。
+const resourcePolicy = '[Creator 资源管理规范](../.agents/skills/app-stack-cocos/references/resource-policy.md)';
+// 实际命令和决策字段由审计合同维护，模板不复制它们。
+const resourceAudit = '[资源审计合同](../.agents/skills/cocos-game-asset-integration/references/resource-audit.md)';
+CORE_TEMPLATES['GDD.md'] += `\n按${resourcePolicy}明确资源消费者、内容规模、分包要求与退出时机。\n`;
+CORE_TEMPLATES['TDD.md'] += `
+## Creator 资源引用与生命周期
+
+先按${resourcePolicy}确定消费者与加载方式，再定输出目录。默认编辑器序列化引用和普通目录，不默认创建 assets/resources/ 或 Bundle。获准维护项目 AGENTS.md 时注明该规范与默认策略。
+
+动态入口在生产前按${resourceAudit}登记到 docs/creator-resource-plan.json，引用需求或架构原文。任务包沿用同一决策编号，交接绑定、加载、释放与验证责任。普通静态资源无需另建决策表。
+`;
+OPTIONAL_TEMPLATES.assets['asset-license-register.md'] += `\n按${resourcePolicy}区分动态入口与静态依赖，分流生成、转换与导入目标，保存并回读真实绑定。\n`;
+OPTIONAL_TEMPLATES.qa['qa-plan.md'] += `\n按${resourcePolicy}与${resourceAudit}对照方案、正式清单和实际工程，核查动态必要性、消费者与重入释放。待核实项不得判为通过。\n`;
+OPTIONAL_TEMPLATES.release['release-checklist.md'] += `\n- [ ] 按${resourcePolicy}和${resourceAudit}复核本候选的引用、加载与打包证据。\n`;
+
 // 三栈共享项目文档表格，避免特点与验证链在各栈模板中分别维护。
 CORE_TEMPLATES["GDD.md"] += GAME_CHARACTERISTICS_TEMPLATE_SECTIONS['GDD.md'];
 CORE_TEMPLATES["TDD.md"] += GAME_CHARACTERISTICS_TEMPLATE_SECTIONS['TDD.md'];

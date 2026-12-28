@@ -15,6 +15,7 @@ import {
   validateReportedRegion,
   validateSettings,
 } from "./frame-atlas-contract-core.mjs";
+import { checkAtlasDecision } from "./creator-resource-plan.mjs";
 import { validateCreatorResourcePlacement } from "./creator-resource-location.mjs";
 import { imageFrameTimeMatches, readImageFrameSource } from "../../cocos-domain-contracts/resources/frame-animation/scripts/image-frame-source.mjs";
 
@@ -288,6 +289,7 @@ export async function checkImageFrameAnimationWorkflowFiles(asset, context = {})
   });
   if (errors.length > 0) return errors;
 
+  checkAtlasDecision(asset, context.projectRoot, errors);
   const source = await loadBoundImageSource(contract, context, label, errors);
   if (!source) return [...new Set(errors)];
   const artifacts = {};

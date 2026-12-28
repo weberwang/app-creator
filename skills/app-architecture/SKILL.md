@@ -5,6 +5,8 @@ description: "把已确认的产品需求转成模块边界、数据流、依赖
 
 # 技术架构与模块设计
 
+Cocos 按 `app-stack-cocos/references/resource-policy.md` 先定加载方式。
+
 按岗位选读[多人游戏工程师](references/roles/multiplayer_engineer.md)。
 
 按实际平台核对[渠道接入](../app-release/references/channel-platform-integration.md)与[SDK 初始化](../app-domain-toolkit/references/reference-architecture-sdk-initialization.md)，明确调用者和失败回退。

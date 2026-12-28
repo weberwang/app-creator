@@ -33,11 +33,11 @@ export function creatorResourcePathForFile(file) {
   return extension ? relativePath.slice(0, -extension.length) : relativePath;
 }
 
-/** 仅显式动态加载声明允许进入 resources，且加载键必须对应实际 PNG 导入位置。 */
+/** 只核对动态键与路径的对应关系，必要性由资源规划和实际项目审计另行验证。 */
 export function validateCreatorResourcePlacement(file, resourcePath, errors = [], label = "spritesheet") {
   const expected = creatorResourcePathForFile(file);
   if (resourcePath === undefined) {
-    if (expected !== undefined) errors.push(`${label}.file 只有显式动态加载的资源才可放入 assets/resources；请声明 creator_resource_path 或改用普通 assets 分类目录`);
+    if (expected !== undefined) errors.push(`${label}.file 只有显式动态加载的资源才可放入 assets/resources，且须事前核实业务依据，优先改用普通目录和序列化引用`);
     return errors;
   }
   if (!isCreatorResourcePath(resourcePath)) errors.push(`${label}.creator_resource_path 必须是相对 assets/resources 的无扩展资源名`);

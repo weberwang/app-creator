@@ -3,8 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "description": "所有专业技能共用的 Node 工具依赖，不是流程控制器",
-  "engines": { "node": "^20.11.0 || >=21.2.0" },
+  "engines": {
+    "node": "^20.11.0 || >=21.2.0"
+  },
   "dependencies": {
+    "@babel/parser": "7.28.5",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "markdown-it": "15.0.3",

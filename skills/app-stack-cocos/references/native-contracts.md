@@ -61,7 +61,7 @@
 #### 最短流程
 
 [公共策划范围与验收约定](../../app-creator-workflow/references/professional-conventions.md#planning-scope-and-acceptance)
-2. 把当前任务范围拆成玩法/支持场景、玩家行为、状态迁移、依赖、正式资源边界、异常恢复和可观察验收结果；资源目录与 `resources.load/loadDir` 动态加载边界遵循[项目目录规范](../../cocos-game-architecture/references/project-structure.md#资源与引用)，无法从静态证据判断的行为明确标为待定义。
+2. 把当前任务范围拆成玩法/支持场景、玩家行为、状态迁移、依赖、正式资源边界、异常恢复和可观察验收结果；按[资源管理规范](resource-policy.md)明确实际消费者和生命周期，无法从静态证据判断的行为明确标为待定义。
    确定功能和拆分场景时，按[功能与场景阶段的共享规划](../../cocos-game-asset-integration/references/asset-production-routes.md#功能与场景阶段的共享规划)在现有 GDD/场景资源规划中总结共用资源或局部部件，记录消费场景/显示层、状态、尺寸、共同视觉要求、需保留的差异与理由。已明确同一部件时可提前规划共享；仅功能相同、视觉相似或外观未定时保持候选，交给后续视觉拆解与正式产物复核。
 3. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/game-production.md#完整流程)。
 
@@ -107,7 +107,7 @@
 <a id="mode-cocos-game-architecture--工程边界"></a>
 #### 工程边界
 
-- 以目标项目实际安装的 Cocos Creator 3.x 版本为准，先读取项目 `package.json`、Creator 编辑器版本、`settings/` 和 `profiles/`。目录约定见[游戏项目目录规范](../../cocos-game-architecture/references/project-structure.md)；其中规定普通 UUID 引用资源与 `resources.load/loadDir` 动态资源的存放边界，按 Creator 项目实际结构确定工程入口和依赖。
+- 以目标项目实际安装的 Cocos Creator 3.x 版本为准，先读取项目 `package.json`、Creator 编辑器版本、`settings/` 和 `profiles/`。目录约定见[游戏项目目录规范](../../cocos-game-architecture/references/project-structure.md)；先按[资源管理规范](resource-policy.md)比较静态持有与分包成本，再定目录。动态例外按[资源审计合同](../../cocos-game-asset-integration/references/resource-audit.md)先记录决策再派工。
 - Creator 项目运行时资产通常位于 `assets/`：场景、预制体、脚本、纹理、音频和数据配置由项目约定分层。Creator 导入的资源由 AssetDB 管理，并通过 `.meta` 中的 UUID 建立稳定引用；引用前核验导入结果和所需子资源。不要手工伪造 UUID 或只凭文件路径存在判断资源已就绪。
 - 运行时结构由 `Scene`、`Node`、`Component`、`Prefab` 和资源引用组成。职责放在组件和模块中，场景保留清晰节点树；新增显示元素及动态模板按[编辑器显示元素还原](../../app-domain-toolkit/references/editor-display-authoring.md)交付并保存回读。
 - [公共架构模块契约](../../app-creator-workflow/references/professional-conventions.md#architecture-module-contracts)Scene 之间通过已声明的服务或数据契约协作，不直接依赖其他 Scene 的私有节点和状态。
@@ -121,7 +121,7 @@
 
 - Scene、Node、Component、Prefab、AssetDB 和构建相关操作必须遵循[Creator MCP 协议](../../cocos-domain-contracts/references/cocos-mcp-protocol.md)，按当次 `tools/list` 的 schema 调用；不得手写 `.scene`、`.prefab` 或 UUID 绑定。对同一编辑器项目保持唯一活动写入者。
 - 对一批写入 `assets/` 的原始资源，先完成整批文件写入，再调用 AssetDB refresh 并等待 `.meta` 就绪。refresh 成功只证明 sidecar 文件已出现，不代表导入有效、资源未 invalid、子资源可用或脚本已编译。
-- 继续用协议列出的 `project_get_asset_info({assetPath})` 和 `project_query_asset_uuid({url})` 核验资源类型、状态及 UUID；子资源通过只读 sidecar 查询，找不到可用查询工具时停止绑定并报告缺口。含脚本时等待 Creator 正常编译，再从控制台/项目日志核验相关错误；`component_attach_script` 不是编译器。
+- 按协议在同项目编辑器扩展通过 `Editor.Message.request` 查询 `asset-db` 的 `query-ready` 和 `query-asset-info`，核实真实就绪、`imported`、`invalid`、类型、UUID 和子资源。MCP 简化查询与只读 sidecar 不足以证明状态，缺能力时停止绑定并报告。含脚本时等待 Creator 正常编译，再从控制台/项目日志核验相关错误；`component_attach_script` 不是编译器。
 - 保存 Scene 或 Prefab 后立即读回目标节点、组件、属性和资源引用，并对照实施包断言。MCP 工具成功返回、文件存在或日志为空都不足以单独证明持久化、编译或运行完成。
 
 <a id="mode-cocos-game-architecture--cocos-表现与平台边界"></a>
@@ -163,12 +163,10 @@ Creator 编辑器写入、AssetDB、场景、节点、组件、Prefab、构建�
 <a id="mode-cocos-gameplay-development--cocos-creator-3x-玩法开发"></a>
 ### Cocos Creator 3.x 玩法开发
 
-全局阶段、V1–V4、状态、执行结果与证据门统一按[当前公共专业执行规范](../../app-creator-workflow/references/professional-execution.md)执行。本领域只负责玩法规则、状态、交互和动态验收；场景按 V1–V4 推进；V1 验证功能，V2 按组核对结构和布局。
+生成代码前读[资源管理规范](resource-policy.md)。运行时生成敌人、道具等优先实例化已绑定 Prefab，ID 对应序列化资源项。全局阶段、V1–V4、状态、执行结果与证据门统一按[当前公共专业执行规范](../../app-creator-workflow/references/professional-execution.md)执行。本领域只负责玩法规则、状态、交互和动态验收；场景按 V1–V4 推进；V1 验证功能，V2 按组核对结构和布局。
 
 <a id="mode-cocos-gameplay-development--全局控制接入"></a>
 #### 全局控制接入
-
-
 
 Work Item 范围、实际实施结果、证据与阶段迁移统一按[当前公共专业执行规范](../../app-creator-workflow/references/professional-execution.md)执行；本技能继续维护本栈玩法规则、状态、交互和动态验收。
 
@@ -212,10 +210,10 @@ Creator 编辑器、AssetDB、Scene/Node/Component、Prefab 和构建操作必�
 <a id="mode-cocos-game-audio--cocos-creator-3x-音频设计"></a>
 ### Cocos Creator 3.x 音频设计
 
+先按[资源管理规范](resource-policy.md)确认声音消费者，固定音乐和音效绑定 AudioClip 属性或数组。
+
 <a id="mode-cocos-game-audio--全局控制接入"></a>
 #### 全局控制接入
-
-
 
 Work Item 范围、实施结果、证据门、验证与用户确认统一按[当前公共专业执行规范](../../app-creator-workflow/references/professional-execution.md)执行；本技能继续维护本栈音频设计和运行约束。
 
@@ -279,7 +277,7 @@ Creator Scene/Node/Component、`AudioSource`、Prefab、AssetDB 和构建操作�
 <a id="mode-cocos-game-juice--cocos-creator-3x-游戏汁水感"></a>
 ### Cocos Creator 3.x 游戏汁水感
 
-先按[资源与视觉流程分流](../../app-feedback/references/interaction-feedback.md#资源与视觉流程分流)自主选择特效，分别判断新设计稿、新图片和 V1–V4 范围；复用有效目标、布局与资源，只更新受影响阶段，不默认重走全链或重新生图。Creator 原生工具约束和适用阶段确认仍保留。
+按[资源管理规范](resource-policy.md)为反馈组件绑定特效 Prefab、帧和声音，重播无需重新按路径加载。按[资源与视觉流程分流](../../app-feedback/references/interaction-feedback.md#资源与视觉流程分流)自主选择特效，分别判断新设计稿、新图片和 V1–V4 范围；复用有效目标、布局与资源，只更新受影响阶段，不默认重走全链或重新生图。Creator 原生工具约束和适用阶段确认仍保留。
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/feedback-lifecycle.md#完整流程)。
 
@@ -330,10 +328,10 @@ Creator Scene/Node/Component、Tween/Animation/ParticleSystem、Prefab、AssetDB
 <a id="mode-cocos-game-release--cocos-creator-3x-发布与合规"></a>
 ### Cocos Creator 3.x 发布与合规
 
+按[资源管理规范](resource-policy.md)复核当前候选的资源审计、分包和实际构建依赖，未核实的动态入口不得按通过交付。
+
 <a id="mode-cocos-game-release--全局控制接入"></a>
 #### 全局控制接入
-
-
 
 发布必须创建独立 Work Item。`cocos-build-upload`、`cocos-backend-config`、`cocos-channel-config` 为 A5；`cocos-device-test`、`cocos-store-submit`、`cocos-release`、`cocos-game-rollback` 为 A6，先由 [`app-workflow-control`](../../app-workflow-control/SKILL.md) 校验精确游戏目标和 F4 审批。Git、GitHub Release、消息和通用第三方 API 不属于此生命周期控制面。
 
@@ -363,12 +361,10 @@ Creator 项目配置、资源、Scene/Node/Component、Prefab、AssetDB 与编�
 <a id="mode-cocos-game-qa-performance--cocos-creator-3x-测试与性能"></a>
 ### Cocos Creator 3.x 测试与性能
 
+按[资源管理规范](resource-policy.md)复查决策依据、目录、静态绑定与动态生命周期，执行[项目审计](../../cocos-game-asset-integration/references/resource-audit.md)。
+
 <a id="mode-cocos-game-qa-performance--全局控制接入"></a>
 #### 全局控制接入
-
-
-
-
 
 [公共质量证据与返修复验约定](../../app-creator-workflow/references/professional-conventions.md#quality-evidence-and-retests)
 
@@ -502,7 +498,7 @@ node <skill-dir>/scripts/images-to-atlas.mjs --help
 
 Creator 资产、Scene/Node/Component、Prefab、AssetDB 和构建操作遵循[Creator MCP 协议](../../cocos-domain-contracts/references/cocos-mcp-protocol.md)，按实时 `tools/list` schema 调用，不手写 `.meta`、`.scene` 或 `.prefab`。图集报告中的 `cc` 描述 `SpriteFrame`、`UITransform` 与 `AnimationClip`。V3 通过 MCP 核验并读回资源后在 Creator 中接入和验证，缺少所需子资源查询或编辑能力时保留待处理状态。V2 沿用 V1 的动作目标，完成[动画清单](../../app-domain-toolkit/references/frame-animation-execution.md#animation-inventory)，按[来源路线选择](../../app-domain-toolkit/references/frame-animation-execution.md#source-route-selection)为每个动作选择生图补帧或视频抽帧并记录依据，按动作组制作序列，采样与播放不超过 24 FPS。V3 消费 Creator `SpriteFrame`、`AnimationClip` 与 `UITransform` 锚点合同并验证运行态。V4 由用户试玩并验收动作表现。
 
-帧动画图集默认放在 `assets/animations/` 等已规划的普通资源目录，由 Scene/Prefab 的 UUID 引用；只有明确使用 `resources.load/loadDir` 按路径动态加载时才放进 `assets/resources/`。详见[项目目录规范中的资源与引用规则](../../cocos-game-architecture/references/project-structure.md#资源与引用)及[工作流接入合同](../../cocos-domain-contracts/resources/frame-animation/references/workflow-integration.md#accepted-资源文件门)。
+帧动画先按[资源管理规范](resource-policy.md)规划，默认在普通目录以 UUID 绑定图集和 AnimationClip。动态入口须有决策和实际消费证据，详见[工作流接入合同](../../cocos-domain-contracts/resources/frame-animation/references/workflow-integration.md#accepted-资源文件门)。
 
 <a id="mode-cocos-frame-animation--本栈配套资料"></a>
 #### 本栈配套资料
@@ -529,6 +525,8 @@ Creator 资产、Scene/Node/Component、Prefab、AssetDB 和构建操作遵循[C
 
 <a id="mode-cocos-game-3d-modeling--cocos-游戏-3d-建模"></a>
 ### Cocos 游戏 3D 建模
+
+正式导入前按[资源管理规范](resource-policy.md)区分模型入口和材质、纹理等依赖。
 
 按[公共模型来源与交接](../../app-3d-modeling/SKILL.md#模型来源与交接)确定模型来源和制作路线。Cocos 资产接入负责人使用 Creator 核验资源导入和实际场景消费。选择直接建模时阅读[Blender MCP 建模流程](./mcp-modeling-workflow.md)，并按需阅读[模型交接](./model-handoff.md)和[工作流接入](./workflow-integration.md)。
 
@@ -567,7 +565,7 @@ Creator 资产、Scene/Node/Component、Prefab、AssetDB 和构建操作遵循[C
 <a id="mode-cocos-spine-generative-reskin--cocos-creator-3x-spine-生成式换皮"></a>
 ### Cocos Creator 3.x Spine 生成式换皮
 
-本 Skill 只在已授权的 Cocos Work Item 内使用。它保留原 Skeleton、Attachment、锚点、Atlas Region 几何和 Mesh UV 语义；候选资源始终在独立诊断目录中验证，未通过运行态门前不得接入主游戏。
+正式导入按[资源管理规范](resource-policy.md)绑定 SkeletonData 并回读图集、贴图依赖。本 Skill 只在已授权的 Cocos Work Item 内使用。它保留原 Skeleton、Attachment、锚点、Atlas Region 几何和 Mesh UV 语义；候选资源始终在独立诊断目录中验证，未通过运行态门前不得接入主游戏。
 
 Creator 资源、`sp.Skeleton` 组件、Scene/Node/Prefab、AssetDB 和构建操作遵循[Creator MCP 协议](../../cocos-domain-contracts/references/cocos-mcp-protocol.md)，并按实时 `tools/list` schema 调用；不得手写 `.meta`、`.scene` 或 `.prefab` 绑定。同一 Creator 项目保持唯一活动写入者。当前 MCP 的构建/预览能力不等于真实构建/运行；没有真实 Runtime 证据时，受影响验证保持 pending/blocked。
 
@@ -628,6 +626,8 @@ pending → generating → generated → validating → packing → packed → r
 <a id="mode-cocos-game-ui-layout--cocos-creator-3x-游戏-ui-布局"></a>
 ### Cocos Creator 3.x 游戏 UI 布局
 
+先读[资源管理规范](resource-policy.md)。固定 UI、图标与弹窗用序列化引用，切换和实例化由运行时处理。
+
 **交互与命中**。使用 `Button`、`Toggle` 等组件管理对应操作，在控件根的 `UITransform` 上定义二维命中尺寸。图标保持设计尺寸，按钮状态可通过 `Button.target` 作用于视觉子节点。一个业务操作只从一条激活绑定进入，避免同时在 `clickEvents` 与触摸结束处理器中执行。卡片主操作与独立按钮使用同一布局容器下的不同 `HIT_TARGET`。`BlockInputEvents` 用于确实需要拦截的遮罩等节点，按实际触摸捕获、冒泡与取消结果验证。[Button API](https://docs.cocos.com/creator/3.8/api/en/class/Button) · [节点事件](https://docs.cocos.com/creator/3.8/manual/en/engine/event/event-node.html)
 
 按[数据容器与平台输入](../../app-workflow-control/references/ui-data-input.md)制作数据驱动的 UI 或 HUD。V2 以 `Layout` 排列条目预制体，溢出时可由 `ScrollView` 承载。复用节点时按业务键重绑内容与事件。移动端优先轻触和滑动，桌面按目标支持鼠标与键盘。V3 记录增删后内容尺寸、滚动边界与焦点，验证拖动接管后按钮和下层场景均不误触。
@@ -684,7 +684,7 @@ Creator 编辑器、AssetDB、Scene/Node/Component、Prefab 和构建操作按[C
 4. schema 2.0.0 默认以 V2 检查：`node scripts/validate_ui_layout_contract.mjs <ref-contract> --project-root . --stage LAYOUT`（`--stage` 默认 `LAYOUT`）。V3 可运行 `node scripts/validate_ui_layout_contract.mjs <ref-contract> --project-root . --stage V3 --check-files`；引用合同、公共策略、场景合同和唯一 layout source 始终真实读取，`--check-files` 再检查对应正式文件证据。纯函数测试才可显式注入 Map，不能用于正式文件门自证。
 5. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/ui-layout.md#完整流程)。
 
-正式场景依据项目现有 Cocos Scene 结构和布局合同实现。V2 锚点、父子 bounds、资源 origin 与 Cocos 父级局部坐标分别处理，祖先偏移只累计一次。V3 直接加载已验收资源并在真实 Cocos Scene 中组合；背景覆盖按实际可见视口计算，图片按冻结 fit/裁切规则呈现，不能缩进安全区、留边或平移露出空隙。图片 fit 和 Cocos 文字字段按适配参考执行；资源/字体未就绪、布局或渲染异常必须令运行验收失败。Scene 创建、唤醒和 resize 使用同一幂等布局入口；发布画面不含编辑辅助内容。运行证据来自正式场景的实际消费与画面。
+正式场景依据项目现有 Cocos Scene 结构和布局合同实现。V2 锚点、父子 bounds、资源 origin 与 Cocos 父级局部坐标分别处理，祖先偏移只累计一次。V3 在真实 Cocos Scene 中按已核实的引用方式组合已验收资源；背景覆盖按实际可见视口计算，图片按冻结 fit/裁切规则呈现，不能缩进安全区、留边或平移露出空隙。图片 fit 和 Cocos 文字字段按适配参考执行；资源/字体未就绪、布局或渲染异常必须令运行验收失败。Scene 创建、唤醒和 resize 使用同一幂等布局入口；发布画面不含编辑辅助内容。运行证据来自正式场景的实际消费与画面。
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/ui-layout.md#完整流程)。
 
@@ -741,6 +741,8 @@ UI 布局与位置统一遵循[公共相对布局规范](../../app-ui-layout/ref
 
 <a id="mode-cocos-game-artifact-cleanup--cocos-creator-3x-记录与中间产物清理"></a>
 ### Cocos Creator 3.x 记录与中间产物清理
+
+涉及源资产时按[资源管理规范](resource-policy.md)核实静态和动态用途。待核实项不得自动移动或删除。
 
 <a id="mode-cocos-game-artifact-cleanup--全局控制接入"></a>
 #### 全局控制接入
@@ -810,12 +812,12 @@ UI 布局与位置统一遵循[公共相对布局规范](../../app-ui-layout/ref
 <a id="mode-cocos-game-image-optimization--cocos-creator-3x-图片资源优化"></a>
 ### Cocos Creator 3.x 图片资源优化
 
+按[资源管理规范](resource-policy.md)核对压缩或移动前后的 SpriteFrame 子资源、组件引用和必要的动态入口。
+
 Creator 资源导入/刷新、AssetDB 查询、场景引用核验和编辑器构建必须遵循[Creator MCP 协议](../../cocos-domain-contracts/references/cocos-mcp-protocol.md)，按实时 `tools/list` schema 操作；只允许纯原始图片处理使用本地文件工具，不手写 `.meta`、`.scene` 或 `.prefab` 绑定。刷新等待和构建面板打开不证明资源导入或构建完成，必须读回资源并取得真实结果；缺能力时把受影响验证标记为 pending/blocked。
 
 <a id="mode-cocos-game-image-optimization--全局控制接入"></a>
 #### 全局控制接入
-
-
 
 显式调用只触发提案，不等于授权写入。所有盘点、候选生成、替换和验证都必须进入 [`app-workflow-control`](../../app-workflow-control/SKILL.md)；本 Skill 不拥有全局状态或审批，不得旁路 diff 审计与证据门。
 
@@ -910,21 +912,17 @@ Creator 资源导入/刷新、AssetDB 查询、场景引用核验和编辑器构
 <a id="mode-cocos-game-asset-integration--全局控制接入"></a>
 #### 全局控制接入
 
-
-
-
-
 <a id="mode-cocos-game-asset-integration--creator-编辑器与-assetdb-边界"></a>
 #### Creator 编辑器与 AssetDB 边界
 
 Scene、Node、Component、Prefab、AssetDB、构建等 Creator 操作必须通过[Creator MCP 协议](../../cocos-domain-contracts/references/cocos-mcp-protocol.md)；每次以实时 `tools/list` schema 为准。不得手写 `.scene`、`.prefab` 或 `.meta`，也不得直接伪造 UUID/子资源绑定。对同一编辑器项目保持唯一活动写入者，禁止多个代理并行写编辑器状态。
 
-正式资源的目录位置遵循[项目目录规范中的资源与引用规则](../../cocos-game-architecture/references/project-structure.md#资源与引用)：普通 UUID 引用资源放入按类型或功能域规划的目录；只有明确通过 `resources.load/loadDir` 按路径加载时才放入 `assets/resources/`。Asset Bundle 按自身目录与加载机制管理，不因运行时加载而迁入 `resources/`。
+生产、导入或迁移前按[资源管理规范](resource-policy.md)识别消费者并分流输出。默认普通目录和编辑器绑定。按[资源审计合同](../../cocos-game-asset-integration/references/resource-audit.md)对照方案、清单与工程实际使用。
 
 批量资源按以下边界处理：
 
-1. 一次性完成本批次原始文件导入/写入，再调用 MCP AssetDB refresh 并等待批次完成。`assetAdvanced_refresh_assets_and_wait` 只等待 `.meta` 文件出现；它不证明资源已成功导入、没有 invalid 状态、子资源正确或脚本编译通过。`assetAdvanced_query_asset_db_ready` 是执行 AssetDB 操作前的就绪检查。
-2. 对每个必需资源做有界核验：用 `project_get_asset_info({assetPath})` 检查导入状态/类型，用 `project_query_asset_uuid({url})` 核对 UUID；SpriteFrame 等子资源身份通过协议提供的只读 sidecar 查询。必须满足资源已导入、未 invalid，类型和 UUID 与合同一致，所需子资源存在；未就绪前不得绑定或保存。
+1. 先由同项目编辑器扩展通过 `Editor.Message.request('asset-db', 'query-ready')` 核对真实就绪。不能只信 `assetAdvanced_query_asset_db_ready`。整批原始文件写入后集中刷新，`assetAdvanced_refresh_assets_and_wait` 只等待 `.meta` 文件出现。
+2. 按协议逐项有界查询 `Editor.Message.request('asset-db', 'query-asset-info', url)`，确认 `imported`、未 `invalid`、类型和 UUID 与合同一致，`subAssets` 含实际所需 SpriteFrame 等身份。`project_get_asset_info` 和只读 sidecar 不能单独证明有效。未就绪不得绑定或保存。
 3. 本批次含脚本时，等待 Creator 正常编译，再用 `debug_get_console_logs({limit, filter:'error'})` 检查实际编译/加载错误。没有独立脚本编译 MCP 工具；`attach_script` 只负责挂脚本，不能当作编译证据。
 4. 批次全部就绪后才将已核验的 UUID/子资源绑定到 Scene/Prefab。按实施包最小范围保存，并立即读回节点、组件、属性和引用，逐项断言持久化内容正确；读回不符则不能进入下一批。
 

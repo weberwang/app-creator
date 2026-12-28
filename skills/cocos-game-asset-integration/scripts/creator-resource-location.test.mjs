@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { planResource, resourceProject } from "../../../tests/control/creator-resource-fixture.mjs";
+import { readResourcePlan } from "./creator-resource-plan.mjs";
 import { creatorResourcePathForFile, isCreatorResourcePath, validateCreatorResourcePlacement } from "./creator-resource-location.mjs";
 import { validateAssetResourceLocations } from "./asset-resource-locations.mjs";
 import { validateManifest } from "./validate_visual_manifest.mjs";
@@ -32,11 +34,11 @@ test("动态加载键拒绝绝对路径、扩展名、空值和多重编码逃�
   assert.equal(isCreatorResourcePath("animations/hero"), true);
 });
 
-test("普通资产必须显式声明resources.load或loadDir才能进入resources", () => {
+test("普通资产只声明resources.load或loadDir不能进入resources", () => {
   const asset = { runtime_outputs: ["assets/resources/ui/icon.png", "assets/prefabs/button.prefab"] };
   assert(validateAssetResourceLocations(asset).length > 0);
   for (const method of ["resources.load", "resources.loadDir"]) {
-    assert.deepEqual(validateAssetResourceLocations({ ...asset, resource_loading: { method } }), []);
+    assert.match(validateAssetResourceLocations({ ...asset, resource_loading: { method } }).join(), /决策/);
   }
   for (const resource_loading of [null, "dynamic", {}, { method: "assetManager.loadBundle" }, { method: "resources.load", extra: true }]) {
     assert(validateAssetResourceLocations({ ...asset, resource_loading }).some((message) => message.includes("resource_loading")));
@@ -44,10 +46,14 @@ test("普通资产必须显式声明resources.load或loadDir才能进入resource
   assert(validateAssetResourceLocations({ runtime_outputs: ["assets/textures/icon.png"], resource_loading: { method: "resources.load" } }).some((message) => message.includes("未绑定")));
 });
 
-test("帧图集的显式resources加载键只授权对应输出，不授权整批资源", () => {
+test("帧图集的显式加载键不能代替决策，决策仅授权对应输出", t => {
   const file = "assets/resources/animations/hero.png";
   const asset = { runtime_outputs: [file], frame_animation: { spritesheet: { file, creator_resource_path: "animations/hero" } } };
-  assert.deepEqual(validateAssetResourceLocations(asset), []);
+  assert.match(validateAssetResourceLocations(asset).join(), /未绑定/);
+  const { root } = resourceProject(t);
+  planResource(root, file, file.slice("assets/resources/".length, -4) + "/texture", "Texture2D");
+  asset.resource_loading = { method: "resources.load", decision: "daily" };
+  assert.deepEqual(validateAssetResourceLocations(asset, [], "asset", readResourcePlan(root)), []);
   asset.runtime_outputs.push("assets/resources/ui/unrelated.png");
   assert(validateAssetResourceLocations(asset).some((message) => message.includes("只有显式动态加载")));
   asset.runtime_outputs.pop();
@@ -55,18 +61,30 @@ test("帧图集的显式resources加载键只授权对应输出，不授权整�
   assert(validateAssetResourceLocations(asset).some((message) => message.includes("一致")));
 });
 
-test("通用清单入口拒绝默认resources输出，声明动态用途后可以通过", () => {
+test("通用清单入口拒绝默认resources输出，生产前须绑定已核实的消费决策", t => {
   const manifest = validOrdinaryManifest();
   assert.deepEqual(validateManifest(manifest), []);
   manifest.assets[0].runtime_outputs = ["assets/resources/hero.png"];
   assert(validateManifest(manifest).some((message) => message.includes("只有显式动态加载")));
   manifest.assets[0].resource_loading = { method: "resources.load" };
-  assert.deepEqual(validateManifest(manifest), []);
+  assert.match(validateManifest(manifest).join(), /决策/);
+  const { root, put } = resourceProject(t);
+  planResource(root, "assets/resources/hero.png", "hero/spriteFrame");
+  manifest.assets[0].resource_loading.decision = "daily";
+  assert.match(validateManifest(manifest, { projectRoot: root }).join(), /实际加载调用/);
+  assert.match(validateManifest(manifest, { projectRoot: root, checkFiles: true }).join(), /实际加载调用/);
+  // 实际消费代码和导入身份在正式验收时缺一不可。
+  put("assets/resources/hero.png", "图片文件测试替身");
+  put("assets/resources/hero.png.meta", { uuid: "hero" });
+  put("assets/scripts/Entry.ts", "import {resources, SpriteFrame} from 'cc'; resources.load('hero/spriteFrame', SpriteFrame, done);");
+  assert.deepEqual(validateManifest(manifest, { projectRoot: root }), []);
 });
 
 test("生产前声明的正式输出路径也不能绕过resources动态用途检查", () => {
   for (const planned of [
     { output_file: "assets/resources/icon.png" },
+    { output_file: "assets/ui/icon.png", production_contract: { output: { file: "assets/resources/icon.png" } } },
+    { productionContract: { runtimeOutputs: ["assets/resources/icon.png"] } },
     { output: { file: "assets/resources/icon.png" } },
     { output: { path: "assets/resources/icon.png" } },
     { output_metadata: { file: "assets/resources/icon.png" } },
@@ -77,16 +95,20 @@ test("生产前声明的正式输出路径也不能绕过resources动态用途�
     { production_contract: { expected_assets: [{ runtimeFile: "assets/resources/icon.png" }] } },
   ]) {
     assert(validateAssetResourceLocations(planned).some((message) => message.includes("只有显式动态加载")));
-    assert.deepEqual(validateAssetResourceLocations({ ...planned, resource_loading: { method: "resources.load" } }), []);
+    assert.match(validateAssetResourceLocations({ ...planned, resource_loading: { method: "resources.load" } }).join(), /决策/);
   }
   assert.deepEqual(validateAssetResourceLocations({ source_file: "assets/resources/existing.png" }), []);
 });
 
-test("生产路径规范化不改变动态图集真实加载键的大小写", () => {
+test("生产路径规范化不改变动态图集真实加载键的大小写", t => {
   const file = "assets/resources/Animations/Hero.png";
   const sheet = { file, creator_resource_path: "Animations/Hero" };
   const asset = { runtime_outputs: [file], expected_assets: [{ runtime_file: file }], frame_animation: { spritesheet: sheet } };
-  assert.deepEqual(validateAssetResourceLocations(asset), []);
-  assert.deepEqual(validateAssetResourceLocations({ expected_assets: [{ runtime_file: file }], frame_animation: { spritesheet: sheet } }), []);
+  assert.match(validateAssetResourceLocations(asset).join(), /未绑定/);
+  const { root } = resourceProject(t);
+  planResource(root, file, file.slice("assets/resources/".length, -4) + "/texture", "Texture2D");
+  asset.resource_loading = { method: "resources.load", decision: "daily" };
+  assert.deepEqual(validateAssetResourceLocations(asset, [], "asset", readResourcePlan(root)), []);
+  assert.match(validateAssetResourceLocations({ expected_assets: [{ runtime_file: file }], frame_animation: { spritesheet: sheet } }).join(), /未绑定/);
   assert(validateAssetResourceLocations({ ...asset, frame_animation: { spritesheet: { ...sheet, creator_resource_path: "animations/hero" } } }).some((message) => message.includes("一致")));
 });

@@ -8,9 +8,11 @@
 
 真实大厅或主菜单按 SCENE 管理；跨场景路由、持久导航逻辑和复用 Prefab 由共享模块或资源负责，真实宿主场景分别验收接入与显示，不为公共导航虚构场景或常驻 DISPLAY_LAYER。瞬态层工作项只绑定一个宿主；复用同一组件时分别核对实际宿主。V1 先验证跳转、参数、返回和状态恢复，纳入首版完整灰盒联测；临时目标仅证明通路，目的地功能另测，正式组合按本批范围在 `final` INTEGRATION 重验，不等待无关场景 V3。
 
-先沿用已有资源目录，不建立重复树。编辑器数据库缓存与构建输出按当前 Creator 版本及 gitignore 管理，不从其中读取可编辑源资源。
+按[资源管理规范](resource-policy.md)先定消费者、静态持有成本和加载方式，再复用已有合理目录。历史混放不构成续用依据。编辑器数据库缓存与构建输出按当前 Creator 版本及 gitignore 管理，不从其中读取可编辑源资源。
 
 ## 实际 MCP 操作
+
+属性、引用数组、Prefab 绑定和移动前后的核验遵循[Creator MCP 协议](../../cocos-domain-contracts/references/cocos-mcp-protocol.md)，能力缺失时不得退化到路径加载。
 
 开始编辑前检查并复用当前健康 Creator 和 MCP 服务，核对工程路径、编辑器版本和服务状态，随后执行 `tools/list` 并只使用当前返回的写入工具 Schema。文档提到的 MCP 工具名只作能力发现线索，不保证目标服务器实现它。
 
@@ -20,4 +22,4 @@
 
 不能操作时使用当前可用的无依赖工作继续；缺少编辑器证据就保持受影响工程验收未完成。不因 MCP 工具已连接推断任何写入或外部批准已经授权。
 
-来源：`skills/cocos-game-architecture/references/project-structure.md`、`skills/cocos-game-workflow-control/references/cocos-mcp-protocol.md`。
+来源：`skills/cocos-game-architecture/references/project-structure.md`、`skills/cocos-domain-contracts/references/cocos-mcp-protocol.md`。

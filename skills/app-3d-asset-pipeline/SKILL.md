@@ -5,6 +5,8 @@ description: "接入已有三维资产，核对导入、变换、材质映射、
 
 # 三维资源与运行管线
 
+Cocos 导入前读 `app-stack-cocos/references/resource-policy.md`，区分模型入口与材质、纹理依赖。
+
 将已交付的三维资源接入当前引擎，核对真实资源身份、消费者、加载表现与生命周期。外部文件和引擎原生模型分别走本栈支持的接入方式。
 
 需要为多件资产统一预设、LOD 或预算时，按[游戏技术美术交接](../app-asset-workflow/references/game-technical-art.md)安排代表件试接。宿主提供 `technical_artist` 且符合委派条件时，交该角色维护获准的共享预设及检查；正式运行时消费按本栈交给实施者。

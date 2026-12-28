@@ -5,6 +5,8 @@ description: 规划、生成、拆解、修订和导入游戏与应用视觉素�
 
 # 有设计约束的素材生产
 
+Cocos 规划或转换前读 `app-stack-cocos/references/resource-policy.md`。
+
 增改正式显示物体先出设计稿。游戏 V1 灰盒直接用占位物试错。
 
 按[公共执行协议](../app-creator-workflow/references/professional-execution.md)执行。查[文案](../app-domain-toolkit/references/ui-copy-principles.md)与[字体](references/font-production.md)，Unity、Cocos、Roblox 遵循[编辑器优先](../app-domain-toolkit/references/editor-display-authoring.md)。
@@ -39,6 +41,6 @@ description: 规划、生成、拆解、修订和导入游戏与应用视觉素�
 <!-- capability-route:start -->
 ## 技术栈原生能力路由
 
-当前公共流程继续由本技能负责。需要处理目标栈专有的资源结构或实现步骤时，先确认项目的 `app-stack-*`，再读取同目录 [native-adapters.json](native-adapters.json)。manifest列出当前栈时，按 `when` 选择 `mode`，使用 `node .agents/skills/app-skill-runtime/read-native-mode.mjs <技术栈> <当前能力名> [sourceSkill]` 读取对应章节、直接公共依赖及按需资源路径；多模式必须指定 `sourceSkill`，维护本仓库时将 `.agents/skills/` 换为 `skills/`。
+按 `app-stack-*` 查 [native-adapters.json](native-adapters.json)。列出当前栈时，按 `when` 选 `mode`，使用 `node .agents/skills/app-skill-runtime/read-native-mode.mjs <技术栈> <当前能力名> [sourceSkill]` 读取对应章节、直接公共依赖及按需资源路径；多模式必须指定 `sourceSkill`，维护本仓库时将 `.agents/skills/` 换为 `skills/`。
 manifest未列当前栈时，继续使用该栈的 `app-stack-*` 规范/索引和适用公共流程，不视为能力缺失；只有已声明且选中的专项文件缺失才报告阻断。不得改读其他栈适配或虚构原生API。公共工作流仅在 manifest 的适用栈包含当前栈时读取。
 <!-- capability-route:end -->

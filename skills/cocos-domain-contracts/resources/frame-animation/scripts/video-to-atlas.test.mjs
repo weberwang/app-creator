@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { planResource } from "../../../../../tests/control/creator-resource-fixture.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -604,6 +605,7 @@ test("工具输出可直接通过视频图集工作流文件门", async (t) => {
   const directory = await testDirectory(t);
   const inputVideo = join(directory, "source.mp4");
   const outputSheet = join(directory, "assets", "resources", "animations", "hero-attack.png");
+  planResource(directory, "assets/resources/animations/hero-attack.png", "animations/hero-attack/texture", "Texture2D");
   const outputReport = join(directory, "reports", "hero-attack.json");
   const outputPreview = join(directory, "public", "hero-attack.html");
   const promptFile = join(directory, "prompts", "hero-attack.txt");
@@ -653,6 +655,7 @@ test("工具输出可直接通过视频图集工作流文件门", async (t) => {
     },
   };
   const asset = {
+    resource_loading: { method: "resources.load", decision: "daily" },
     texture_key: "hero-attack",
     runtime_outputs: [relativeFiles.sheet],
     frame_animation: frameAnimation,

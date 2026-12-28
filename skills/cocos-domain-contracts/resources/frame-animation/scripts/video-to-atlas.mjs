@@ -27,7 +27,7 @@ export function videoAtlasHelp() {
   --output-sheet <file.png>     水平图集 PNG 的实际导入位置（静态引用默认建议 assets/animations/）
   --output-report <file.json>   JSON 报告（默认与图集同名）
   --output-preview <file.html>  按需生成播放网页
-  --creator-resource-path <path> 声明 resources.load 动态加载（文件须位于 assets/resources，键须精确对应相对路径）
+  --creator-resource-path <path> 仅在 docs/creator-resource-plan.json 已核实动态入口后使用，不能单凭键授权输出
 
 处理选项：
   --fps <number>                抽帧与动画播放帧率，默认 12
@@ -50,7 +50,7 @@ export function videoAtlasHelp() {
 
 示例：
   静态引用：node video-to-atlas.mjs --input-video walk.mp4 --output-sheet assets/animations/hero-attack.png
-  动态加载：node video-to-atlas.mjs --input-video walk.mp4 --output-sheet assets/resources/animations/hero-attack.png --creator-resource-path animations/hero-attack
+  仅对已规划并有业务依据的入口执行动态加载：node video-to-atlas.mjs --input-video walk.mp4 --output-sheet assets/resources/animations/hero-attack.png --output-report reports/hero-attack.json --creator-resource-path animations/hero-attack
 `;
 }
 

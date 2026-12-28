@@ -1,3 +1,4 @@
+import { assertCreatorResources } from './creator-resource-gate.mjs';
 import { currentModuleStage, executionStage, modulePlan, verifyModuleRun } from './module-production.mjs';
 import { GAME_STACKS, GATES, PROTECTED_ACTIONS, WORK_STAGES, TRANSITIONS, VERSION, VISUAL_STAGES } from './constants.mjs';
 import { assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectBinding } from './game-project.mjs';
@@ -747,7 +748,9 @@ function assertReadyToPassInContext(repo, work, { historical = false } = {}) {
   assertGates(work, ['F0', 'F1', 'F2', 'F3']);
   const stage = currentModuleStage(work);
   if (stage && !['V3', 'V4'].includes(stage)) throw new WorkflowError('须完成 V2 生产后才能验证运行结果');
-  const { manifest } = validateEvidence(repo, work, { requireEngineering: true, requireVisual: Boolean(work.visual) });
+  const { manifest, pack } = validateEvidence(repo, work, { requireEngineering: true, requireVisual: Boolean(work.visual) });
+  // 复读当前项目，不以计划声明或先前的通过结论替代真实引用检查。
+  if (!historical) assertCreatorResources(repo, work, pack, 'verify');
   validateProductionBatchEvidence(repo, work, manifest, { historical });
   if (stage) verifyModuleRun(repo, work, manifest, { historical });
   validateGlobalBaseline(repo, work);

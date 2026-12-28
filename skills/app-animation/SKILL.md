@@ -7,7 +7,7 @@ description: "设计游戏动作、时间轴和按游戏元素定制的加载动
 
 按岗位选读[角色动画师](references/roles/character_animator.md)。
 
-按用户要求选择动作设计、资产制作与接入或 Unity 2D 技术管线支持。
+按需求选模式。Cocos 资源先读 `app-stack-cocos/references/resource-policy.md`。
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。涉及制作或接入时，遵循所选原生适配的操作顺序、资源格式与平台边界，并按协议记录适用的用户确认。
 

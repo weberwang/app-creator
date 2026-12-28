@@ -326,7 +326,7 @@
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
 | O01 | 判 | [Unity](../skills/app-creator-workflow/references/decision-o.md#decision-o01) | 核对 Assets、ProjectSettings/ProjectVersion.txt、关联编辑器与实际启动场景。按目标平台回读场景、预制体和文本绑定。 | 游戏选一个设计方向。桌面窗口可调大小时，按选定方向核对视口，不假定固定宽高比。序列化引用放普通目录。仅按键加载时使用 `Resources/`，跨目录核对键唯一性。 |
-| O02 | 判 | [Cocos Creator](../skills/app-creator-workflow/references/decision-o.md#decision-o02) | 核对 Creator 工程配置、编辑器版本、资源库和启动场景，沿组件脚本追到节点及序列化资源引用。 | 游戏保持一个设计方向。Web 入口按宿主能力提供方向提示或限制并检查适配。仅由 `resources.load` 或 `resources.loadDir` 寻址的资源进入 `assets/resources/`，普通 UUID 引用与 Asset Bundle 各用原目录。 |
+| O02 | 判 | [Cocos Creator](../skills/app-creator-workflow/references/decision-o.md#decision-o02) | 核对 Creator 工程配置、编辑器版本、资源库和启动场景，沿组件脚本追到节点及序列化资源引用。 | 游戏保持一个设计方向。Web 入口按宿主能力提供方向提示或限制并检查适配。先按 `app-stack-cocos/references/resource-policy.md` 确定消费者与加载方式。默认编辑器序列化引用和普通目录，动态入口先论证再核查实际消费。 |
 | O03 | 判 | [Phaser](../skills/app-creator-workflow/references/decision-o.md#decision-o03) | 确认目标模块依赖 phaser，实际入口创建 Game 并注册 Scene。核对缩放配置、场景启动顺序与退出清理。 | 游戏选定一个设计方向，浏览器窗口旋转不自动引出第二套设计。 |
 | O04 | 判 | [Three.js](../skills/app-creator-workflow/references/decision-o.md#decision-o04) | 沿实际入口确认谁创建渲染器、场景和相机，谁拥有帧循环。仅依赖 three 或加载三维资源不足以认定整个产品的主栈。 | 游戏保持一个设计方向。窗口尺寸变化时核对画布、相机和输入映射。 |
 | O05 | 判 | [Roblox](../skills/app-creator-workflow/references/decision-o.md#decision-o05) | 核对目标 Studio Place 或确实映射到该 Place 的 Rojo 项目。区分客户端与服务端入口，遵循实际宿主的设备、加载和传送机制。 | 按目标设备、输入方式和实际配置确定方向。支持双方向时分别核对，不把 Studio 模拟结果当真机证据。 |

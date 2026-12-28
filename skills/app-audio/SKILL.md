@@ -5,6 +5,8 @@ description: "按已确认需求规划游戏与非游戏 App 音频，区分播�
 
 # 游戏与应用音频
 
+Cocos 先读 `app-stack-cocos/references/resource-policy.md`，固定音乐、音效用 AudioClip 属性或数组，播放无需路径加载。
+
 仅在已确认需求包含音频时安排本能力；普通 App 不默认添加点击音、背景音乐或成功提示音。游戏声音表达玩法状态与反馈，非游戏 App 按实际用途处理提示、内容播放、录音及语音功能。
 
 V1 按[事件推导反馈](../app-domain-toolkit/references/module-design/common/event-feedback.md)，明确哪些声音要提示时机、区分来源或持续表达状态，以及被覆盖或静音后的替代线索。

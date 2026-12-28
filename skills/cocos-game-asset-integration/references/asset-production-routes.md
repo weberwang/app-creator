@@ -1,5 +1,7 @@
 # 资产生产路线
 
+选择路线或输出目录前，按[资源管理规范](../../app-stack-cocos/references/resource-policy.md)确定消费者、默认静态绑定和必要的动态入口。下表的运行时输出只描述产物。
+
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-asset-production-routes.md#资产生产路线)。
 
 | 路线 | 可编辑源文件 | 运行时输出 | 关键验收 | 预算 |

@@ -38,7 +38,8 @@ async function openCard(overrides = {}) {
     document: { createElement: element, getElementById: get },
     window: { addEventListener() {}, setTimeout() {}, parent: { postMessage(message) { calls.push(message); } } },
   });
-  for (const name of ['workshop-review-tabs.js', 'workshop-review-markdown.html', 'stage4-art-progress.html', 'stage5-review.html']) {
+  // 与真实工坊装配顺序一致，通用审阅脚本在非加载页也会调用 Toast 组件以隐藏预览。
+  for (const name of ['workshop-review-tabs.js', 'workshop-review-markdown.html', 'stage4-art-progress.html', 'stage4-toast.html', 'stage5-review.html']) {
     const content = await readFile(new URL(`../../skills/app-workflow-control/assets/${name}`, import.meta.url), 'utf8');
     runInContext(name.endsWith('.js') ? content : content.match(/<script>([\s\S]+)<\/script>/u)[1], context);
   }

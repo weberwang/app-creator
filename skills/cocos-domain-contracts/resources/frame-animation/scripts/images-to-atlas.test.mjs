@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { planResource } from "../../../../../tests/control/creator-resource-fixture.mjs";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -123,12 +124,12 @@ test("图片打包按 index 排列、排除循环闭合帧并保持固定锚点�
 test("图片图集的显式动态资源键与真实导入位置一致", async (t) => {
   const directory = await testDirectory(t);
   const { manifestPath } = await createImageSource(directory);
-  const report = await imagesToAtlas({
-    sourceManifest: manifestPath,
-    projectRoot: directory,
-    outputSheet: "assets/resources/animations/packed.png",
-    creatorResourcePath: "animations/packed",
-  });
+  const input = { sourceManifest: manifestPath, projectRoot: directory, outputSheet: "assets/resources/animations/packed.png",
+    creatorResourcePath: "animations/packed" };
+  await assert.rejects(imagesToAtlas(input), /必要性决策/u);
+  planResource(directory, input.outputSheet, "animations/packed/texture", "Texture2D");
+  await assert.rejects(imagesToAtlas(input), /报告和预览/);
+  const report = await imagesToAtlas({ ...input, outputReport: "reports/packed.json" });
 
   assert.equal(report.cc.texture.creator_resource_path, "animations/packed");
   assert.equal(report.artifacts.sheet.file, join(directory, "assets", "resources", "animations", "packed.png"));

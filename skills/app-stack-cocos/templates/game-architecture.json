@@ -10,7 +10,7 @@
       "scenes": "assets/scripts/scenes/<场景ID>",
       "displayLayers": "assets/scripts/display-layers/<显示层ID>"
     },
-    "lifecycle": "唯一启动入口装配公共服务；场景和显示层分别管理创建、订阅、退出与资源释放。"
+    "lifecycle": "唯一启动入口装配公共服务；场景和显示层分别管理创建、订阅、退出与资源释放。按 app-stack-cocos/references/resource-policy.md 先定消费者和加载方式，默认普通目录及编辑器序列化引用，动态入口须有必要性和生命周期依据。"
   },
   "display": {
     "contentRoot": "ContentRoot",

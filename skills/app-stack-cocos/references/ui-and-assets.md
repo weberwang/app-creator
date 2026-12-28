@@ -37,6 +37,6 @@
 
 涉及当前范围的项目整理或清理时，遵循[公共清理规范](../../app-artifact-cleanup/references/project-cleanup.md)，核对 AssetDB UUID、导入子资源、Scene／Prefab 引用、Asset Bundle 及动态加载 key 的实际消费者；通过当前工程的原生资源管理流程维护身份，不孤立删除或伪造 `.meta`。按影响范围读回导入和引用并检查适用构建或测试；没有实际 Editor 或运行证据时保持未验证。
 
-正式导入使用编辑器批量导入能力，显式禁止覆盖。按[资源与引用](../../cocos-game-architecture/references/project-structure.md#资源与引用)核对 `resources.load` 的单项键或 `resources.loadDir` 的目录范围。Asset Bundle 留在其独立目录。逐文件读回 AssetDB 导入状态、UUID、真实子资源及消费者，禁止手工伪造 UUID、SpriteFrame 或 Prefab 引用。
+生产和迁移前按[资源管理规范](resource-policy.md)确定消费者、绑定方式和分流目标。正式导入使用编辑器批量导入能力，显式禁止覆盖。按[编辑器协议](../../cocos-domain-contracts/references/cocos-mcp-protocol.md)逐文件读回 AssetDB 导入状态、UUID、真实子资源及消费者，禁止手工伪造 UUID、SpriteFrame 或 Prefab 引用。
 
-来源：`skills/app-stack-cocos/references/native-contracts.md#mode-cocos-game-ui-layout`、`skills/app-stack-cocos/references/native-contracts.md#mode-cocos-game-asset-integration`、`skills/cocos-game-architecture/references/project-structure.md`、`skills/cocos-game-workflow-control/references/cocos-mcp-protocol.md`。
+来源：`skills/app-stack-cocos/references/native-contracts.md#mode-cocos-game-ui-layout`、`skills/app-stack-cocos/references/native-contracts.md#mode-cocos-game-asset-integration`、`skills/cocos-game-architecture/references/project-structure.md`、`skills/cocos-domain-contracts/references/cocos-mcp-protocol.md`。

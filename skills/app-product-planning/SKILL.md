@@ -5,6 +5,8 @@ description: "为游戏、应用或服务器制定产品与服务范围，或为
 
 # 产品与游戏需求
 
+Cocos 按 `app-stack-cocos/references/resource-policy.md` 确认内容规模与生命周期。
+
 阶段 5 按[模块深度设计](../app-domain-toolkit/references/module-design/overview.md)从粗略目标主动补全隐含机制、表现与边界，递归追踪消费者。先给出有依据的推荐方案，重大取舍集中送审。
 
 按岗位选读[游戏策划](references/roles/game_designer.md)、[叙事设计师](references/roles/narrative_designer.md)、[产品策划](references/roles/product_planner.md)。

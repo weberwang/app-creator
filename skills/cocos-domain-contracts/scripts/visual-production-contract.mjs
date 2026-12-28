@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { checkCreatorProductionOutputs } from "../../cocos-game-asset-integration/scripts/creator-resource-plan.mjs";
 /**
  * 视觉生产合同共享校验模块。
  * 该模块只负责把视觉清单、实施包和门禁证据中的生产事实收敛为一套
@@ -138,6 +139,8 @@ export function validateProductionContract(contract, context = {}, options = {})
   });
   reportExpectedAssetShareAliasConflicts(contract, error);
   const rawExpectedAssets = Array.isArray(contract?.expected_assets) ? contract.expected_assets : (isObject(contract?.production_contract) ? contract.production_contract.expected_assets : current.expected_assets);
+  // 即使尚未生成最终资产清单，区域、单元和生产合同也不能先选定特殊输出目录。
+  checkCreatorProductionOutputs(rawExpectedAssets, options.projectRoot, error);
   if ((current.production_method === "image-generation" || current.image_generation_required === true) && Array.isArray(rawExpectedAssets)) rawExpectedAssets.forEach((rawItem, index) => { const item = normalizeExpectedAssets([rawItem])[0] ?? {}; for (const field of ["source_file", "runtime_file"]) if (!nonEmptyString(item[field])) error(`expected_assets[${index}] 缺少 图像生成 ${field}`, { missing: `expected_assets[${index}].${field}` }); for (const violation of collectImageGenerationRasterViolations(rawItem, { requiredMime: true, requiredFileFields: ["source_file", "runtime_file"], fileFields: ["source_file", "runtime_file"] })) error(`expected_assets[${index}].${violation.field} ${violation.message}`, { missing: `expected_assets[${index}].${violation.field}` }); for (const violation of validateTransparentExpectedAssetContract(item, current)) error(`expected_assets[${index}] ${violation}`); });
   if (current.image_generation_required === true) {
     if (current.production_method !== "image-generation") error("image_generation_required=true 强制 production_method=image-generation", { expectedMethod: "image-generation", observedMethod: current.production_method ?? "unspecified" });

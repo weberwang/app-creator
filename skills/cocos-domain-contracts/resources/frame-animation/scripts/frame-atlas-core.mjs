@@ -4,7 +4,8 @@ import { mkdir, open, readFile, realpath, rm, stat, writeFile } from "node:fs/pr
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import sharp from "../../../scripts/runtime/image-runtime.mjs";
 import { removeBackgroundLocal } from "../../../../cocos-game-asset-integration/scripts/remove-background-local.mjs";
-import { isCreatorResourcePath, validateCreatorResourcePlacement } from "../../../../cocos-game-asset-integration/scripts/creator-resource-location.mjs";
+import { assertPlannedAtlas } from "../../../../cocos-game-asset-integration/scripts/creator-resource-plan.mjs";
+import { creatorResourcePathForFile, isCreatorResourcePath, validateCreatorResourcePlacement } from "../../../../cocos-game-asset-integration/scripts/creator-resource-location.mjs";
 
 /** 图集选项、帧处理或输出保护失败时抛出，供视频与图片 CLI 共用。 */
 export class VideoAtlasError extends Error {
@@ -184,6 +185,12 @@ export async function preflightAtlasOutputs(outputPaths, inputPaths, inputLabel 
   const canonicalOutputs = [];
   for (const output of outputPaths) {
     const outputCanonical = await canonicalPath(output);
+    // 预览和报告不得随图集一同进入动态目录。路径参数本身不构成生产授权。
+    if (creatorResourcePathForFile(outputCanonical) !== undefined) {
+      if (output !== outputPaths[0]) throw new VideoAtlasError("报告和预览不得写入 assets/resources");
+      try { assertPlannedAtlas(outputCanonical); }
+      catch (error) { throw new VideoAtlasError(error.message); }
+    }
     const normalizedOutput = process.platform === "win32" ? outputCanonical.toLowerCase() : outputCanonical;
     if (canonicalOutputs.includes(normalizedOutput)) throw new VideoAtlasError("输出文件必须使用不同路径");
     canonicalOutputs.push(normalizedOutput);

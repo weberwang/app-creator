@@ -1,3 +1,4 @@
+import { DECISION_METHODS } from "./creator-resource-plan.mjs";
 import { resolveOutputMetadata } from "../../cocos-domain-contracts/scripts/visual-raster-contract.mjs";
 import { normalizeProjectRelativePath, resolveProductionContract } from "../../cocos-domain-contracts/scripts/visual-production-contract.mjs";
 import { creatorResourcePathForFile, validateCreatorResourcePlacement } from "./creator-resource-location.mjs";
@@ -13,39 +14,47 @@ function fileIdentity(value) {
 }
 
 /** 按现有权威解析器收集正式输出，不把只读生产源文件误当成新交付目标。 */
-function formalOutputs(asset) {
+export function formalOutputs(asset) {
   const contract = resolveProductionContract(asset);
-  const output = resolveOutputMetadata({ ...asset, source_file: undefined });
-  const paths = [
-    ...(Array.isArray(asset.runtime_outputs) ? asset.runtime_outputs : []),
-    ...(Array.isArray(asset.runtimeOutputs) ? asset.runtimeOutputs : []),
-    asset.runtime_file, output.file,
-    ...(Array.isArray(contract.expected_assets) ? contract.expected_assets.map((item) => item?.runtime_file) : []),
-  ].filter((file) => typeof file === "string" && file.length > 0).map(normalizedFile);
+  // 不允许普通路径掩盖嵌套生产合同中的另一份动态输出，源图仍仅作输入。
+  const explicit = [asset, asset.production_contract, asset.productionContract].filter(Boolean).flatMap(row => {
+    const output = resolveOutputMetadata({ ...row, source_file: undefined, sourceFile: undefined });
+    const entries = [row.expected_assets, row.expectedAssets].filter(Array.isArray).flat();
+    return [row.runtime_outputs, row.runtimeOutputs, row.runtime_file, row.runtimeFile, row.planned_path,
+      row.frame_animation?.spritesheet?.file, output.file, row.output_file, row.outputFile, row.runtime_output_file,
+      row.runtimeOutputFile, row.output?.file, row.output?.path, row.output_metadata?.file, row.output_metadata?.path,
+      ...entries.flatMap(item => [item?.runtime_file, item?.runtimeFile])].flat();
+  });
+  const paths = [...explicit, ...(Array.isArray(contract.expected_assets) ? contract.expected_assets.map(item => item?.runtime_file) : [])]
+    .filter(file => typeof file === "string" && file.length > 0).map(normalizedFile);
   const identities = new Map();
   // 规范化生产合同会折叠大小写；保留优先级更高的真实输出拼写，避免重复误判。
   for (const file of paths) if (!identities.has(fileIdentity(file))) identities.set(fileIdentity(file), file);
   return [...identities.values()];
 }
 
-/** 校验普通资产的目录用途；Scene 引用和 Asset Bundle 不需要 resources 声明。 */
-export function validateAssetResourceLocations(asset, errors = [], label = "asset") {
+/** 静态资产无需声明。动态声明只引用事先形成的决策，不能靠声明或图集键自行获得输出权限。 */
+export function validateAssetResourceLocations(asset, errors = [], label = "asset", plan) {
   let outputs;
   try { outputs = formalOutputs(asset); }
-  catch (error) { errors.push(`${label} 无法解析正式资源目录：${error.message}`); return errors; }
-  const resourcesFiles = outputs.filter((file) => creatorResourcePathForFile(file) !== undefined);
+  catch (error) { errors.push(label + " 无法解析正式资源目录：" + error.message); return errors; }
   const loading = asset.resource_loading;
-  const validDeclaration = loading !== null && typeof loading === "object" && !Array.isArray(loading)
-    && Object.keys(loading).length === 1 && ["resources.load", "resources.loadDir"].includes(loading.method);
-  if (loading !== undefined && !validDeclaration) errors.push(`${label}.resource_loading 必须只声明 method=resources.load 或 resources.loadDir`);
-  if (validDeclaration && resourcesFiles.length === 0) errors.push(`${label}.resource_loading 未绑定任何 assets/resources 运行资源`);
   const sheet = asset.frame_animation?.spritesheet;
-  for (const file of resourcesFiles) {
-    // 图集显式加载键仅授权对应文件；通用声明不会自动生成工具或报告的加载键。
-    const matchesSheet = sheet && fileIdentity(sheet.file) === fileIdentity(file);
-    const explicitKey = matchesSheet ? sheet.creator_resource_path : undefined;
-    const key = explicitKey ?? (validDeclaration ? creatorResourcePathForFile(file) : undefined);
-    validateCreatorResourcePlacement(explicitKey !== undefined ? sheet.file : file, key, errors, `${label}.runtime_outputs`);
+  const bound = plan?.groups.filter(row => row.entries.some(entry => outputs.includes(entry.file))) ?? [];
+  const group = bound.find(row => row.id === loading?.decision && row.method === loading?.method);
+  if (loading !== undefined && (!DECISION_METHODS.has(loading?.method) || !loading?.decision || !group
+    || Object.keys(loading).some(key => !["method", "decision"].includes(key)))) {
+    errors.push(label + ".resource_loading 未绑定有效的项目动态决策，须有匹配的 method、decision、业务依据和入口文件");
+  }
+  for (const file of outputs) {
+    if (sheet?.file && fileIdentity(sheet.file) === fileIdentity(file)) {
+      validateCreatorResourcePlacement(sheet.file, sheet.creator_resource_path, errors, label + ".spritesheet");
+    }
+    const special = creatorResourcePathForFile(file) !== undefined;
+    const expected = special || bound.some(row => row.entries.some(entry => entry.file === file));
+    if (expected && !group?.entries.some(entry => entry.file === file)) {
+      errors.push(label + ".resource_loading 只有显式动态加载且通过必要性检查的入口才可使用特殊目录，未绑定 " + file);
+    }
   }
   return errors;
 }

@@ -1,3 +1,4 @@
+import { assertCreatorResources } from './creator-resource-gate.mjs';
 import { randomUUID } from 'node:crypto';
 import {
   closeSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, rmdirSync,
@@ -60,6 +61,7 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
   validatePlanShape(plan, work);
   // 先检查需求、设计与任务闭环，缺项时不创建实施包或证据目录。
   const systemCoverage = validateSystemCoverage(repo, work, plan);
+  assertCreatorResources(repo, work, { ...plan, systemCoverage }, 'plan');
   if (work.workItemType === 'FOUNDATION') assertFoundationDesignPack(repo, work, plan);
   assertPlanningState(repo, work);
   if (isLightModule(work)) assertLightAnalysis(repo, work, plan);

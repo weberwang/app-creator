@@ -5,6 +5,8 @@ description: "为游戏或应用准备候选版本与平台发布，组织商店
 
 # 候选交付与发布准备
 
+Cocos 按 `app-stack-cocos/references/resource-policy.md` 复核资源审计。
+
 按岗位选读[运营策划](references/roles/live_ops_designer.md)。
 
 从工坊第 8 阶段发起图标、启动页替换、SDK 检查或导出请求时，按[平台审阅卡与回填](../app-workflow-control/references/platform-release-review.md)读取请求并写回实际成果。App Store 的「运行提审预检」使用[工坊内置扫描](references/app-store-preflight.md)。签名密码使用本机安全通道。

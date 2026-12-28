@@ -28,6 +28,8 @@ if (errors.length) throw new Error(errors.join('\n'));
 
 ## 生产工具
 
+- 涉及资源时按[资源管理规范](resource-policy.md)和[资源审计命令](../../cocos-game-asset-integration/references/resource-audit.md)检查规划与实际消费者，包括非视觉工程项。视觉清单不能替代项目审计。
+
 - 文档模板保留于 [project_doc_templates.mjs](../../cocos-game-orchestrator/scripts/project_doc_templates.mjs)，初始化器 [initialize_project_docs.mjs](../../cocos-game-orchestrator/scripts/initialize_project_docs.mjs) 接受当前公共工作项和项目相对路径；实际写入前必须通过范围与门禁检查。
 - [validate_visual_manifest.mjs](../../cocos-game-asset-integration/scripts/validate_visual_manifest.mjs) 在 V2 使用 `--stage LAYOUT` 和 `--stage ASSETS` 分别核对布局、资源，V3 使用 `--stage V3` 核对运行文件及视觉路线；按该技能给出的参数使用，不能以文件存在替代正式 UUID/SpriteFrame 回读。
 - 帧动画、Spine、图片处理及布局工具见专业索引，保持原 CLI 输入和对应模板。

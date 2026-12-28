@@ -9,13 +9,13 @@ Unity、Cocos、Roblox 新增显示元素遵循[编辑器优先](../app-domain-t
 
 V1 先推导[界面与 HUD 的信息承载](../app-domain-toolkit/references/module-design/common/ui-hud.md)。尺寸、方向、系统缩放及内容变化时，保持层级清楚、操作可达、文字可读和状态可见。
 
-执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)，遵守原生适配顺序、格式及授权边界。修改前做[显示层影响评估](../app-creator-workflow/references/change-impact.md#display)。正式显示先确认稿，灰盒除外。
+遵守[公共执行协议](../app-creator-workflow/references/professional-execution.md)的原生适配顺序、格式及授权边界。先做[显示层影响评估](../app-creator-workflow/references/change-impact.md#display)。正式显示先确认稿，灰盒除外。Cocos 资源先读 `app-stack-cocos/references/resource-policy.md`。
 
 数据生成的 UI 或 HUD 条目共用[数据容器与模板](../app-workflow-control/references/ui-data-input.md)。交互按[平台首选操作、命中与输入职责](../app-domain-toolkit/references/ui-interaction.md)设计，移动端优先用触摸和手势。具体 API 使用当前栈的原生章节。
 
 按[最小充分信息表达](../app-domain-toolkit/references/ui-copy-principles.md#minimum-information)写正式文案，排除研发说明。
 
-开始设计前执行[内容与装饰筛选](../app-asset-workflow/references/interface-intent.md#在设计与输出前筛选内容)，并在输出草图、页面或组件前复核。单独实现原生组件和局部布局也适用。
+设计前及输出前均做[内容与装饰筛选](../app-asset-workflow/references/interface-intent.md#在设计与输出前筛选内容)，包括单个组件和局部布局。
 
 ## 输入
 

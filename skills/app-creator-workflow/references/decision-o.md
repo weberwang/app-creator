@@ -18,7 +18,7 @@
 
 **判定** 核对 Creator 工程配置、编辑器版本、资源库和启动场景，沿组件脚本追到节点及序列化资源引用。
 
-**核对** 游戏保持一个设计方向。Web 入口按宿主能力提供方向提示或限制并检查适配。仅由 `resources.load` 或 `resources.loadDir` 寻址的资源进入 `assets/resources/`，普通 UUID 引用与 Asset Bundle 各用原目录。
+**核对** 游戏保持一个设计方向。Web 入口按宿主能力提供方向提示或限制并检查适配。先按 `app-stack-cocos/references/resource-policy.md` 确定消费者与加载方式。默认编辑器序列化引用和普通目录，动态入口先论证再核查实际消费。
 
 资源文件存在时仍需核对目标场景实际引用。切换场景后检查订阅与资源释放，避免把编辑器中的对象误作运行实例。 参见[技术栈证据](task-routing.md#stack-evidence)和[客户端初始化](workflow.md#client-initialization)。
 

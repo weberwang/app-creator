@@ -1,5 +1,7 @@
 # 视觉生产管线
 
+批量生产前按[资源管理规范](../../app-stack-cocos/references/resource-policy.md)确定绑定方式并分流输出。导入后按[资源审计合同](resource-audit.md)对照正式清单与工程实际引用。
+
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-visual-production-pipeline.md#视觉生产管线)。
 
 ## 模块范围与分流

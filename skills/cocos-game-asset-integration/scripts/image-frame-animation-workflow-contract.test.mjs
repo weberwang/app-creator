@@ -1,3 +1,4 @@
+import { planResource } from "../../../tests/control/creator-resource-fixture.mjs";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -382,6 +383,11 @@ async function rewriteSource(fixture) {
 /** 在临时项目内运行图片合同文件门，并在结束时删除合成工件。 */
 async function withFixture(callback, options) {
   const fixture = await createFixtureRoot(options);
+  if (options?.dynamicResources) {
+    assert.match((await checkImageFrameAnimationWorkflowFiles(fixture.asset, { projectRoot: fixture.root })).join(), /resource_loading/);
+    planResource(fixture.root, fixture.asset.frame_animation.spritesheet.file, "animations/image-atlas/texture", "Texture2D");
+    fixture.asset.resource_loading = { method: "resources.load", decision: "daily" };
+  }
   try { await callback(fixture); }
   finally { await rm(fixture.root, { recursive: true, force: true }); }
 }

@@ -9,6 +9,9 @@ import { isDeepStrictEqual } from "node:util";
 import { realpathSync, statSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 import { validateAssetResourceLocations } from "./asset-resource-locations.mjs";
+import { parseArgs } from "./visual-manifest-cli.mjs";
+import { readResourcePlan } from "./creator-resource-plan.mjs";
+import { auditCreatorResources, resourceErrors } from "./creator-resource-audit.mjs";
 import { getVisualRegionDefinitionAliasConflicts, normalizeVisualRegionDefinition, PLAN_COLORS, PLAN_LABELS } from "./effect_image_annotation_core.mjs";
 import { annotationProductionContract, decodePngRgba, deriveVisibleAnnotationRows } from "./effect_image_raster.mjs";
 import { normalizeAtomicComponents } from "../../cocos-domain-contracts/scripts/visual-atomic-contract.mjs";
@@ -429,11 +432,11 @@ export function validateManifest(data, options = {}) {
     if (isObject(data.production_method_change_request)) errors.push(...validateProductionMethodChangeRequest(data.production_method_change_request, changeContext));
     if (Array.isArray(data.change_requests)) for (const request of data.change_requests) errors.push(...validateProductionMethodChangeRequest(request, changeContext));
   }
-  const seen = { id: new Set(), texture_key: new Set(), output: new Set() };
+  const seen = { id: new Set(), texture_key: new Set(), output: new Set() }, plan = options.projectRoot && readResourcePlan(options.projectRoot);
   data.assets.forEach((asset, index) => {
     const label = `assets[${index}]`;
     if (!isObject(asset)) { errors.push(`${label} 必须是对象`); return; }
-    validateAssetResourceLocations(asset, errors, label);
+    validateAssetResourceLocations(asset, errors, label, plan);
     for (const field of ["id", "texture_key", "route", "status"]) if (!nonEmptyString(asset[field])) errors.push(`${label}.${field} 必须是非空字符串`);
     if (reconstruction?.applicability === "effect-image") {
       const mapped = new Set(fixedMappings.get(asset.id) ?? []);
@@ -502,7 +505,10 @@ export function validateManifest(data, options = {}) {
     if (BASELINE_BOUND_STATUSES.has(asset.status)) { validateAssetBaselineBinding(asset, baseline, label, errors); if (asset.route === "ai-composite-raster" && resolveProductionContract(asset).image_generation_required === true) validateAiGenerationRecord(asset, label, errors); }
     if (asset.status === "accepted") validateAcceptedAsset(asset, label, errors);
   });
-  // 同一结构门可能由场景合同和最终运行总门共同触发；错误按文本去重，避免一次调用重复报告。
+  // 独立 V3 结构检查也必须读取实际消费证据，不能把未执行文件检查的声明当作合规。
+  if (options.projectRoot && (!options.checkFiles || data.assets.some(asset => asset?.resource_loading)) && (requestedStage ?? data.visualStage ?? data.visual_stage ?? (reconstruction?.lifecycle === "runtime-complete" && "V3")) === "V3") {
+    errors.push(...resourceErrors(auditCreatorResources(options.projectRoot, { manifest: data, scope: options.workItemId ? () => false : undefined })));
+  }
   return [...new Set(errors)];
 }
 
@@ -942,6 +948,8 @@ export async function checkManifestFiles(data, projectRoot, options = {}) {
       else await readFile(outputPath);
     } catch (error) { errors.push(`assets[${index}].production_contract.output：${error.message}`); }
   }
+  errors.push(...resourceErrors(auditCreatorResources(projectRoot, { manifest: data, stage: stage === "V3" ? "verify" : "plan",
+    scope: options.workItemId ? () => false : undefined })));
   return [...new Set(errors)];
 }
 
@@ -950,21 +958,6 @@ export async function loadManifest(path) {
   try { const data = JSON.parse(await readFile(path, "utf8")); if (!isObject(data)) throw new ManifestValidationError("清单根节点必须是对象"); return data; }
   catch (error) { if (error instanceof ManifestValidationError) throw error; throw new ManifestValidationError(`无法读取清单 ${path}：${error.message}`); }
 }
-/** 解析清单路径、项目根目录、工作项类型和文件检查开关。 */
-function parseArgs(argv) {
-  const args = { checkFiles: false };
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index];
-    if (token === "--check-files") args.checkFiles = true;
-    else if (token === "--project-root") args.projectRoot = argv[++index];
-    else if (token === "--stage") args.stage = String(argv[++index] ?? "").toUpperCase();
-    else if (token === "--work-item-type") args.workItemType = String(argv[++index] ?? "").toUpperCase();
-    else if (!args.manifest && !token.startsWith("-")) args.manifest = token;
-    else throw new ManifestValidationError(`不支持的参数：${token}`);
-  }
-  if (!args.manifest) throw new ManifestValidationError("缺少 visual-assets.json 路径");
-  return args;
-}
 /** 判断清单是否包含必须先完成文件证据门的效果图拆解区域。 */
 function requiresBitmapFileGate(data) {
   return Array.isArray(data?.coverage_audit?.regions) && data.coverage_audit.regions.some((region) => isObject(region) && region.owner_type === "fixed-production-visual" && region.production_origin === "bitmap-decomposition");
@@ -972,7 +965,7 @@ function requiresBitmapFileGate(data) {
 /** 执行清单验证并以退出码表达结果。 */
 export async function main(argv = process.argv.slice(2)) {
   try {
-    const args = parseArgs(argv); const data = await loadManifest(args.manifest);
+    const args = parseArgs(argv, ManifestValidationError); const data = await loadManifest(args.manifest);
     if (!args.checkFiles && requiresBitmapFileGate(data)) { console.error("检测到 bitmap-decomposition：未运行文件证据校验，不予放行。必须使用 --stage LAYOUT --check-files --project-root ."); return 2; }
     // 工作项绑定提供原生读回及确认链；普通独立清单仍走原有严格校验。
     if (data.workflow_binding !== undefined) {
@@ -984,6 +977,8 @@ export async function main(argv = process.argv.slice(2)) {
     }
     // 独立素材校验没有当前工作项的原生组件证据，有文字时须交给工作流验收。
     const stage = String(args.stage ?? data.visualStage ?? data.visual_stage ?? (data.effect_image_reconstruction?.lifecycle === "runtime-complete" ? "V3" : "LAYOUT")).toUpperCase();
+    if ((stage === "V3" || args.checkFiles) && !args.projectRoot) { console.error("文件审计必须明确 --project-root，不能从清单路径猜测扫描范围"); return 1; }
+    if (stage === "V3") args.checkFiles = true;
     const contract = data.scene_reconstruction_contract;
     const text = contract?.text_decomposition ?? contract?.textDecomposition;
     const nodes = text?.text_nodes ?? text?.textNodes;

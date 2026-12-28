@@ -17,7 +17,7 @@
     "Scene、Node、Component、Prefab、AssetDB、导入与引擎对象属性使用项目已连接的 Creator MCP 实际能力，先实时发现工具 Schema。",
     "同一 Creator 工程仅允许一个编辑器写入者。资源整批刷新后等待并读回资源 UUID、子资源和脚本编译状态，再执行绑定。",
     "Prefab、Scene 和 .meta 不以文件生成取代编辑器序列化；编辑器读回节点树、组件属性和引用才证明保存。",
-    "只把经 resources.load/loadDir 动态按路径加载的资源放入 assets/resources；Asset Bundle 用其自身计划目录与加载键。"
+    "先读 app-stack-cocos/references/resource-policy.md，按消费者决定加载方式后再定目录。默认编辑器序列化引用和普通目录，不默认创建 assets/resources/ 或 Bundle。动态入口先论证，再按资源审计合同核对实际工程。"
   ],
   "evidenceRequirements": {
     "engineering": [

@@ -24,6 +24,7 @@ import {
   validateReportedRegion,
   validateSettings,
 } from "./frame-atlas-contract-core.mjs";
+import { checkAtlasDecision } from "./creator-resource-plan.mjs";
 import { validateCreatorResourcePlacement } from "./creator-resource-location.mjs";
 import {
   IMAGE_FRAME_ANIMATION_WORKFLOW_SCHEMA,
@@ -197,6 +198,7 @@ async function checkVideoFrameAnimationWorkflowFiles(asset, context = {}) {
     candidateVersion: context.candidateVersion,
   });
   errors.push(...contractErrors);
+  checkAtlasDecision(asset, context.projectRoot, errors);
   if (contractErrors.length > 0) return errors;
 
   const contract = asset.frame_animation;
