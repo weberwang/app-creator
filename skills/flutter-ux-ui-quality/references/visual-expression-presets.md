@@ -8,7 +8,7 @@ Use these presets only as optional inspiration for the product and audience. The
 2. Apply audience considerations only when supported by actual requirements.
 3. Record meaningful constraints in the existing product brief without creating a separate approval.
 4. 仅视觉签名、表达预算或实现成本存在实质未决取舍时开展轻量讨论，将实际决定写入 `docs/product/grilling-log.md` 并在产品简报同步结论。需求已明确时直接继续，不创建额外确认门。
-5. 预设仅作内部参考。首次定调或实质改版按 [Figma App 设计流程](../../app-ui-layout/references/figma-app-design.md)在首卡确认 AI 推荐的一套视觉风格与界面策略，图片路线由用户从三张完整代表页中选定一张，再确认专项设定与完整合成稿。按授权忠实重建选中稿，结构核对不重复选稿。重建预览未经人工检查时保留待检查状态，控制器记录实际决定。已有有效方向的局部增量可复用。
+5. 预设仅作内部参考。首次定调或实质改版按 [Figma App 设计流程](../../app-ui-layout/references/figma-app-design.md)在首卡确认 AI 推荐的一套视觉风格与界面策略，用户从三张完整代表页中选定一张，再在专项卡选 UI，单独确认公共 UI 规范，最后确认完整合成稿。按授权忠实重建合成定稿，结构核对不重复选稿。重建预览未经人工检查时保留待检查状态，控制器记录实际决定。已有有效方向的局部增量可复用。
 
 Task clarity and accessibility remain requirements. Presets do not define an expression ceiling, required direction count, review threshold, or mandatory score.
 
@@ -49,7 +49,7 @@ This is not a separate freeze gate or a mandatory preapproval. Users select or e
 
 ## Direction Exploration
 
-非游戏 App 图片路线在已确认的方向内探索配色、光影与氛围。三张完整代表页保持相同核心任务、主要内容、状态和视口，在布局、层级、排版、控件形态或交互呈现上有实质区别。按用户选定的实际代表页提取最终配色与公共视觉规范。用户确认后再扩展其他页面和关键状态。
+非游戏 App 图片路线在已确认的方向内探索配色、光影与氛围。三张完整代表页保持相同核心任务、主要内容、状态和视口，在布局、层级、排版、控件形态或交互呈现上有实质区别。从所选代表页提取整体画风，从专项卡选定的 UI 原图提炼公共 UI 规范。用户分别确认规范与完整合成稿后再扩展其他页面和关键状态。
 
 ## Scoring Weights
 
@@ -93,7 +93,7 @@ Confirmed business scope, necessary functions, states, and interactions remain c
 
 正式冻结使用公共控制器的用户选稿记录及真实 Figma 节点和冻结预览；文字方向、预设和成本说明不是独立冻结门。正式实现须验证相关 V1 功能，仅设计提案不强制先建工程。既有有效方向的局部增量可复用。
 
-建立或替换公共基线时，引用实际选稿、适用的角色设定和基线确认记录。按授权忠实重建后关联节点转换引用，核对结构，不新增相同目标的 Figma 预览选稿。V2 依据 V1 方案独立出稿。仅记录实际涉及的决定：
+建立或替换公共基线时，引用实际选稿、公共 UI 规范、适用的角色设定和基线确认记录。按授权忠实重建后关联节点转换引用，核对结构，不新增相同目标的 Figma 预览选稿。V2 依据 V1 方案独立出稿。仅记录实际涉及的决定：
 
 1. Selected global direction.
 2. Accept or reject the direction's visual signature and implementation-cost commitment.

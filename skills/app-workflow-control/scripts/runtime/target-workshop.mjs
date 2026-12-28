@@ -9,13 +9,13 @@ import { revisionEditIds } from './change-assessment.mjs';
 import { needsVisualTarget, readTargetJson, readTargetSteps, requireEqual } from './target-records.mjs';
 import { visualPrompt, visualStandardsFor } from './visual-standards.mjs';
 
-/** 规范文件参与待办版本计算。效果图仅随规范供对照，不并入生图工具的有序原图。 */
+/** 公共控件页作为样式依据参与版本计算。代表画面不作为模块构图附件，也不改动素材裁片的有序原图。 */
 export function withVisualStandards(target, visualStandards) {
   if (!visualStandards) return target;
   const basis = [...target.basis];
   const paths = new Set(basis.map(ref => ref?.path));
-  for (const { artRef, technicalRef, settingsRef, decisionRef } of visualStandards) {
-    for (const ref of [artRef, technicalRef, settingsRef, decisionRef]) {
+  for (const { artRef, technicalRef, settingsRef, decisionRef, kind, imageRef } of visualStandards) {
+    for (const ref of [artRef, technicalRef, settingsRef, decisionRef, kind === 'ui-standard' && imageRef]) {
       if (!ref || paths.has(ref.path)) continue;
       paths.add(ref.path);
       basis.push(ref);
@@ -101,15 +101,19 @@ export function visualWorkshopTargets(repo, work, policy) {
     && (!editable || editable.has(task.groupId)));
   // 这一批素材共用规范文件核验，差异稿的对象级设置只影响实际引用它的组件。
   const cache = new Map();
+  const elements = new Map(layout.components.map(row => [row.id, row.elementIds]));
   /** 背景由场景规范负责。其余组件按明确的专项编号或界面合同匹配，避免用名称猜测类别。 */
   function assetStandards({ componentId, artTarget, region, production }) {
     const itemId = region.stateId === brief.stateId ? 'master'
       : 'variant-' + (design.variants.findIndex(row => row.stateId === region.stateId) + 1);
     const reference = brief.artReferences?.find(row => [componentId, artTarget].includes(row.assetId));
+    // 同一组内的不同控件也可能分属不同规范页，按 V1 和拆解编号定位，避免复用其他按钮的图稿。
+    const controlIds = elements.get(componentId);
+    const hasControl = brief.controlSpecs?.some(spec => spec.stateId === region.stateId && controlIds.includes(spec.id));
     const category = reference?.category ?? (production.background || production.backgroundLayer ? 'scene'
-      : work.visual.designRoute === 'world-2d' ? 'other' : 'ui');
+      : work.visual.designRoute === 'world-2d' && !hasControl ? 'other' : 'ui');
     return visualStandardsFor(repo, work, {
-      kind: 'formal-design', reviewId: 'visual-target', itemId, category, cache,
+      kind: 'formal-design', reviewId: 'visual-target', itemId, category, cache, controlIds,
       ...(reference && { artReferences: [reference] }),
     });
   }

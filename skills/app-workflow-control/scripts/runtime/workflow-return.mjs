@@ -79,6 +79,17 @@ export function planReturn({ repo, workItem, work: sourceWork, from, args }) {
     }
     if (!Object.keys(work.reviewStageRoots).length) delete work.reviewStageRoots;
   }
+  // 仅重做工程或数据时沿用已签图稿和风格槽。重选视觉方向时解除冻结，允许重新派图。
+  if (work.workItemType === 'FOUNDATION' && work.foundationVisualRef) {
+    if (['foundation-engineering', 'global-baseline', 'visual', 'requirements', 'requirements-scope'].includes(scopeName)) {
+      invalidatedRefs.push({ path: work.foundationVisualRef.path, state: work.stageId });
+      delete work.foundationVisualRef;
+      delete work.foundationStyleReviewRoot;
+    } else {
+      work.foundationStyleReviewRoot ??= oldEvidenceRoot;
+      (work.reviewStageRoots ??= {})['4'] = sourceWork.reviewStageRoots?.['4'] ?? oldEvidenceRoot;
+    }
+  }
   const invalidated = [...new Map(invalidatedRefs.map((item) => [item.path, item])).values()];
   // 失效路径永久阻止复用。仅保存原先已冻结的控制器快照摘要，不能用返工后的文件补算。
   for (const ref of [sourceWork.visual?.functionBaselineRef, sourceWork.visual?.moduleRuntimeRef]) {

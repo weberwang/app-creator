@@ -20,7 +20,7 @@ const groups = {
 const scopes = { object: '仅当前对象', module: '当前模块', similar: '同类对象', project: '整个项目' };
 const categories = { character: '角色', scene: '场景', building: '建筑', prop: '道具', ui: '界面',
   effect: '特效', other: '其他', composition: '合成画面', model: '模型' };
-const kinds = new Set(['global-style-sketches', 'global-art-boards', 'global-character-design',
+const kinds = new Set(['global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design',
   'global-visual-baseline', 'loading-design', 'module-art-design', 'formal-design', 'asset-review']);
 
 /** 优先使用已签 V1 的专项分类；同类复用必须有实际类别，不能把所有未知资产混作一类。 */
@@ -33,6 +33,10 @@ function categoryOf(repo, manifest, item) {
     const category = plan.artDirection?.find(row => row.assetId === item.id)?.category;
     if (item.visualCategory && item.visualCategory !== category) throw new WorkflowError('专项设定的类别必须与 V1 一致');
     return category;
+  }
+  if (manifest.kind === 'global-ui-standards') {
+    if (item.visualCategory && item.visualCategory !== 'ui') throw new WorkflowError('公共控件的视觉类别须为 ui');
+    return 'ui';
   }
   if (item.visualCategory) return item.visualCategory;
   if (item.model) return 'model';
@@ -94,6 +98,11 @@ export function visualSettings(repo, work, manifest, item) {
     }
     row.itemId = item.id;
     row.title = item.title;
+    // 视觉类别统一为界面，业务分类和稳定编号另存，避免数值设置跨控件套用。
+    if (manifest.kind === 'global-ui-standards') {
+      row.controlCategory = item.category;
+      row.controlIds = item.controlIds;
+    }
     if (item.image) row.imageRef = item.image;
     if (item.model) row.modelRef = item.model;
   }
@@ -103,6 +112,8 @@ export function visualSettings(repo, work, manifest, item) {
 /** 供用户批准前核对，范围是规范的适用范围，不能理解为立即覆盖现有工程。 */
 export function visualNote(row) {
   const method = row.kind === 'pixels' ? '沿用精调稿，不重新生图' + (row.local ? '，仅参考效果，不复制选区' : '')
+    : row.kind === 'ui-reference' ? '仅提取选中方案的界面特征，不照搬画面构图'
+    : row.kind === 'ui-standard' ? '按控件编号复用对应样式，保留未改部分'
     : row.kind === 'structure' ? '沿用已确认造型，新对象按需局部重绘或改模' : '写入工程参数，实施后复验';
   return scopes[row.scope] + ' · ' + categories[row.category] + ' · ' + row.summary + ' · ' + method;
 }

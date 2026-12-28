@@ -283,8 +283,13 @@ function followsFoundationArt(repo, source, fromKind, toKind) {
   if (fromKind === 'global-visual-baseline') return ['loading-design', 'entities', 'foundation-review'].includes(toKind);
   const decision = JSON.parse(readReferenced(repo, source, '全局美术决定', 1024 * 1024).bytes);
   const manifest = JSON.parse(readReferenced(repo, decision.manifestRef, '全局美术清单', 1024 * 1024).bytes);
-  return decision.decision === 'APPROVED' && manifest.kind === 'global-art-boards'
-    && toKind === (manifest.earlyCharacterReason ? 'global-character-design' : 'global-visual-baseline');
+  if (decision.decision !== 'APPROVED' || manifest.kind !== fromKind) return false;
+  // 有 UI 的专项选择只能交接到独立规范。提前角色是可选分支，仍从原专项读取用途。
+  if (fromKind === 'global-art-boards' && !manifest.uiOmittedReason) return toKind === 'global-ui-standards';
+  const board = fromKind === 'global-ui-standards'
+    ? JSON.parse(readReferenced(repo, JSON.parse(readReferenced(repo, manifest.artDecisionRef, '专项决定', 1024 * 1024).bytes)
+      .manifestRef, '已确认专项', 1024 * 1024).bytes) : manifest;
+  return toKind === (board.earlyCharacterReason ? 'global-character-design' : 'global-visual-baseline');
 }
 
 /** 阶段 6 可以只做工程核验。用最终集成的正式校验追溯直接和间接来源，不为交接额外创建人工卡。 */
@@ -340,7 +345,7 @@ export function canAdvance(entry, candidate, sameWork, target, repo, source, { s
       // 首卡只确定出稿方向，应用和游戏均须在同一工作项中选稿。
       return sameWork && toKind === 'global-style-sketches';
     }
-    if (['global-style-sketches', 'global-art-boards', 'global-character-design', 'global-visual-baseline'].includes(fromKind)) {
+    if (['global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design', 'global-visual-baseline'].includes(fromKind)) {
       return sameWork && followsFoundationArt(repo, entry.source, fromKind, toKind);
     }
 

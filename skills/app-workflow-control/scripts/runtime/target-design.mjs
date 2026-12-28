@@ -16,7 +16,7 @@ import { productionIdentity } from './production-scope.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { assertModuleArtReady } from './module-art-direction.mjs';
 import { tuningRecommendations, verifyTuningReference } from './visual-tuning.mjs';
-import { verifyVisualStandards, visualStandardsFor } from './visual-standards.mjs';
+import { verifyBriefVisualStandards, visualStandardsFor } from './visual-standards.mjs';
 import { bindWorkSource } from './work-source.mjs';
 import { plannedControls } from './module-placements.mjs';
 import { assertDesignControls, assertReusableControls } from './control-design.mjs';
@@ -185,8 +185,8 @@ export function loadDesignBrief(repo, work, plan, step, options) {
   requireEqual(brief.modulePlanRef, work.visual.modulePlanRef, '简报 V1 方案');
   // 每次继续制作和冻结读回都重新验签，避免换图、撤回或新批准沿用旧简报。
   requireEqual(brief.artReferences, assertModuleArtReady(repo, work, plan), '简报 V2.0 专项设定');
-  // 已签发的构图只核对当时的规范原件，后续确认的主稿设置不能反向改写它的制作依据。
-  verifyVisualStandards(repo, brief.visualStandards);
+  // 核对当前合成稿授权的公共控件。后续确认的模块主稿设置不能反向改写已有简报。
+  verifyBriefVisualStandards(repo, work, brief);
   requireEqual(brief.controlSpecs ?? [], plannedControls(plan), '简报 V1 控件 controlSpecs');
   if (brief.mode === 'reuse') checkReusedBrief(repo, brief, plan);
   requireEqual(brief.globalVisualBaselineRef, work.globalVisualBaselineRef, '简报美术方向');

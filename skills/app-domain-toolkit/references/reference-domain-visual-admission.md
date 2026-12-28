@@ -103,7 +103,7 @@ SCENE 与 DISPLAY_LAYER 分别绑定各自 Work Item 的 V2 证据，使用独�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-全局基线冻结前先建立视觉 brief，同屏展示三张同条件风格草图，按反馈修订选中稿，再由唯一 `SINGLE_HUMAN`/`CONFIRMED` 记录绑定最终实际代表稿；候选图片路径只允许 PNG/JPEG，文件门还会检查真实图片魔数，不能用同后缀文本伪装。`globalVisualBaselineSelectionRef` 必须绑定独立的选择根证据、已提交的 generated 图片及生成记录、决定文件和冻结正文实际文件。完整字段见 本栈 `global-visual-baseline-selection.schema.json`，机器文件门由 `global-visual-baseline-contract.mjs` 核对实际文件与业务内容。只有该引用完整通过文件门后才能写入 `global-static-baseline-frozen`；全局选择是独立硬门，不能替代当前模块的 V2 分组与来源。
+全局基线冻结前先建立视觉 brief，同屏展示三张同条件风格草图，按反馈修订选中稿。随后在专项卡审阅适用设定，有 UI 时同卡三选一，独立确认[公共 UI 规范](../../app-workflow-control/references/global-ui-standards.md)。适用的提前角色与规范齐备并确认完整合成稿后，由唯一 `SINGLE_HUMAN`/`CONFIRMED` 记录绑定最终实际代表稿；候选图片路径只允许 PNG/JPEG，文件门还会检查真实图片魔数，不能用同后缀文本伪装。`globalVisualBaselineSelectionRef` 必须绑定独立的选择根证据、已提交的 generated 图片及生成记录、决定文件和冻结正文实际文件。完整字段见 本栈 `global-visual-baseline-selection.schema.json`，机器文件门由 `global-visual-baseline-contract.mjs` 核对实际文件与业务内容。只有该引用完整通过文件门后才能写入 `global-static-baseline-frozen`；全局选择是独立硬门，不能替代当前模块的 V2 分组与来源。
 
 > 适用技术栈：cocos、phaser、threejs。
 

@@ -102,16 +102,22 @@
         <p id="selection-summary" class="meta" hidden></p>
         <section id="item-feedback-plan" hidden></section>
         <div id="item-visual" class="workshop-review-evidence" hidden></div>
-        <p id="image-status" class="meta" role="status"></p>
-        <div id="image-design" hidden></div>
-        <div id="image-frame" class="image-frame" hidden><img id="image" alt=""></div>
-        <p id="image-dimensions" class="meta" hidden></p>
-        <section id="visual-finish" hidden></section>
-        <div id="image-actions" class="image-actions" hidden>
-          <button id="image-size" type="button">查看原始尺寸</button>
-          <button id="image-next" type="button" hidden>查看下一张未读设计稿</button>
-          <button id="image-retry" type="button" hidden>重新加载图片</button>
+        <div id="art-comparison">
+          <!-- STAGE4_ART_REVIEW -->
+          <div>
+            <strong id="art-current" hidden></strong>
+            <p id="image-status" class="meta" role="status"></p>
+            <div id="image-design" hidden></div>
+            <div id="image-frame" class="image-frame" hidden><img id="image" alt=""></div>
+            <p id="image-dimensions" class="meta" hidden></p>
+            <div id="image-actions" class="image-actions" hidden>
+              <button id="image-size" type="button">查看原始尺寸</button>
+              <button id="image-next" type="button" hidden>查看下一张未读设计稿</button>
+              <button id="image-retry" type="button" hidden>重新加载图片</button>
+            </div>
+          </div>
         </div>
+        <section id="visual-finish" hidden></section>
         <p id="visual-checks" class="meta" hidden>请对照目标画面检查图标是否易懂、是否存在重复或多余文字及伪文字、数值是否准确，以及操作条件和后果是否清楚。</p>
         <p id="model-status" class="meta" role="status"></p>
         <div id="model-frame" class="model-frame" hidden><canvas id="model-canvas" aria-label="三维模型预览"></canvas></div>
@@ -224,7 +230,7 @@
       const rows = children || (snapshot.tabReview ? [{ id: item.id, label: item.title }] : []);
       tabEdits.renderGrid(snapshot.tabReview, rows, busy || snapshot.decision !== 'PENDING');
       tabs.render(window.workshopReviewGuide?.acceptanceTabs(snapshot, elements.itemNav) ?? snapshot.items.map((entry) => ({
-        id: entry.id, label: entry.title,
+        id: entry.id, label: window.stage4ArtReview?.label(snapshot, entry) ?? entry.title,
         status: entry.children?.map(({ id }) => tabEdits.status(id)).find(Boolean) || tabEdits.status(entry.id),
       })), item.id);
       renderStatus();
@@ -334,15 +340,17 @@
     /** 整卡批准共用同一判断，切换标签不能代替验收证据，退修仍可提交。 */
     function approvalReady() {
       if (snapshot.finalAcceptance && snapshot.finalAcceptance.canApprove !== true) return false;
-      return comparison?.ready() !== false && (!designReview || (designReview.valid
+      return window.stage4ArtReview?.ready() !== false && comparison?.ready() !== false && (!designReview || (designReview.valid
         && designReview.seen.size === snapshot.items.length));
     }
 
     /** 对审阅者展示具体的当前状态和操作是否可用。 */
     function renderStatus() {
       const complete = snapshot.decision !== 'PENDING';
-      const artPhase = { 'global-style-sketches': 'sketches', 'global-art-boards': 'boards', 'global-character-design': 'characters', 'global-visual-baseline': 'baseline' }[snapshot.kind];
-      renderStage4ArtProgress(document.getElementById('stage4-art-progress'), artPhase, snapshot.decision, snapshot.hasCharacters, snapshot.appArt);
+      const artApproval = window.stage4ArtReview?.approval(snapshot);
+      const artPhase = { 'global-style-sketches': 'sketches', 'global-art-boards': 'boards', 'global-ui-standards': 'standards',
+        'global-character-design': 'characters', 'global-visual-baseline': 'baseline' }[snapshot.kind];
+      renderStage4ArtProgress(document.getElementById('stage4-art-progress'), artPhase, snapshot.decision, snapshot.hasCharacters, snapshot.appArt, snapshot);
       const selectedItem = snapshot.items.find(({ id }) => id === selectedItemId);
       const needsRevision = Boolean(tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments());
       const missingChoices = choiceReview?.sync(snapshot, busy || complete, needsRevision, tabEdits.pending());
@@ -360,15 +368,15 @@
       elements.mediaMark.disabled = busy || complete || !player || !player.readyState;
       elements.feedbackLabel.textContent = artPhase === 'sketches' ? '草图修改意见（可选）'
         : artPhase === 'characters' ? '角色修改意见（可选）'
+        : artPhase === 'standards' ? '整批修改意见（可在各组单独编辑并保存意见）'
         : snapshot.kind === 'content-plan' ? '调整范围（可直接填写要增减的关卡和原因，无需选择批次操作）'
         : designReview ? '设计稿修改意见（可注明画面和区域）'
         : snapshot.kind === 'runtime-acceptance' ? '体验后直接说感受，可注明发生在哪一步。填写后退回修改' : '修改说明';
       elements.approve.textContent = busy ? (complete ? '发送中…' : '提交中…')
         : complete ? (handoffFailed ? '重试发送' : '发送给 Codex')
           : designReview ? (needsRevision ? '提交修改意见' : '确认设计稿')
-          : snapshot.kind === 'loading-design' ? (needsRevision ? '提交修改意见' : '确认加载与 Toast 方案')
-          : artPhase === 'baseline' ? (needsRevision ? '提交修改意见' : '确认合成稿与全局视觉规范')
-          : artPhase === 'boards' || snapshot.kind === 'module-art-design' ? (needsRevision ? '提交修改意见' : '确认专项设定')
+          : artApproval ? (needsRevision ? '提交修改意见' : artApproval)
+          : snapshot.kind === 'module-art-design' ? (needsRevision ? '提交修改意见' : '确认专项设定')
           : snapshot.closeVersion ? (needsRevision ? '提交修改意见' : '验收并确认本版范围')
           : snapshot.finalAcceptance ? (needsRevision ? '提交修改意见' : '确认整体验收')
           : snapshot.kind === 'version-scope' ? (needsRevision ? '提交修改意见' : '确认本版交付范围')
@@ -433,8 +441,9 @@
       const item = snapshot.items.find((entry) => entry.id === activeItemId);
       if (!item) return;
       renderTabActions();
-      elements.itemTitle.textContent = item.title;
-      elements.itemTitle.hidden = snapshot.items.length === 1 && snapshot.title === item.title;
+      elements.itemTitle.textContent = window.stage4ArtReview?.label(snapshot, item) ?? item.title;
+      elements.itemTitle.hidden = snapshot.items.length === 1 && snapshot.title === elements.itemTitle.textContent;
+      window.stage4ArtReview?.render(snapshot, item, images, make, renderStatus);
       renderLoadingIdeas(item);
       // V4 的三个试玩样例已经随原卡说明展示，单独展开区只补充步骤和全部事件。
       window.workshopReviewVisual?.feedback?.(elements.feedbackPlan, item.feedbackPlan, snapshot.stage !== 'V4');
@@ -458,26 +467,15 @@
       elements.imageFrame.hidden = true;
       elements.imageActions.hidden = !item.hasImage;
       // 仅视觉方案图展示人工检查提示，避免影响其他类型的图片审阅。
-      elements.visualChecks.hidden = !item.hasImage || !['formal-design', 'global-visual-baseline', 'global-style-sketches', 'global-art-boards', 'global-character-design', 'module-art-design', 'loading-design'].includes(snapshot.kind);
+      const artChecks = window.stage4ArtReview?.checks(snapshot, item);
+      elements.visualChecks.hidden = !item.hasImage || (!artChecks && !['formal-design', 'global-visual-baseline', 'module-art-design'].includes(snapshot.kind));
       elements.visualChecks.textContent = designReview && snapshot.reviewId === 'content-design'
         ? '请核对本项的外观和说明，留意各对象的辨识度与组合效果。'
         : designReview
         ? (item.id === 'master' ? '请检查整体画风、布局比例和操作区域，确认文字清晰、关键信息无遮挡。'
           : '请对照主稿检查状态变化，留意控件位置、文字和遮挡。')
-        : snapshot.kind === 'loading-design' && item.id === 'toast' ? '请核对 Toast 的位置和停留时长。提示应在安全区上半区水平居中，缓动淡入，停留后上飘淡出。长文案换行和多条提示并发时，是否越界或遮挡关键操作？'
-        : snapshot.kind === 'loading-design' ? (item.id === 'scene-wait'
-          ? '请检查透明、紧凑的等待组件叠在实际宿主画面上时，是否遮挡关键信息。小动作能体现项目特色、让人看出仍在等待吗？'
-          : '请检查全局全屏跳转组件的完整画面。独立背景能否等比铺满，主体能否等比完整显示？进度与提示是否在安全区内独立布局、清晰可见？可在修改说明中指定备选方向。') + '纯本地加载不设重试。仅远程数据或资源加载失败且可安全重试时，才按需提供重试。'
-        : snapshot.kind === 'global-art-boards' ? [snapshot.uiContext || snapshot.uiOmittedReason, snapshot.earlyCharacterReason,
-          '逐页核对专项设定。想混搭时注明各方案要保留的布局、控件和装饰，提交修改后再看合成稿。'].filter(Boolean).join(' · ')
         : snapshot.kind === 'module-art-design' ? 'V2.0 · 对照实际用途核对本轮设定、差异及共享影响。确认后用于 V2.1 完整画面。'
-        : snapshot.kind === 'global-character-design' ? '仅核对本轮须提前使用的核心形象与选中画风。其余正式角色在阶段 5 按需制作。'
-        : snapshot.kind === 'global-style-sketches'
-          ? (snapshot.appArt
-            ? '对照同一核心任务，比较三张代表页的信息层级、主操作、配色、光影和氛围。' + (snapshot.hasCharacters ? '留意角色的第一印象和位置。' : '')
-            : snapshot.hasCharacters ? '同一场景和镜头下，比较配色、光影、氛围和角色给你的第一印象。' : '同一场景和镜头下，比较配色、光影和氛围。')
-            + '选中草图后可直接填写修改意见，满意后确认。'
-          : '请对照目标画面检查图标是否易懂、是否存在重复或多余文字及伪文字、数值是否准确，以及操作条件和后果是否清楚。';
+        : artChecks ?? '请对照目标画面检查图标是否易懂、是否存在重复或多余文字及伪文字、数值是否准确，以及操作条件和后果是否清楚。';
       elements.imageRetry.hidden = true; elements.imageStatus.textContent = '';
       elements.imageDimensions.hidden = true;
       window.stage5DesignImage?.(document.getElementById('image-design'), item.designMapping, make, elements.imageFrame, elements.imageSize,
@@ -746,6 +744,7 @@
       const validItems = Array.isArray(next?.items) && next.items.length > 0
         && next.items.every((item) => typeof item?.id === 'string' && typeof item?.title === 'string');
       if (result?.isError || typeof next?.token !== 'string' || !validItems
+        || (window.stage4ArtReview && !window.stage4ArtReview.valid(next))
         || ((next.choiceGroups !== undefined || next.choiceAnswers !== undefined || next.graybox !== undefined) && !choiceReview?.valid(next))
         || (next.delivery && !window.validStage5Delivery?.(next, choiceReview))
         || !['all', 'select-one'].includes(next.mode) || !['PENDING', 'APPROVED', 'REJECTED'].includes(next.decision)) {
@@ -911,6 +910,7 @@
         const next = message.params;
         if (snapshot?.decision !== 'PENDING'
           || !next?.reviewVersion || snapshot.reviewVersion !== next.reviewVersion || !next.token || !next.editorSession) return;
+        tabEdits.reconnect(snapshot.tabReview, snapshot.token, next.token);
         snapshot.token = next.token;
         snapshot.editorSession = next.editorSession;
         window.workshopCardClient?.open({ editorSession: next.editorSession }, rawRequest);
@@ -920,7 +920,7 @@
     }
 
     elements.selection.addEventListener('change', () => {
-      if (!snapshot || busy || snapshot.decision !== 'PENDING') return;
+      if (snapshot?.mode !== 'select-one' || busy || snapshot.decision !== 'PENDING') return;
       selectedItemId = activeItemId;
       renderStatus();
     });

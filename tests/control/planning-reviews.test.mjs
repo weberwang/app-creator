@@ -1,3 +1,4 @@
+import { stage4ArtFixture } from './stage4-art-fixture.mjs';
 import assert from 'node:assert/strict';
 import { readFile, rm, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,6 +8,7 @@ import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { advanceVisual, completeUnit, inspect, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { prepareWorkRecords, reassessWork, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { assertPlanningArtFiles } from '../../skills/app-workflow-control/scripts/runtime/planning-review-files.mjs';
 import { loadProfile } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
 import { createFixture, frozenReview, prepareExploration, put, putJson, readWork } from './controller-fixture.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
@@ -132,30 +134,45 @@ test('V1 方案先退回再确认可冻结计划并关闭，拒绝混入无关�
 });
 
 test('阶段 4 全局视觉确认、加载稿与 Toast 同卡通过后可冻结计划并完成工程验收', async (t) => {
-  const { repo, show, submit, complete } = await planningFixture(t, 'FOUNDATION');
+  const { repo, show, submit, complete, work, workItem } = await planningFixture(t, 'FOUNDATION');
+  const art = await stage4ArtFixture(t, work.stack, {
+    repo, work, workPath: workItem,
+    save: (patch, path) => putJson(repo, path, { schemaVersion: '1.0', workItemId: work.workItemId, mode: 'all', ...patch }),
+    call: (name, args) => callStage5ReviewTool(repo, name, args),
+  });
   /** 图片只提供测试用文件身份，显示效果不在此断言。 */
   const image = async (id) => frozenReview(repo, await put(repo, 'docs/' + id + '.png', syntheticDesignPng(id, 6, 6)));
-  const base = await submit(await show('global-visual-baseline', [{ id: 'base', title: '全局方向', image: await image('direction') }]));
+  const { board, standards, baseline: base, spec } = await art.approveUI('ui-b');
+  // 计划只能复用工坊写出的附件，混入未知文件或更换所属工作项时必须拒绝。
+  const foreign = await put(repo, work.evidenceRoot + '/visual-standards/unknown.json', '{}');
+  assert.throws(() => assertPlanningArtFiles(repo, work, 'visual-standards'), /拒绝复用/);
+  await rm(join(repo, foreign));
+  assert.throws(() => assertPlanningArtFiles(repo, { ...work, workItemId: 'other' }, 'visual-standards'), /拒绝复用/);
   const items = [
     { id: 'scene-wait', title: '场景内等待', description: '接口等待层', image: await image('wait') },
     { id: 'navigation-progress', title: '跳转进度', description: '地图加载', image: await image('progress') },
     { id: 'toast', title: 'Toast 提示', description: '标记地点后短暂提示保存成功', image: await image('toast') },
   ];
-  const loading = await submit(await show('loading-design', items, {
+  const loadingCard = await show('loading-design', items, {
     baselineDecisionRef: base.decisionRef, recommendationReason: '地图包支持连续进度',
     loadingIdeas: [
       { name: '航行', source: '海图', 'scene-wait': '罗盘转动', 'navigation-progress': '航线推进' },
       { name: '折纸', source: '信纸', 'scene-wait': '纸角翻开', 'navigation-progress': '折出纸船' },
     ],
-  }));
+  });
+  // 保留未采用的本地精调，避免仅因历史草稿存在就阻止正式实施。
+  await art.call('save_stage5_visual_tuning', { token: loadingCard.token, itemId: 'toast', scope: 'object',
+    recipe: globalThis.WorkshopVisualTunerCore.normalize({ params: { contrast: -7 } }) });
+  const loading = await submit(loadingCard);
   await complete([base, loading], async ({ input, move }) => {
     // 冻结计划后追加的设计批次也属于实施前置，不能等到工程做完才发现退回。
-    const extra = [{ id: 'extra', title: '补充方向', image: await image('extra') }];
-    const card = await show('global-visual-baseline', extra, { reviewId: 'extra' });
+    const extra = await art.uiManifest('ui-b', board.decisionRef, spec, standards.decisionRef, '-extra');
+    extra.reviewId = 'extra';
+    const card = await art.show(extra);
     assert.equal(inspect(input).status, 'BLOCKED');
     await assert.rejects(move('IMPLEMENTING'), /待用户确认/);
     await submit(card, 'REJECTED');
     await assert.rejects(move('IMPLEMENTING'), /已退回/);
-    await submit(await show('global-visual-baseline', extra, { reviewId: 'extra', title: '修订后方向' }));
+    await submit(await art.show({ ...extra, title: '修订后方向' }));
   });
 });

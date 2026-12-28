@@ -12,7 +12,8 @@
     'formal-design': ['核对本批设计稿和状态差异', '按确认稿拆解生产任务'],
     'runtime-acceptance': ['先实际体验关键流程，再对照定稿检查结果', '核对本批验收范围与剩余工作'],
     'global-style-sketches': ['比较三张草图并核对选中的方向', '以选定画风制作专项设定集'],
-    'global-art-boards': ['核对各项设定与界面取舍，混搭要求写入修改意见', '按确认的设定准备完整画面'],
+    'global-art-boards': ['逐项核对专项设定', '按已确认的设定继续制作'],
+    'global-ui-standards': ['对照已选 UI 原图逐组核对公共规范', '整批确认后将规范用于合成稿与后续界面'],
     'global-character-design': ['核对本次确需提前制作的角色造型', '将确认的造型用于完整画面合成'],
     'global-visual-baseline': ['核对完整画面的画风、界面和整体效果', '以确认结果约束后续模块设计'],
     'loading-design': ['逐图核对加载画面与 Toast 提示', '整批确认后交给 Codex 继续处理'],
@@ -99,6 +100,8 @@
     const { busy, sent, feedback, pending, mustSelect, missingChoices, designReview, ready, groupBlocked } = state;
     const [goal, after] = snapshot.graybox?.mode === 'partial'
       ? ['核对局部验证范围和未验证项', '补齐完整玩法后重新送审']
+      : snapshot.kind === 'global-art-boards' && snapshot.choiceGroups
+      ? ['核对各专项与选中的一套 UI，混搭要求请写入修改意见', '按选中原图另行制作公共 UI 规范']
       : goals[snapshot.kind] ?? ['核对本卡各项材料和结论', '根据本轮决定继续处理'];
     const task = snapshot.decision === 'PENDING' && snapshot.finalAcceptance?.checks.some(check => check.status === 'HUMAN')
       ? '请从正式入口亲自体验所有「待人工体验」项，核对后整卡一次确认' : goal;

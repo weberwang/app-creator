@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setup } from './stage5-review-fixture.mjs';
+import { stage4ArtFixture } from './stage4-art-fixture.mjs';
 import { panel, open, sample } from './stage5-review-harness.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { frozenReview, put } from './controller-fixture.mjs';
@@ -13,14 +13,15 @@ import { loadWork, inspect } from '../../skills/app-workflow-control/scripts/run
 
 /** 合成编码样本只验证文件、权限、尺寸及回放，不比较截图或判断画面效果。 */
 async function fixture(t) {
-  const helper = await setup(t, { type: 'FOUNDATION', stack: 'flutter' });
+  const helper = await stage4ArtFixture(t, 'flutter');
+  const { decisionRef: artDecisionRef } = await helper.withoutUI();
   const { save, repo, workPath, call } = helper;
   const image = await frozenReview(repo, await put(repo, 'approval/source.png', syntheticDesignPng('primary', 16, 10)));
   const item = { id: 'cover', title: '合成定稿', image, description: '保留重点',
     tuningRecommendations: [{ title: '降低亮度', reason: '控制高光', params: { highlights: -20 } }] };
   /** 更换同一槽的清单来检验旧令牌与版本是否失效。 */
   async function review(row) {
-    const manifestPath = await save({ stage: '4', kind: 'global-visual-baseline', reviewId: 'final', items: [row] }, 'approval/global.json');
+    const manifestPath = await save({ stage: '4', kind: 'global-visual-baseline', reviewId: 'final', artDecisionRef, items: [row] }, 'approval/global.json');
     return call('show_art_review', { workItemPath: workPath, manifestPath });
   }
   return { ...helper, review, item };
@@ -86,15 +87,22 @@ test('只有确认后的精调稿产生两份规范和参数清单，按原图�
   assert.throws(() => visualStandardsFor(repo, work), /技术方案内容已变化/);
 });
 
+/** 专项题目的答案由固定候选编号及图页标题决定。 */
+function uiBoards() {
+  const items = ['a', 'b', 'c'].map(id => ({ id: 'ui-' + id, title: '方案' + id, hasImage: true }));
+  const options = items.map(({ title }, i) => ({ label: title, id: 'o' + (i + 1) }));
+  return sample({ stage: '4', kind: 'global-art-boards', mode: 'all', items, uiContext: '同一关卡',
+    choiceGroups: [{ id: 'q1', title: '选择 UI 方案', multiple: false, options }] });
+}
+
 test('专项设定卡在真实资源中挂载精调器，整批确认时要求选择一张 UI 稿', async () => {
   const { contents } = await readAppWorkshopResource(STAGE5_REVIEW_UI.resourceUri, { sharedCardClient: true });
   assert.match(contents[0].text, /window.WorkshopVisualTuner =/);
   const ui = await panel(undefined, 'inline');
-  const choiceGroups = [{ id: 'q1', title: '选择 UI 方案', multiple: false,
-    options: ['清爽', '沉浸', '立体'].map((label, i) => ({ label, id: 'o' + (i + 1) })) }];
-  await open(ui, sample({ stage: '4', kind: 'global-art-boards', mode: 'all', uiContext: '同一关卡', choiceGroups }));
+  await open(ui, uiBoards());
   assert.equal(ui.getNode('approve').disabled, true);
   assert.equal(ui.getNode('visual-finish').hidden, false);
+  assert.equal(ui.getNode('visual-finish').children.some(row => row.children[0]?.textContent?.includes('控件造型试调')), false);
   assert.match(ui.getNode('visual-checks').textContent, /同一关卡/);
   const input = ui.getNode('choice-groups').children[0].children[2].children[0];
   input.checked = true;
@@ -105,8 +113,7 @@ test('专项设定卡在真实资源中挂载精调器，整批确认时要求�
 
 test('UI 混搭将不同组件的来源一起提交返修，不能直接批准未展示的组合', async () => {
   const ui = await panel(undefined, 'inline');
-  const items = ['a', 'b', 'c'].map(id => ({ id: 'ui-' + id, title: '方案' + id, hasImage: true }));
-  await open(ui, sample({ stage: '4', kind: 'global-art-boards', mode: 'all', items }));
+  await open(ui, uiBoards());
   const mix = ui.getNode('visual-finish').children.find(row => row.children[0]?.textContent === '组合不同方案的优点');
   for (const [index, choice] of [[2, 'ui-b'], [3, 'ui-a']]) {
     const select = mix.children[index].children[1];
@@ -123,15 +130,19 @@ test('UI 混搭将不同组件的来源一起提交返修，不能直接批准�
 
 test('控件、动效和模型试调只追加返修意见，保留可直接用于送审的数值和范围', async () => {
   for (const [kind, id, field, value, scope, values] of [
-    ['controls', 'controls-icons', '圆角大小', 0, 'object', { corners: 0, line: 2, depth: 3, size: 16 }],
+    ['controls', 'buttons', '圆角大小', 0, 'object', { corners: 0, line: 2, depth: 3, size: 16 }],
     ['effect', 'effects', '动作时长', 510, 'similar', { time: 510, spring: 12, particles: 8, glow: 10 }],
     ['model', 'chair', '主光偏转', -30, 'project',
       { fill: 100, key: 100, angle: -30, roughness: 0, metalness: 0, fov: 40, speed: 100 }],
   ]) {
     const ui = await panel(undefined, 'inline');
     const model = kind === 'model';
-    await open(ui, sample({ stage: model ? 'V4' : '4', kind: model ? 'asset-review' : 'global-art-boards',
-      mode: 'all', items: [{ id, title: '待审对象', hasImage: !model, hasModel: model }] }));
+    const controls = kind === 'controls';
+    await open(ui, sample({ stage: model ? 'V4' : '4', kind: model ? 'asset-review' : controls ? 'global-ui-standards' : 'global-art-boards',
+      ...(controls && { uiReference: { id: 'ui-b', title: '方案 b', features: { colors: '蓝' }, impact: '用于所有模块',
+        image: { path: 'approved/ui-b.png', sha256: 'b'.repeat(64) } } }),
+      mode: 'all', items: [{ id, title: '待审对象', hasImage: !model, hasModel: model,
+        ...(controls && { category: '按钮', controlIds: ['buy'] }) }] }));
     const details = ui.getNode('visual-finish').children.find(row => row.className === 'finish-controls');
     const selector = details.children.find(row => row.children[0]?.textContent === '作用范围').children[1];
     assert.equal(selector.value, 'object');

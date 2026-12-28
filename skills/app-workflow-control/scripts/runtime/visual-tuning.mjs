@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { atomicWriteJson, repoPath, WorkflowError } from './io.mjs';
 import { currentDecision, digest, readReferenced, reviewStageRoot, slotPath } from './stage5-review-records.mjs';
@@ -7,7 +8,7 @@ import { withWorkLock } from './work-lock.mjs';
 import '../../assets/visual-tuner-core.js';
 
 const core = globalThis.WorkshopVisualTunerCore;
-const tunable = new Set(['global-style-sketches', 'global-art-boards', 'global-character-design',
+const tunable = new Set(['global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design',
   'global-visual-baseline', 'loading-design', 'module-art-design', 'formal-design', 'asset-review', 'runtime-acceptance']);
 const scopes = { object: '当前对象', module: '当前模块', similar: '同类对象', project: '全局规范' };
 
@@ -41,6 +42,7 @@ export function artPanelFields(manifest, slot, decision) {
     ...(decision?.visualStandard && { visualStandard: decision.visualStandard }),
     ...(kind === 'global-style-sketches' && { hasCharacters }),
     ...(kind === 'global-art-boards' && { uiContext, uiOmittedReason, earlyCharacterReason }),
+    ...(['global-ui-standards', 'global-visual-baseline'].includes(kind) && manifest.uiReference && { uiReference: manifest.uiReference }),
     ...(kind === 'global-character-design' && { hasCharacters: true }),
     ...(slot?.tuningDrafts?.length && { tuningDrafts: slot.tuningDrafts.map(({ id, itemId, comparison, summary }) =>
       ({ id, itemId, comparison, summary })) }),
@@ -98,9 +100,15 @@ export function verifyTuningReference(repo, work, item, manifest) {
     '精调来源清单', 1024 * 1024).bytes);
   const prior = origin.items?.find(row => row.id === draft.itemId);
   const source = prior?.image;
+  // 合成图只依赖本页实际用到的控件。整卡换版后，原生成记录仍须由公共规范校验器逐张核对参考图。
+  const uiPage = manifest?.kind === 'global-ui-standards' || (manifest?.kind === 'global-visual-baseline' && manifest.uiStandardsDecisionRef);
+  const changedPage = uiPage && (!item.generationRef || !isDeepStrictEqual(item.generationRef, prior?.generationRef)
+    || item.category !== prior?.category || !isDeepStrictEqual(item.controlIds, prior?.controlIds)
+    || !isDeepStrictEqual(manifest.uiReference, origin.uiReference));
   // 同一张主稿可以原地返修，但换了简报、业务状态、选稿或模块方案后必须重新评估。
   if (manifest && (manifest.kind !== draft.kind || manifest.reviewId !== draft.reviewId || manifest.stage !== draft.stage
-    || item.id !== draft.itemId || item.stateId !== prior?.stateId
+    || item.id !== draft.itemId || item.stateId !== prior?.stateId || changedPage
+    || Boolean(manifest.uiStandardsDecisionRef) !== Boolean(origin.uiStandardsDecisionRef)
     || ['briefRef', 'modulePlanRef', 'sketchDecisionRef', 'artDecisionRef', 'styleDecisionRef', 'baselineDecisionRef']
       .some(key => origin[key]?.sha256 !== manifest[key]?.sha256))) {
     throw new WorkflowError('精调记录的图页或上游设计版本已变化');

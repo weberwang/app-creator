@@ -4,7 +4,7 @@ import { historyDetail, historyDigest, historyRows, historyScope, readReviewQual
 import { normalizeQuality, normalizeWorkshopQuality } from './workshop-scoring.mjs';
 
 /** 仅覆盖设计图片审阅。预设图集、布局说明、正式资源和运行验收沿用原评分流程。 */
-const kinds = new Set(['global-style-sketches', 'global-art-boards', 'global-character-design',
+const kinds = new Set(['global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design',
   'global-visual-baseline', 'loading-design', 'module-art-design', 'formal-design']);
 const maxRounds = 3;
 

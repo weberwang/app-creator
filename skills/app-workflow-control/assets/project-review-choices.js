@@ -100,7 +100,7 @@ window.createProjectReviewChoices = function createProjectReviewChoices(onChange
         }
         const input = label.children[0];
         // 避免浏览器把上批勾选自动填入新稿，只有已批准的快照能回显答案。
-        if (group.graybox || gameplay) input.autocomplete = 'off';
+        if (group.graybox || gameplay || snapshot.kind === 'global-art-boards') input.autocomplete = 'off';
         input.checked = choiceAnswers?.[index].optionIds.includes(option.id) ?? false;
         input.addEventListener('change', onChange);
         if (option.recommended) {

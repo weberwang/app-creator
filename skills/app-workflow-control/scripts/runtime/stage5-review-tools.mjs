@@ -104,7 +104,7 @@ export const stage5ReviewTools = [
   },
   {
     name: SHOW_ART, title: '审阅当前图稿',
-    description: '阶段 4 先 global-style-sketches 三选一，再 global-art-boards 专项设定（UI 三选一），仅确需提前制作的核心形象用 global-character-design，最后 global-visual-baseline 合成定稿。全局视觉确认后，loading-design 用 baselineDecisionRef 绑定该决定，在 loadingIdeas 比较至少两种加载创意，用 recommendationReason 说明取舍，mode 为 all，整批审阅首项的适用加载稿与一份独立 Toast 方案。scene-wait 展示宿主中的紧凑等待组件，navigation-progress 提交含独立背景的不透明完整画面稿，说明主体和进度的适配。两类稿件均不为本地加载设计重试，仅远程数据或资源加载失败且可安全重试时按需提供。toast 必须有独立图片与说明，展示安全区上半区水平居中的非阻塞提示，说明缓动淡入、停留、上飘淡出的时长与曲线，以及长文案和并发排布，不参与 loadingIdeas。修订沿用原审阅标识。',
+    description: '阶段 4 先 global-style-sketches 三选一，再 global-art-boards 专项设定（仅 UI 三选一，不含公共规范）。选定后按 global-ui-standards.md 实读所选原稿，独立送审 global-ui-standards，必要时再用 global-character-design。最后 global-visual-baseline 合成稿绑定 uiStandardsDecisionRef，无 UI 时记录专项省略依据。全局视觉确认后，loading-design 用 baselineDecisionRef 绑定该决定，在 loadingIdeas 比较至少两种加载创意，用 recommendationReason 说明取舍，mode 为 all，整批审阅首项的适用加载稿与一份独立 Toast 方案。scene-wait 展示宿主中的紧凑等待组件，navigation-progress 提交含独立背景的不透明完整画面稿，说明主体和进度的适配。两类稿件均不为本地加载设计重试，仅远程数据或资源加载失败且可安全重试时按需提供。toast 必须有独立图片与说明，展示安全区上半区水平居中的非阻塞提示，说明缓动淡入、停留、上飘淡出的时长与曲线，以及长文案和并发排布，不参与 loadingIdeas。修订沿用原审阅标识。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: STAGE5_REVIEW_UI },
   },
@@ -165,7 +165,7 @@ export const stage5ReviewTools = [
     name: IMAGE, title: '读取审阅图片', description: '按卡片令牌读取审阅项图片、布局关联的已确认设计稿或当前 V4 对照图。',
     inputSchema: {
       type: 'object', properties: { token: { type: 'string', pattern: TOKEN.source }, itemId: { type: 'string' },
-        deliveryKey: { type: 'string', pattern: '^[a-f0-9]{64}$' }, source: { enum: ['approved-design', 'comparison'] } },
+        deliveryKey: { type: 'string', pattern: '^[a-f0-9]{64}$' }, source: { enum: ['approved-design', 'comparison', 'selected-ui'] } },
       required: ['token', 'itemId'], additionalProperties: false,
     },
     annotations: { readOnlyHint: true }, _meta: appOnly,
@@ -333,7 +333,7 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
   const content = loadManifest(root, work, args.manifestPath, kind, verifyFiles);
   validateStage4ArtReview(root, workItemPath, work, content.manifest);
   // 展示用语取自工作项，清单不能自行切换应用和游戏的审阅提示。
-  if (['global-style-sketches', 'global-art-boards', 'global-character-design', 'global-visual-baseline'].includes(content.manifest.kind)) {
+  if (['global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design', 'global-visual-baseline'].includes(content.manifest.kind)) {
     content.appArt = !GAME_STACKS.includes(work.stack);
   }
   const binding = bindingFor(root, workItemPath, work, content.ref, content.manifest);
@@ -887,7 +887,6 @@ function readImage(args) {
     throw new WorkflowError('V2 拆解卡只提供当前拆解底图');
   }
   const item = content.manifest.items.find((entry) => entry.id === args.itemId);
-  const design = content.designSource;
   let image;
   if (args.source === 'comparison') {
     if (Object.keys(args).some(key => !['token', 'itemId', 'source', 'deliveryKey'].includes(key))) {
@@ -899,8 +898,9 @@ function readImage(args) {
     const bytes = comparisonPng(current.repo, content.comparison, view);
     return { mimeType: 'image/png', data: bytes.toString('base64') };
   } else if (args.source === 'approved-design') {
-    image = design?.preview.itemId === args.itemId ? design.image : undefined;
-  } else if (args.source === undefined) {
+    image = content.designSource?.preview.itemId === args.itemId ? content.designSource.image : undefined;
+  } else if (args.source === 'selected-ui' && item && ['global-ui-standards', 'global-visual-baseline'].includes(current.kind)) image = content.manifest.uiReference?.image;
+  else if (args.source === undefined) {
     image = current.kind === 'decomposition' ? decompositionImage(content.manifest) : item?.image;
   }
   if (!image) throw new WorkflowError('当前审阅项没有图片');

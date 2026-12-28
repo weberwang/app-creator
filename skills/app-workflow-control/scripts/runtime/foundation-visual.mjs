@@ -1,5 +1,7 @@
 import { fileIdentityKey, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
+import { readReferenced } from './stage5-review-records.mjs';
+import { requireArtDecision } from './stage4-art-review.mjs';
 import { getWorkSource } from './work-source.mjs';
 import { isFigmaApp } from './figma-app-contract.mjs';
 import { sameFoundationProject } from './project-baseline-reuse.mjs';
@@ -44,6 +46,32 @@ function baselineWork(foundation, baseline) {
   };
 }
 
+/** 将已签设计链中的记录、原图及任务列为只读依据。只展开明确的卡片关系，不扫描其他历史稿。 */
+export function collectFoundationArtPaths(repo, root) {
+  const paths = new Set();
+  const seen = new Set();
+  /** 控件与提前角色可能共同引用同一专项，仅展开一次。 */
+  function visit(ref, depth) {
+    if (!ref || seen.has(ref.path)) return;
+    if (depth > 4) throw new WorkflowError('基础视觉审阅引用超出有效阶段');
+    seen.add(ref.path);
+    paths.add(ref.path);
+    const decision = JSON.parse(readReferenced(repo, ref, '冻结美术决定', 1024 * 1024).bytes);
+    const manifest = JSON.parse(readReferenced(repo, decision.manifestRef, '冻结美术清单', 1024 * 1024).bytes);
+    paths.add(decision.manifestRef.path);
+    for (const file of Object.values(decision.visualStandard ?? {})) if (file?.path) paths.add(file.path);
+    for (const item of manifest.items) {
+      for (const file of [item.image, item.generationRef, item.tuningRef, ...(item.artifacts ?? [])]) {
+        if (file?.path) paths.add(file.path);
+      }
+    }
+    if (manifest.styleDecisionRef?.path) paths.add(manifest.styleDecisionRef.path);
+    for (const source of [manifest.artDecisionRef, manifest.sketchDecisionRef, manifest.uiStandardsDecisionRef]) visit(source, depth + 1);
+  }
+  visit(root, 0);
+  return [...paths];
+}
+
 /** 核对基础工程冻结清单、用户确认及模块实际采用的视觉基线。 */
 export function assertFoundationVisual(repo, work, { loadWork, validateGlobalBaseline }) {
   const isFoundation = work.workItemType === 'FOUNDATION';
@@ -74,7 +102,7 @@ export function assertFoundationVisual(repo, work, { loadWork, validateGlobalBas
   // 基础工程的执行记录不能替代其所依赖的产品方案版本。
   assertProductProjectReady(repo, foundation);
 
-  const routes = new Map();
+  const routes = new Map(), outputs = [];
   for (const entry of manifest.baselines) {
     if (!entry || !['image', 'figma-app', 'world-3d'].includes(entry.route) || routes.has(entry.route)) {
       throw new WorkflowError('基础视觉冻结清单的路线无效或重复');
@@ -90,6 +118,9 @@ export function assertFoundationVisual(repo, work, { loadWork, validateGlobalBas
     // 使用现有基线校验器核对真实用户确认，摘要只能证明文件身份。
     validateGlobalBaseline(repo, context, { required: true });
     routes.set(entry.route, entry);
+    // 技术路线可有多份，但每份最终视觉来源必须是同一张已签合成卡实际展示的图或三维方向附件。
+    if (record.designRoute === 'world-3d') outputs.push({ direction: record.directionRef });
+    else outputs.push({ image: record.candidates.find(row => row.candidateId === record.selectedCandidateId)?.path });
   }
 
   if (!isFoundation) {
@@ -103,6 +134,14 @@ export function assertFoundationVisual(repo, work, { loadWork, validateGlobalBas
       throw new WorkflowError('HUD 视觉基线与基础工程冻结来源不一致');
     }
     validateGlobalBaseline(repo, work, { required: true });
+  }
+  if (!manifest.baselineDecisionRef) throw new WorkflowError('基础视觉冻结清单须绑定已确认完整画面的 baselineDecisionRef');
+  const { manifest: composite } = requireArtDecision(repo, foundationPath, foundation, manifest.baselineDecisionRef, 'global-visual-baseline');
+  for (const output of outputs) {
+    const bound = composite.items.some(item => output.direction
+      ? item.artifacts?.some(ref => sameRef(repo, ref, output.direction))
+      : output.image && fileIdentityKey(repo, output.image) === fileIdentityKey(repo, item.image.path));
+    if (!bound) throw new WorkflowError('基础视觉基线未采用已确认的完整画面或实际三维方向附件');
   }
   return { manifest, foundation, routes };
 }

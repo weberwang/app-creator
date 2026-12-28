@@ -36,27 +36,28 @@ node "<技能根目录>/app-workflow-control/scripts/workflow-control.mjs" check
 
 命令通过后，游戏以 `metadata.style` 为出稿依据，分别探索三张草图的配色、光影和氛围。App 按 `metadata.style`、`metadata.presentation` 和 `metadata.presentationReason` 组织出稿，保留用户明确锁定的品牌色、功能色和可读性约束。自定义风格的 `metadata.style.description` 包含实际确认文字。出稿前结合调研与用户选择，在现有 brief 中记录[项目美术方向](../../app-asset-workflow/references/style-and-production.md#project-art-direction)，按[生成前约束](../../app-asset-workflow/references/style-and-production.md#生成前约束)取用本轮需要的视觉要求，给未确认的具体表现留出探索空间。方案、预设或参考图文件变化后重新确认。
 
-标准图片路线先用首卡确认出稿依据，再分三轮审阅[美术设定集](art-direction.md)。画法确认后，按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)结合项目自主构思三组明显不同的配色、光影与氛围，分别生成三张草图。纯 3D 项目需要从工坊发起概念草图时，可在基础工程初始化时指定设计稿生图方式。
+首次建立或实质调整全局方向时，先用首卡确认出稿依据，再逐项审阅[美术设定集](art-direction.md)。画法确认后，按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)结合项目自主构思三组明显不同的配色、光影与氛围，分别生成三张草图。纯 3D 项目需要从工坊发起概念草图时，可在基础工程初始化时指定设计稿生图方式。
 
 <a id="app-style-sketches"></a>
 
 ### App 代表页草图与角色设定
 
-首次定调或实质改版时，有界面的非游戏 App 按图片路线制作 A、B、C 三张独立的完整代表页。三稿遵循同一套已确认的视觉风格和界面策略，保持核心任务、页面、真实数据、关键状态、主操作、角色身份和目标视口一致。出图前在现有视觉 brief 或生成记录中为 A、B、C 各写一句构思，说明构图、配色、光影和氛围的明显差异，探索信息层级、控件形态和材质。每张单独出图，保留必要文案、数据、主操作和状态反馈，避免用剪影、占位色块或仅换色的近似稿供选。用户对照实际原图选定一张后，以选中稿确定整体画风、配色、光影与氛围。后续 UI 三选一保留同一任务，细化字体层级、间距、控件形态及状态反馈。
+首次定调或实质改版时，有界面的非游戏 App 制作 A、B、C 三张独立的完整代表页。三稿遵循同一套已确认的视觉风格和界面策略，保持核心任务、页面、真实数据、关键状态、主操作、角色身份和目标视口一致。出图前在现有视觉 brief 或生成记录中为 A、B、C 各写一句构思，说明构图、配色、光影和氛围的明显差异，探索信息层级、控件形态和材质。每张单独出图，保留必要文案、数据、主操作和状态反馈，避免用剪影、占位色块或仅换色的近似稿供选。用户对照实际原图选定一张后，以选中稿确定整体画风、配色、光影与氛围。后续 UI 三选一保留同一任务，细化字体层级、间距、控件形态及状态反馈。
 
 根据产品规格判断是否有吉祥物、虚拟助手等角色。专项卡可用示范图说明角色气质、比例、摆放和遮挡边界。正式角色默认在阶段 5 V2.0 随使用模块制作，按需交接多视图、表情、动作、成长阶段、触发与恢复条件。只有核心品牌形象、加载动画等确需提前使用角色时，才在专项卡说明用途并提前确认对应形象。
 
-[直接 Figma 设计和局部增量](../../app-ui-layout/references/figma-app-design.md#冻结来源与机器合同)沿用各自的来源与复用规则。无界面 Node.js 服务和无屏设备无需视觉审阅。
+[直接 Figma 设计](../../app-ui-layout/references/figma-app-design.md#冻结来源与机器合同)用真实节点导出的原图参与相同审阅。局部增量可复用仍有效的决定。无界面 Node.js 服务和无屏设备无需视觉审阅。
 
 ### 选稿与基线确认
 
-游戏与 App 的图片路线用 `show_app_workshop`（`review: "art_review"`）打开[当前审阅清单](stage5-review-cards.md#提交清单)。同一工作项按以下顺序提交，每个引用都绑定当前批准决定的路径和摘要。
+有图形界面的游戏、应用和设备均按本节执行，不限技术栈、二维或三维表现、控件实现方式或出稿工具。用 `show_app_workshop`（`review: "art_review"`）打开[当前审阅清单](stage5-review-cards.md#提交清单)。同一工作项按以下顺序提交，每个引用都绑定当前批准决定的路径和摘要。
 
 1. **整体画风三选一**。`global-style-sketches` 通过 `styleDecisionRef` 引用首卡决定。用 `hasCharacters` 说明项目是否涉及角色，保留选中原图和 `selectedId`。
-2. **专项设定整卡确认**。`global-art-boards` 通过 `sketchDecisionRef` 引用选稿决定，按项目需要合并环境原画、造型色彩材质、角色风格示范、UI、控件图标和特效。有 UI 时在同卡独立三选一，无 UI 时说明依据。若已确认 `earlyCharacterReason`，用 `global-character-design` 提前确认指定角色，`artDecisionRef` 引用专项决定。
-3. **完整画面合成定稿**。`global-visual-baseline` 通过 `artDecisionRef` 引用专项决定，已提前确认角色时改引角色决定。根据已选原图和专项取舍另制完整画面，用户确认后冻结。适用的[加载与 Toast 联合审阅卡](stage5-review-cards.md#loading-design)再通过 `baselineDecisionRef` 引用该定稿决定。
+2. **专项设定整卡确认**。`global-art-boards` 通过 `sketchDecisionRef` 引用选稿决定，按需展示环境原画、造型色彩材质、角色风格示范和特效。有 UI 时在同一场景、任务状态、数据、视口、功能和已选整体风格下，分别出 `ui-a`、`ui-b`、`ui-c` 三张有代表控件的完整界面，仅这三稿参与 `q1` 单选。此时不得生成或确认 `controls-icons`。确无 UI 时写明 `uiOmittedReason`，仅省略 UI 比选与公共规范。
+3. **确认公共 UI 规范及适用的提前角色**。专项批准且用户明确选定 UI 后，单独提交 [global-ui-standards](global-ui-standards.md)。以实际读取的已选 UI 原图为主参考，结合整体风格原图与功能需求分组制作，单项返修，整组确认。若专项批准了 `earlyCharacterReason`，另用 `global-character-design` 确认指定角色。两卡的 `artDecisionRef` 均直接引用专项决定，适用卡全部确认后再合成。
+4. **完整画面合成定稿**。`global-visual-baseline` 通过 `artDecisionRef` 引用专项决定，已提前确认角色时改引角色决定。有 UI 时同时用 `uiStandardsDecisionRef` 引用已批准的公共规范决定。依据选中原图、适用专项、公共规范和已确认角色另制完整代表画面，用户确认后才冻结。适用的[加载与 Toast 联合审阅卡](stage5-review-cards.md#loading-design)再通过 `baselineDecisionRef` 引用该定稿决定。
 
-需要混搭或调整时，在原卡填写意见，保留 `reviewId` 和各图 ID，更新受影响的原图后整卡复审。冻结时在视觉 brief 或风格规格中引用确认的合成稿、专项原图、选项和人工决定。V2 依据 V1 模块方案独立出稿，保留全局风格和角色规范，不沿用代表稿构图。
+需要混搭或调整时，在原卡填写意见，保留 `reviewId` 和各图 ID，更新受影响的原图后整卡复审。冻结时在视觉 brief 或风格规格中引用确认的合成稿、专项原图、选项、公共规范与人工决定。V2 依据 V1 模块方案独立出稿，继承全局风格、适用控件和角色规范，不沿用代表稿构图。
 
 工坊总览的阶段 4 默认展示当前代表稿。可展开「历史确认设计稿」逐张查看同一项目此前已确认且仍可验证的设计稿。
 

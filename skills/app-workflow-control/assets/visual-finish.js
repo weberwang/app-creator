@@ -1,7 +1,7 @@
 /** 按当前卡片的实际材料挂载可选工具，不为无图模块、已完成卡或历史记录增加确认。 */
 (() => {
   'use strict';
-  const kinds = new Set(['global-style-sketches', 'global-art-boards', 'global-visual-baseline',
+  const kinds = new Set(['global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-visual-baseline',
     'global-character-design', 'loading-design', 'formal-design', 'asset-review', 'runtime-acceptance', 'module-art-design']);
   /** 跨对象复用必须在每个试调面板单独选择，避免沿用上一个对象的授权范围。 */
   const scopes = { object: '当前对象', module: '当前模块', similar: '同类对象', project: '整个项目' };
@@ -122,7 +122,7 @@
     if (!mixes.has(snapshot)) mixes.set(snapshot, new Map());
     const selected = mixes.get(snapshot);
     const details = make('details', 'finish-controls');
-    details.append(make('summary', '', '组合不同方案的优点'), make('p', 'meta', '组合会作为修改意见提交，更新图稿后再确认。'));
+    details.append(make('summary', '', '组合不同方案的优点'), make('p', 'meta', '混搭只作为修改意见提交。请在更新后的三张 UI 稿中重新选择，未经确认的组合不会用于公共规范。'));
     for (const part of ['布局', '按钮', '面板与弹窗', '图标']) {
       const line = make('label', 'image-actions');
       const select = make('select');
@@ -203,7 +203,7 @@
     }
     if (snapshot.kind === 'global-art-boards' && item.id === 'effects') effectPreview(host, make, requestChange);
     if (snapshot.kind === 'global-art-boards' && item.id.startsWith('ui-')) uiMix(host, snapshot, make, requestChange);
-    if (['controls-icons', 'ui-a', 'ui-b', 'ui-c'].includes(item.id) || snapshot.kind === 'formal-design') {
+    if (['global-ui-standards', 'formal-design'].includes(snapshot.kind)) {
       shapePreview(host, make, requestChange);
     }
     if (item.hasModel) {

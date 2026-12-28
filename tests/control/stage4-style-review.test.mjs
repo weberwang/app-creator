@@ -45,8 +45,8 @@ test('仅为准备方案的标准客户端提示全局视觉推荐，应用首�
   assert.match(next({}), /app-task-design.*同屏信息.*常用入口.*结果反馈/);
   const direct = next({ visual: { designSource: { kind: 'figma-direct' } } });
   assert.match(direct, /Figma.*app-task-design.*可编辑节点/);
-  assert.doesNotMatch(direct, /三张代表页草图|实际提示词|global-art-boards/);
-  for (const changes of [{ stack: 'nodejs' }, { workflowMode: 'light' }, { globalState: 'REVIEW' }, { visual: { designSource: { kind: 'figma-direct' } } }]) {
+  assert.match(direct, /stage4_app_style_review.*global-art-boards.*global-ui-standards.*global-visual-baseline/);
+  for (const changes of [{ stack: 'nodejs' }, { workflowMode: 'light' }, { globalState: 'REVIEW' }]) {
     assert.doesNotMatch(next(changes), /stage4_app_style_review/);
   }
   assert.equal(hasRecommendation({ ...work, workflowMode: 'light' }), false);

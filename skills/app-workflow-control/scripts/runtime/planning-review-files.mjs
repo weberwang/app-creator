@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { assertStageReviews } from './engineering-review-gate.mjs';
-import { bindingFor, reviewStageRoot, slotKey } from './stage5-review-records.mjs';
+import { bindingFor, readReferenced, reviewStageRoot, slotKey } from './stage5-review-records.mjs';
 import { EVIDENCE_SELECTIONS, KINDS } from './stage5-review-validation.mjs';
 import { needsFoundationData } from './foundation-data.mjs';
 import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
@@ -17,6 +17,39 @@ function planningKinds(work) {
 export function assertPlanningReviews(repo, work) {
   const scope = planningKinds(work);
   if (scope) assertStageReviews(repo, work, scope.stage, scope.kinds);
+}
+
+/** 确认公共规范会先于实施计划写入三份只读附件。精调草稿和换版历史按实际归属保留，不参与批准。 */
+export function assertPlanningArtFiles(repo, work, name) {
+  const root = work.evidenceRoot + '/' + name;
+  /** 只接纳控制器写出的固定层级、文件名和同工作项记录，未知文件不能借合法目录混入。 */
+  const reject = () => new WorkflowError('拒绝复用身份未确认的美术附件目录：' + root, 'ALREADY_EXISTS');
+  const groups = readdirSync(repoPath(repo, root).absolute, { withFileTypes: true });
+  if (!groups.length) throw reject();
+  for (const group of groups) {
+    if (!group.isDirectory() || !/^[a-f0-9-]{36}$/.test(group.name)) throw reject();
+    const prefix = root + '/' + group.name + '/';
+    const files = readdirSync(repoPath(repo, prefix.slice(0, -1)).absolute, { withFileTypes: true });
+    if (!files.length || files.some(file => !file.isFile())) throw reject();
+    const names = new Set(files.map(file => file.name));
+    if (name === 'visual-standards') {
+      if (names.size !== 3 || ['art.md', 'technical.md', 'settings.json'].some(file => !names.has(file))) throw reject();
+      const data = readJson(repo, prefix + 'settings.json', '已签美术规范');
+      if (data?.workItemId !== work.workItemId || !Array.isArray(data.rows) || !data.rows.length) throw reject();
+      continue;
+    }
+    const drafts = [...names].filter(file => /^[a-f0-9-]{36}\.json$/.test(file));
+    if (drafts.length * 3 !== names.size) throw reject();
+    for (const file of drafts) {
+      const id = file.slice(0, -5);
+      const draft = readJson(repo, prefix + file, '精调附件');
+      if (!names.has(id + '.source.json') || !names.has(id + '.png') || draft?.id !== id || draft.stage !== '4'
+        || draft.reviewVersion !== group.name || draft.workItemId !== work.workItemId || !EVIDENCE_SELECTIONS.has(draft.kind)
+        || draft.imageRef?.path !== prefix + id + '.png') throw reject();
+      readReferenced(repo, draft.imageRef, '精调附件原图');
+      readReferenced(repo, { path: prefix + id + '.source.json', sha256: draft.manifestRef?.sha256 }, '精调来源清单');
+    }
+  }
 }
 
 /** 逐个核对活动槽与历史决定的工作项、目录和批次，历史退回记录不能用来放行。 */

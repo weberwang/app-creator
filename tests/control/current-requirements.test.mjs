@@ -1,3 +1,4 @@
+import { confirmFixtureArt } from './foundation-art-fixture.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -63,6 +64,7 @@ async function registeredModule(t, stack) {
   const ref = await prepareGlobalVisualFixture(repo, { ...foundation, visual: {} });
   foundation.foundationVisualRef = await frozenReview(repo, await putJson(repo, 'docs/visual.json', {
     schemaVersion: '1.0', projectId: foundation.projectId, stack, foundationWorkItemPath: workPath,
+    baselineDecisionRef: await confirmFixtureArt(repo, workPath, foundation, [ref]),
     baselines: [{ route: game ? 'image' : 'figma-app', ref }],
   }));
   Object.assign(foundation.gateStatus, { F0: 'PASS', F1: 'PASS', F2: 'PASS' });

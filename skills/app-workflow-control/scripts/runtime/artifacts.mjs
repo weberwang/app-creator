@@ -36,7 +36,7 @@ import { inspectProductionDependencySource } from './production-dependency-inspe
 import { inspectExecution, validateExecutionState } from './execution-state.mjs';
 import { assertFoundationDesignPack, assertModuleRuntime } from './module-stages.mjs';
 import { assertFoundationChangePlan, assertFoundationChangeResult, assertFoundationSuccessor } from './foundation-evolution.mjs';
-import { assertFoundationVisual } from './foundation-visual.mjs';
+import { assertFoundationVisual, collectFoundationArtPaths } from './foundation-visual.mjs';
 import { assertFrozenFoundationData, foundationDataPaths } from './foundation-data.mjs';
 import { getWorkSource } from './work-source.mjs';
 import { validateFlutterAssetReview } from './flutter-design-contract.mjs';
@@ -230,6 +230,7 @@ export function collectWorkReferencePaths(work, repo) {
   if (repo && work.foundationVisualRef?.path) {
     const manifest = readJson(repo, work.foundationVisualRef.path, '基础视觉冻结清单');
     if (manifest.foundationWorkItemPath) paths.push(manifest.foundationWorkItemPath);
+    paths.push(...collectFoundationArtPaths(repo, manifest.baselineDecisionRef));
     for (const baseline of manifest.baselines ?? []) {
       collect(baseline?.ref);
       paths.push(...collectVisualResearchPaths(repo, baseline?.ref));

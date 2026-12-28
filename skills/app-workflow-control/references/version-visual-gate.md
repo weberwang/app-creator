@@ -22,9 +22,11 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 定义方向和制作代表稿前，执行[产品调研与美术设定参考](../../app-creator-workflow/references/professional-conventions.md#product-market-research)，将查证或有效复用的产品参考转成当前视觉 brief 的设计依据。
 
-游戏和有显示界面的非游戏 App 用各自的[全局视觉审阅卡片](stage4-style-review.md)展示已有调研与推荐方向。游戏由用户确认画法或提交修改意见，随后出三张草图探索配色、光影和氛围。非游戏 App 由 AI 根据 PRD、目标用户、竞品调研和核心任务推荐一套视觉风格与界面策略，说明依据，交用户确认或填写修改意见。资料不齐时可先展示缺口，用户可补本地资料或主动选择[联网补充参考](visual-reference-research.md)。调研完整且用户确认后执行 `check-global-visual-draft`，依据实际确认内容出稿。App 图片路线按[代表页草图与角色设定](stage4-style-review.md#app-style-sketches)提交三张完整代表页，从选中稿提取配色、光影、氛围和控件等视觉规范，在专项卡确认适用的 UI、控件与角色风格。按[基线确认规则](stage4-style-review.md#选稿与基线确认)确认完整合成稿后冻结。
+游戏和有显示界面的非游戏 App 用各自的[全局视觉审阅卡片](stage4-style-review.md)展示已有调研与推荐方向。游戏由用户确认画法或提交修改意见，随后出三张草图探索配色、光影和氛围。非游戏 App 由 AI 根据 PRD、目标用户、竞品调研和核心任务推荐一套视觉风格与界面策略，说明依据，交用户确认或填写修改意见。资料不齐时可先展示缺口，用户可补本地资料或主动选择[联网补充参考](visual-reference-research.md)。调研完整且用户确认后执行 `check-global-visual-draft`，依据实际确认内容出稿。App 按[代表页草图与角色设定](stage4-style-review.md#app-style-sketches)提交三张完整代表页，从选中稿确定配色、光影和氛围。
 
-游戏按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)先确认画法，再交三张探索不同配色、光影与氛围的草图并修订。用户确认专项设定、完整合成稿及其五项视觉质量后可冻结。以确认稿、三层风格规格和两套提示词示例交接 V2。
+游戏按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)先确认画法，再交三张探索不同配色、光影与氛围的草图并修订。在完整合成稿确认时核对五项视觉质量，以确认稿、三层风格规格和两套提示词示例交接 V2。
+
+所有图形界面遵循[基线确认规则](stage4-style-review.md#选稿与基线确认)。在专项卡完成 UI 三选一，根据已签选择和原图单独制作并确认[公共 UI 规范](global-ui-standards.md)，与适用的提前角色决定齐备后再提交完整合成稿。用户确认合成稿后方可冻结基线。纯三维世界的空间依据不能代替界面确认。确无 UI 时在专项写 `uiOmittedReason`，省略 UI 比选和规范卡。
 
 图片、Figma 和三维世界基线都须用 `visualResearchRef: {path,sha256}` 绑定[调研清单](../templates/visual-research.json)。`projectId` 和 `stack` 与当前基线相同，`productResearch` 提供 `market`、`competitor`、`audience` 的来源和结论，`artReferences` 逐项记录来源、设计观察及当前适用依据。每项来源提供公开 `url` 或冻结的 `fileRef: {path,sha256}`。控制器在绑定基线的阶段迁移和基础视觉冻结清单校验时核对这些材料。当前项目和技术栈下仍适用的冻结清单可以直接复用。仅部分来源适用时，将这些来源纳入本次清单并说明适用依据。执行者负责核对公开链接内容和实际适用性。
 
@@ -32,7 +34,7 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 仅设计的 Figma 提案在选稿前用 `visual.visualResearchRef` 绑定同样的调研清单，也可以沿用已绑定的有效全局基线。提案尚未绑定基线时，控制器仍会校验调研清单所声明的 `basisRef` 的文件身份。进入 V2 及执行受保护的 Figma 写入前都要核对调研。
 
-从零游戏和有正式显示界面的标准基础工程先取得视觉确认，再冻结阶段 4 实施计划。其 `foundationVisualRef: {path,sha256}` 指向 JSON，字段为 `schemaVersion: "1.0"`、`projectId`、`stack`、`foundationWorkItemPath` 及 `baselines`。各基线记录 `{route,ref:{path,sha256}}`。路线取 `image`、`figma-app` 或 `world-3d`，直接 Figma 条目保留已获授权的 `designSource`。各路线使用既有基线合同，记录用户对代表稿及全局方向的确认，并将清单的准确路径与摘要纳入基础工程的 `systemCoverage.modules[].designRefs`。正式模块绑定同一个 `foundationVisualRef` 和当前路线对应的 `globalVisualBaselineRef`。纯服务端和无显示对象的设备无需视觉确认。
+从零游戏和有正式显示界面的标准基础工程先取得视觉确认，再冻结阶段 4 实施计划。其 `foundationVisualRef: {path,sha256}` 指向 JSON，字段为 `schemaVersion: "1.0"`、`projectId`、`stack`、`foundationWorkItemPath`、完整画面批准决定 `baselineDecisionRef: {path,sha256}` 及 `baselines`。各基线记录 `{route,ref:{path,sha256}}`。路线取 `image`、`figma-app` 或 `world-3d`，直接 Figma 条目保留已获授权的 `designSource`。各路线使用既有基线合同，记录用户对代表稿及全局方向的确认，并将清单的准确路径与摘要纳入基础工程的 `systemCoverage.modules[].designRefs`。正式模块绑定同一个 `foundationVisualRef` 和当前路线对应的 `globalVisualBaselineRef`。纯服务端和无显示对象的设备无需视觉确认。
 
 全局视觉确定后，阶段 4 继续按[加载显示任务拆解与交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析实际场景，分别确认场景内等待层和跳转加载进度页的设计稿。等待层默认透明，结合实际宿主审阅。跳转稿展示含独立背景的完整画面，确认后默认用全局全屏组件分层适配，保留全屏输入隔离。实施包的适用模块通过 `designRefs` 关联稿件和确认依据，再实现服务及对应视图。全局方向确认不代替具体稿件确认。后续模块接入已有组件，只对变化部分重审。
 

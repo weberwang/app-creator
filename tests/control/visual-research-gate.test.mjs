@@ -1,3 +1,4 @@
+import { confirmFixtureArt } from './foundation-art-fixture.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
@@ -10,13 +11,14 @@ import { collectVisualResearchPaths, validateVisualResearch } from '../../skills
 import { completeUnit, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, createQualityChecks, frozenReview, put, putJson, readWork, reviewRecord } from './controller-fixture.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
 
 /** 创建原有全局图片方向证据，缺失项只来自被测调研合同。 */
 async function prepareBaseline(repo, work) {
   const checks = await createQualityChecks(repo, 'research-test/quality');
   const candidates = await Promise.all(['a', 'b', 'c'].map(async (candidateId) => ({
-    candidateId, path: await put(repo, `research-test/candidate-${candidateId}.png`, `合成候选 ${candidateId}`), qualityChecks: checks,
+    candidateId, path: await put(repo, `research-test/candidate-${candidateId}.png`, syntheticDesignPng(candidateId)), qualityChecks: checks,
   })));
   const selected = await frozenReview(repo, candidates[0].path);
   const reviewPath = await putJson(repo, 'research-test/selection.json', {
@@ -36,12 +38,13 @@ async function fixture(t) {
   work.globalState = 'BASELINE';
   work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';
   const baseline = await prepareBaseline(repo, work);
+  const baselineDecisionRef = await confirmFixtureArt(repo, workPath, work, [baseline]);
   /** 每个负例只更换调研记录，其余基线保持可验。 */
   async function bind(document, path = 'research-test/baseline.json') {
     const baselinePath = await putJson(repo, path, document);
     const manifestPath = await putJson(repo, 'research-test/foundation.json', {
       schemaVersion: '1.0', projectId: work.projectId, stack: work.stack, foundationWorkItemPath: workPath,
-      baselines: [{ route: 'image', ref: await frozenReview(repo, baselinePath) }],
+      baselineDecisionRef, baselines: [{ route: 'image', ref: await frozenReview(repo, baselinePath) }],
     });
     work.foundationVisualRef = await frozenReview(repo, manifestPath);
     await putJson(repo, workPath, work);

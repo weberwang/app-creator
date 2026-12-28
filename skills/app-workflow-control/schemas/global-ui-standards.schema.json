@@ -1,0 +1,66 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"阶段 4 统一视觉来源及实际生成记录",
+  "type":"object", "additionalProperties":false,
+  "required":["schemaVersion","workItemId","kind","itemId","imageRef","referenceImages","prompt","controls","checks"],
+  "properties":{
+    "schemaVersion":{"const":"1.0"}, "workItemId":{"$ref":"#/$defs/text"},
+    "kind":{"enum":["global-ui-standards","global-visual-baseline"]},
+    "itemId":{"$ref":"#/$defs/text"}, "imageRef":{"$ref":"#/$defs/ref"},
+    "referenceImages":{"type":"array","uniqueItems":true,"minItems":2,"items":{"$ref":"#/$defs/ref"}},
+    "standardInputs":{"type":"array","minItems":1,"uniqueItems":true,"items":{
+      "type":"object","additionalProperties":false,"required":["id","inputHash"],
+      "properties":{"id":{"$ref":"#/$defs/text"},"inputHash":{"type":"string","pattern":"^[a-f0-9]{64}$"}}
+    }},
+    "prompt":{"type":"string","pattern":"\\S","maxLength":65536},
+    "controls":{"type":"array","items":{"$ref":"#/$defs/control"}},
+    "checks":{
+      "type":"object","additionalProperties":false,
+      "required":["identity","appearance","readability","interaction"],
+      "properties":{
+        "identity":{"$ref":"#/$defs/text"}, "appearance":{"$ref":"#/$defs/text"},
+        "readability":{"$ref":"#/$defs/text"}, "interaction":{"$ref":"#/$defs/text"}
+      }
+    }
+  },
+  "$defs":{
+    "text":{"type":"string","pattern":"^(?!\\s*(?:待定|TODO|TBD|无|不适用|通过|PASS)\\s*$)(?=[\\s\\S]*\\S)","maxLength":1200},
+    "ref":{"type":"object","required":["path","sha256"],"additionalProperties":false,
+      "properties":{"path":{"$ref":"#/$defs/text"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}},
+    "features":{
+      "type":"object","additionalProperties":false,
+      "required":["colors","shape","material","edges","lighting","icons","typography","decoration","depth"],
+      "properties":{
+        "colors":{"$ref":"#/$defs/text"},"shape":{"$ref":"#/$defs/text"},"material":{"$ref":"#/$defs/text"},
+        "edges":{"$ref":"#/$defs/text"},"lighting":{"$ref":"#/$defs/text"},"icons":{"$ref":"#/$defs/text"},
+        "typography":{"$ref":"#/$defs/text"},"decoration":{"$ref":"#/$defs/text"},"depth":{"$ref":"#/$defs/text"}
+      }
+    },
+    "control":{
+      "type":"object","additionalProperties":false,"required":["id","role","states","identity"],
+      "properties":{"id":{"$ref":"#/$defs/text"},"role":{"$ref":"#/$defs/text"},"identity":{"$ref":"#/$defs/text"},
+        "states":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/text"}}}
+    },
+    "comparison":{
+      "type":"object","additionalProperties":false,
+      "required":["scene","task","state","data","viewport","requirements","controls"],
+      "properties":{
+        "scene":{"$ref":"#/$defs/text"},"task":{"$ref":"#/$defs/text"},"state":{"$ref":"#/$defs/text"},
+        "data":{"$ref":"#/$defs/text"},"viewport":{"$ref":"#/$defs/text"},"requirements":{"$ref":"#/$defs/text"},
+        "controls":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/control"}},
+        "screens":{"type":"array","minItems":1,"items":{
+          "type":"object","required":["id","title","controlIds"],"additionalProperties":false,
+          "properties":{"id":{"$ref":"#/$defs/text"},"title":{"$ref":"#/$defs/text"},
+            "controlIds":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/text"}}}
+        }}
+      }
+    },
+    "reference":{
+      "type":"object","additionalProperties":false,"required":["id","title","image","styleImageRef","features","impact"],
+      "properties":{
+        "id":{"enum":["ui-a","ui-b","ui-c"]},"title":{"$ref":"#/$defs/text"},"image":{"$ref":"#/$defs/ref"},
+        "styleImageRef":{"$ref":"#/$defs/ref"},"features":{"$ref":"#/$defs/features"},"impact":{"$ref":"#/$defs/text"}
+      }
+    }
+  }
+}

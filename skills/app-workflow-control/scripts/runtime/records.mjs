@@ -27,7 +27,7 @@ import { needsFoundationData, readFoundationData } from './foundation-data.mjs';
 import { assertEntityReviewIdentity } from './module-entity-review.mjs';
 import { assertPlanningStyleReviewFiles } from './project-review-card.mjs';
 import { FOUNDATION_STYLE_REVIEW_DIRECTORY } from './project-review-storage.mjs';
-import { assertPlanningReviewFiles } from './planning-review-files.mjs';
+import { assertPlanningArtFiles, assertPlanningReviewFiles } from './planning-review-files.mjs';
 import { withFoundationSubmission } from './foundation-evolution.mjs';
 import { isLightModule } from './task-policy.mjs';
 import { assertLightAnalysis } from './production-analysis.mjs';
@@ -638,8 +638,15 @@ function validatePlanningEvidenceRoot(repo, workItemPath, work) {
   const data = entries.some(({ name }) => name === allowed[0]);
   const audit = entries.some(({ name }) => name === allowed[1]);
   const style = entries.some(({ name }) => name === FOUNDATION_STYLE_REVIEW_DIRECTORY);
-  if ((!data && !style && !reviews) || (!data && audit) || entries.some((entry) => entry === reviews || entry.name === FOUNDATION_STYLE_REVIEW_DIRECTORY
-    ? !entry.isDirectory() : !entry.isFile() || !allowed.includes(entry.name))) throw rejectExisting();
+  if ((!data && !style && !reviews) || (!data && audit)) throw rejectExisting();
+  for (const entry of entries) {
+    if (entry === reviews || entry.name === FOUNDATION_STYLE_REVIEW_DIRECTORY) {
+      if (!entry.isDirectory()) throw rejectExisting();
+    } else if (reviews && entry.isDirectory() && ['visual-standards', 'visual-tuning'].includes(entry.name)) {
+      // 规范卡先于计划签署，不能把控制器自身写入的附件误判为遗留执行记录。
+      assertPlanningArtFiles(repo, work, entry.name);
+    } else if (!entry.isFile() || !allowed.includes(entry.name)) throw rejectExisting();
+  }
   if (data) {
     const { plan, path, reviewPath } = readFoundationData(repo, work);
     if (path !== `${target.relative}/global-data.json`) throw rejectExisting();

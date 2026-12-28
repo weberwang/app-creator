@@ -1,8 +1,9 @@
+import { checkUIOutput, readUIReferences } from './global-ui-standards.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { VISUAL_COPY_RULE } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 import { designMappingFromPng } from './target-design-size.mjs';
-import { lstatSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { releaseFileCurrent, releaseImage } from './platform-release-files.mjs';
@@ -66,7 +67,9 @@ function projectState(repo, { scope, work, targets, isGlobalDraft }, state) {
   return { ...scope, revision: state.revision, targets: targets.map((target) => {
     const saved = state.items[target.id];
     const request = saved?.request;
-    const savedOutput = saved?.output && releaseFileCurrent(repo, saved.output)
+    // 选型变更后，旧图仅能从历史审阅查看，不能继续展示在本轮生成目标下。
+    const savedOutput = saved?.output && (!target.uiGeneration || saved.generation?.basis === target.basis)
+      && releaseFileCurrent(repo, saved.output)
       && !isGlobalDraft?.([saved.output]) ? saved.output : undefined;
     const output = savedOutput ?? previousOutput(repo, work, target.previous);
     const preview = output?.preview?.length <= budget ? output.preview : undefined;
@@ -132,6 +135,12 @@ export function readWorkshopImageRequest(repo, args) {
     if (recipe.previous && !previousOutput(repo, work, recipe.previous)) delete recipe.previous;
   }
   // 执行会话先按目标确定文案，不能把尚未填写的清单当成用户要求无字。
+  if (target.uiGeneration) {
+    const task = target.uiGeneration;
+    const referencedImagePaths = readUIReferences(repo, task.referenceImages);
+    return { ...scope, workItemId: work.workItemId, requestId: request.id, target: recipe, referenced_image_paths: referencedImagePaths,
+      promptInstructions: '须先读取并按顺序传入 referenced_image_paths，首图为用户选中的 UI 原稿。按 global-ui-standards.md 留存实际提示词、完整参考图、控件与输出，回填 generationTaskPath。' + promptFocus };
+  }
   if (target.artBoard) return { ...scope, requestId: request.id, target: recipe, previousPath: previous?.path,
     promptInstructions: '按 skills/app-workflow-control/references/art-direction.md 制作当前选定的一项，核对 sources 并沿用有效原图。'
       + '需要生成或修改图片时遵守宿主的委派规则，记录真实生成来源。仅对含界面的图执行界面文案和图标检查。'
@@ -197,7 +206,7 @@ export function requestWorkshopImage(repo, args, signal) {
 
 /** 图片回填只登记生成结果，不能绕过正式视觉生产的交稿校验。 */
 export function recordWorkshopImage(repo, args, signal) {
-  return mutate(repo, args, signal, async ({ targets, isGlobalDraft }, state) => {
+  return mutate(repo, args, signal, async ({ targets, isGlobalDraft, work }, state) => {
     const { target, saved, request } = pendingRequest(state, targets, args.requestId);
     if (args.detail !== undefined && (typeof args.detail !== 'string' || args.detail.length > 1000)) throw new WorkflowError('生图结果说明无效');
     if (args.status === 'completed') {
@@ -213,6 +222,18 @@ export function recordWorkshopImage(repo, args, signal) {
       if (target.artBoard && target.sources.some(ref => ref.sha256 === output.sha256)) throw new WorkflowError('设定与合成候选不得直接回填上游参考原图');
       if (isGlobalDraft?.([output])) throw new WorkflowError('阶段 4 代表稿仅作全局美术参考，请为当前模块独立制作 V2 设计稿');
       let task;
+      if (target.uiGeneration) {
+        const { recipe, itemId, kind, controlIds } = target.uiGeneration;
+        if (!args.generationTaskPath) throw new WorkflowError('公共规范与合成稿须回填 generationTaskPath');
+        const taskFile = repoPath(repo, args.generationTaskPath, 'UI 生成任务');
+        const bytes = readFileSync(taskFile.absolute);
+        if (!bytes.length || bytes.length > 1024 * 1024) throw new WorkflowError('UI 生成任务为空或过大');
+        const generationRef = { path: taskFile.relative, sha256: createHash('sha256').update(bytes).digest('hex') };
+        let input;
+        try { input = JSON.parse(bytes); } catch { throw new WorkflowError('UI 生成任务须为有效 JSON'); }
+        checkUIOutput(repo, work, recipe, input, kind, itemId, { path, sha256: output.sha256 }, controlIds);
+        saved.generation = { basis: target.basis, generationRef };
+      }
       // 有冻结控件的主稿在候选回填时就核对本张原图，不能借用其他状态或上一张图的读数。
       if (target.controlSpecs?.length || target.artReferences?.length || target.productionStep === 'assets'
           || (target.productionStep === 'master' && args.generationTaskPath)) {
@@ -239,9 +260,18 @@ export function recordWorkshopImage(repo, args, signal) {
         designMappingFromPng(bytes, target, task?.generationInputs, '界面候选');
       }
       saved.output = output;
+      if (target.uiGeneration) {
+        return { generationRef: saved.generation.generationRef, imageRef: { path, sha256: output.sha256 },
+          ...finishRequest(request, args) };
+      }
     } else if (args.status !== 'failed' || !args.detail?.trim()) throw new WorkflowError('失败时须提供实际原因');
-    request.status = args.status;
-    if (args.detail) request.detail = args.detail;
-    return {};
+    return finishRequest(request, args);
   });
+}
+
+/** 只有回填证据验证完成才切换请求状态。 */
+function finishRequest(request, args) {
+  request.status = args.status;
+  if (args.detail) request.detail = args.detail;
+  return {};
 }

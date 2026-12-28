@@ -62,7 +62,7 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-先按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确认画法，再出三张分别探索配色、光影和氛围的草图。各稿沿用同一 brief、目标视口、任务内容、代表状态、示例数值和可比制作预算，同屏交用户查看。各图按[候选定义](../../app-asset-workflow/references/style-and-production.md#game-visual-selection)明确可比较的画面取舍，用户可在草图卡直接选稿确认或提出调整意见。冻结时以用户确认的最新选中图为代表稿，据此确定配色、光影和氛围，保留原稿和适用的修订记录。候选必须关联实际图片和 generated generation record 文件，不要求摘要。`global-visual-baseline-selection/1.1` 证据还必须绑定生产者 Work Item、brief、generation batch、唯一候选 ID、唯一 `SINGLE_HUMAN`/`CONFIRMED` 选择、selectedCandidateId、决定记录文件、确认时间和用户原文。候选生成记录仍使用 `global-visual-baseline-candidate-generation/1.0`；决定文件使用 `global-visual-baseline-selection-decision/1.1`。
+先按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确认画法，再出三张分别探索配色、光影和氛围的草图。各稿沿用同一 brief、目标视口、任务内容、代表状态、示例数值和可比制作预算，同屏交用户查看。各图按[候选定义](../../app-asset-workflow/references/style-and-production.md#game-visual-selection)明确可比较的画面取舍，用户可在草图卡直接选稿确认或提出调整意见。选中图确定配色、光影和氛围。保留原稿和修订记录。专项卡确认适用设定，有 UI 时同卡三选一，再以所选 UI 原图为主参考单独确认[公共 UI 规范](../../app-workflow-control/references/global-ui-standards.md)。适用的提前角色也在专项后确认。待完整合成稿经用户确认，才以此稿作为冻结的代表稿。候选必须关联实际图片和 generated generation record 文件，不要求摘要。`global-visual-baseline-selection/1.1` 证据还必须绑定生产者 Work Item、brief、generation batch、唯一候选 ID、唯一 `SINGLE_HUMAN`/`CONFIRMED` 选择、selectedCandidateId、决定记录文件、确认时间和用户原文。候选生成记录仍使用 `global-visual-baseline-candidate-generation/1.0`；决定文件使用 `global-visual-baseline-selection-decision/1.1`。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -95,7 +95,7 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-第 4 阶段依据已确认范围建立或复用视觉 brief。游戏完成三张风格草图及其修订，由用户确认专项设定与完整合成稿后冻结全局规则。模块 V1 确认完整方案，V2.1 正式二维显示先制作完整主稿，按需补充状态与进度差异。用户整卡确认后再按同一来源拆解和推理布局。设计依据列出规则、变量、范围及实际证据。
+第 4 阶段依据已确认范围建立或复用视觉 brief。游戏完成三张风格草图及其修订，由用户确认专项设定、适用的公共 UI 规范与完整合成稿后冻结全局规则。模块 V1 确认完整方案，V2.1 正式二维显示先制作完整主稿，按需补充状态与进度差异。用户整卡确认后再按同一来源拆解和推理布局。设计依据列出规则、变量、范围及实际证据。
 
 > 适用技术栈：cocos、phaser、threejs。
 

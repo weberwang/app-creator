@@ -61,10 +61,12 @@ export async function panel(viewerFactory, codexPreview = false, decodeImage) {
   const markdown = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-review-markdown.html', import.meta.url), 'utf8');
   const toast = await readFile(new URL('../../skills/app-workflow-control/assets/stage4-toast.html', import.meta.url), 'utf8');
   const progress = await readFile(new URL('../../skills/app-workflow-control/assets/stage4-art-progress.html', import.meta.url), 'utf8');
+  const art = await readFile(new URL('../../skills/app-workflow-control/assets/stage4-art-review.html', import.meta.url), 'utf8');
   const html = source.replace('<!-- WORKSHOP_REVIEW_TABS -->', `<script>${helper}</script>`)
     .replace('<!-- WORKSHOP_STAGE5_COMPARISON -->', () => `<script>${comparison}</script>`)
     .replace('<!-- STAGE4_TOAST -->', () => toast)
     .replace('<!-- STAGE4_ART_PROGRESS -->', progress)
+    .replace('<!-- STAGE4_ART_REVIEW -->', () => art)
     .replace('<!-- WORKSHOP_REVIEW_MARKDOWN -->', markdown);
   const options = codexPreview === 'inline' ? { sharedCardClient: true } : { codexPreview };
   const page = codexPreview ? (await readAppWorkshopResource('ui://app-workshop/v5/stage5-review.html', options)).contents[0].text : html;

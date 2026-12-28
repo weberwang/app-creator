@@ -11,10 +11,11 @@ const ROOT_FIELDS = new Set([
   'styleSourceChoice', 'presets', 'onlineStyles', 'presentations', 'referenceResearch',
   'recommendedId', 'reason', 'recommendedPresentationId',
   'presentationLabel', 'presentationReason', 'customDirectionDraft', 'appArt', 'hasCharacters', 'closeVersion',
-  'uiContext', 'uiOmittedReason', 'earlyCharacterReason', 'finalAcceptance',
+  'uiReference', 'uiContext', 'uiOmittedReason', 'earlyCharacterReason', 'finalAcceptance',
   'designSummary', 'sketches', 'sketchLabels', 'v3', 'animation', 'comparison', 'changes', 'selectedId', 'selectionDetails', 'feedback',
 ]);
 const DETAIL_FIELDS = new Set([
+  'controlIds', 'category', 'features', 'impact', 'colors', 'shape', 'material', 'edges', 'lighting', 'icons', 'typography', 'decoration', 'depth',
   'id', 'key', 'name', 'title', 'label', 'type', 'kind', 'description', 'summary', 'meaning', 'status', 'action',
   'fieldType', 'fieldId', 'entityId', 'children', 'globalEntities', 'attributes', 'fields', 'value', 'role', 'text',
   'pendingFieldChanges', 'pendingEntityChange', 'fieldChange', 'operation', 'impacts', 'reason', 'change',
@@ -173,6 +174,10 @@ export async function freezeReviewContent(repo, snapshot, storeAsset) {
   }
   if (snapshot.reviewKind === 'global-style' && snapshot.presets?.length) {
     await freeze('风格参考图集', () => styleAtlas(snapshot));
+  }
+  if (snapshot.uiReference && ['global-ui-standards', 'global-visual-baseline'].includes(snapshot.kind)) {
+    await freeze('选中 UI 原稿 · ' + snapshot.uiReference.title, () => media(repo, snapshot, 'read_stage5_review_image',
+      { itemId: snapshot.items[0].id, source: 'selected-ui' }));
   }
   if (snapshot.kind === 'layout' && snapshot.v3?.design?.itemId) {
     await freeze(snapshot.v3.design.revised ? '已确认的拆解修订图' : '已确认的设计原图', () => media(repo, snapshot, 'read_stage5_review_image',

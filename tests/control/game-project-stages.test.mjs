@@ -1,4 +1,5 @@
 import { grayboxConsent, grayboxSkip } from './graybox-fixture.mjs';
+import { confirmFixtureArt } from './foundation-art-fixture.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -519,7 +520,8 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.match(call('transition', ...foundationArgs, '--to', 'IMPLEMENTING').stderr, /基础视觉冻结清单/);
   const baseline = await prepareGlobalVisualFixture(repo, scene);
   review.foundationVisualRef = write(repo, 'docs/foundation-visual.json', { schemaVersion: '1.0', projectId: review.projectId,
-    stack: review.stack, foundationWorkItemPath: foundationPath, baselines: [{ route: 'image', ref: baseline }] });
+    stack: review.stack, foundationWorkItemPath: foundationPath, baselineDecisionRef: await confirmFixtureArt(repo, foundationPath, review, [baseline]),
+    baselines: [{ route: 'image', ref: baseline }] });
   write(repo, foundationPath, review);
   assert.match(call('transition', ...foundationArgs, '--to', 'IMPLEMENTING').stderr, /实施包缺少当前全局视觉/);
   const pack = JSON.parse(readFileSync(join(repo, packPath), 'utf8'));

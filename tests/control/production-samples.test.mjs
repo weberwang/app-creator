@@ -1,5 +1,6 @@
 import { prepareImplementation } from './module-phase-fixture.mjs';
 /** 本文件仅用合成材料验证控制协议，不运行引擎或代替用户验收。 */
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import assert from 'node:assert/strict';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
 import { existsSync, linkSync, readFileSync, writeFileSync } from 'node:fs';
@@ -63,7 +64,7 @@ function imageCoverage(f, target) {
 /** 图片路线的三候选与用户选择沿用既有格式，全部文件仅为协议测试材料。 */
 function imageBaseline(f, target) {
   const qualityChecks = f.read(target.reviews.V2).qualityChecks;
-  const candidates = ['a', 'b', 'c'].map((candidateId) => ({ candidateId, path: f.write(`reviews/ui-baseline-${candidateId}.txt`, `合成候选 ${candidateId}`).path, qualityChecks }));
+  const candidates = ['a', 'b', 'c'].map((candidateId) => ({ candidateId, path: f.write(`reviews/ui-baseline-${candidateId}.png`, syntheticDesignPng(candidateId)).path, qualityChecks }));
   const selected = f.identity(candidates[0].path);
   const selectionReviewRef = f.write('reviews/ui-baseline-selection.json', {
     schemaVersion: '1.0', objectId: 'image-baseline', stage: 'BASELINE', purpose: 'visual-baseline',

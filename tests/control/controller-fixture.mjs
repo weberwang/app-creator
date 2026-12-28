@@ -1,3 +1,4 @@
+import { confirmFixtureArt } from './foundation-art-fixture.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -242,7 +243,8 @@ export async function prepareFormalVisualFixture({ repo, workPath }) {
   await putFoundationDataFixture(repo, foundation);
   const foundationRefPath = `${prefix}/foundation-visual.json`;
   const route = ['flutter', 'expo'].includes(target.stack) && target.workItemType !== 'SCENE' ? 'figma-app' : 'image';
-  await putJson(repo, foundationRefPath, { schemaVersion: '1.0', foundationWorkItemPath: foundationPath, projectId: target.projectId, stack: target.stack, baselines: [{ route, ref: baselineRef }] });
+  await putJson(repo, foundationRefPath, { schemaVersion: '1.0', foundationWorkItemPath: foundationPath, projectId: target.projectId, stack: target.stack,
+    baselineDecisionRef: await confirmFixtureArt(repo, foundationPath, foundation, [baselineRef]), baselines: [{ route, ref: baselineRef }] });
   foundation.foundationVisualRef = await frozenReview(repo, foundationRefPath);
   foundation.globalState = 'REVIEW';
   foundation.gateStatus.F0 = foundation.gateStatus.F1 = foundation.gateStatus.F2 = 'PASS';

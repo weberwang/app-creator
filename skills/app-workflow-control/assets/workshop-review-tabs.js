@@ -196,7 +196,8 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescript
         : await callTool('save_workshop_review_tab', {
           token, id, operation, ...(feedback && { description: feedback }), ...(change && { change }),
         });
-      if (state?.token !== token || result?.token !== token || !Array.isArray(result.edits)) return false;
+      // 同轮重连时，父卡可用新凭据重试原请求。只接收原编辑会话的当前凭据回执。
+      if (state !== session || result?.token !== session.token || !Array.isArray(result.edits)) return false;
       session.edits = result.edits;
       drafts.delete(id);
       messages.set(id, operation === 'delete' ? '已标记删除。' : '已保存当前条目的操作。');
@@ -257,6 +258,13 @@ function createWorkshopReviewTabEdits({ root, callTool, onChange, renderDescript
   }
 
   return {
+    /** 父卡已核实审阅代次，只有与整卡共用凭据的标签跟随换证，原编辑锁和草稿留在同一会话。 */
+    reconnect(source, previous, next) {
+      if (!source || source.token !== previous || state?.token !== previous) return;
+      workshopReviewEditSessions.delete(previous);
+      source.token = state.token = next;
+      workshopReviewEditSessions.set(next, state);
+    },
     /** 单项直接展示，多项按同级网格展示。 */
     render(source, item, disabled) { renderGrid(source, item ? [item] : [], disabled); },
     renderGrid,

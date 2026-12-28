@@ -8,11 +8,14 @@
 </style>
 <script>
   /** 正式角色默认进入模块制作，只有已声明提前需要的核心角色才插入独立步骤。 */
-  function renderStage4ArtProgress(container, phase, decision, hasCharacters, appArt) {
+  function renderStage4ArtProgress(container, phase, decision, hasCharacters, appArt, snapshot) {
     if (!phase) { container.hidden = true; return; }
+    // 专项与 UI 三选一共用一个决定。仅在实际有 UI 的链路展示独立规范步骤。
+    const ui = Boolean(snapshot?.uiReference || (phase === 'boards' && snapshot?.choiceGroups));
     const labels = [appArt ? '确认视觉方向' : '确认画法', appArt ? '比较三张代表页草图' : '比较三种美术方向',
-      '专项美术设定', ...(phase === 'characters' ? ['提前确认核心角色'] : []), '合成画面定稿'];
-    const current = { style: 0, sketches: 1, boards: 2, characters: 3, baseline: labels.length - 1 }[phase];
+      ui ? '专项设定与 UI 三选一' : '专项美术设定', ...(ui ? ['公共 UI 规范'] : []),
+      ...(phase === 'characters' || snapshot?.earlyCharacterReason ? ['提前确认核心角色'] : []), '合成画面定稿'];
+    const current = { style: 0, sketches: 1, boards: 2, standards: 3, characters: labels.length - 2, baseline: labels.length - 1 }[phase];
     const approved = decision === 'APPROVED';
     const title = document.createElement('h2');
     title.textContent = '全局美术设定';

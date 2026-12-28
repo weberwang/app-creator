@@ -1,0 +1,183 @@
+<style>
+  #art-comparison.with-reference {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 10px;
+  }
+  #art-comparison.with-reference > * { min-width: 0; }
+  @media (max-width: 620px) {
+    #art-comparison.with-reference { grid-template-columns: minmax(0, 1fr); }
+  }
+  #ui-origin { grid-column: 1 / -1; padding: 10px; background: var(--review-soft, Canvas); border-radius: 6px; }
+  #ui-origin summary { cursor: pointer; margin-top: 6px; }
+  #ui-features { display: grid; gap: 6px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); margin: 8px 0; }
+  #ui-features dd { margin: 0; white-space: pre-wrap; }
+  #ui-features dt { font-weight: 600; }
+</style>
+<section id="ui-origin" aria-label="已选 UI 依据与确认影响" hidden>
+  <strong id="ui-origin-title"></strong>
+  <p id="ui-impact"></p>
+  <details><summary>查看已选方案的视觉特征</summary><dl id="ui-features"></dl></details>
+</section>
+<aside id="ui-reference" aria-label="已确认的 UI 方案原图" hidden>
+  <strong>已选 UI 原图 · 仅供对照</strong>
+  <p id="ui-reference-status" class="meta" role="status"></p>
+  <div id="ui-reference-frame" class="image-frame" hidden><img id="ui-reference-image" alt=""></div>
+  <button type="button" id="ui-reference-size" hidden>查看原始尺寸</button>
+  <button type="button" id="ui-reference-retry" hidden>重新加载已选 UI 原图</button>
+</aside>
+<script>
+  /** 阶段 4 复用整卡的审阅与意见通道。已选 UI 只作对照，不进入本轮条目和选择题。 */
+  window.stage4ArtReview = (() => {
+    /** 选项顺序由专项决定固定，和展示顺序无关。 */
+    const candidates = ['ui-a', 'ui-b', 'ui-c'];
+    /** 专项只包含独立设定，公共控件由另卡分组送审。 */
+    const sections = { environment: '环境原画', materials: '造型、色彩与材质', 'character-style': '角色风格示范', effects: '特效' };
+    /** 已选原图的九项特征按人工对照顺序展示。 */
+    const features = { colors: '颜色', shape: '轮廓', material: '材质', edges: '边角与描边', lighting: '光影',
+      icons: '图标构造', typography: '字体层级', decoration: '装饰与品牌', depth: '厚度与立体感' };
+
+    /** 比选顺序取决于图页标识，即使专项与 UI 图交错排列，题目也须逐一对应原图。 */
+    function valid({ stage, kind, mode, items, choiceGroups, selectedId, uiReference }) {
+      if (kind === 'global-art-boards') {
+        if (stage !== '4' || mode !== 'all' || selectedId !== undefined || uiReference !== undefined
+          || new Set(items.map(item => item.id)).size !== items.length
+          || items.some(item => !Object.hasOwn(sections, item.id) && !candidates.includes(item.id))) return false;
+        const pages = candidates.map(id => items.find(item => item.id === id));
+        if (!pages.some(Boolean)) return choiceGroups === undefined;
+        const group = choiceGroups?.[0];
+        return choiceGroups?.length === 1 && group?.id === 'q1' && group.multiple === false && group.options?.length === 3
+          && new Set(pages.map(page => page?.title.trim())).size === 3
+          && pages.every((page, index) => page?.hasImage && group.options[index]?.id === 'o' + (index + 1)
+            && group.options[index].label === page.title.trim() && group.options[index].recommended === undefined);
+      }
+      const standards = kind === 'global-ui-standards';
+      if (!standards && uiReference === undefined) return true;
+      return stage === '4' && (standards || kind === 'global-visual-baseline') && mode === 'all'
+        && selectedId === undefined && choiceGroups === undefined && candidates.includes(uiReference?.id)
+        && typeof uiReference.title === 'string' && typeof uiReference.impact === 'string' && uiReference.image?.sha256
+        && uiReference.features && items.every(item => item.hasImage && !candidates.includes(item.id)
+          && (!standards || (typeof item.category === 'string' && item.category.trim()
+            && Array.isArray(item.controlIds) && item.controlIds.length && item.controlIds.every(id => typeof id === 'string'))));
+    }
+
+    /** 标题和页签使用一致的分类，保存时仍以原条目标识定位修改。 */
+    function label(snapshot, item) {
+      if (snapshot.kind === 'global-ui-standards') return item.category === item.title ? item.title : item.category + ' · ' + item.title;
+      if (snapshot.kind !== 'global-art-boards') return item.title;
+      const index = candidates.indexOf(item.id);
+      const group = index < 0 ? '专项 · ' + sections[item.id] : 'UI 方案 ' + 'ABC'[index];
+      return (group === item.title || sections[item.id] === item.title) ? group : group + ' · ' + item.title;
+    }
+
+    /** 提示依照实际链路区分无 UI、待选稿与已确认的方案。 */
+    function checks(snapshot, item) {
+      if (snapshot.kind === 'loading-design') {
+        if (item.id === 'toast') return '请核对 Toast 的位置和停留时长。提示应在安全区上半区水平居中，缓动淡入，停留后上飘淡出。长文案换行和多条提示并发时，是否越界或遮挡关键操作？';
+        return (item.id === 'scene-wait'
+          ? '请检查透明、紧凑的等待组件叠在实际宿主画面上时，是否遮挡关键信息。小动作能体现项目特色、让人看出仍在等待吗？'
+          : '请检查全局全屏跳转组件的完整画面。独立背景能否等比铺满，主体能否等比完整显示？进度与提示是否在安全区内独立布局、清晰可见？可在修改说明中指定备选方向。') + '纯本地加载不设重试。仅远程数据或资源加载失败且可安全重试时，才按需提供重试。';
+      }
+      if (snapshot.kind === 'global-art-boards') return [snapshot.uiContext || snapshot.uiOmittedReason, snapshot.earlyCharacterReason,
+        snapshot.choiceGroups ? '逐项核对专项设定，对照同一场景或任务从三套 UI 中选择一套。仅选中稿用于制作公共 UI 规范。混搭请提交修改意见，重新送审后再选。'
+          : '请逐项核对专项设定和省略 UI 的依据。'].filter(Boolean).join(' · ');
+      if (snapshot.uiReference) return '请对照已选 UI 原图核对颜色、造型、材质、光影和字体。图标与物品是否对应，各状态是否一致、易辨？文字是否清晰可读，关键信息是否被遮挡，控件是否容易操作？未经确认不得混搭其他方案。';
+      if (snapshot.kind === 'global-visual-baseline') return '请对照选中的画风和各项设定核对合成画面，检查造型、配色、材质与光影是否一致，主体与关键信息是否清晰、无遮挡。';
+      if (snapshot.kind === 'global-character-design') return '仅核对本轮须提前使用的核心形象与选中画风。其余正式角色在阶段 5 按需制作。';
+      if (snapshot.kind === 'global-style-sketches') return (snapshot.appArt
+        ? '对照同一核心任务，比较三张代表页的信息层级、主操作、配色、光影和氛围。' + (snapshot.hasCharacters ? '留意角色的第一印象和位置。' : '')
+        : snapshot.hasCharacters ? '同一场景和镜头下，比较配色、光影、氛围和角色给你的第一印象。' : '同一场景和镜头下，比较配色、光影和氛围。')
+        + '选中草图后可直接填写修改意见，满意后确认。';
+    }
+
+    const frame = document.getElementById('ui-reference-frame');
+    const image = document.getElementById('ui-reference-image');
+    const size = document.getElementById('ui-reference-size');
+    const retry = document.getElementById('ui-reference-retry');
+    const status = document.getElementById('ui-reference-status');
+    let current, itemId;
+
+    /** 原图解码或传输失败只清理参考图，当前组图稿和修改说明保持原样。 */
+    function failed(message) {
+      current.images.discard(current.source, undefined, 'selected-ui');
+      frame.hidden = size.hidden = true;
+      status.textContent = message;
+      retry.hidden = false;
+      current.ready = false;
+      current.update();
+    }
+
+    /** 同一轮各页共享一张已确认的原图。只发送本页标识，路径与文件摘要交由服务端核验。 */
+    async function load() {
+      const session = current;
+      session.source = { id: itemId, imageSha256: session.reference.image.sha256 };
+      status.textContent = '正在读取已选 UI 原图…';
+      frame.hidden = size.hidden = retry.hidden = true;
+      image.removeAttribute('src');
+      try {
+        const data = await session.images.read(session.source, undefined, 'selected-ui');
+        if (session !== current) return;
+        image.src = data;
+        // 只验证浏览器能显示原件，不根据像素或加载结果给出视觉评价。
+        if (image.decode) await image.decode();
+        if (session !== current) return;
+        session.ready = true;
+        session.update();
+        frame.hidden = size.hidden = false;
+        status.textContent = '';
+      } catch (error) {
+        if (session === current) failed(error.message);
+      }
+    }
+    image.addEventListener('error', () => {
+      if (current && image.src && !frame.hidden) failed('已选 UI 原图无法解码，请重新加载。');
+    });
+    retry.addEventListener('click', () => { if (current && !retry.hidden) void load(); });
+    size.addEventListener('click', () => {
+      const original = !frame.classList.contains('original');
+      frame.classList.toggle('original', original);
+      size.textContent = original ? '适应卡片' : '查看原始尺寸';
+    });
+
+    /** 每次换页只更新本组内容，参考图的缩放、展开状态和在途请求均保留。 */
+    function render(snapshot, item, images, make, update) {
+      const reference = snapshot.uiReference;
+      const title = document.getElementById('art-current');
+      itemId = item.id;
+      document.getElementById('art-comparison').classList.toggle('with-reference', Boolean(reference));
+      document.getElementById('ui-origin').hidden = document.getElementById('ui-reference').hidden = title.hidden = !reference;
+      if (!reference) { current = null; return; }
+      const standards = snapshot.kind === 'global-ui-standards';
+      const controls = Array.isArray(item.controlIds) ? item.controlIds.join('、') : '';
+      title.textContent = (standards ? '本组规范' : '本次合成稿') + (controls ? ' · ' + controls : '');
+      if (current?.images === images) return;
+      current = { images, reference, update, ready: false };
+      document.getElementById('ui-origin-title').textContent = '专项设定已选 UI · ' + reference.title + '（' + reference.id + '）';
+      document.getElementById('ui-impact').textContent = reference.impact + (standards
+        ? ' 本次整批确认各组公共规范，作为合成稿和后续界面的依据。' : ' 本次确认合成稿和全局视觉规范，用于后续模块设计。');
+      const list = document.getElementById('ui-features');
+      list.replaceChildren();
+      for (const [key, name] of Object.entries(features)) {
+        if (!reference.features[key]) continue;
+        const row = make('div');
+        row.append(make('dt', '', name), make('dd', '', reference.features[key]));
+        list.append(row);
+      }
+      image.alt = '已选 UI 原图 · ' + reference.title;
+      frame.classList.toggle('original', false);
+      size.textContent = '查看原始尺寸';
+      void load();
+    }
+    /** 各类美术稿共用整卡提交，但须明确本轮确认范围。 */
+    function approval(snapshot) {
+      if (snapshot.kind === 'global-ui-standards') return '整批确认公共 UI 规范';
+      if (snapshot.kind === 'global-visual-baseline') return '确认合成稿与全局视觉规范';
+      if (snapshot.kind === 'global-art-boards') return snapshot.choiceGroups ? '确认专项设定与所选 UI' : '确认专项设定';
+      if (snapshot.kind === 'loading-design') return '确认加载与 Toast 方案';
+    }
+    /** 对照原件不可用时仍可退修，禁止整组确认。 */
+    function ready() { return !current || current.ready; }
+    return { valid, label, checks, render, approval, ready };
+  })();
+</script>

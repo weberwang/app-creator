@@ -8,7 +8,7 @@
 
 阶段 2 视角示意、阶段 4 探索稿和设定稿按构图选择画幅，不从参考图推断强制像素。V2.1 完整主稿沿用简报尺寸策略，例如 `generationInputs.output` 填 `{"sizePolicy":"design","width":1080,"height":1920,"aspectRatio":"9:16"}`。以上宽高表示目标视口。按[主稿与坐标映射](../../app-workflow-control/references/visual-target.md)检查原稿、提示偏差并整卡确认，禁止为匹配像素反复重生或拉伸图片。
 
-用户指定确切像素、像素画网格、设备固定屏幕、正式素材、图集帧和平台物料使用 `sizePolicy: "exact"` 和实际交付宽高。局部差异图单独定画幅，按其明确尺寸交付。游戏按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)，有界面 App 按[代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)出三张草图并修订，选稿后按[美术设定集](../../app-workflow-control/references/art-direction.md)出专项图和完整画面合成稿。
+用户指定确切像素、像素画网格、设备固定屏幕、正式素材、图集帧和平台物料使用 `sizePolicy: "exact"` 和实际交付宽高。局部差异图单独定画幅，按其明确尺寸交付。游戏按[全局美术设定流程](game-art-direction.md#stage-4-art-flow)，有界面 App 按[代表页草图与角色设定](../../app-workflow-control/references/stage4-style-review.md#app-style-sketches)出三张草图并修订，选稿后按[美术设定集](../../app-workflow-control/references/art-direction.md)依次制作专项图、适用的公共 UI 规范图和完整画面合成稿。
 
 阶段 2 的[游戏视角示意图](../../app-workflow-control/references/game-camera.md)也遵循下文的文案、委派与原图保存要求。对比时始终复用同一场景、任务和画面比例，按候选改变观察方式。把主图及必要的遮挡、缩放、切换对照图写入视角清单，随 `game-camera` 送审。此处无需阶段 4 的风格决定或出图请求。阶段 4 与 V2 出图时读取已确认视角，保持构图和交互尺度一致。
 
@@ -24,7 +24,7 @@ V2.1 按[视觉生产合同](../../app-workflow-control/references/visual-target
 
 第 4 阶段回填后按原有流程登记人工选择。正式二维模块在 V2.1 将主稿和必要差异稿放入同一张 `formal-design` 卡，暂停并等待用户确认。未确认过的旧稿须补审。收到反馈先评估影响，更新受影响的稿件后重新整卡送审。原样复用已确认稿免重审。确认后连续完成拆解、生产和 V3 实现验证，V4 由用户对照三图验收。正式导入、截图和帧序列沿用各自工作流。[阶段 8 发布图片](../../app-workflow-control/references/platform-release-review.md)在所选平台的材料项中发起和回填。
 
-阶段 4 在调用生图之前，先完成[风格方案审阅](../../app-workflow-control/references/stage4-style-review.md)并执行 `check-global-visual-draft`。没有参考图时按项目文档确认的风格方案写文生图提示词。制作专项设定时，以选中草图原图为依据，逐图说明要核对的特征。有 UI 时为同一场景或任务独立生成三种 UI 方案。合成时传入适用的已选原图，保留对应关系和实际生成记录。角色风格示范只说明共用的造型与比例。正式角色默认留在阶段 5 V2.0 制作，只为已确认的核心 IP、加载等提前需求单独制作相应角色。
+阶段 4 在调用生图之前，先完成[风格方案审阅](../../app-workflow-control/references/stage4-style-review.md)并执行 `check-global-visual-draft`。没有参考图时按项目文档确认的风格方案写文生图提示词。制作专项设定时，以选中草图原图为依据，逐图说明要核对的特征。有 UI 时按同一整体风格、场景、任务状态、数据、视口和功能独立生成三种带代表控件的界面。专项卡不制作公共控件和图标板。用户批准专项并明确选定 UI 后，按[公共 UI 规范](../../app-workflow-control/references/global-ui-standards.md)实际读取已选 UI 原图，用作主参考，并传入整体风格原图。把九类可见特征和功能状态写进逐项实际提示词，记录输入图用途、顺序、版本、原文及对应输出。缺少原图、来源失效或工具无法携带必要附件时，暂停相关出图，不用风格名代替。合成时传入适用的已选原图与已批准规范图，保留对应关系和实际生成记录。角色风格示范只说明共用的造型与比例。正式角色默认留在阶段 5 V2.0 制作，只为已确认的核心 IP、加载等提前需求单独制作相应角色。
 
 V2 出稿前[核对四个问题](../../app-creator-workflow/references/workflow.md#v2-design-brief)。V2.3 按[逐件参考编辑](../../app-workflow-control/references/visual-target.md#v23-独立素材)读取同一份已确认主稿和各自目标，逐项传入任务 `references` 的真实附件，完整保留 `editPrompt` 中的保留、移除和补全指令。另附全局规范、正式尺寸、透明要求、材质、光照和状态。直接生图回填使用 `generationTaskPath`，保留有序 `referenceRefs` 和原件。多个制图任务可并行，禁止仅凭文字重新设计。复用时核对原始来源与当前规格。
 

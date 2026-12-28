@@ -1,4 +1,5 @@
 /** 三维共享夹具使用真实控制器完成基础工程，人工和引擎材料均为测试替身。 */
+import { confirmFixtureArt } from './foundation-art-fixture.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -15,7 +16,8 @@ export async function finishWorldFoundation(fixture, baselineRef, additionalBase
   let work = await readWork(repo, workPath);
   await putFoundationDataFixture(repo, work);
   const manifest = fixture.write('spec/foundation-manifest.json', { schemaVersion: '1.0', foundationWorkItemPath: workPath,
-    projectId: work.projectId, stack: work.stack, baselines: [{ route, ref: baselineRef }, ...additionalBaselines] });
+    projectId: work.projectId, stack: work.stack,
+    baselineDecisionRef: await confirmFixtureArt(repo, workPath, work, [baselineRef, ...additionalBaselines.map(row => row.ref)]), baselines: [{ route, ref: baselineRef }, ...additionalBaselines] });
   work.foundationVisualRef = manifest;
   work.globalState = 'REVIEW';
   for (const gate of ['F0', 'F1', 'F2']) work.gateStatus[gate] = 'PASS';

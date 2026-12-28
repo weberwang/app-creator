@@ -63,10 +63,10 @@ afterEach(() => {
   for (const repo of repositories.splice(0)) rmSync(repo, { recursive: true, force: true });
 });
 
-test('已完成基础工程与真实用户确认允许模块复用全局方向', () => {
+test('只有方向确认而未签完整画面时，基础工程和模块均不得发布或复用', () => {
   const f = fixture();
-  assert.doesNotThrow(() => assertFoundationVisual(f.repo, f.foundation, f.options));
-  assert.doesNotThrow(() => assertFoundationVisual(f.repo, f.work, f.options));
+  assert.throws(() => assertFoundationVisual(f.repo, f.foundation, f.options), /baselineDecisionRef/);
+  assert.throws(() => assertFoundationVisual(f.repo, f.work, f.options), /baselineDecisionRef/);
 });
 
 test('未规划视觉的基础工程可完成，正式模块必须提供冻结来源', () => {

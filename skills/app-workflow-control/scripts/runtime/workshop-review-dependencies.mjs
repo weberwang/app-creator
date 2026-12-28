@@ -82,9 +82,9 @@ export function follows(upstream, row, manifest) {
     if (kind === 'foundation-data') return row.kind === 'foundation-review';
     if (row.kind === 'global-style-sketches') return kind === 'global-style' && !manifest?.styleDecisionRef;
     if (row.kind === 'global-art-boards') return kind === 'global-style-sketches' && !manifest?.sketchDecisionRef;
-    if (row.kind === 'global-character-design') return kind === 'global-art-boards' && !manifest?.artDecisionRef;
+    if (['global-character-design', 'global-ui-standards'].includes(row.kind)) return kind === 'global-art-boards' && !manifest?.artDecisionRef;
     if (row.kind === 'global-visual-baseline') return !manifest?.artDecisionRef
-      && ['global-style', 'global-style-sketches', 'global-art-boards', 'global-character-design'].includes(kind);
+      && ['global-style', 'global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design'].includes(kind);
     return row.kind === 'foundation-review' && kind !== 'foundation-review';
   }
   if (!row.visualStage || !upstream.visualStage) return false;

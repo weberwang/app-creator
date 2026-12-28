@@ -11,76 +11,13 @@ import { visualStandardsFor, verifyVisualStandards } from '../../skills/app-work
 import { freezeReviewContent } from '../../skills/app-workflow-control/scripts/runtime/workshop-history-content.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset, listWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
-import { setup } from './stage5-review-fixture.mjs';
+import { stage4ArtFixture } from './stage4-art-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { artBoardTargets } from '../../skills/app-workflow-control/scripts/runtime/workshop-image-targets.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { bindReviewQuality, qualityAction, reassessReviewQuality } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-quality.mjs';
 import { workshopScoreNotice } from '../../skills/app-workflow-control/scripts/runtime/workshop-quality-overview.mjs';
 import { withWorkshopMcp } from './workshop-mcp-fixture.mjs';
-
-/** 分别经游戏画法卡与应用三轴卡确认方向，共用后续的三张测试图。 */
-async function stage4ArtFixture(t, stack = 'phaser') {
-  const { repo, work, workPath, save, call } = await setup(t, { type: 'FOUNDATION', stack });
-  const app = stack === 'flutter';
-  const tokenKey = app ? 'STAGE4_APP_STYLE_REVIEW_TOKENS_DIR' : 'STAGE4_STYLE_REVIEW_TOKENS_DIR';
-  const oldTokens = process.env[tokenKey];
-  process.env[tokenKey] = join(repo, 'style-tokens');
-  t.after(() => {
-    if (oldTokens === undefined) delete process.env[tokenKey];
-    else process.env[tokenKey] = oldTokens;
-  });
-  const source = { fileRef: await frozenReview(repo, await put(repo, 'approval/reference.md', '世界设定与玩法依据')) };
-  const visualResearchRef = await frozenReview(repo, await putJson(repo, 'approval/research.json', {
-    schemaVersion: '1.0', stack: work.stack, projectId: work.projectId,
-    productResearch: Object.fromEntries(['market', 'competitor', 'audience'].map((id) => [id, { finding: '目标清晰', source }])),
-    artReferences: [{ source, observation: '背景低饱和', applicability: '突出交互目标' }],
-  }));
-  const proposalPath = await putJson(repo, 'approval/style.json', {
-    schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: work.stack, visualResearchRef,
-    ...(app ? { recommendedId: 'platform-native', reason: '使用熟悉的导航',
-      recommendedPresentationId: 'task-form-list', presentationReason: '突出当前任务' } : { recommendedId: 'pixel-art', reason: '像素剪影' }),
-  });
-  const tool = app ? 'stage4_app_style_review' : 'stage4_style_review';
-  const style = await callStage4StyleReviewTool(repo, `show_${tool}`, { workItemPath: workPath, proposalPath });
-  const confirmed = await callStage4StyleReviewTool(repo, `submit_${tool}`, {
-    token: style.token, decision: 'APPROVED', selectedId: style.recommendedId,
-  });
-  if (app) assert.deepEqual([confirmed.selectedId, confirmed.recommendedPresentationId, confirmed.selectedPaletteId, confirmed.selectedPresentationId],
-    ['platform-native', 'task-form-list', undefined, undefined]);
-  const images = [];
-  for (const index of [1, 2, 3]) {
-    const path = await put(repo, `approval/sketch-${index}.png`, syntheticDesignPng(`草图${index}`, 24, 24));
-    images.push({ id: `sketch-${index}`, title: `草图 ${index}`, image: await frozenReview(repo, path) });
-  }
-  const sketchPath = 'approval/sketches.json';
-  const sketch = { stage: '4', kind: 'global-style-sketches', reviewId: 'sketches', title: '风格草图',
-    mode: 'select-one', hasCharacters: true, styleDecisionRef: confirmed.decisionRef, items: images };
-  const sketchArgs = { workItemPath: workPath, manifestPath: sketchPath };
-  /** 使用独立的测试文件验证各图的身份和摘要，不判断显示效果。 */
-  async function page(id, title) {
-    const path = await put(repo, 'approval/' + id + '.png', syntheticDesignPng(id, 24, 24));
-    return { id, title, description: title + '的项目依据', image: await frozenReview(repo, path) };
-  }
-  const boards = { stage: '4', kind: 'global-art-boards', reviewId: 'boards', title: '专项设定', mode: 'all',
-    uiContext: '同一港口任务，进入航线列表', items: await Promise.all([
-      page('environment', '港口原画'), page('ui-c', '航线表'), page('ui-b', '明信片'), page('ui-a', '航海图'),
-    ]) };
-  const baseline = { stage: '4', kind: 'global-visual-baseline', reviewId: 'baseline', title: '完整合成稿',
-    items: [await page('composite', '启航')] };
-  /** 每批清单沿用自己的位置，模拟原卡返修和跨卡来源校验。 */
-  async function show(manifest) {
-    const manifestPath = 'approval/' + manifest.reviewId + '.json';
-    await save(manifest, manifestPath);
-    return call('show_art_review', { workItemPath: workPath, manifestPath });
-  }
-  /** 按原卡返回的令牌提交，避免测试绕过真实决定的验签。 */
-  function submit(card, args = {}) {
-    return call('submit_stage5_review', { token: card.token, decision: 'APPROVED', ...args });
-  }
-  return { repo, work, workPath, save, call, images, sketch, sketchPath, sketchArgs, proposalPath, style,
-    boards, baseline, show, submit, page };
-}
 
 /** 中间卡整批提交，UI 单选固定选中第二个候选。 */
 const choiceAnswers = [{ groupId: 'q1', optionIds: ['o2'] }];
@@ -221,14 +158,17 @@ test('视觉规范只从选中的草图和 UI 继承，重置后不再发布，�
   const choice = await submit(card, { selectedId: 'sketch-2' });
   assert.deepEqual(visualStandardsFor(repo, work).map(row => row.itemId), ['sketch-2']);
   for (const [index, item] of boards.items.entries()) {
-    if (item.id.startsWith('ui-')) item.visualSettings = [{ kind: 'controls', scope: 'similar', values: { corners: index + 4 } }];
+    if (item.id.startsWith('ui-')) {
+      item.styleImageRef = sketch.items[1].image;
+      item.visualSettings = [{ kind: 'structure', scope: 'similar', description: '候选轮廓 ' + index }];
+    }
   }
   const ui = await show({ ...boards, sketchDecisionRef: choice.decisionRef });
-  assert.match(ui.items.find(row => row.id === 'ui-b').visualNotes[0], /同类对象.*圆角 6px/);
+  assert.match(ui.items.find(row => row.id === 'ui-b').visualNotes[0], /同类对象.*候选轮廓 2/);
   await submit(ui, { choiceAnswers });
   const saved = visualStandardsFor(repo, work, { category: 'ui' });
   assert.deepEqual(saved.map(row => row.itemId), ['ui-b', 'sketch-2']);
-  assert.equal(saved[0].values.corners, 6);
+  assert.match(saved[0].summary, /候选轮廓 2/);
   assert.equal(visualStandardsFor(repo, work, { category: 'scene' }).length, 1);
   const rows = listWorkshopReviewResults(repo, workPath, work, 'foundation-engineering');
   const reset = await previewWorkshopReviewReset(repo, { workItemPath: workPath,
@@ -241,7 +181,7 @@ test('视觉规范只从选中的草图和 UI 继承，重置后不再发布，�
 
 for (const stack of ['phaser', 'flutter']) for (const hasCharacters of [true, false]) {
   test(`阶段 4 ${stack} ${hasCharacters ? '含角色' : '无角色'}均须经过画风、专项和合成定稿，加载复验整条链`, async (t) => {
-    const { repo, workPath, call, images, sketch, boards, baseline, show, submit, page } = await stage4ArtFixture(t, stack);
+    const { repo, workPath, call, images, sketch, boards, baseline, show, submit, page, uiManifest } = await stage4ArtFixture(t, stack);
     await assert.rejects(show(baseline), /artDecisionRef/);
     await assert.rejects(show({ ...sketch, items: [images[0], images[1], { ...images[2], image: images[0].image }] }), /三张独立图片/);
     await assert.rejects(show({ ...sketch, styleDecisionRef: { ...sketch.styleDecisionRef, sha256: images[0].image.sha256 } }), /全局风格方案/);
@@ -263,7 +203,8 @@ for (const stack of ['phaser', 'flutter']) for (const hasCharacters of [true, fa
       loadingIdeas: [{ name: '信标', source: '灯塔', 'scene-wait': '闪光' }, { name: '海浪', source: '海港', 'scene-wait': '波浪起伏' }] };
     await assert.rejects(show({ ...loading, baselineDecisionRef: decision.decisionRef }), /global-visual-baseline/);
     const characterStyle = await page('character-style', '角色比例示范');
-    const items = hasCharacters ? [...boards.items, characterStyle] : boards.items;
+    if (hasCharacters) boards.items.push(characterStyle);
+    const items = boards.items;
     const card = await show({ ...boards, items, sketchDecisionRef: decision.decisionRef });
     assert.equal(card.mode, 'all');
     assert.equal(card.choiceGroups[0].multiple, false);
@@ -272,9 +213,13 @@ for (const stack of ['phaser', 'flutter']) for (const hasCharacters of [true, fa
     await assert.rejects(submit(card, { choiceAnswers: [{ groupId: 'q1', optionIds: ['o1', 'o2'] }] }), /选择一项/);
     await assert.rejects(submit(card, { choiceAnswers: [{ groupId: 'q1', optionIds: ['o4'] }] }), /无效/);
     const approved = await submit(card, { choiceAnswers });
+    assert.deepEqual(targets().map(row => row.artBoard), ['control-start', 'control-ticket']);
+    await assert.rejects(show({ ...baseline, artDecisionRef: approved.decisionRef }), /uiStandardsDecisionRef/);
+    const specification = await uiManifest('ui-b', approved.decisionRef);
+    const signed = await submit(await show(specification));
     const [composite] = targets();
     assert.equal(composite.artBoard, 'composite');
-    assert.deepEqual(composite.basis.filter(ref => /ui-/.test(ref.path)).map(ref => ref.path), ['approval/ui-b.png']);
+    assert.deepEqual([...new Set(composite.basis.filter(ref => /ui-[abc]\.png/.test(ref.path)).map(ref => ref.path))], ['approval/ui-b.png']);
     assert.deepEqual(approved.choiceAnswers, choiceAnswers);
     assert.match(JSON.parse(await readFile(join(repo, approved.decisionRef.path), 'utf8')).userText, /明信片/);
     const { content, assets } = await freezeReviewContent(repo, approved, bytes => bytes.toString('base64'));
@@ -286,7 +231,7 @@ for (const stack of ['phaser', 'flutter']) for (const hasCharacters of [true, fa
     assert.throws(() => assertEngineeringReviews(repo, currentWork), /专项设定.*合成定稿/);
     await assert.rejects(show({ ...loading, baselineDecisionRef: approved.decisionRef }), /global-visual-baseline/);
     await assert.rejects(show({ ...baseline, artDecisionRef: approved.decisionRef, kind: 'global-character-design' }), /阶段 5 V2.0/);
-    const final = { ...baseline, artDecisionRef: approved.decisionRef };
+    const final = await uiManifest('ui-b', approved.decisionRef, specification, signed.decisionRef);
     await assert.rejects(show({ ...final, items: [{ id: 'no-image', title: '只有说明' }] }), /实际图片/);
     await assert.rejects(show({ ...final, items: [images[0]] }), /上游原图/);
     await assert.rejects(show({ ...final, items: [items[1]] }), /上游原图/);
@@ -295,7 +240,7 @@ for (const stack of ['phaser', 'flutter']) for (const hasCharacters of [true, fa
     const loadingManifest = { ...loading, baselineDecisionRef: approvedBaseline.decisionRef };
     const loadingCard = await show(loadingManifest);
     // 整批确认须同时校验上游依据和本批原图，替换 Toast 也会使本次提交失效。
-    for (const { image } of [images[0], ...items, ...baseline.items, ...loading.items]) {
+    for (const { image } of [images[0], ...items, ...specification.items, ...final.items, ...loading.items]) {
       const original = await readFile(join(repo, image.path));
       await put(repo, image.path, syntheticDesignPng('替换原稿', 24, 24));
       await assert.rejects(submit(loadingCard), /变化/);
@@ -309,7 +254,7 @@ for (const stack of ['phaser', 'flutter']) for (const hasCharacters of [true, fa
     const reset = await previewWorkshopReviewReset(repo, {
       workItemPath: workPath, reviewId: rows.find(row => row.kind === 'global-style-sketches').id, reason: '重选代表稿',
     });
-    for (const kind of ['global-art-boards', 'global-visual-baseline', 'loading-design']) {
+    for (const kind of ['global-art-boards', 'global-ui-standards', 'global-visual-baseline', 'loading-design']) {
       assert.ok(reset.affectedReviews.some(({ id }) => id === rows.find(row => row.kind === kind).id));
     }
     await applyWorkshopReviewReset(repo, reset.token);
@@ -320,6 +265,7 @@ for (const stack of ['phaser', 'flutter']) for (const hasCharacters of [true, fa
 test('专项审阅拒绝无依据省略 UI、残缺候选、复用图和越权提前角色，混搭由原卡退回', async (t) => {
   const { sketch, boards, show, submit, page } = await stage4ArtFixture(t);
   const decision = await submit(await show({ ...sketch, hasCharacters: false }), { selectedId: 'sketch-2' });
+  for (const row of boards.items.slice(1)) row.styleImageRef = sketch.items[1].image;
   const base = { ...boards, sketchDecisionRef: decision.decisionRef };
   const [environment, c, b, a] = base.items;
   await assert.rejects(show({ ...base, items: [c, b] }), /ui-a/);
@@ -337,7 +283,7 @@ test('专项审阅拒绝无依据省略 UI、残缺候选、复用图和越权�
   const revision = await submit(card, { decision: 'REJECTED', feedback });
   assert.equal(revision.feedback, feedback);
   assert.equal(revision.choiceAnswers, undefined);
-  const revised = await show({ ...base, items: [environment, c, b, await page('ui-a', '混搭修订')] });
+  const revised = await show({ ...base, items: [environment, c, b, { ...a, ...await page('ui-a', '混搭修订') }] });
   assert.notEqual(revised.reviewVersion, card.reviewVersion);
   assert.equal(revised.decision, 'PENDING');
   assert.equal(revised.choiceGroups[0].options[0].label, '混搭修订');

@@ -6,8 +6,8 @@ import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
 
 /** 使用隔离的项目与令牌目录，所有审阅决定落在本测试的临时工作项。 */
-export async function setup(t, { type = 'PAGE', stack, designRoute, explore = true } = {}) {
-  const { repo, workPath } = await createFixture({ type, designRoute, ...(stack && { stack }) });
+export async function setup(t, { type = 'PAGE', stack, designRoute, designImageMethod, explore = true } = {}) {
+  const { repo, workPath } = await createFixture({ type, designRoute, designImageMethod, ...(stack && { stack }) });
   const savedTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
   const previousPreviews = process.env.WORKSHOP_RESET_PREVIEWS_DIR;
   process.env.WORKSHOP_RESET_PREVIEWS_DIR = join(repo, 'previews');

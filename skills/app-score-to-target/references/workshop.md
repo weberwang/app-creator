@@ -109,7 +109,7 @@
 
 ## 设计图自动改稿
 
-阶段 4 的风格草图、专项设定、角色设定、全局合成稿和加载图，以及阶段 5 的模块美术设定、正式设计稿与内容图集，点击改进后按以下步骤执行。仅打分不触发改稿。首次评分时各张独立稿件的评分 ID 使用原图条目 ID，整卡作为一个评分对象时说明覆盖范围。
+阶段 4 的风格草图、专项设定、公共 UI 规范、角色设定、全局合成稿和加载图，以及阶段 5 的模块美术设定、正式设计稿与内容图集，点击改进后按以下步骤执行。仅打分不触发改稿。首次评分时各张独立稿件的评分 ID 使用原图条目 ID，整卡作为一个评分对象时说明覆盖范围。
 
 1. 核对当前待审记录、评分键、请求中的 `draftKey` 与 `record.draftRequest.key` 一致，读取已验签的 `manifestRef` 和原图。保留原图、旧清单及未修改项。只处理选中且低于目标的对象和必要依赖。参考原图、扣分理由及已确认的风格，按[原图片路线](../../app-asset-workflow/references/image-generation.md)直接生成新版。只需调色时可用[本地精调](../../app-workflow-control/references/art-direction.md#本地视觉精调)输出新文件。涉及构图、结构或造型时编辑或重新生成受影响图。使用项目要求的生图工具或生图代理。工具不可用、需另行授权、只支持外部提示词交接时停止并说明阻因，不以说明书、复制原件或换格式冒充新稿。
 2. 保持工作项、审阅类别、reviewId 和图片条目 ID，使用新路径。阶段 4 走 `art_review`，阶段 5 走 `stage5_review`。V2.1 按[正式二维交稿](../../app-workflow-control/references/visual-target.md)沿用原 brief 和 requestId，读取 recordRef，修改受影响的 imageRef、标注和相关依据。在本轮交稿 JSON 顶层另填 `draftKey`，用 `visual-target --step master --spec` 整批重交，取返回的 `reviewManifestRef.path`，不要重签简报或等待第二次生图指令。

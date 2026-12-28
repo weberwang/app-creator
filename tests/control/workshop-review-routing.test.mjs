@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { stage4ArtFixture } from './stage4-art-fixture.mjs';
 import { randomUUID } from 'node:crypto';
 import { approveMonetization, scopeFixture } from './stage2-gdd-fixture.mjs';
 import { confirmExpansion } from './product-expansion-fixture.mjs';
@@ -199,14 +200,14 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
 
 /** 真实读写卡片决定，验证加载和 Toast 设计稿的归属、批次和基线变更。 */
 test('阶段 4 全局视觉确认后，加载稿与一份 Toast 方案同批送审并交接到实现', async (t) => {
-  const { repo, workPath } = await fixture(t, 'FOUNDATION', 'flutter');
-  const work = await readWork(repo, workPath);
-  await putJson(repo, workPath, { ...work, globalState: 'PROPOSAL' });
+  const art = await stage4ArtFixture(t, 'flutter');
+  const { repo, workPath, work } = art;
+  const { decisionRef: artDecisionRef } = await art.withoutUI();
   /** 仅生成文件身份夹具，不作视觉判断。 */
   const image = async (id) => frozenReview(repo, await put(repo, 'proposal/' + id + '.png', syntheticDesignPng(id, 6, 6)));
   const args = { workItemPath: workPath, manifestPath: 'proposal/loading.json' };
   const base = { schemaVersion: '1.0', workItemId: work.workItemId, stage: '4', mode: 'all',
-    kind: 'global-visual-baseline', reviewId: 'visual', title: '全局视觉', items: [{ id: 'direction', title: '方向', image: await image('direction') }] };
+    kind: 'global-visual-baseline', artDecisionRef, reviewId: 'visual', title: '全局视觉', items: [{ id: 'direction', title: '方向', image: await image('direction') }] };
   const items = [
     { id: 'scene-wait', title: '场景内等待', description: '背包接口与异步弹窗共用等待层', image: await image('wait') },
     { id: 'navigation-progress', title: '跳转进度', description: '进入地图按已加载资源显示进度', image: await image('progress') },
@@ -282,14 +283,14 @@ test('阶段 4 全局视觉确认后，加载稿与一份 Toast 方案同批送�
 });
 
 test('正式基线选稿返修沿用同一节点，下一卡确认打开后才结束等待', async (t) => {
-  const { repo, workPath } = await fixture(t, 'FOUNDATION');
-  const work = await readWork(repo, workPath);
-  await putJson(repo, workPath, { ...work, globalState: 'PROPOSAL' });
+  const art = await stage4ArtFixture(t);
+  const { repo, workPath, work } = art;
+  const { decisionRef: artDecisionRef } = await art.withoutUI();
   const draft = await put(repo, 'proposal/target.md', '当前全局代表稿说明');
   const manifestPath = 'proposal/baseline.json';
   const manifest = { schemaVersion: '1.0', workItemId: work.workItemId, stage: '4', kind: 'global-visual-baseline',
-    reviewId: 'foundation', title: '正式全局视觉基线', mode: 'select-one',
-    items: [{ id: 'selected', title: '当前代表方案', artifacts: [await frozenReview(repo, draft)] }] };
+    reviewId: 'foundation', title: '正式全局视觉基线', mode: 'all', artDecisionRef,
+    items: [{ ...await art.page('selected', '当前代表方案'), artifacts: [await frozenReview(repo, draft)] }] };
   const args = { workItemPath: workPath, manifestPath };
   await putJson(repo, manifestPath, manifest);
   const shown = await callStage5ReviewTool(repo, 'show_art_review', args);
@@ -380,9 +381,9 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
   assert.equal(allowedTarget(style.previous, 'global-visual-baseline'), false);
   assert.equal(allowedTarget(style.previous, 'global-style-sketches'), true);
 
-  for (const kind of ['global-style-sketches', 'global-art-boards', 'global-character-design']) {
+  for (const kind of ['global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design']) {
     const revision = await route(kind, kind + '-revision', { decision: 'REJECTED', feedback: '调整颜色' });
-    assert.match(revision.instruction, /reviewId.*show_app_workshop.*art_review.*原(草图|专项|角色)卡/u);
+    assert.match(revision.instruction, /reviewId.*show_app_workshop.*art_review.*原(草图|专项|角色|公共规范)卡/u);
     if (kind === 'global-art-boards') assert.match(revision.instruction, /混搭.*原专项卡.*三选一/);
     assert.equal(revision.instruction.includes('先查构图、比例'), game);
     assert.equal(revision.instruction.includes('定位受阻步骤'), !game && kind !== 'global-character-design');
@@ -392,9 +393,9 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
   for (const hasCharacters of [true, false]) {
     const manifestPath = await putJson(repo, `proposal/sketches-${hasCharacters}.json`, { hasCharacters });
     const selection = await route('global-style-sketches', `selection-${hasCharacters}`, { selectedId: 'B', manifestRef: await frozenReview(repo, manifestPath) });
-    assert.match(selection.instruction, /选中草图原图.*sketchDecisionRef.*environment.*materials.*character-style.*controls-icons.*effects.*一张专项设定卡/);
+    assert.match(selection.instruction, /选中草图原图.*sketchDecisionRef.*environment.*materials.*character-style.*effects.*一张专项设定卡/);
     assert.match(selection.instruction, /uiContext.*ui-a.*ui-b.*ui-c.*三选一.*uiOmittedReason.*V2.0.*earlyCharacterReason.*global-art-boards/);
-    assert.doesNotMatch(selection.instruction, /所有角色的全身设定|confirmVisualBaseline/);
+    assert.doesNotMatch(selection.instruction, /所有角色的全身设定|confirmVisualBaseline|controls-icons/);
     assert.equal(selection.instruction.includes('跨页不变特征'), game);
     assert.equal(selection.instruction.includes('信息密度随任务调整'), !game);
     assert.equal(allowedTarget(selection.previous, 'global-art-boards'), true);
@@ -407,9 +408,14 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
       ...(early && { earlyCharacterReason: '启动画面需要核心角色' }) });
     const boards = await route('global-art-boards', `choice-${early}`, { decision: 'APPROVED',
       manifestRef: await frozenReview(repo, file), choiceAnswers: [{ groupId: 'q1', optionIds: ['o2'] }] });
-    assert.match(boards.instruction, /choiceAnswers.*earlyCharacterReason.*global-character-design.*ui-a.*完整画面.*artDecisionRef.*global-visual-baseline/);
-    assert.equal(allowedTarget(boards.previous, 'global-character-design'), early);
-    assert.equal(allowedTarget(boards.previous, 'global-visual-baseline'), !early);
+    assert.match(boards.instruction, /choiceAnswers.*ui-a.*实际|choiceAnswers.*ui-a.*global-ui-standards/);
+    assert.equal(allowedTarget(boards.previous, 'global-ui-standards'), true);
+    assert.equal(allowedTarget(boards.previous, 'global-character-design'), false);
+    assert.equal(allowedTarget(boards.previous, 'global-visual-baseline'), false);
+    const manifest = await putJson(repo, 'proposal/standards-' + early + '.json', { kind: 'global-ui-standards', artDecisionRef: boards.previous.source });
+    const standards = await route('global-ui-standards', 'standards-result-' + early, { decision: 'APPROVED', manifestRef: await frozenReview(repo, manifest) });
+    assert.equal(allowedTarget(standards.previous, 'global-character-design'), early);
+    assert.equal(allowedTarget(standards.previous, 'global-visual-baseline'), !early);
     assert.equal(allowedTarget(boards.previous, 'loading-design'), false);
   }
   const characters = await route('global-character-design', 'character-sheet');

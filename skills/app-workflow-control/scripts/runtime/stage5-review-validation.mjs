@@ -43,7 +43,7 @@ export const KINDS = {
 };
 /** 工程证据审阅绑定的工作项、阶段及适用范围。 */
 export const EVIDENCE_STAGES = {
-  '4': { kinds: ['foundation-review', 'global-visual-baseline', 'global-style-sketches', 'global-art-boards', 'global-character-design', 'loading-design'], stageId: 'foundation-engineering', type: 'FOUNDATION', label: '阶段 4 · 基础工程' },
+  '4': { kinds: ['foundation-review', 'global-visual-baseline', 'global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design', 'loading-design'], stageId: 'foundation-engineering', type: 'FOUNDATION', label: '阶段 4 · 基础工程' },
   '6': { kinds: ['cross-module-review'], stageId: 'cross-module-integration', type: 'INTEGRATION', purpose: 'feature', label: '阶段 6 · 跨模块集成' },
   '7': { kinds: ['final-acceptance'], stageId: 'global-integration-validation', type: 'INTEGRATION', purpose: 'final', label: '阶段 7 · 整体验收' },
   '8': { kinds: ['release-candidate'], stageId: 'release', type: 'RELEASE', label: '阶段 8 · 平台候选验收' },
@@ -51,7 +51,7 @@ export const EVIDENCE_STAGES = {
 /** 工程证据卡的可选类别。 */
 export const EVIDENCE_KINDS = Object.values(EVIDENCE_STAGES).flatMap(({ kinds }) => kinds);
 /** 基础工程可在技术验证前先行选定的视觉材料。 */
-export const EVIDENCE_SELECTIONS = new Set(['global-visual-baseline', 'global-style-sketches', 'global-art-boards', 'global-character-design', 'loading-design']);
+export const EVIDENCE_SELECTIONS = new Set(['global-visual-baseline', 'global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design', 'loading-design']);
 
 /** 记录字段必须有可供用户辨认的真实内容。 */
 function text(value, label, max = 1000) {
@@ -324,6 +324,8 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
     return { id, title: item.title, ...(item.description !== undefined
       ? { description: item.description, descriptionHtml: reader ? undefined : renderWorkshopMarkdown(item.description) } : {}),
       hasImage: item.image !== undefined, ...(item.image?.sha256 && { imageSha256: item.image.sha256 }), ...(item.model !== undefined && { hasModel: true }),
+      ...(['global-ui-standards', 'global-visual-baseline'].includes(manifest.kind) && item.controlIds
+        && { controlIds: item.controlIds, ...(item.category && { category: item.category }) }),
       ...(item.tuningRef && { tuned: true }),
       ...(settings.length && { visualNotes: settings.map(visualNote) }),
       ...(item.tuningRecommendations !== undefined && { tuningRecommendations: tuningRecommendations(item.tuningRecommendations) }),

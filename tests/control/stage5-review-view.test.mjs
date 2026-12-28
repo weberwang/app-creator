@@ -227,8 +227,11 @@ test('阶段 4 草图卡显示完整步骤且不强制制作正式角色', async
 test('阶段 4 的专项与合成定稿分别确认，修改意见不代表批准', async () => {
   for (const kind of ['global-art-boards', 'global-visual-baseline']) {
     const instance = await panel();
-    await open(instance, sample({ stage: '4', kind, mode: 'all', uiContext: '同一场景' }));
+    await open(instance, sample({ stage: '4', kind, mode: 'all', uiOmittedReason: '仅展示无交互的场景原画',
+      items: [{ id: kind === 'global-art-boards' ? 'environment' : 'main', title: '山谷', hasImage: true }] }));
     assert.equal(instance.getNode('approve').textContent, kind === 'global-art-boards' ? '确认专项设定' : '确认合成稿与全局视觉规范');
+    assert.equal(instance.getNode('ui-reference').hidden, true);
+    assert.doesNotMatch(instance.getNode('visual-checks').textContent, /三套 UI|混搭/);
     instance.getNode('feedback').value = '需要调整';
     instance.getNode('feedback').dispatch('input');
     assert.equal(instance.getNode('approve').textContent, '提交修改意见');

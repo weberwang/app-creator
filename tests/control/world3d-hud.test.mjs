@@ -1,4 +1,5 @@
 /** 合成文件只验证 HUD 控制合同，不生成场景图或代表真实人工验收。 */
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import assert from 'node:assert/strict';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
 import { readFileSync } from 'node:fs';
@@ -25,7 +26,7 @@ function attachHud(f, { stateId = 'play', viewport = { width: 1280, height: 720 
   const qualityChecks = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'].map((dimension) => ({
     dimension, status: 'PASS', evidenceRef: f.write(`hud/quality-${dimension}.txt`, `合成质量：${dimension}`).path,
   }));
-  const candidates = ['a', 'b', 'c'].map((candidateId) => ({ candidateId, path: f.write(`hud/${candidateId}.txt`, `合成候选：${candidateId}`).path, qualityChecks }));
+  const candidates = ['a', 'b', 'c'].map((candidateId) => ({ candidateId, path: f.write(`hud/${candidateId}.png`, syntheticDesignPng(candidateId)).path, qualityChecks }));
   const baselineImage = f.identity(candidates[0].path);
   const baselineReview = f.write('hud/baseline-review.json', {
     schemaVersion: '1.0', objectId: 'hud-baseline', stage: 'BASELINE', purpose: 'visual-baseline',

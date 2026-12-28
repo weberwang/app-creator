@@ -64,11 +64,12 @@ export function assertStageReviews(repo, work, stage, applicableKinds) {
     }
     if (final && binding.kind === 'final-acceptance' && binding.reviewId === 'final-acceptance') accepted = true;
     if (stage === '4') {
-      if (['global-style-sketches', 'global-art-boards', 'global-character-design'].includes(binding.kind)) {
+      if (['global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design'].includes(binding.kind)) {
         artOutputs.add(slot.decisionRef.sha256);
       }
       if (binding.kind === 'global-art-boards') artInputs.add(manifest.sketchDecisionRef.sha256);
-      if (['global-character-design', 'global-visual-baseline'].includes(binding.kind) && manifest.artDecisionRef) {
+      if (binding.kind === 'global-visual-baseline' && manifest.uiStandardsDecisionRef) artInputs.add(manifest.uiStandardsDecisionRef.sha256);
+      if (['global-ui-standards', 'global-character-design', 'global-visual-baseline'].includes(binding.kind) && manifest.artDecisionRef) {
         artInputs.add(manifest.artDecisionRef.sha256);
       }
     }

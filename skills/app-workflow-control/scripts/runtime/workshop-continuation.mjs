@@ -279,7 +279,7 @@ function continuationAction(entry, work, record) {
     }
     // 游戏和应用在全局方向确认后均先交付公共加载显示，再接入基础工程。
     if (entry.intent === 'advance' && kind === 'global-visual-baseline') {
-      return '核对 source 引用的全局方向确认并冻结基线。按项目分析场景内资源、前台远程请求和页面跳转，无适用入口时说明依据并继续基础工程。'
+      return '核对 source 引用的完整合成确认，在基础视觉冻结清单用 baselineDecisionRef 绑定本次决定。按项目分析场景内资源、前台远程请求和页面跳转，无适用入口时说明依据并继续基础工程。'
         + loadingIdeation + '分别设计共用等待层和独立跳转加载进度页。按 skills/app-workflow-control/references/stage5-review-cards.md#loading-design 记录 loadingIdeas 和 recommendationReason，以 baselineDecisionRef 引用 source，用 show_app_workshop（review 为 art_review）同批确认。'
         + (GAME_STACKS.includes(work.stack) ? '阶段 4 全局稿仅作美术参考。阶段 5 依据 V1 全部适用要素与程序化规则独立设计、送审正式玩法稿。' : '')
         + (advanceFoundation ? '仅在两类加载均不适用时，' + foundationContinuation(work) : '');
@@ -302,15 +302,24 @@ function continuationAction(entry, work, record) {
       if (kind === 'global-style-sketches') {
         return '读取 source 的 selectedId 和原清单，以选中草图原图确定配色、光影和氛围。'
           + artBaseline
-          + '以 sketchDecisionRef 引用 source，将适用的环境原画 environment、造型色彩材质 materials、角色风格示范 character-style、控件图标 controls-icons 和特效 effects 合并在一张专项设定卡，每项独立原图配说明。'
-          + '有 UI 时用 uiContext 说明同一场景或核心任务，独立绘制 ui-a、ui-b、ui-c 三张有不同标题的 UI 方案供三选一。无 UI 时用 uiOmittedReason 说明依据。'
+          + '以 sketchDecisionRef 引用 source，将适用的环境原画 environment、造型色彩材质 materials、角色风格示范 character-style 和特效 effects 合并在一张专项设定卡，每项独立原图配说明。'
+          + '有 UI 时用 uiContext 说明同一场景或核心任务，按 global-ui-standards.md 将一致的 comparison、代表 controlIds 及风格草图 styleImageRef 放到 ui-a、ui-b、ui-c 三张候选，分别记录九项 features，标题各异，三选一。此时不生成独立公共规范。无 UI 时用 uiOmittedReason 说明依据。'
           + '正式角色默认留到阶段 5 V2.0，只有核心 IP、加载等确需提前使用时才写入 earlyCharacterReason。用 show_app_workshop（review 为 art_review）整卡送审 global-art-boards，使用 mode: all。';
+      }
+      if (kind === 'global-art-boards' && record?.choiceAnswers?.length) {
+        return '只按 source 已提交的 choiceAnswers 将 q1 的 o1/o2/o3 映射到 ui-a/ui-b/ui-c，实读所选原图和选定风格原稿。'
+          + '按 skills/app-workflow-control/references/global-ui-standards.md 提取九项视觉特征，原图按顺序传给生成工具。'
+          + '只制作需求中的控件与状态，按类别分组，逐页留存 generationRef 和核对结果。以 artDecisionRef 引用专项决定，在原工坊用 art_review 单独整卡送审 global-ui-standards，等待用户确认后再合成。';
+      }
+      if (kind === 'global-ui-standards') {
+        return '公共 UI 规范已确认。读取专项清单，若 earlyCharacterReason 适用，以原专项 artDecisionRef 先送审 global-character-design。'
+          + '再按 global-ui-standards.md 用所选原稿与已确认专项、当前画面实际使用的控件合成，逐页绑定生成依据，uiStandardsDecisionRef 引用 source，artDecisionRef 引用专项或提前角色决定，单独送审 global-visual-baseline。';
       }
       if (kind === 'global-art-boards' || kind === 'global-character-design') {
         const source = kind === 'global-art-boards'
           ? '核对专项清单。仅在已确认 earlyCharacterReason 时，按其用途只制作必需的核心角色，以 artDecisionRef 引用 source，先用 art_review 整卡送审 global-character-design，等待确认后再合成。其余角色在阶段 5 V2.0 制作。'
           : '核对本轮提前角色设定，沿 artDecisionRef 回读专项设定和 UI 取舍。';
-        return source + '按专项决定的 choiceAnswers 将 q1 的 o1、o2、o3 分别对应到 ui-a、ui-b、ui-c 的标题和原图。无 UI 则沿用已确认的省略依据。'
+        return source + '有 UI 时须绑定已确认的 uiStandardsDecisionRef，按 global-ui-standards.md 只引用所选原图和当前画面使用的规范。无 UI 沿用已确认的省略依据。'
           + '将所选画风、适用的环境、角色、UI 和特效合成为完整画面，使用独立原图。以 artDecisionRef 引用 source，使用 mode: all，用 show_app_workshop（review 为 art_review）单独送审 global-visual-baseline 定稿。';
       }
     }
@@ -325,6 +334,9 @@ function continuationAction(entry, work, record) {
     if (entry.intent === 'revise' && kind === 'global-art-boards') {
       return '读取 source 的逐图反馈，按混搭要求在指定候选中整合需要保留的细节，仅修改受影响的专项图，其他原图与候选 ID 保持不变。'
         + artRepairGuidance(work.stack) + '沿用原 reviewId 和 sketchDecisionRef，用 show_app_workshop（review 为 art_review）在原专项卡整批重审，有 UI 时仍须三选一。';
+    }
+    if (entry.intent === 'revise' && kind === 'global-ui-standards') {
+      return '按逐项意见只修订涉及的控件，保持选中 UI 原图和整体风格。保留其他图页及生成凭证，沿用原 reviewId，用 show_app_workshop（review 为 art_review）在原公共规范卡重交完整结果。按 controlIds 只重制受影响的合成画面。' + artRepairGuidance(work.stack);
     }
     if (entry.intent === 'revise' && kind === 'global-character-design') {
       return '按 source 的反馈只修改涉及的角色和图页，保持其他角色与画风一致。'
