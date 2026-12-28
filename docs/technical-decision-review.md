@@ -245,7 +245,7 @@
 | J08 | 声音需求分流 | 保留 | 按实际功能检查权限与生命周期，单纯播放无需额外引入录音。 | [查看判定](../skills/app-creator-workflow/references/decision-j.md#decision-j08) |
 | J09 | Three.js 扩展能力 | 保留 | Three.js 扩展按需选择。缺失或初始化失败需有诊断和降级路径。 | [查看判定](../skills/app-creator-workflow/references/decision-j.md#decision-j09) |
 | J10 | 定位性能问题 | 保留 | 围绕同场景、同负载比较。无授权设备可用时保留采样缺口。 | [查看判定](../skills/app-creator-workflow/references/decision-j.md#decision-j10) |
-| J11 | 静态图片压缩 | 补充 | 压缩授权不覆盖转格式、缩放、裁切或重排图集。默认保留原件和原始属性。 | [查看判定](../skills/app-creator-workflow/references/decision-j.md#decision-j11) |
+| J11 | 静态图片压缩 | 补充 | 静态图固定先做 256 色感知量化再按原格式编码，保留原件。压缩授权不覆盖转格式、缩放、裁切或重排图集。 | [查看判定](../skills/app-creator-workflow/references/decision-j.md#decision-j11) |
 
 <a id="audit-k"></a>
 

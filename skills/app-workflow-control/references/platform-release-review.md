@@ -23,7 +23,7 @@
 
 1. 卡片列出缺少成功记录的任务。点击「一键执行清理和压缩」或对应单项按钮，工坊将 `run-packaging` 请求交给当前聊天。用 `read_platform_release_request` 读取 `request.packagingTasks`，只执行列出的项目。先按[打包前执行记录](../../app-release/references/release-readiness.md#打包前执行记录)复用可核实的历史结果，缺项直接按下列范围执行，无需用户另发指令。
    - `cleanup` 按[项目清理](../../app-artifact-cleanup/SKILL.md)执行引用核对、已授权的清理和验证。归属不明的文件保留，待授权的删除不能记为完成。
-   - `compression` 对本项目实际打包资源使用本栈工具，适用的静态图用[图片压缩命令](../../app-image-optimization/SKILL.md#独立压缩图片)生成独立候选并读取报告，保留原件。点击执行仅授权本地候选处理，不授权覆盖、签名、上传或发布。
+   - `compression` 对本项目实际打包资源使用本栈工具，适用的静态图用[图片压缩命令](../../app-image-optimization/SKILL.md#独立压缩图片)先做一次 256 色感知量化，按原格式生成独立候选并读取报告，保留原件。点击执行仅授权本地候选处理，不授权覆盖、签名、上传或发布。
 2. 两项相互独立，一项受阻时继续可执行的另一项。用 `record_platform_release_action` 回填结果。请求内全部成功填 `completed`，存在失败填 `failed` 和具体原因。有成功项时同时提供项目内 `evidencePath`，每次请求使用独立 JSON，不超过 8 MiB。顶层填请求返回的 `projectId` 和本次 `requestId`，仅为本次成功项填 `cleanup` 或 `compression` 对象。每项填正整数 `successfulRuns` 和非空的 `observation`，说明实际范围、命令或操作、结果及原始记录位置。
 3. 卡片按项保留成功记录，重试只补缺项。控制器在发起导出、读取待办、回填候选和审阅候选时核对报告。报告丢失或变化后重新检查，旧请求和旧候选不能沿用新报告。实际执行内容由回填者对照原始记录核实。
 

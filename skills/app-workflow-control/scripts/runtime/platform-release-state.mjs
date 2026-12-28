@@ -429,7 +429,7 @@ export function readPlatformReleaseRequest(repo, context, args) {
   }
   const privacy = snapshot.signedRelease && (request.action === 'check-sdk' || (request.action === 'export' && request.mode === 'release'));
   return { request: { ...request }, platform: snapshot, projectId: context.projectId,
-    ...(request.action === PACKAGING && { packagingInstructions: '按 app-workflow-control/references/platform-release-review.md 实际执行 request.packagingTasks 中的缺项。先复用可核实记录，cleanup 用 app-artifact-cleanup 执行项目清理，compression 用本栈工具或 app-image-optimization 生成离线压缩候选。保留原件，不越权删除、覆盖或发布。evidencePath 的 JSON 填 projectId、requestId，仅为成功项填 successfulRuns 和 observation。部分失败回填 failed、原因及成功项证据。' }),
+    ...(request.action === PACKAGING && { packagingInstructions: '按 app-workflow-control/references/platform-release-review.md 实际执行 request.packagingTasks 中的缺项。先复用可核实记录，cleanup 用 app-artifact-cleanup 执行项目清理，compression 中适用的静态图统一用 app-image-optimization 固定执行一次 256 色感知量化，再按原格式编码。其他资源使用本栈工具。保留原件，不越权删除、覆盖或发布。evidencePath 的 JSON 填 projectId、requestId，仅为成功项填 successfulRuns 和 observation。部分失败回填 failed、原因及成功项证据。' }),
     ...(privacy && { privacyInstructions: '按 app-workflow-control/references/platform-release-review.md 的正式签名上传包规则，核对隐私流程对 SDK 初始化与实际调用的影响。在 evidencePath 的 JSON 中回填 sdkPrivacy。缺少真实证据不得报通过。' }),
     workItemPath: context.workItemPath, releaseWorkItemPath: context.releaseWorkItemPath, stack: context.stack };
 }

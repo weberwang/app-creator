@@ -42,10 +42,38 @@ function pixels(width, height) {
       data[offset] = Math.round(x * 255 / (width - 1));
       data[offset + 1] = Math.round(y * 255 / (height - 1));
       data[offset + 2] = (x * 3 + y * 5) % 256;
-      data[offset + 3] = Math.round(x * 255 / (width - 1));
+      // 留出整片全透明区域，避免量化时仅一列透明像素被并入相邻的半透明色。
+      data[offset + 3] = x < width / 8 ? 0 : Math.round(x * 255 / (width - 1));
     }
   }
   return data;
+}
+
+/** 按 PNG 数据块边界读取实际调色板，避免把压缩数据中的同名字节误当作块头。 */
+function paletteSize(png) {
+  for (let offset = 8; offset + 12 <= png.length;) {
+    const length = png.readUInt32BE(offset);
+    assert.ok(offset + 12 + length <= png.length);
+    if (png.toString('ascii', offset + 4, offset + 8) === 'PLTE') {
+      assert.equal(length % 3, 0);
+      return length / 3;
+    }
+    offset += 12 + length;
+  }
+  assert.fail('索引 PNG 缺少调色板');
+}
+
+/** JPEG 有损编码可能增加解码色数，用先量化再编码的基准验证实际输入路径。 */
+async function quantizedJpeg(original, paletteColors) {
+  const { data, info } = await sharp(original).autoOrient().toColourspace('srgb').ensureAlpha()
+    .raw().toBuffer({ resolveWithObject: true });
+  const palette = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } })
+    .withIccProfile('srgb').png({
+      palette: true, colours: 256, effort: 10, dither: 0, compressionLevel: 9, adaptiveFiltering: false,
+    }).toBuffer();
+  assert.equal(paletteSize(palette), paletteColors);
+  return sharp(palette).withIccProfile('srgb').removeAlpha()
+    .jpeg({ quality: 90, chromaSubsampling: '4:4:4', mozjpeg: true }).toBuffer();
 }
 
 /** 以安装目录中的命令入口执行，不启用服务或外部依赖安装。 */
@@ -79,6 +107,9 @@ test('普通目录通过通用命令入口压缩图片', async (t) => {
   assert.equal(candidate.format, 'png');
   assert.equal(candidate.width, 128);
   assert.equal(candidate.height, 96);
+  assert.equal(candidate.isPalette, true);
+  assert.equal(report.files[0].attempts.length, 1);
+  assert.match(report.files[0].attempts[0].strategy, /256 色感知量化/);
 });
 
 test('所有技术栈单独安装时都包含公共图片压缩能力', async (t) => {
@@ -99,7 +130,7 @@ test('所有技术栈单独安装时都包含公共图片压缩能力', async (t
   }
 });
 
-test('安装副本递归压缩三种格式并记录单项失败，源文件保持原样', async (t) => {
+test('安装副本递归单次量化三种格式并保留原格式、源文件和单项失败记录', async (t) => {
   const { root, cli } = installedProject(t);
   const input = join(root, 'input');
   const nested = join(input, 'nested');
@@ -109,11 +140,13 @@ test('安装副本递归压缩三种格式并记录单项失败，源文件保�
 
   const raw = pixels(128, 96);
   const options = { raw: { width: 128, height: 96, channels: 4 } };
+  // 可移除的元数据让高压缩率的渐变源图也稳定产生更小候选，另用微型图覆盖无收益分支。
+  const xmp = `<x:xmpmeta xmlns:x="adobe:ns:meta/">${' '.repeat(32768)}</x:xmpmeta>`;
   const fixtures = new Map([
     ['gradient.png', await sharp(raw, options).png({ compressionLevel: 0 }).toBuffer()],
     ['photo.jpg', await sharp(raw, options).removeAlpha().withMetadata({ orientation: 6 })
-      .jpeg({ quality: 100 }).toBuffer()],
-    ['nested/image.webp', await sharp(raw, options).webp({ lossless: true }).toBuffer()],
+      .withXmp(xmp).jpeg({ quality: 100 }).toBuffer()],
+    ['nested/image.webp', await sharp(raw, options).withXmp(xmp).webp({ lossless: true }).toBuffer()],
     ['tiny.png', await sharp({ create: { width: 1, height: 1, channels: 3, background: 'red' } }).png().toBuffer()],
     ['bad.png', Buffer.from('这不是图片')],
   ]);
@@ -145,23 +178,42 @@ test('安装副本递归压缩三种格式并记录单项失败，源文件保�
     assert.equal(item.inputBytes, original.length);
     assert.equal(item.outputBytes, candidate.length);
     assert.ok(item.outputBytes <= item.inputBytes);
-    assert.ok(item.attempts.length > 0);
+    assert.equal(item.attempts.length, 1);
+    const [attempt] = item.attempts;
+    assert.match(attempt.strategy, /256 色感知量化/);
+    assert.ok(Number.isInteger(attempt.paletteColors) && attempt.paletteColors >= 1 && attempt.paletteColors <= 256);
     assert.equal(typeof item.score.rmse, 'number');
-    if (item.status === 'compressed') {
-      const accepted = item.attempts.filter((attempt) => attempt.status === 'accepted');
-      assert.ok(accepted.length > 0);
-      assert.equal(item.outputBytes, Math.min(...accepted.map((attempt) => attempt.outputBytes)));
-    }
-    if (name === 'gradient.png') {
-      assert.equal(item.status, 'compressed');
-      assert.equal(item.attempts.length, 1);
-      assert.equal(metadata.isPalette, true);
-      assert.equal(metadata.hasAlpha, true);
-    }
     if (name === 'tiny.png') {
       assert.equal(item.status, 'kept');
+      assert.equal(attempt.status, 'rejected-size');
+      assert.ok(attempt.outputBytes >= item.inputBytes);
       assert.deepEqual(candidate, original);
+      continue;
     }
+    assert.equal(item.status, 'compressed', name);
+    assert.equal(attempt.status, 'accepted');
+    assert.equal(item.outputBytes, attempt.outputBytes);
+    assert.ok(item.outputBytes < item.inputBytes);
+    if (name === 'photo.jpg') {
+      assert.deepEqual(candidate, await quantizedJpeg(original, attempt.paletteColors));
+      continue;
+    }
+    if (name === 'gradient.png') {
+      assert.equal(metadata.isPalette, true);
+      assert.equal(paletteSize(candidate), attempt.paletteColors);
+    }
+    // PNG 与无损 WebP 均应保留透明及半透明像素，按 RGBA 计数以纳入透明度差异。
+    assert.equal(metadata.hasAlpha, true);
+    assert.equal(displayedCandidate.info.channels, 4);
+    const colors = new Set();
+    const alpha = new Set();
+    for (let offset = 0; offset < displayedCandidate.data.length; offset += 4) {
+      colors.add(displayedCandidate.data.readUInt32BE(offset));
+      alpha.add(displayedCandidate.data[offset + 3]);
+    }
+    assert.ok(colors.size <= attempt.paletteColors);
+    assert.ok(alpha.has(0));
+    assert.ok([...alpha].some((value) => value > 0 && value < 255));
   }
 });
 

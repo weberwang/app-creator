@@ -125,6 +125,7 @@ test('一键执行绑定卡片缺项，部分失败后只重试失败项，独�
   const loaded = call('read_platform_release_request', { platformId, requestId: retry.requestId });
   assert.deepEqual(loaded.request.packagingTasks, ['compression']);
   assert.match(loaded.packagingInstructions, /实际执行/u);
+  assert.match(loaded.packagingInstructions, /app-image-optimization.*一次 256 色感知量化.*原格式编码/u);
   await assert.rejects(record(retry.requestId, 'completed', { cleanup, compression }), /不在本次执行范围/u);
   const completed = await record(retry.requestId, 'completed', { compression });
   assert.deepEqual(completed.platformRelease.packaging, { ready: true, cleanup: 1, compression: 1 });

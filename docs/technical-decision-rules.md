@@ -249,7 +249,7 @@
 | J08 | 判 | [声音需求分流](../skills/app-creator-workflow/references/decision-j.md#decision-j08) | 区分声音素材制作、播放、录音和实时语音，按实际能力确定触发、停止、音量、前后台行为及适用权限。 | 单纯播放不自动增加录音权限，分别报告资源交付、试听和目标平台验证。 |
 | J09 | 判 | [Three.js 扩展能力](../skills/app-creator-workflow/references/decision-j.md#decision-j09) | 针对实际物理查询、导航、解码或后处理需求核对已有扩展的版本、初始化、调用入口和运行成本，再决定是否新增能力。 | 检查加载失败、降级、更新和释放，不能以插件安装成功代替实际消费验证。 |
 | J10 | 判 | [定位性能问题](../skills/app-creator-workflow/references/decision-j.md#decision-j10) | 明确目标平台、关键场景、负载和指标，先建立基线并量测瓶颈，再选择有依据的优化及同条件复测。 | 明确预算时达到目标并完成必要回归后停止，缺少预算或目标环境时记录待定指标和未验证项。 |
-| J11 | 判 | [静态图片压缩](../skills/app-creator-workflow/references/decision-j.md#decision-j11) | 明确要求压缩时盘点格式、像素尺寸、透明通道与用途，保留原件并在授权范围内离线生成候选，比较体积与实际用途。 | 压缩授权不包含转格式、缩放、裁切或重排图集，视觉效果由用户人工检查。 |
+| J11 | 判 | [静态图片压缩](../skills/app-creator-workflow/references/decision-j.md#decision-j11) | 明确要求压缩时盘点格式、像素尺寸、透明通道与用途。适用的静态图固定先做一次 256 色感知量化，再按原格式编码，仅在体积缩小时采用候选并保留原件。 | 压缩授权不包含转格式、缩放、裁切或重排图集，视觉效果由用户人工检查。 |
 
 <a id="rules-k"></a>
 
