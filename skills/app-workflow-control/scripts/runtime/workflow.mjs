@@ -227,6 +227,9 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
     }
   } catch (error) {
     blocking.push(error.message);
+    if (error.code === 'GRAYBOX_REWORK') {
+      return { status: 'BLOCKED', blocking, next: ['返回 V1，执行 graybox-checklist 核对原范围，保留有效实现，补齐缺口并重新实测送审。'], activeBatch: null };
+    }
     // 上游尚未确认时保留当前进度，避免在生产依据可比较前建议重置或重绑。
     if (error.code === 'UPSTREAM_PENDING') {
       return { status: 'BLOCKED', blocking, next: ['先完成项目审阅，再核对原生产依据。依据未变可从当前进度继续。'], activeBatch: null };
@@ -659,6 +662,8 @@ function assertFunctionBaselineInContext(repo, work, { historical = false } = {}
   assertFunctionDesignRoute(work, snapshot);
   if (snapshot.schemaVersion !== VERSION || snapshot.workItemId !== work.workItemId || snapshot.projectId !== work.projectId || snapshot.stack !== work.stack || snapshot.objectId !== work.visual.objectId) throw new WorkflowError('功能基线工作项、项目或对象身份错绑');
   if (snapshot.mode === 'module-plan') {
+    // V3/V4 的生产组已回放原票。升级后停留在 V2 的项目也必须重验，不能仅凭旧冻结文件显示通过。
+    if (work.visual.stage === 'V2' && needsGraybox(repo, work)) assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
     if (['V3', 'V4'].includes(work.visual.stage)) readProduction(repo, work, { historical });
     assertFrozenModulePlan(repo, work, snapshot, { historical });
     assertModuleRuntime(repo, work, { historical });

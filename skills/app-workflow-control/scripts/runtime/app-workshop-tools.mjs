@@ -359,14 +359,17 @@ async function readWorkshopView(uri) {
   }
   if (uri === STAGE5_REVIEW_UI.resourceUri) {
     // 独立卡与工坊内嵌卡共用自包含页面，避免在宿主内联网请求本地脚本及工程图片。
-    const [card, styles, comparison, delivery] = await Promise.all([
+    const [card, styles, comparison, delivery, grayboxStyle, graybox] = await Promise.all([
       readFile(new URL('../../assets/stage5-review.html', import.meta.url), 'utf8'),
       readFile(new URL('../../assets/stage5-comparison.css', import.meta.url), 'utf8'),
       readFile(new URL('../../assets/stage5-comparison.js', import.meta.url), 'utf8'),
       readFile(new URL('../../assets/stage5-delivery.js', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/stage5-graybox.css', import.meta.url), 'utf8'),
+      readFile(new URL('../../assets/stage5-graybox.js', import.meta.url), 'utf8'),
     ]);
     const text = card.replace('<!-- WORKSHOP_STAGE5_COMPARISON -->', () =>
-      '<style>' + styles + '</style><script>' + [comparison, delivery].join('\n').replace(/<\/script/gi, '<\\/script') + '</script>');
+      '<style>' + styles + '\n' + grayboxStyle + '</style><script>'
+      + [comparison, delivery, graybox].join('\n').replace(/<\/script/gi, '<\\/script') + '</script>');
     return { contents: [{ uri, mimeType: MIME_TYPE, text, _meta: { ui: { prefersBorder: true } } }] };
   }
   if (uri === V4_ASSET_UI.resourceUri) {

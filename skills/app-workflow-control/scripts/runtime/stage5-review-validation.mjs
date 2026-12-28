@@ -246,7 +246,12 @@ function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, histor
     throw new WorkflowError('V1 模块方案须整卡审阅，首项须为模块设计图（module-design-diagram），包含预览图片和 .drawio 源文件');
   }
   const contentBatch = reviewModuleContent(repo, work, manifest, first, { reader, historical });
-  if (level || (!delta && !contentBatch && manifest.productionBatchId !== undefined)) {
+  // 普通生产批次也能承载跨系统玩法，不要求用关卡或内容批次冒充它。
+  if (!level && !delta && !contentBatch && manifest.graybox && work.productionScopeRef) {
+    if (manifest.productionBatchId !== work.productionBatchId || !includesRef(work.productionScopeRef)) {
+      throw new WorkflowError('灰盒方案须随首项绑定当前生产总范围和批次');
+    }
+  } else if (level || (!delta && !contentBatch && manifest.productionBatchId !== undefined)) {
     if (!level || manifest.productionBatchId !== level.batchId || !includesRef(work.productionScopeRef)) {
       throw new WorkflowError('关卡方案须登记本批 productionBatchId 并在首项 artifacts 绑定当前 productionScopeRef');
     }
@@ -346,7 +351,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
   }
   // 已归档的决定仍可只读查阅。新送审或提交时，后续关卡必须已有可复核的首关验收。
   if (!historical && work.stageId === 'scene-production') assertLevelRelease(repo, work);
-  choices = grayboxChoices(repo, work, manifest, items, choices, reader);
+  choices = grayboxChoices(repo, work, manifest, choices, reader);
   if (manifest.kind === 'runtime-acceptance') assertRuntimeInputs(repo, work, manifest, read, reader || historical ? undefined : items[0]);
   reviewGameScope(repo, work, manifest, items, { reader, historical });
   reviewCollections(repo, work, manifest, items[0], !reader && !historical);
@@ -442,6 +447,11 @@ export function isCurrentReviewBatch(binding, work, slot, manifest, reader, { hi
   if (['module-plan', 'module-art-design'].includes(kind) && !getWorkSource(work)) work = bindWorkSource({ ...work }, workItemPath);
   assertTargetCard(repo, work, binding.manifestRef, manifest);
   const { v3, manifest: resolved, finalAcceptance } = validateManifest(repo, work, manifest, kind, true, reader, historical);
+  // 历史列表与继续制作同样只认新版独立决定，局部授权可回看但不能由此进入 V2。
+  if (kind === 'module-plan' && manifest.graybox && slot.decisionRef) {
+    const decision = currentDecision(binding, slot);
+    if (decision?.decision === 'APPROVED' && (decision.inheritedFrom || decision.grayboxMode !== manifest.graybox.mode)) return false;
+  }
   // 有阻断项的待审卡仍可打开和退回，但绝不能拿它的决定放行或发布。
   if (finalAcceptance && !finalAcceptance.canApprove && slot.decisionRef && currentDecision(binding, slot)?.decision === 'APPROVED') return false;
   if (slot.displayedImageHash !== displayedImageHash(resolved)) return false;

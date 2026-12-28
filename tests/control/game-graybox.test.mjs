@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { assertModuleDecision } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
+import { advanceVisual, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertIncrementPlan, canFreezeIncrement } from '../../skills/app-workflow-control/scripts/runtime/module-increment.mjs';
 import { assertBatchGraybox, needsGraybox } from '../../skills/app-workflow-control/scripts/runtime/game-graybox.mjs';
 import { moduleChangeRoute } from '../../skills/app-workflow-control/scripts/runtime/module-change-policy.mjs';
 import { setup } from './stage5-review-fixture.mjs';
-import { frozenReview, prepareFormalVisualFixture, put, putJson, readWork } from './controller-fixture.mjs';
-import { grayboxConsent, grayboxSkip } from './graybox-fixture.mjs';
+import { prepareFormalVisualFixture, put, readWork } from './controller-fixture.mjs';
+import { grayboxConsent, grayboxSkip, playableFixture } from './graybox-fixture.mjs';
 import { createWorld3DFixture } from './world3d-fixture.mjs';
 import { response } from '../../skills/app-workflow-control/scripts/runtime/responses.mjs';
 
@@ -44,7 +45,7 @@ test('三维方向稿和外层合同换版不影响本轮决定，替换灰模�
   const { spatialSpecRef, blockoutRef } = contract;
   const manifest = { stage: 'V1', kind: 'module-plan', mode: 'all', items: [{ title: '关卡' }],
     graybox: { ...grayboxSkip, spatialSpecRef, blockoutRef } };
-  const decision = { ...grayboxConsent, decision: 'APPROVED', userText: '跳过灰盒申请：我明确同意本批跳过灰盒验证' };
+  const decision = { ...grayboxConsent, decision: 'APPROVED', grayboxMode: 'skip', userMessageRef: 'codex-panel:12345678-1234-4321-8123-123456789abc', userText: '跳过灰盒申请：我明确同意本批跳过灰盒验证' };
   /** 复用同一份签署材料，只有当前场景合同发生改变。 */
   const check = () => assertBatchGraybox(repo, work, manifest, decision);
   assert.doesNotThrow(check);
@@ -61,7 +62,7 @@ test('汇总本版交付不能把其他题、其他批次或普通批准当作�
   const work = { stageId: 'scene-production', stack: 'unity', workItemType: 'SCENE', productionBatchId: 'second' };
   const manifest = { stage: 'V1', kind: 'module-plan', mode: 'all', productionBatchId: 'second',
     graybox: grayboxSkip, items: [{ title: '第二关' }] };
-  const decision = { decision: 'APPROVED' };
+  const decision = { decision: 'APPROVED', grayboxMode: 'skip', userMessageRef: 'codex-panel:12345678-1234-4321-8123-123456789abc' };
   assert.throws(() => assertBatchGraybox('.', work, manifest, decision), /每一项选择/);
   Object.assign(decision, grayboxConsent, { userText: '普通题：同意' });
   assert.throws(() => assertBatchGraybox('.', work, manifest, decision), /灰盒体验或跳过决定/);
@@ -75,7 +76,6 @@ test('V1 缺少判断、普通批准、退修和过期凭据均不能进入 V2�
   const { repo, workPath, save, call, manifest } = f;
   await prepareFormalVisualFixture(f);
   const work = await readWork(repo, workPath);
-  const { workItemId, projectId, stack, evidenceRoot } = work;
   const { modulePlanRef } = work.visual;
   manifest.items[0].artifacts = [...manifest.items[0].artifacts.slice(0, -1), modulePlanRef];
   /** 走正式送审、决定与阶段推进入口，只在临时项目模拟用户和引擎。 */
@@ -89,34 +89,35 @@ test('V1 缺少判断、普通批准、退修和过期凭据均不能进入 V2�
   await save({ graybox: grayboxSkip });
   const skip = await show();
   assert.equal(skip.choiceGroups.at(-1).graybox, 'skip');
-  assert.match(skip.items[0].description, /新布局未试玩/);
+  assert.match(skip.graybox.risks, /新布局未试玩/);
   await assert.rejects(call('submit_stage5_review', { token: skip.token, decision: 'APPROVED' }), /每一项选择/);
   const rejected = await call('submit_stage5_review', { token: skip.token, decision: 'REJECTED', feedback: '请先制作灰盒' });
   await assert.rejects(advance(rejected.decisionRef), /已退回/);
 
-  const sampleRef = await frozenReview(repo, await put(repo, evidenceRoot + '/sample.scene', '合成场景'));
-  const logRef = await frozenReview(repo, await put(repo, evidenceRoot + '/log.txt', '合成操作结果'));
-  const run = { schemaVersion: '1.0', status: 'PASS', executionMode: 'engine', workItemId, projectId, stack,
-    modulePlanRef, sampleRef, logRef, entry: '在编辑器打开样本场景并播放', controls: '按空格跳跃', result: '跳上平台后重试回到起点' };
-  /** 换版始终重新生成运行记录摘要，覆盖同一审阅标识下的重审。 */
-  async function resubmit(changes) {
-    const runRef = await frozenReview(repo, await putJson(repo, evidenceRoot + '/run.json', { ...run, ...changes }));
-    await save({ graybox: { mode: 'play', scope: '首关起跳段', reason: '落点不确定', risks: '其余路线尚未实测',
-      focus: '跳距与落点', implementation: '实现跳跃，平台用色块', runRef } });
-    return show();
-  }
-  await assert.rejects(resubmit({ status: 'PENDING' }), /运行记录/);
-  await assert.rejects(resubmit({ productionBatchId: 'other' }), /批次/);
-  await assert.rejects(resubmit({ sampleRef: logRef }), /可玩灰盒/);
-  const play = await resubmit();
-  assert.match(play.items[0].description, /按空格跳跃/);
+  const { sampleRef, entry, submit } = await playableFixture(f);
+  await assert.rejects(submit({ run: { status: 'PENDING' } }), /运行记录/);
+  await assert.rejects(submit({ run: { productionBatchId: 'other' } }), /批次/);
+  await assert.rejects(submit({ run: { sampleRef: modulePlanRef } }), /灰盒/);
+  const play = await submit();
+  assert.deepEqual(play.graybox.statuses, ['完整可玩', '自动验证通过', '等待人工试玩']);
+  assert.equal(play.graybox.scores.at(-1).value, '待验证');
+  await assert.rejects(advance(), /灰盒|确认|审阅/);
+  assert.match(play.graybox.controls, /按空格操作/);
   assert.equal(play.choiceGroups.at(-1).graybox, 'play');
   await assert.rejects(call('submit_stage5_review', { token: skip.token, decision: 'APPROVED', ...grayboxConsent }), /变化|版本/);
   const result = await call('submit_stage5_review', { token: play.token, decision: 'APPROVED', ...grayboxConsent });
   await put(repo, sampleRef.path, '换版');
   await assert.rejects(advance(result.decisionRef), /样本.*变化/);
   assert.equal((await readWork(repo, workPath)).visual.stage, 'V1');
-  await put(repo, sampleRef.path, '合成场景');
+  assert.equal(result.graybox.scores.at(-1).value, '用户试玩通过');
+  await put(repo, sampleRef.path, entry);
   await advance(result.decisionRef);
-  assert.equal((await readWork(repo, workPath)).visual.stage, 'V2');
+  const archive = loadWork(repo, workPath);
+  assert.equal(archive.visual.stage, 'V2');
+  // 正式表现可替换工程入口。历史复用必须重新检查冻结的可玩物和原始运行记录。
+  await put(repo, 'src/index.html', '正式表现替换');
+  const replay = () => assertModuleDecision(repo, archive, 'V1', 'module-plan', archive.modulePlanDecisionRef);
+  assert.doesNotThrow(replay);
+  await put(repo, sampleRef.path, '旧样本被覆盖');
+  assert.throws(replay, /样本.*变化/);
 });

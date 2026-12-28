@@ -33,7 +33,7 @@ V1 先按[玩法类型](../app-domain-toolkit/references/module-design/game-type
 3. 输入、判定、状态更新、反馈和持久化分层。权威逻辑独占玩法状态更新，动画与特效不驱动判定。
    调整空间时按[关卡与场景方案交接](../app-domain-toolkit/references/game-design-exploration.md#handoff)与[本批可玩范围](../app-creator-workflow/references/readable-functional-prototype.md#大场景本批可玩范围与交接)确认路线、尺度、镜头及交互。纯数据扩关复用宿主与组件，试玩本批差异。
 4. 先打通进入、主路径、失败与退出，再接音画反馈。按[内容生产](../app-domain-toolkit/references/game-content-playtesting.md#levels)检查正式入口、配置和交互。[批量检查工具](../app-domain-toolkit/references/game-content-playtesting.md#tools)优先复用。
-5. 按[游戏 V1 专项验证](../app-domain-toolkit/references/game-characteristics.md#v1)先测高风险机制。分析玩法、场景、玩法 UI 和每个新关卡，默认自主制作[可玩灰盒](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，工坊确认试玩或明确同意跳过后再进 V2。申请跳过须说明依据及未验证风险。复验极值、连续输入、暂停恢复、重载与存档，按[回归清单](../app-domain-toolkit/references/game-characteristics.md#regression)交接用例和结果。
+5. 按[游戏 V1 专项验证](../app-domain-toolkit/references/game-characteristics.md#v1)先测高风险机制。分析玩法、场景、玩法 UI 和每个新关卡，按[实现分流](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)在原工程完成[首版完整可玩灰盒](../app-workflow-control/references/game-graybox.md)。从正常入口集成全部模块，逐项自动测试和实际运行，补齐缺失并复验后送原卡，工坊确认试玩或明确同意跳过后再进 V2。申请跳过须说明原因、未验项、风险和补验安排。复验极值、连续输入、暂停恢复、重载与存档，按[回归清单](../app-domain-toolkit/references/game-characteristics.md#regression)交接用例和结果。
    按[装配与扩关验证](../app-domain-toolkit/references/level-assembly.md#production-runtime)覆盖同关重试、跨场景进入与读档、固定种子重放，扩关后再测同宿主换关，核对旧波次计时器清理与当前进度恢复。
 
 涉及对应机制时按需读[平台跳跃调参](references/gameplay-specialties.md#jump-tuning)、[存档写入与恢复](references/gameplay-specialties.md#save-recovery)或[动态镜头](references/gameplay-specialties.md#dynamic-camera)。

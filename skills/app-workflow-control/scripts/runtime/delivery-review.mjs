@@ -1,3 +1,4 @@
+import { grayboxPanel } from './game-graybox.mjs';
 import { randomUUID } from 'node:crypto';
 import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
 import { projectWorkItems } from './project-presence.mjs';
@@ -160,10 +161,11 @@ export function deliveryReceipts(binding, read) {
   const record = currentDecision(primary.current, primary.slot);
   if (!record?.deliverySubmissionId) return;
   return group.members.map(entry => {
-    const { current, slot } = read(entry.binding);
+    const { current, slot, content } = read(entry.binding);
     const saved = currentDecision(current, slot);
     if (saved?.deliverySubmissionId !== record.deliverySubmissionId) throw new WorkflowError('同批审阅记录已变化，请逐项核对');
     return { key: entry.key, batchId: entry.batchId, workItemPath: current.workItemPath, decision: saved.decision,
+      ...(content.choices?.graybox && { graybox: grayboxPanel(content.choices, saved) }),
       ...(saved.choiceAnswers && { choiceAnswers: saved.choiceAnswers }),
       ...(saved.feedback && { feedback: saved.feedback }), decisionRef: slot.decisionRef };
   });

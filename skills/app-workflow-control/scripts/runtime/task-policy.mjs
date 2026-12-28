@@ -1,4 +1,4 @@
-import { PROTECTED_ACTIONS } from './constants.mjs';
+import { GAME_STACKS, PROTECTED_ACTIONS } from './constants.mjs';
 import { needsVisualTarget } from './target-records.mjs';
 import { WorkflowError } from './io.mjs';
 
@@ -39,7 +39,9 @@ export function persistentModuleInstruction(work) {
   const phase = persistentModulePhase(work);
   if (!phase) return '';
   const start = '阶段 5 ' + phase + ' 使用 Codex 持续模式。仅开始或恢复执行时，若未开启，提示用户用 /persistent 或 ∞ 开启，同一会话只提醒一次。客户端不支持时说明限制。'
-    + (phase === 'V1' ? '先核对本批 V0 需求与生产分析，未完成不得送审或冻结。' : '');
+    + (phase === 'V1' ? '先核对本批 V0 需求与生产分析，未完成不得送审或冻结。' : '')
+    + (phase === 'V1' && work.visual?.designIntent !== 'proposal' && (GAME_STACKS.includes(work.stack) || work.gameProjectRef)
+      ? '承载玩法时先按 graybox-checklist 集成首版全部机制，缺项自动补齐复验。局部授权与自动提分均不能放行，等完整试玩确认或明确跳过。' : '');
   // 仅交付设计提案的任务在 V2 结束，不能按正式模块要求自动进入工程实现。
   if (work.visual?.designIntent === 'proposal') return start + '按设计提案范围推进，交付 V2 后停止。';
   const design = needsVisualTarget(work);

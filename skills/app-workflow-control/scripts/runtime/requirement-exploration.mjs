@@ -26,7 +26,7 @@ function readScope(repo, work, scope, workItem) {
 }
 
 /** 采纳只生成设计交接。已有方案仍须评估差异，未采纳建议不写入正式需求和当前版文档。 */
-function handoff(view, later = false, conflict = false) {
+export function handoff(view, later = false, conflict = false) {
   return ['project', 'module'].flatMap(scope => (view[scope]?.proposals ?? [])
     .filter(row => row.decision === 'accepted' && (row.delta?.kind === 'conflict') === conflict
       && (conflict || ((row.challenge ?? row.activity)?.timing === 'later') === later))
@@ -174,7 +174,7 @@ export function explorationInstruction(view, work, explicitScope) {
   if (!explicitScope && waiting) return waiting;
   if (!explicitScope && work.workItemType !== 'FOUNDATION' && !preparingModule(work)) return;
   const gameplay = GAME_STACKS.includes(work?.stack) && explicitScope !== 'project'
-    ? '按玩家目标推演本批选择、学习、变化与反馈。沿用已选玩法，仅新增独立玩法时在 V0 模块建议用 gameplayGroup 分组，2～3 案单选，按实选制作灰盒。' : '';
+    ? '按玩家目标推演本批选择、学习、变化与反馈。沿用已选玩法，仅新增独立玩法时在 V0 模块建议用 gameplayGroup 分组，2～3 案单选，按实选制作首版完整灰盒，跨模块联动不以验证重点或本批分工为限。' : '';
   if (view.project?.state === 'inherited') {
     if (waiting) return waiting;
     const business = view.module && !view.module.analysis && !view.project.error && getWorkMonetization(work)

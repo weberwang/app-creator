@@ -146,7 +146,7 @@
 | 编号 | 触发条件 | 结论 | 审查结论与适用边界 | 规则与依据 |
 | --- | --- | --- | --- | --- |
 | F01 | 规划可重复生产的模块 | 保留 | 对照两例帮助分离制作期复用、运行时切换和用户组合，不能反推内容数量。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f01) |
-| F02 | 游戏首个正式模块 | 修正 | 沿用阶段 2 试玩结论。先确认首批与扩展方式，完成第一关及必需的玩法系统与制关能力。首批 V4 人工验收并归档后再确定后续批次，阶段 7 对照交付清单核验。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f02) |
+| F02 | 游戏首个正式模块 | 修正 | 沿用阶段 2 试玩结论。先集成首版全部机制、变体和关键组合，取得完整灰盒试玩确认或明确跳过授权。按首批与扩展方式，完成第一关及必需的玩法系统与制关能力。首批 V4 人工验收并归档后再确定后续批次，阶段 7 对照交付清单核验。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f02) |
 | F03 | 确定 V1 交付边界 | 保留 | 方案列适用机制与验收。阶段 5 的正式完整运行仍须单独验证。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f03) |
 | F04 | 登记功能 | 补充 | 每个条目有 acceptance。功能需 trigger、resolution、design，状态转换也需 trigger。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f04) · [方案检查](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) readEntryRules、assertMechanismDesign |
 | F05 | 定义流程 | 保留 | 每条流程的功能、状态、步骤各至少一项，步骤允许重复，流程 ID 唯一。 | [查看判定](../skills/app-creator-workflow/references/decision-f.md#decision-f05) · [方案检查](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) assertResolvedModuleRules |
@@ -168,7 +168,7 @@
 
 | 编号 | 触发条件 | 结论 | 审查结论与适用边界 | 规则与依据 |
 | --- | --- | --- | --- | --- |
-| G01 | 选择游戏场景路线 | 保留 | 分开二维世界、游戏界面与三维世界，按实际对象选路线。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g01) |
+| G01 | 选择游戏场景路线 | 保留 | 分开二维世界、游戏界面与三维世界，按实际对象选路线。各路线统一核对完整玩法、操作和联动。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g01) |
 | G02 | 选择应用页面路线 | 保留 | 区分交付等级与出图路线，提案无需伪造工程验收。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g02) |
 | G03 | 应用确定稿件来源 | 保留 | 直接使用 Figma 需有对应范围与来源，不按路线名推导。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g03) |
 | G04 | 准备 V2 输入 | 保留 | 可沿用功能约束，不能照搬原型画面。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g04) |

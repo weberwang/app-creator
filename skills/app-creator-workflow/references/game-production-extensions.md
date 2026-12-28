@@ -12,7 +12,7 @@
 
 ## 单一问题原型
 
-为一个待验证的设计判断记录玩家动作、预期结果、什么观察会推翻判断和试玩条件。第 2 阶段把它并入[核心循环验证](workflow.md#optional-core-gameplay-check)；第 5 阶段将该判断纳入 V1 灰盒试玩。假设适合隔离时用项目允许的现有原型入口，正式项目共享逻辑始终指向实际生产来源。给出最小可执行切片、固定的起始状态和复现命令；收尾按真实观察记录保留、调整或放弃，并写明被验证的规则如何进入正式规格。按[实现路线](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)区分用户试玩与工程验证。
+为一个待验证的设计判断记录玩家动作、预期结果、什么观察会推翻判断和试玩条件。第 2 阶段把它并入[核心循环验证](workflow.md#optional-core-gameplay-check)；第 5 阶段将该判断纳入 V1 灰盒试玩。假设适合隔离时用项目允许的现有原型入口，正式项目共享逻辑始终指向实际生产来源。仅独立研究、风险验证、局部返修或用户明确要求局部试玩时提供最小可执行切片，给出固定的起始状态和复现命令，不替代阶段 5 完整灰盒；收尾按真实观察记录保留、调整或放弃，并写明被验证的规则如何进入正式规格。按[实现路线](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)区分用户试玩与工程验证。
 
 <a id="game-docs"></a>
 

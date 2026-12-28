@@ -1,3 +1,4 @@
+import { needsGraybox } from './game-graybox.mjs';
 import { readReference, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { isGameFinal } from './game-final-acceptance.mjs';
@@ -111,6 +112,12 @@ export async function bindReviewQuality(panel, input) {
       await writeReviewQuality(scope, row, quality);
     }
     if (quality) Object.assign(panel, { historyId: row.id, quality, qualityKey: row.qualityRef });
+    // 方案分只使用当前稿的玩法量表，未评项不能从整卡均分反推。
+    if (panel.graybox?.scores) {
+      const items = quality?.items.filter(item => item.rubric === 'gameplay') ?? [];
+      panel.graybox.scores[0].value = items.length && items.every(item => Number.isFinite(item.score))
+        ? (items.reduce((sum, item) => sum + item.score, 0) / items.length).toFixed(1) + '/10' : '待验证';
+    }
     if (quality && canImproveDraft(row, panel)) panel.draftImprovement = draftView(scope, rows, row, quality);
     return write;
   }
@@ -170,6 +177,7 @@ function optimize(scope, row, quality, { ids, target }, manifestRef) {
   const final = row.kind === 'final-acceptance' && isGameFinal(scope.work);
   const prefix = '请用 $app-score-to-target 将以下各项改进到 ' + target + '/10。先核对当前工作项、审阅版本和评分，已换稿或失效请停止。'
     + '仅修改所选项及必要依赖，按原量表复验，保留其他项。每轮有真实复验结果就立即调用 refresh_app_workshop。'
+    + (row.kind === 'module-plan' && needsGraybox(scope.project, scope.work) ? '玩法方案质量与实现、循环、运行、用户评价独立。变更操作、规则或联动须重跑 graybox-checklist 并实测全部受影响内容。仅改表现保留原逻辑。自动提分绝不能替代完整性校验或人工试玩。' : '')
     + (row.draftRequest ? draftInstructions(row)
       : final ? '按 game-final-acceptance.md 的 7.7 自动修复并复验。依据原清单和 caseIds 定位问题，先修阻断项，'
       + '改动模块回阶段 5，联动问题回阶段 6，更新候选和证据后以原 reviewId 重送完整七项和评分。'

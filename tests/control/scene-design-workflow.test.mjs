@@ -309,7 +309,7 @@ test('二维灰盒只跟随空间和布局变化，补充审阅记录或修改�
   const { spatialSpecRef, layoutRef } = f.contract;
   const manifest = { stage: 'V1', kind: 'module-plan', mode: 'all', items: [{ title: '起跳段' }],
     graybox: { ...grayboxSkip, spatialSpecRef, layoutRef } };
-  const decision = { ...grayboxConsent, decision: 'APPROVED', userText: '跳过灰盒申请：我明确同意本批跳过灰盒验证' };
+  const decision = { ...grayboxConsent, decision: 'APPROVED', grayboxMode: 'skip', userMessageRef: 'codex-panel:12345678-1234-4321-8123-123456789abc', userText: '跳过灰盒申请：我明确同意本批跳过灰盒验证' };
   /** 每次重新读取相同关卡，只更换场景合同里的附属材料或布局。 */
   async function check() {
     const work = await readWork(f.repo, f.workPath);

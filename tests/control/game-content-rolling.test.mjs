@@ -110,7 +110,7 @@ async function game(t, scale = '至少2') {
     const binding = bindingFor(repo, path, work, ref, manifest);
     const slot = reviewSlotWrite(binding, { manifest });
     const record = { schemaVersion: '1.0', workItemId, stage, kind, reviewId: kind, slotKey: slot.value.slotKey, generation: slot.value.generation,
-      ...(kind === 'module-plan' && { ...grayboxConsent, userText: '跳过灰盒申请：我明确同意本批跳过灰盒验证' }),
+      ...(kind === 'module-plan' && { ...grayboxConsent, grayboxMode: 'skip', userText: '跳过灰盒申请：我明确同意本批跳过灰盒验证' }),
       manifestRef: ref, decision: 'APPROVED', userMessageRef: 'codex-panel:' + randomUUID(), moduleRunRef: binding.moduleRunRef,
       versionAcceptanceRef: binding.versionAcceptanceRef, ...(options.choice && { selectedId: options.choice }) };
     const signed = await save(work.evidenceRoot + '/' + kind + '-decision.json', record);

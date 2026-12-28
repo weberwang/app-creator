@@ -60,6 +60,8 @@ function activeReviews(repo, path, work, { choicesOnly, replacingClose } = {}) {
       }
       if (decision?.decision !== 'APPROVED' || decision.reviewId !== manifest.reviewId) continue;
       if (manifest.kind === 'module-plan') {
+        // 已授权的局部试验没有生产效力，不能计为整批方案，也不阻塞后续完整稿。
+        if (manifest.graybox?.mode === 'partial') continue;
         if (manifest.productionBatchId !== work.productionBatchId || !manifest.items[0].artifacts?.some(ref =>
           sameContentRef(repo, ref, work.productionScopeRef))) continue;
         const planRef = work.visual?.modulePlanRef ?? work.modulePlanRef;

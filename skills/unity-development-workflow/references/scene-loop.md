@@ -10,7 +10,7 @@
 
 ## V1 模块方案确认
 
-确认本轮玩家行为、状态、进度、输入、跨场景数据与验收方案。按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)默认制作可玩灰盒，取得工坊试玩确认或明确跳过授权。3D 另按风险验证空间，使用空间灰模时在场景报告中填写 `greybox`，随空间方案一并审阅。完整功能在 V3 实现验收。
+确认本轮玩家行为、状态、进度、输入、跨场景数据与验收方案。按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)默认制作可玩灰盒，取得工坊试玩确认或明确跳过授权。3D 另按风险验证空间，使用空间灰模时在场景报告中填写 `greybox`，随空间方案一并审阅。V1 在同一工程实现并实跑[完整灰盒](../../app-workflow-control/references/game-graybox.md)。空间灰模只证明空间风险检查，V3 接入正式资源后复验。
 
 ## V2 场景定义
 

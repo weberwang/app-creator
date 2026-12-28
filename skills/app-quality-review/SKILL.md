@@ -7,7 +7,7 @@ description: "基于可复现证据审核功能、视觉、无障碍、性能、
 
 阶段 5 按[模块设计完整性](../app-domain-toolkit/references/module-design/design-completeness.md)从原始目标反查遗漏，沿实际机制的影响引用检查显示、数据与下游验收。区分设计提案、程序验证和用户体验结论。
 
-游戏按[专项验证](../app-domain-toolkit/references/game-characteristics.md#qa)安排[内容试玩与复验](../app-domain-toolkit/references/game-content-playtesting.md#playtest)。收到自然语言试玩反馈时，复用原卡上下文，按[试玩反馈诊断](../app-experience-review/references/task-details.md#playtest-feedback)定位，分别记录工程事实、玩家行为、自述和推断。涉及[渠道接入](../app-release/references/channel-platform-integration.md)时分开记录模拟、测试环境及真实平台证据。
+游戏按[专项验证](../app-domain-toolkit/references/game-characteristics.md#qa)安排[内容试玩与复验](../app-domain-toolkit/references/game-content-playtesting.md#playtest)。按原卡和[试玩反馈诊断](../app-experience-review/references/task-details.md#playtest-feedback)定位，区分工程事实、行为、自述和推断。涉及[渠道接入](../app-release/references/channel-platform-integration.md)时分开记录模拟、测试环境及真实平台证据。
 
 大场景及复杂流程按[分批生产与整体收口](../app-domain-toolkit/references/incremental-production.md#批次完成与整体收口)核对本批功能、累计覆盖与正式组合。按冻结路径、状态及步骤报告未验证范围，用户体验另记。
 
@@ -29,9 +29,11 @@ description: "基于可复现证据审核功能、视觉、无障碍、性能、
 
 非游戏客户端按[App 音频工作流](../app-domain-toolkit/references/app-audio.md)只检查本批已启用的用途：提示的重复与静音、内容播放的进度／切页／中断、录音或语音的取消与结果归属，以及适用的平台通知。文件技术、实际行为和用户人工听感分别记录；不强制无音频 App 制作素材，也不把未验证的权限、后台或原生运行能力标为通过。
 
-游戏方案阶段先按[玩家视角方案审查](../app-domain-toolkit/references/game-characteristics.md#player-review)核对创意与核心循环的完整体验推演，记录具体问题、依据及后续验证问题。相关机制实现前核对方案问题的处理去向，V1 与后续真实参与者观察继续验证已交接的假设。
+游戏方案阶段先按[玩家视角方案审查](../app-domain-toolkit/references/game-characteristics.md#player-review)推演创意和完整循环，记录问题、依据与假设。实现前追踪处理结论，V1 及后续真人试玩验证假设。
 
 完整游戏或关键体验重做时，按[正式内容试玩](../app-domain-toolkit/references/complete-game-experience.md#formal-content-playtest)在 V3 检查代表内容，阶段 6 验证高风险衔接，阶段 7 按[七项验收](../app-workflow-control/references/game-final-acceptance.md)核对同一候选的连续与压力路径、真实参与者观察。引用原证据，区分工程、体验、人工显示和未覆盖项。局部改动复验受影响路径。
+
+V1 按[完整灰盒](../app-workflow-control/references/game-graybox.md)从正常入口实测首版全部机制与联动，适用项 100%，缺口补齐复验。
 
 关卡与场景完成功能验证后、交用户确认前，按[方案单次审查](../app-domain-toolkit/references/game-design-exploration.md#review)核对玩法、尺度、镜头、3D 空间验证及 2D 布局。V2 前核实本版玩法、场景和新增关卡的灰盒覆盖及工坊试玩确认或明确跳过授权，含玩法 UI 和纯数据扩关。合并同稿审查，改后定向复验失败项和变化范围。模型接入后复验受影响功能与显示，概念图和代理审查不能代替运行证据。
 

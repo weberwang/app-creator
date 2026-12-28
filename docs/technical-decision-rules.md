@@ -150,7 +150,7 @@
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
 | F01 | 判 | [规划可重复生产的模块](../skills/app-creator-workflow/references/decision-f.md#decision-f01) | 对照本批代表实例或使用情境，区分稳定规则、内容配置、固定制作源与实际例外。 | 制作期复用、运行时切换和用户自由组合分别判定，不能据样例数量推断全部内容数量。 |
-| F02 | 判 | [游戏首个正式模块](../skills/app-creator-workflow/references/decision-f.md#decision-f02) | 沿用阶段 2 试玩结论，V1 制定首版完整局内方案。闯关游戏明确首关与扩展方式，后续批次待首批 V4 验收归档后再定。V2、V3 只制作和验证第一关及必需的玩法系统与制关能力。 | 最小闭环仅供内部开发和回归。首批所有必要内容通过 V4 人工验收并归档后才能分批制作后续关卡，纯数据扩关复用宿主并取得本批灰盒试玩确认或明确跳过授权，阶段 7 核对最低承诺和本版已确认清单。 |
+| F02 | 判 | [游戏首个正式模块](../skills/app-creator-workflow/references/decision-f.md#decision-f02) | 沿用阶段 2 试玩结论，V1 制定首版完整方案，按灰盒覆盖清单集成首版全部适用机制、变体和关键组合，实测后交用户试玩。闯关游戏明确首关与扩展方式，后续批次待首批 V4 验收归档后再定。V2、V3 只制作和验证第一关及必需的玩法系统与制关能力。 | 最小闭环仅供内部开发和回归。首批所有必要内容通过 V4 人工验收并归档后才能分批制作后续关卡，纯数据扩关复用宿主并取得本批灰盒试玩确认或明确跳过授权，阶段 7 核对最低承诺和本版已确认清单。 |
 | F03 | 判 | [确定 V1 交付边界](../skills/app-creator-workflow/references/decision-f.md#decision-f03) | 依据本批产品范围列出适用机制、功能、状态、流程、步骤、转换、进度及可观察验收。 | 数据归属按实体规则判定。V3 验证本模块与实际依赖的组合，V4 由用户确认模块成果。阶段 6 联调跨模块路径，阶段 7 验收本版整体。 |
 | F04 | 验 | [登记功能](../skills/app-creator-workflow/references/decision-f.md#decision-f04) | 为每个条目登记可验证的 acceptance，功能同时写 trigger、resolution 和 design，状态转换写 trigger。 | 每个使用该机制的流程都有可观察结果，另核对设计依据、边界、反馈及适用参数。 |
 | F05 | 验 | [定义流程](../skills/app-creator-workflow/references/decision-f.md#decision-f05) | 每条流程至少关联一个已登记的功能、状态和步骤，核对流程 ID 与条目引用。 | 流程步骤允许重复，其他要求唯一的引用按合同去重。 |
@@ -172,7 +172,7 @@
 
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
-| G01 | 判 | [选择游戏场景路线](../skills/app-creator-workflow/references/decision-g.md#decision-g01) | 按实际对象选择 world-2d、game-ui 或显式 world-3d，三维场景使用对应空间合同。 | 二维、三维与承载玩法的 UI 默认制作可玩灰盒，纯菜单和只读 HUD 沿用界面流程。 |
+| G01 | 判 | [选择游戏场景路线](../skills/app-creator-workflow/references/decision-g.md#decision-g01) | 按实际对象选择 world-2d、game-ui 或显式 world-3d，三维场景使用对应空间合同。 | 二维、三维与承载玩法的 UI 按完整灰盒要求集成实跑。纯菜单和只读 HUD 沿用界面流程，循环必经的界面与操作仍须接通。 |
 | G02 | 判 | [选择应用页面路线](../skills/app-creator-workflow/references/decision-g.md#decision-g02) | Flutter 和 Expo 的 PAGE 默认 figma-app，ESP32 按实际需求选择，纯设计提案明确标记 proposal。 | 交付等级与出图工具分别判定。阶段 5 的设计提案进入 V2 前必须完成 V0 需求分析和生产分析，提案不能冒充工程验收。 |
 | G03 | 审 | [应用确定稿件来源](../skills/app-creator-workflow/references/decision-g.md#decision-g03) | App 默认使用 imagegen，直接采用 Figma 设计时记录用户明确决定、实际范围和来源。 | 设计路线名称本身不能推导稿件由 Figma 制作。 |
 | G04 | 判 | [准备 V2 输入](../skills/app-creator-workflow/references/decision-g.md#decision-g04) | 从已确认的 V1 行为独立形成文字方案及视觉设计。阶段 4 全局稿仅作美术参考，不能作为正式候选、编辑底稿或模块确认依据。 | 发现影响业务规则或数据实体的遗漏时回 V1。 |

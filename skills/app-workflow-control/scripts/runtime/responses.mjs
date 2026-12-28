@@ -225,7 +225,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     && work.globalState === 'REVIEW' && work.workflowMode !== 'light' && work.visual?.designIntent !== 'proposal');
   const graybox = preparingPlan && !pendingBatch && needsGraybox(repo, work);
   if (graybox) {
-    composition.push('先核对 V0 实选的独立玩法。仅在 handoff 含 gameplayGroup 时把选中 ID 写入运行记录 gameplayIds，申请跳过则写在 graybox。按最可能改变设计的判断列出 1～3 个体验重点。V1 输出 stage5_review 的 module-plan 卡，等待本批人工确认，未答复不推进。');
+    composition.push('先读确认的 GDD、试玩、技术分工、实体、共享能力、生产范围和用户变更，完成 V0 深化与生产分析，制定完整方案。执行 graybox-checklist，跨模块协作至统一入口，无需逐模块先验收。先核对 V0 实选的独立玩法。仅在 handoff 含 gameplayGroup 时把选中 ID 写入运行记录 gameplayIds，申请跳过则写在 graybox。1～3 个体验重点不缩减首版制作范围，必须覆盖独立玩法、变体与组合。运行自动化和实际操作，执行 graybox-checklist --manifest，缺失自动返回 V1 原工程补齐复验，适用项须 100%。局部 partial 不放行，评分不代替实测。V1 输出 stage5_review 的 module-plan 卡，等待本批人工确认，未答复不推进。');
     composition.push('按 skills/app-workflow-control/references/game-graybox.md 从玩法、输入、尺度和镜头出发搭建可玩灰盒。直接用简单几何、色块和临时控件试错，无需出稿，不按设计稿反推路线、尺寸、碰撞或节奏。在 module-plan 的 graybox 中提交试玩入口和实测依据，或说明跳过依据与风险。用户确认试玩或明确同意本批跳过前，不得进入相关正式资源生产。');
   }
   if (composingModule) {
@@ -239,7 +239,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     if (isGame && work.visual?.stage === 'V1') {
       // 工作项顺序不能证明哪个场景承载核心玩法，按职责提示，避免要求每个场景重做首版方案。
       if (work.workItemType === 'SCENE' && (!levelTask?.plan || levelTask.plan.kind === 'first')) {
-        composition.push('承载首版局内循环时，按 skills/app-creator-workflow/references/workflow.md#game-app-first-module 沿用阶段 2 试玩结论，直接设计 GDD 首版完整局内方案。闯关游戏明确关卡扩展方式，只实现首关和必要的正式玩法系统、关卡生产能力，首关全部场景完成 V4 人工验收并归档后再制后续关卡。代表路径用于内部开发和回归，不单独送审。保留适用的引擎风险验证和 V4 正式试玩。');
+        composition.push('承载首版局内循环时，按 skills/app-creator-workflow/references/workflow.md#game-app-first-module 沿用阶段 2 试玩结论，直接设计 GDD 首版完整局内方案。闯关游戏明确关卡扩展方式，灰盒覆盖首版全部机制；正式关卡先实现首关和必要的正式玩法系统、关卡生产能力，首关全部场景完成 V4 人工验收并归档后再制后续关卡。代表路径用于内部开发和回归，不单独送审。保留适用的引擎风险验证和 V4 正式试玩。');
       }
       composition.push(GAME_VISIBLE_STATE_RULE);
     }

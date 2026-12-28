@@ -6,9 +6,9 @@
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-visual-production-pipeline.md#模块范围与分流)。
 
-## V1 功能验证与可选白盒
+## V1 完整灰盒与功能验证
 
-V1 确认本批玩法与验收范围，按风险选用白盒、草图或低保真样片。V2 分开组织 UI、HUD 和游戏内容，同组状态只补差异。V3 从正式场景验证实现，V4 集中试玩并确认。
+V1 确认本批玩法与验收范围，按[完整灰盒要求](../../app-workflow-control/references/game-graybox.md)接通首版功能并集成实测。草图与低保真样片不能代替用户试玩确认或明确跳过授权。V2 分开组织 UI、HUD 和游戏内容，同组状态只补差异。V3 从正式场景验证实现，V4 集中试玩并确认。
 
 ## V2 玩法视觉契约与视觉目标
 

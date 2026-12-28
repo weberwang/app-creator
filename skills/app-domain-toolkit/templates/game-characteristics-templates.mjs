@@ -3,6 +3,11 @@ export const GAME_CHARACTERISTICS_TEMPLATE_SECTIONS = Object.freeze({
   'GDD.md': `
 ## 游戏特点与规则
 
+在 GDD「核心规则与状态」确认每种独立机制及变体，复用同一编号，关联功能用英文逗号分隔，无关联写 -。
+
+| 功能编号 | 功能名称 | 所属系统 | 核心玩法 | 玩家操作 | 关联功能 | 失败条件 | 恢复方式 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+
 按[特点识别](../.agents/skills/app-domain-toolkit/references/game-characteristics.md#identify)只记录本次适用机制；复用已有事实和编号，不增加独立审批或记录文件。未决定的规则和验收预期标为待定。
 
 | 实际特点 | 规则及来源 | 功能/对象 | 关键风险 | 可观察验收预期 |
@@ -10,7 +15,7 @@ export const GAME_CHARACTERISTICS_TEMPLATE_SECTIONS = Object.freeze({
 
 ## 关卡与内容设计
 
-涉及关卡或内容时，按[关卡生产](../.agents/skills/app-domain-toolkit/references/game-content-playtesting.md#levels)记录当前范围，复用既有设计与编号。闯关游戏列出全版目标与依赖，先制作首关和必要的复用能力。首关全部场景经 V4 人工验收并归档后再分批扩关。按[内容分流](../.agents/skills/app-domain-toolkit/references/game-design-exploration.md#implementation-routes)在 V1 分析玩法、场景及每个新关卡，含玩法 UI 与纯数据扩关。默认自主制作可玩灰盒，取得工坊试玩确认或明确跳过授权后进入相关 V2。前期只记录内容需求，不逐物件拆图生图。
+涉及关卡或内容时，按[关卡生产](../.agents/skills/app-domain-toolkit/references/game-content-playtesting.md#levels)记录当前范围，复用既有设计与编号。闯关游戏列出全版目标与依赖，先制作首关和必要的复用能力。首关全部场景经 V4 人工验收并归档后再分批扩关。按[内容分流](../.agents/skills/app-domain-toolkit/references/game-design-exploration.md#implementation-routes)在 V1 分析玩法、场景及每个新关卡，含玩法 UI 与纯数据扩关。首关约束正式关卡批次。V1 仍按首版全量玩法生成 graybox-checklist，跨模块集成每种机制、变体及关键组合，从正常入口实测完整循环。局部验证不可替代，取得工坊试玩确认或明确跳过授权后进入相关 V2。前期只记录内容需求，不逐物件拆图生图。
 
 | 内容/关卡与目标 | 既有机制 | 难度/教学意图 | 完成/失败/检查点/恢复 | 数据来源 | 可观察验收 |
 | --- | --- | --- | --- | --- | --- |

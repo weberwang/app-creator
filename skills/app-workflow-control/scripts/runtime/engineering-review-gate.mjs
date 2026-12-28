@@ -54,6 +54,10 @@ export function assertStageReviews(repo, work, stage, applicableKinds) {
         : slot.resetStage === stage ? '重置后须重新确认' : '待用户确认';
       throw new WorkflowError(`「${manifest.title}」${reason}`, 'ENGINEERING_REVIEW_REQUIRED');
     }
+    // 局部授权只说明用户希望查看这一段，状态查询和通用迁移都要继续留在 V1。
+    if (binding.kind === 'module-plan' && manifest.graybox?.mode === 'partial') {
+      throw new WorkflowError('局部验证已授权，请补齐完整灰盒并用原 reviewId 复验送审', 'GRAYBOX_REWORK');
+    }
     // 回读仍核对当前附件和上游决定。已关闭的工作项不再符合开卡状态，不能用开卡限制误拦复验。
     if (decision.reviewId !== binding.reviewId || !isCurrentReviewBatch(binding, work, slot, manifest, read, { historical: true })) {
       throw new WorkflowError(`「${manifest.title}」审阅依据已变化，请重新送审`, 'ENGINEERING_REVIEW_REQUIRED');

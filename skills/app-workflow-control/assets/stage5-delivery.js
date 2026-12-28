@@ -14,7 +14,8 @@ window.validStage5Delivery = function validStage5Delivery({ delivery, stage, kin
     && new Set([batchId, ...peers.map(peer => peer?.batchId)]).size === peers.length + 1
     && peers.every(peer => typeof peer?.key === 'string' && peer.key && batchIds.includes(peer.batchId)
       && validContent(peer) && peer.mode === 'all' && peer.stage === stage && peer.kind === kind && peer.decision === 'PENDING'
-      && ((peer.choiceGroups === undefined && peer.choiceAnswers === undefined) || choices?.valid({ ...peer, delivery }))
+      && ((peer.choiceGroups === undefined && peer.choiceAnswers === undefined && peer.graybox === undefined)
+        || choices?.valid({ ...peer, delivery }))
       && (!peer.comparison || Array.isArray(peer.comparison.views))
       && Array.isArray(peer.levelIds) && Array.isArray(peer.items) && peer.items.length
       && peer.items.every(item => typeof item?.id === 'string' && typeof item.title === 'string'));
@@ -215,6 +216,11 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
       }
     }
     for (const item of peer.items) addItem(root, row, item);
+    if (peer.graybox) {
+      row.graybox = make('section');
+      window.renderStage5Graybox(row.graybox, peer, field, make);
+      root.append(row.graybox);
+    }
     if (peer.choiceGroups) {
       // 各批可以复用同一题号，控件和意见必须绑定到自己的成员。
       const container = make('div');
@@ -245,6 +251,8 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
   if (rows.length) scope.append(make('p', 'meta', '本次只提交下方展示的 ' + (rows.length + 1)
     + ' 项。各项分别填写意见，有意见的退修，'
     + (hasGraybox ? '含灰盒声明的批次须逐项勾选才能确认。' : '留空的确认。') + '附件和标签修改只属于第一项。'));
+  const partial = panel.graybox?.mode === 'partial' || rows.some(row => row.peer.graybox?.mode === 'partial');
+  if (rows.length && partial) scope.append(make('p', 'meta', '局部验证批次只记录本次范围，仍须补齐完整玩法后重新送审。'));
 
   /** 退修只放宽对应成员的材料要求，其他批次仍须分别看图和确认灰盒。 */
   function blocked() {
@@ -277,6 +285,8 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
         const choice = choices[index];
         return result?.batchId === peer.batchId && result.decision === choice.decision
           && (result.feedback ?? '') === (choice.feedback ?? '') && Boolean(result.decisionRef?.path)
+          // 附项没有新状态时不能沿用待审快照作为最终结论。
+          && Boolean(result.graybox) === Boolean(peer.graybox)
           // 附项回执只带答案，须用本批原题核对，不能借用主项或相邻批次的勾选。
           && (review ? review.matches(peer, { ...peer, ...result }, choice.choiceAnswers) : result.choiceAnswers === undefined);
       });
@@ -285,9 +295,9 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
     handoff(snapshot) {
       if (!rows.length) return;
       const results = [{ ...snapshot, batchId: delivery.batchId }, ...snapshot.deliveryResults];
-      return results.map(item =>
-        item.batchId + (item.decision === 'APPROVED' ? ' 已确认' : ' 需修改，' + item.feedback)).join('\n')
-        + (results.some(item => item.decision === 'REJECTED')
+      return results.map(item => item.batchId + (item.decision === 'REJECTED' ? ' 需修改，' + item.feedback
+        : item.graybox?.mode === 'partial' ? ' 仅确认局部验证，须补齐完整玩法再送审' : ' 已确认')).join('\n')
+        + (partial ? '\n请处理退修意见，补齐局部验证批次的完整玩法并重新送审。' : results.some(item => item.decision === 'REJECTED')
           ? '\n请仅调整退修项，核对相关影响后重新送审。' : '\n请继续处理各项已确认的内容。');
     },
     /** 主项仍由原有校验控制，附项只追加限制和本次操作涉及的数量。 */
@@ -304,17 +314,20 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
         if (complete && !row.saved) {
           row.saved = { ...row.peer, ...snapshot.deliveryResults.find(item => item.key === row.peer.key) };
           row.field.value = row.saved.feedback ?? '';
+          if (row.graybox) window.renderStage5Graybox(row.graybox, row.saved, row.field, make);
         }
         const revise = Boolean(row.field.value.trim());
         const missing = row.choices?.sync(row.saved ?? row.peer, busy || complete, revise);
         if (revise) rejected++;
-        row.status.textContent = complete ? (revise ? '已退修' : '已确认') : revise ? '将退修此项'
+        const local = row.peer.graybox?.mode === 'partial';
+        row.status.textContent = complete ? (revise ? '已退修' : local ? '仅确认局部验证' : '已确认') : revise ? '将退修此项'
           : missing ? '请勾选本批灰盒声明或填写修改意见。'
-          : !row.valid ? '材料不完整，请填写修改意见。' : row.pending.size ? '还有 ' + row.pending.size + ' 张图片待核对。' : '将确认此项';
+          : !row.valid ? '材料不完整，请填写修改意见。' : row.pending.size ? '还有 ' + row.pending.size + ' 张图片待核对。'
+          : local ? '将仅授权此项局部验证' : '将确认此项';
       }
       if (busy) return;
       const total = rows.length + 1;
-      const summary = '确认 ' + (total - rejected) + ' 项，退修 ' + rejected + ' 项';
+      const summary = '确认 ' + (total - rejected) + ' 项，退修 ' + rejected + ' 项' + (partial ? '。局部验证不代表完整玩法通过。' : '');
       if (complete) elements.status.textContent = '已提交，' + summary;
       else {
         elements.approve.disabled ||= blocked();

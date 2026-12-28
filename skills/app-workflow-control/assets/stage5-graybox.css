@@ -1,0 +1,22 @@
+.stage5-graybox {
+  margin: 16px 0;
+  padding: clamp(10px, 2vw, 16px);
+  border: 1px solid var(--review-edge);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.graybox-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.stage5-graybox .graybox-heading .meta { margin: 0; }
+.stage5-graybox .graybox-status { font-weight: 600; color: var(--review-accent); }
+.stage5-graybox .graybox-limit { display: block; padding: 8px; margin-top: 8px; border-inline-start: 3px solid #bb7a19; background: var(--review-soft); }
+.stage5-graybox h3 { margin: 14px 0 4px; font-size: 1rem; }
+.stage5-graybox p { margin-top: 6px; white-space: pre-wrap; }
+.stage5-graybox ul { margin: 4px 0; padding-inline-start: 1.4rem; }
+.stage5-graybox summary { padding-block: 6px; cursor: pointer; font-weight: 600; }
+.stage5-graybox .graybox-check { padding: 8px 0; border-top: 1px solid var(--review-edge); }
+.graybox-indicators { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: 6px; margin: 8px 0; }
+.graybox-indicators > div { background: var(--review-soft); padding: 8px; border-radius: 6px; }
+.graybox-indicators dt { color: var(--review-muted); font-size: .875rem; }
+.graybox-indicators dd { margin: 2px 0 0; font-weight: 600; }
+.stage5-graybox button { margin-top: 12px; }

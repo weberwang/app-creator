@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { GAME_STACKS } from './constants.mjs';
 import { currentGameContentPlan } from './game-project.mjs';
 import { checkGameContentScope } from './game-content-plan.mjs';
-import { gameContentProgress, matchesProductionSource } from './game-content-status.mjs';
+import { gameContentProgress, matchesProductionSource, sameContentRef } from './game-content-status.mjs';
 import { isWorld3D, world3dScopeIds } from './world3d-contract.mjs';
 import { readFileSync } from 'node:fs';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -547,18 +547,35 @@ export function bindProductionScope(repo, work, { scopePath, batchId, dependenci
   return work;
 }
 
-/** 冻结依赖来源的当前完成版本，规划前允许路径已知而来源尚未完成。 */
+/** 灰盒协作与整版视觉规划各自限定阶段，追加内容和后续关卡仍须依赖已验收来源。 */
+function dependencyPlanning(result, work) {
+  if (result.contentOrigins?.has(result.batch.batchId) || followsFirstLevel(result.batch)) return {};
+  const stage = work.visual?.stage ?? work.moduleStage;
+  const firstFreeze = stage === 'V3' && !work.planningRef && !work.implementationPackageRef;
+  const game = (GAME_STACKS.includes(work.stack) || work.gameProjectRef || work.gameMount === 'content') && work.stageId === 'scene-production'
+    && work.workflowMode !== 'light' && work.visual?.designIntent !== 'proposal';
+  const visual = result.scope.versionVisual && work.visual;
+  return {
+    graybox: game && stage === 'V1',
+    earlyVisual: visual && ['V1', 'V2'].includes(stage),
+    refreshGame: game && (stage === 'V1' || firstFreeze),
+    refreshVisual: visual && (['V1', 'V2'].includes(stage) || firstFreeze),
+  };
+}
+
+/** 冻结依赖来源的当前版本，灰盒阶段的临时摘要不能充当正式生产凭据。 */
 export function freezeProductionDependencies(repo, work, inspectSource) {
   const result = validateProductionScope(repo, work);
   if (!result?.batch || !work.productionDependencies?.length) return work;
+  const { refreshGame, refreshVisual } = dependencyPlanning(result, work);
   work.productionDependencies = work.productionDependencies.map((dependency) => {
     const path = requireFile(repo, dependency.workItemRef.path, '生产依赖工作项');
     const sha256 = createHash('sha256').update(readFileSync(repoPath(repo, path).absolute)).digest('hex');
-    // 整版视觉在前几阶段允许来源继续推进；V3 起重新冻结并严格检查前批完成记录。
-    const source = result.scope.versionVisual ? readJson(repo, path, '生产依赖工作项') : null;
-    const refreshForFormalProduction = !result.contentOrigins?.has(result.batch.batchId) && !followsFirstLevel(result.batch) && result.scope.versionVisual && work.visual && source?.visual
-      && (['V1', 'V2'].includes(work.visual.stage) || (work.visual.stage === 'V3' && !work.planningRef));
-    if (!refreshForFormalProduction && dependency.workItemRef.sha256 && dependency.workItemRef.sha256 !== sha256) throw new WorkflowError(`生产依赖 ${dependency.batchId} 已变化，须重新确认依赖`);
+    // 协作成员可继续推进，首次冻结 V3 实施包时必须重新检查其最新正式完成材料。
+    if (dependency.workItemRef.sha256 && dependency.workItemRef.sha256 !== sha256
+      && !refreshGame && !(refreshVisual && readJson(repo, path, '生产依赖工作项')?.visual)) {
+      throw new WorkflowError(`生产依赖 ${dependency.batchId} 已变化，须重新确认依赖`);
+    }
     return { batchId: dependency.batchId, workItemRef: { path, sha256 } };
   });
   assertProductionDependencies(repo, work, inspectSource);
@@ -570,12 +587,28 @@ export function assertProductionDependencies(repo, work, inspectSource) {
   const result = validateProductionScope(repo, work);
   if (!result?.batch || !work.productionDependencies?.length) return;
   if (typeof inspectSource !== 'function') throw new WorkflowError('生产依赖必须提供实际完成材料检查器');
+  const { graybox, earlyVisual } = dependencyPlanning(result, work);
+  const seen = new Set([work.workItemId]);
   for (const dependency of work.productionDependencies) {
-    // 整版视觉的并行规划不能让后续关卡越过首关 V4，也不能静默换用返工后的版本。
-    const earlyVisual = !result.contentOrigins?.has(result.batch.batchId) && !followsFirstLevel(result.batch)
-      && result.scope.versionVisual && work.visual && ['V1', 'V2'].includes(work.visual.stage);
-    const path = earlyVisual ? requireFile(repo, dependency.workItemRef.path, '生产依赖工作项') : productionIdentity(repo, dependency.workItemRef, `生产依赖 ${dependency.batchId}`);
+    const path = graybox || earlyVisual ? requireFile(repo, dependency.workItemRef.path, '生产依赖工作项')
+      : productionIdentity(repo, dependency.workItemRef, `生产依赖 ${dependency.batchId}`);
     const source = readJson(repo, path, '生产依赖工作项');
+    text(source?.workItemId, '生产依赖工作项 ID');
+    if (seen.has(source.workItemId)) throw new WorkflowError(`生产依赖 ${dependency.batchId} 不能重复引用同一工作项或自身`);
+    seen.add(source.workItemId);
+    if (graybox) {
+      // 只放宽本版协作成员的完工顺序。项目、技术方案、批次及其实际对象仍以冻结范围为准。
+      const participant = source.stageId === 'scene-production' && (source.visual || source.workItemType === 'MODULE');
+      const feature = source.workItemType === 'INTEGRATION' && source.integrationPurpose === 'feature' && source.stageId === 'cross-module-integration';
+      if ((!participant && !feature) || source.visual?.designIntent === 'proposal' || source.projectId !== work.projectId
+        || source.stack !== work.stack || source.productionBatchId !== dependency.batchId
+        || !sameContentRef(repo, source.productionScopeRef, work.productionScopeRef)
+        || ((work.gameProjectRef || source.gameProjectRef) && !sameContentRef(repo, source.gameProjectRef, work.gameProjectRef))) {
+        throw new WorkflowError(`灰盒生产依赖 ${dependency.batchId} 的工作项、项目、技术方案、范围或批次不匹配`);
+      }
+      readBoundProductionScope(repo, source);
+      continue;
+    }
     validateLevelWork(result.batches.get(dependency.batchId), source);
     // 整版 V1/V2 同步完成前不能等待视觉前批 V4，业务前置依旧严格检查。
     if (earlyVisual && source.visual) {
@@ -587,7 +620,7 @@ export function assertProductionDependencies(repo, work, inspectSource) {
         source.gameProjectRef?.path !== work.gameProjectRef.path || (source.workItemType === 'MODULE' && source.moduleStage !== 'V4'))) {
       throw new WorkflowError('追加内容须依赖同一游戏技术方案下已完成 V4 的正式来源');
     }
-    if (source.workItemId === work.workItemId || source.globalState !== 'COMPLETE' || source.projectId !== work.projectId || source.stack !== work.stack || source.productionBatchId !== dependency.batchId) throw new WorkflowError(`生产依赖 ${dependency.batchId} 必须绑定当前项目中已完成的前置批次`);
+    if (source.globalState !== 'COMPLETE' || source.projectId !== work.projectId || source.stack !== work.stack || source.productionBatchId !== dependency.batchId) throw new WorkflowError(`生产依赖 ${dependency.batchId} 必须绑定当前项目中已完成的前置批次`);
     if (!matchesProductionSource(repo, work, source, result)) throw new WorkflowError(`生产依赖 ${dependency.batchId} 未绑定同一冻结总范围`);
     const sourceBatch = result.batches.get(dependency.batchId);
     if (source.visual) {

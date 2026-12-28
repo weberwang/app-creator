@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "同一交付环境的灰盒运行记录、操作轨迹与自动化结果",
+  "type": "object", "additionalProperties": false,
+  "required": ["schemaVersion", "projectId", "workItemId", "stack", "modulePlanRef", "scopeSha256", "version", "executionMode", "status", "entry", "controls", "entryRef", "sampleRef", "logRef", "automationRef"],
+  "properties": {
+    "schemaVersion": {"const": "2.0"},
+    "projectId": {"$ref": "#/$defs/text"}, "workItemId": {"$ref": "#/$defs/text"},
+    "productionBatchId": {"$ref": "#/$defs/text"}, "stack": {"$ref": "#/$defs/text"},
+    "gameplayIds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
+    "version": {"$ref": "#/$defs/text"}, "scopeSha256": {"$ref": "#/$defs/hash"},
+    "executionMode": {"const": "runtime"}, "status": {"const": "PASS"},
+    "entry": {"$ref": "#/$defs/text"}, "controls": {"$ref": "#/$defs/text"},
+    "modulePlanRef": {"$ref": "#/$defs/ref"}, "entryRef": {"$ref": "#/$defs/ref"},
+    "sampleRef": {"$ref": "#/$defs/ref"}, "logRef": {"$ref": "#/$defs/ref"}, "automationRef": {"$ref": "#/$defs/ref"}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "text": {"type": "string", "pattern": "\\S", "maxLength": 2000},
+    "ref": {
+      "type": "object", "required": ["path", "sha256"], "additionalProperties": false,
+      "properties": {"path": {"$ref": "#/$defs/text"}, "sha256": {"$ref": "#/$defs/hash"}}
+    },
+    "scope": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "features": {"type": "array", "items": {"$ref": "#/$defs/feature"}},
+        "loops": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {
+          "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}
+        }},
+        "combinations": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false, "required": ["id", "functionIds"],
+          "properties": {
+            "id": {"$ref": "#/$defs/text"},
+            "functionIds": {"type": "array", "minItems": 2, "uniqueItems": true, "items": {"$ref": "#/$defs/text"}}
+          }
+        }}
+      }
+    },
+    "feature": {
+      "type": "object", "additionalProperties": false, "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/text"}, "name": {"$ref": "#/$defs/text"},
+        "system": {"$ref": "#/$defs/text"}, "core": {"type": "boolean"},
+        "entry": {"$ref": "#/$defs/text"}, "operation": {"$ref": "#/$defs/text"},
+        "prerequisite": {"$ref": "#/$defs/text"}, "trigger": {"$ref": "#/$defs/text"},
+        "change": {"$ref": "#/$defs/text"}, "input": {"$ref": "#/$defs/text"},
+        "output": {"$ref": "#/$defs/text"}, "success": {"$ref": "#/$defs/text"},
+        "failure": {"$ref": "#/$defs/text"}, "recovery": {"$ref": "#/$defs/text"},
+        "related": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}}
+      }
+    },
+    "trace": {
+      "type": "object", "required": ["version", "scopeSha256", "sampleSha256", "environment", "sessions"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {"$ref": "#/$defs/text"}, "scopeSha256": {"$ref": "#/$defs/hash"}, "sampleSha256": {"$ref": "#/$defs/hash"},
+        "environment": {"const": "delivery"},
+        "sessions": {"type": "array", "minItems": 1, "items": {
+          "type": "object", "additionalProperties": false, "required": ["sessionId", "entry", "events"],
+          "properties": {
+            "sessionId": {"$ref": "#/$defs/text"}, "entry": {"enum": ["normal", "debug"]},
+            "events": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/event"}}
+          }
+        }}
+      }
+    },
+    "event": {
+      "type": "object", "additionalProperties": false,
+      "required": ["functionId", "kind", "input", "from", "to", "judgment", "feedback", "observations"],
+      "properties": {
+        "functionId": {"$ref": "#/$defs/text"}, "input": {"$ref": "#/$defs/text"},
+        "from": {"$ref": "#/$defs/text"}, "to": {"$ref": "#/$defs/text"},
+        "judgment": {"$ref": "#/$defs/text"}, "feedback": {"$ref": "#/$defs/text"},
+        "kind": {"enum": ["action", "obstacle", "recover", "result", "next"]},
+        "observations": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false, "required": ["id", "actual", "status"],
+          "properties": {"id": {"$ref": "#/$defs/text"}, "actual": {"$ref": "#/$defs/text"}, "status": {"enum": ["PASS", "FAIL"]}}
+        }}
+      }
+    },
+    "automation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "scopeSha256", "sampleSha256", "command", "cases"],
+      "properties": {
+        "version": {"$ref": "#/$defs/text"}, "scopeSha256": {"$ref": "#/$defs/hash"}, "sampleSha256": {"$ref": "#/$defs/hash"},
+        "command": {"$ref": "#/$defs/text"},
+        "cases": {"type": "array", "minItems": 1, "items": {
+          "type": "object", "additionalProperties": false, "required": ["id", "status", "output"],
+          "properties": {"id": {"$ref": "#/$defs/text"}, "output": {"$ref": "#/$defs/text"}, "status": {"enum": ["PASS", "FAIL"]}}
+        }}
+      }
+    }
+  }
+}

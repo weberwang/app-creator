@@ -29,7 +29,10 @@ window.createProjectReviewChoices = function createProjectReviewChoices(onChange
   let current;
 
   /** 确认记录必须逐组包含真实选择，不能用推荐项补齐或替换缺失的答案。 */
-  function valid({ choiceGroups: groups, choiceAnswers: answers, decision, reviewKind, technicalRoutes, stage, mode, kind, delivery }) {
+  function valid({ choiceGroups: groups, choiceAnswers: answers, decision, reviewKind, technicalRoutes, stage, mode, kind, delivery, graybox }) {
+    // 声明必须与当前成员的实际验证范围相符，局部结果不能借用完整试玩的勾选项。
+    if (graybox !== undefined && (!stage5 || !graybox?.mode || !Array.isArray(groups)
+      || groups.at(-1)?.graybox !== graybox.mode || !window.validStage5Graybox?.(graybox))) return false;
     if (groups === undefined) return answers === undefined;
     // 专项设定在整批图页下单选 UI，不能把整张卡改为只批准一个图页。
     const boards = stage === '4' && kind === 'global-art-boards';
@@ -44,7 +47,8 @@ window.createProjectReviewChoices = function createProjectReviewChoices(onChange
         && (group.graybox === undefined
           ? group.options.length >= 2 && group.options.every(({ recommended }) => recommended === undefined || recommended === true)
           : stage5 && stage === 'V1' && kind === 'module-plan' && index === groups.length - 1
-            && ['play', 'skip'].includes(group.graybox) && group.multiple && group.options.length === 1
+            && (['play', 'skip'].includes(group.graybox) || (group.graybox === 'partial' && graybox?.mode === 'partial'))
+            && group.multiple && group.options.length === 1
             && group.options[0].id === 'o1' && group.options[0].recommended === undefined))
       || new Set(groups.map(({ id }) => id)).size !== groups.length) return false;
     if (decision !== 'APPROVED') return answers === undefined;
@@ -61,6 +65,7 @@ window.createProjectReviewChoices = function createProjectReviewChoices(onChange
   /** 校验候选含义和用户实际提交的答案，避免同一编号指向不同内容。 */
   function matches(before, next, submitted) {
     if (stage5 && !valid(next)) return false;
+    if (stage5 && (before.graybox?.mode !== next.graybox?.mode || before.graybox?.version !== next.graybox?.version)) return false;
     // 宿主转发 JSON 时字段顺序可以变化，题目与候选的数组顺序仍须一致。
     const keys = ['id', 'title', 'graybox', 'multiple', 'options', 'label', 'recommended'];
     if (JSON.stringify(before.choiceGroups, keys) !== JSON.stringify(next.choiceGroups, keys)) return false;
@@ -76,7 +81,8 @@ window.createProjectReviewChoices = function createProjectReviewChoices(onChange
     fields = choiceGroups.map((group, index) => {
       const field = document.createElement('fieldset');
       const legend = document.createElement('legend');
-      legend.textContent = group.title + (group.graybox ? '（批准前须勾选）' : group.multiple ? '（多选，至少选一项）' : '（单选，必选）');
+      legend.textContent = group.title + (group.graybox === 'partial' ? '（仅确认局部范围）'
+        : group.graybox ? '（批准前须勾选）' : group.multiple ? '（多选，至少选一项）' : '（单选，必选）');
       field.append(legend);
       // 产品定位候选按名称、玩法和取舍分行，回执仍核对原文与原序。
       const gameplay = snapshot.reviewKind === 'gdd-positioning' && /^核心玩法(?:\s*·\s*\S.*)?$/u.test(group.title) && !group.multiple;

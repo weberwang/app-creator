@@ -8,9 +8,9 @@
 
 **判定** 按实际对象选择 world-2d、game-ui 或显式 world-3d，三维场景使用对应空间合同。
 
-**核对** 二维、三维与承载玩法的 UI 默认制作可玩灰盒，纯菜单和只读 HUD 沿用界面流程。
+**核对** 二维、三维与承载玩法的 UI 按完整灰盒要求集成实跑。纯菜单和只读 HUD 沿用界面流程，循环必经的界面与操作仍须接通。
 
-场景是纯游戏界面时选择 game-ui。世界与 HUD 分开登记各自的内容和证据。
+按[完整灰盒要求](../../app-workflow-control/references/game-graybox.md)确定操作与联动。场景是纯游戏界面时选择 game-ui。世界与 HUD 分开登记各自的内容和证据。
 
 依据见[现行合同](../../app-workflow-control/references/version-visual-gate.md)。
 

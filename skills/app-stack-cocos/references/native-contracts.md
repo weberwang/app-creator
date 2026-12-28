@@ -6,7 +6,7 @@
 
 本手册按公共能力组织技术栈专属规则；每个模式保留来源边界，脚本、模板和校验器继续由对应技术栈目录提供。
 
-各技术栈共用 V1–V4：V1 确认模块方案，玩法、场景和新关卡默认制作可玩灰盒，含玩法 UI 与纯数据扩关。取得工坊试玩确认或明确跳过授权后进入相关 V2。二维先由用户整卡确认设计稿，再按组拆解、制作与导入，V3 实现并验证正式组合，V4 由用户审阅与定稿。世界场景的前置审查、空间确认及二维／三维验证方式按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，独立屏幕 UI 走二维流程。包含视觉阶段的领域记录必须声明 `visualStageModel: module-four-phase-v1`，无阶段的纯资源协议不需要该字段。
+各技术栈共用 V1–V4：V1 确认模块方案，玩法、场景和新关卡默认制作可玩灰盒，含玩法 UI 与纯数据扩关。V1 按[完整灰盒流程](../../app-workflow-control/references/game-graybox.md)从正常入口集成首版各模块，自动测试并实际运行，逐项补齐复验。引擎工具与技术验证不得缩减覆盖或替代用户决定。取得工坊试玩确认或明确跳过授权后进入相关 V2。二维先由用户整卡确认设计稿，再按组拆解、制作与导入，V3 实现并验证正式组合，V4 由用户审阅与定稿。世界场景的前置审查、空间确认及二维／三维验证方式按[实现分流](../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)，独立屏幕 UI 走二维流程。包含视觉阶段的领域记录必须声明 `visualStageModel: module-four-phase-v1`，无阶段的纯资源协议不需要该字段。
 
 ## 视觉目标与运行还原
 
@@ -951,7 +951,7 @@ V2 拆解先遵守[功能语义分组约束](../../cocos-game-ui-layout/referenc
 6. 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/asset-production.md#完整流程)。
 
 透明路线由 `expected_assets.transparency_requirements` 冻结策略与 `edge_profile`。只有 `hard-edge` 且主体与纯色背景明显区分时才可走 `background-removal`；复杂边缘禁止阈值去背。`direct-alpha` 必须匹配已验证的工具、版本和边缘类型，并用 PNG 解码证明真实透明像素；generation record 顶层 `generator/generator_version` 是实际身份，`capability.tool/tool_version` 必须与之相同。`mask-composition` 必须绑定独立遮罩或人工创作的实际输入和工具参数。能力不足时报告缺口，不提高容差、硬抠轮廓、删除光效或伪造结果。生成记录按实际路线登记生成器身份、参数、输入/输出 SHA 和后处理；归一化保持比例、Alpha 和主体边界，并禁止把棋盘格预览烘焙进素材。每个候选都生成浅底与深底预览。V3 核对真实预览、来源、Alpha 和正式输出，未取得用户结论时保留 `inspection.status=pending`。V4 由用户检查主体完整性、残留背景、色边和半透明区域，按真实意见和证据登记结果。机器检查不能代签。独立逐轮抠图命令仍须核验每轮的真实用户回复。已有真实透明图按资源复用合同接入，不伪造生成或去背记录。`image_generation_required=true` 的冻结合同不能由透明路线判断或提示词生成器自动替换。
-7. V1 可按已授权范围实现并验证正式功能，白盒按需使用；视觉样片不能伪装成正式可交互场景。V2 设计确定后生产 V2 正式资源；V3 在正式 Cocos Scene 中实现功能并消费已验收资源，禁止一次性截图 Scene、整屏铺图、隐藏覆盖层和绝对叠层凑像素。V3 在正式功能实现之后与玩法协作完成结构化集成、动态验收和低保真清理；上游事实或当前受影响候选身份变化时才使对应 fidelity case 失效重采，其他单元证据继续有效。
+7. V1 在已授权范围内实现完整可玩灰盒，按清单验证功能；视觉样片不能伪装成正式可交互场景。V2 设计确定后生产 V2 正式资源；V3 在正式 Cocos Scene 中实现功能并消费已验收资源，禁止一次性截图 Scene、整屏铺图、隐藏覆盖层和绝对叠层凑像素。V3 在正式功能实现之后与玩法协作完成结构化集成、动态验收和低保真清理；上游事实或当前受影响候选身份变化时才使对应 fidelity case 失效重采，其他单元证据继续有效。
 
 正式效果图标注命令必须带 `--proposal <file>.json`；省略该参数直接失败，不生成只有用户图示的成功产物。
 

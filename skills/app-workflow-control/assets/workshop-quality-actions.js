@@ -19,6 +19,8 @@ globalThis.workshopQualityActions = function showQuality(snapshot, rawRequest, d
     if (snapshot?.decision || snapshot?.finalizedAt) existing?.remove();
     return;
   }
+  // 工坊推送和本卡复评都经过这里，刷新方案分时保留试玩意见和勾选。
+  globalThis.refreshStage5GrayboxScore?.(snapshot);
   const container = existing || document.createElement('section');
   if (!existing) {
     const heading = document.getElementById('title') || document.getElementById('entity-name') || document.querySelector('h1');

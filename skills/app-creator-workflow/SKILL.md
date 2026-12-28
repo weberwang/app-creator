@@ -7,15 +7,15 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 ## 定位技能与项目
 
-技能根在上两级，替换示例 `.agents/skills/`。项目内留证，按需传 `--repo` 或 `--project-root`。
+技能根在上两级，替换 `.agents/skills/`。项目内留证，按需传 `--repo` 或 `--project-root`。
 
 ## 进入任务
 
-范围外的新模块或后续创意走[新增设计](../app-workflow-control/references/project-designs.md)。
+范围外模块或创意走[新增设计](../app-workflow-control/references/project-designs.md)。
 
 查[技术判定索引](references/decision-index.md)，沿用有效决定。[评估联动](references/change-impact.md)后，增改正式显示物体先出设计稿，V1 游戏灰盒除外。批量按[差异审阅](../app-workflow-control/references/content-production.md)。
 
-1. 核对项目约束、已有状态、可复用进程和[技术栈证据](references/task-routing.md#stack-evidence)。据入口、依赖或编辑器识别技术栈。多栈按模块和接口拆分，文件或编辑器保持单写者。
+1. 核对项目约束、已有状态、可复用进程和[技术栈证据](references/task-routing.md#stack-evidence)。看入口、依赖和编辑器。多栈按模块和接口拆分，文件或编辑器保持单写者。
 2. 按[任务编排](references/workflow.md#按任务选择编排)分流。查询、无显示影响的文案、注释与独立模型直接处理。单模块非视觉修复用 `light`。新增功能、规则、视觉或跨模块变更用 `standard`，按[七阶段](references/workflow.md#七阶段)续作。模块内增改留在阶段 5。
 3. 明确[目标、路径与验收](references/output-files.md#每项任务的最小约定)，追踪[增量影响](references/professional-conventions.md#incremental-change-impact)。按阶段安排 [grilling](../grilling/SKILL.md)，待决定期间继续独立工作。`light` 和 `standard` 写代码前读取[代码实现规范](references/professional-conventions.md#code-implementation)。
 4. 以[控制器](../app-workflow-control/SKILL.md)为准，核对[系统与模块覆盖](references/system-module-coverage.md)，用 `plan --spec` 冻结方案，`record --report` 登记结果。新游戏按[首个正式模块](references/workflow.md#game-app-first-module)推进。首关全部场景通过 V4 验收归档后按工作量分批扩关。其他新项目先贯通[功能切片](references/workflow.md#功能切片与跨对象依赖)。
@@ -30,7 +30,7 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 - **独立素材**。UI 单图、预览、改稿先按[美术与控件规则](../app-asset-workflow/references/style-and-production.md#icon-copy-check)校验再委派。按需[压缩](../app-image-optimization/SKILL.md)或[批检 PNG](../app-asset-workflow/references/technical-processing.md#raster-batch-review)，接入查栈与消费者。静态 GLB 减面或 LOD 才读 `app-meshoptimize/SKILL.md`。
 - **方案与工程**。阶段 5 V1–V3 用[持续模式](references/workflow.md#stage5-persistent)。首次确认 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)，一般增改直做，V2.1 先确认新稿再制作，V3 验证，V4 定稿。程序只绘纯色底，游戏禁 SaaS 风。[按组复用](references/workflow.md#state-design-reuse)。[工程选型](references/specialist-routing.md#planning-and-foundation)先[核实工具](../app-domain-toolkit/references/tool-capability-verification.md)。
 - **游戏默认设计**。阶段 1–4（创意按需）和 V1、V2 无具体要求时[推荐一案](references/workflow.md#game-recommended-design)。
-- **显示与玩法**。按[增量显示](../app-domain-toolkit/references/reference-domain-display-ownership.md#新增显示元素的增量约束)和[默认中心锚点](../app-domain-toolkit/references/reference-domain-display-ownership.md#ui-与二维显示元素的默认锚点)处理增改。游戏 V1 默认做可玩灰盒，工坊确认试玩或明确跳过后进 V2。查[方案探索](../app-domain-toolkit/references/game-design-exploration.md#explore)、[实现路线](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)与[游戏特点识别](../app-domain-toolkit/references/game-characteristics.md)。按需查[视觉与内容生产](references/specialist-routing.md#visual-and-content)、[编辑器制作规范](../app-domain-toolkit/references/editor-display-authoring.md)、[游戏音效](../app-audio/references/sfx-production.md#design)和[App 音频](../app-domain-toolkit/references/app-audio.md)。
+- **显示与玩法**。按[增量](../app-domain-toolkit/references/reference-domain-display-ownership.md#新增显示元素的增量约束)和[默认中心锚点](../app-domain-toolkit/references/reference-domain-display-ownership.md#ui-与二维显示元素的默认锚点)处理增改。V1 [完整灰盒](../app-workflow-control/references/game-graybox.md)用户试玩确认或明确跳过后进 V2。查[方案探索](../app-domain-toolkit/references/game-design-exploration.md#explore)、[实现路线](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)与[游戏特点](../app-domain-toolkit/references/game-characteristics.md)。按需查[视觉生产](references/specialist-routing.md#visual-and-content)、[编辑器规范](../app-domain-toolkit/references/editor-display-authoring.md)、[游戏音效](../app-audio/references/sfx-production.md#design)和[App 音频](../app-domain-toolkit/references/app-audio.md)。
 - **迭代、交接与发布**。性能、资源溯源、产物清理、项目升级与交接见[迭代与分发](references/specialist-routing.md#maintenance-and-release)。限时游戏或单问题原型读[游戏原型与设计维护](references/game-production-extensions.md)。发布按[渠道接入](../app-release/references/channel-platform-integration.md)创建独立 `RELEASE` 工作项。
 
 按项目选 `app-stack-*` 和 `profile.json`。Node.js 指实际服务端进程，七阶段使用非视觉合同。ESP32 指设备自带屏幕 GUI。其他引擎查[引擎参考入口](references/other-game-engines.md)。

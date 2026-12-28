@@ -97,7 +97,9 @@
   /** 二维图稿和组内交付可能与主项的决定不同，先解释实际禁用原因，再说明整批提交范围。 */
   guide.stage5 = (elements, snapshot, state) => {
     const { busy, sent, feedback, pending, mustSelect, missingChoices, designReview, ready, groupBlocked } = state;
-    const [goal, after] = goals[snapshot.kind] ?? ['核对本卡各项材料和结论', '根据本轮决定继续处理'];
+    const [goal, after] = snapshot.graybox?.mode === 'partial'
+      ? ['核对局部验证范围和未验证项', '补齐完整玩法后重新送审']
+      : goals[snapshot.kind] ?? ['核对本卡各项材料和结论', '根据本轮决定继续处理'];
     const task = snapshot.decision === 'PENDING' && snapshot.finalAcceptance?.checks.some(check => check.status === 'HUMAN')
       ? '请从正式入口亲自体验所有「待人工体验」项，核对后整卡一次确认' : goal;
     const grouped = Boolean(snapshot.delivery?.peers?.length || snapshot.deliveryResults?.length);

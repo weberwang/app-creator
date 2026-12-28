@@ -138,6 +138,7 @@ function sourceSummary(current, entry) {
   if (!entry.source) return '';
   try {
     const { record } = verifySource(current, entry.source);
+    if (record.grayboxMode === 'partial') return '局部验证仅供改进，请在 V1 补齐整版玩法并重新送审。';
     if (record.deliveryMembers?.length) return '集中审阅已提交，请按 deliveryMembers 逐项核对当前决定和退修意见。';
     const title = current.work.objective || '当前卡片';
     const feedback = record.feedback || (record.decision === 'REJECTED' ? record.userText : '');
@@ -161,6 +162,8 @@ function taskSummary(entry) {
 
 /** 原审阅卡可能已过期，按领取时的实际模块阶段提示执行方式，不沿用旧卡阶段。 */
 export function continuationInstruction(entry, work, record) {
+  // 局部试验授权不发出进入正式美术生产的续作指令。
+  if (record?.grayboxMode === 'partial') return '停在 V1，按局部反馈在原工程修订，执行 graybox-checklist 补齐完整版、集成和复验，以原 reviewId 提交 play 并等待实际试玩。';
   // 撤回后只要求修订重审，不能附加持续制作或跨阶段推进的默认指令。
   if (['review-reset', 'stage-reset', 'module-repair'].includes(entry.payload?.action)) {
     return ACTION_INSTRUCTIONS[entry.payload.action] + moduleFontInstruction(work);
@@ -242,7 +245,7 @@ function continuationAction(entry, work, record) {
       ? '读取 V2.0 专项美术设定决定及已确认原图，随 artReferences 交接 V2.1 主稿。独立确认设计完成之前不要生产。'
       : '按本轮意见与精调记录更新受影响的专项图页，用原 module-art-design 批次重新送审。';
     if (kind === 'module-plan' && entry.intent === 'revise' && GAME_STACKS.includes(work.stack)) {
-      return '按原卡意见修改 V1。要求先体验时制作可玩灰盒，修订后重新实测并更新 graybox 及运行依据。使用原 reviewId 重新送审，明确确认前不进入相关 V2 制作。';
+      return '按原卡意见修改 V1。在原工程保留未变部分，按 graybox-checklist 补齐首版玩法，复验受影响操作、联动与连续循环，更新 graybox 和实测依据。使用原 reviewId 重新送审，明确确认前不进入相关 V2 制作。';
     }
     if (kind === 'module-plan' && entry.intent === 'advance' && needsVisualTarget(work)) {
       return '核对 source 的 V1 方案确认。先核对同一对象可复用的界面和模板。若 metadata.moduleArt.pending，先完成 V2.0 专项设定并在原工坊送审 module-art-design。仅内容变化时沿用有效母稿，只将新增对象设计图用 content-design 集中送审。新界面或布局风格变化按视觉合同准备 V2.1 完整设计稿和必要差异图，使用 master 返回的 reviewManifestRef.path 整批送审，确认前停止拆解。原样复用有效确认稿时直接继续。';
@@ -268,7 +271,7 @@ function continuationAction(entry, work, record) {
     }
     if (kind === 'game-camera') {
       return entry.intent === 'advance'
-        ? '以本轮 source 的 selectedId 和 selectionDetails.settings 为主视角，逐项采用 selectionDetails.additionalViews 的已选视角及参数。多选时写清各项用途、触发、输入映射与恢复，未选的推荐不纳入。写入 GDD 核心规则与状态，不改已确认的定位分组。送审 gdd-game-loop 并在原型中逐项验证。'
+        ? '以本轮 source 的 selectedId 和 selectionDetails.settings 为主视角，逐项采用 selectionDetails.additionalViews 的已选视角及参数。多选时写清各项用途、触发、输入映射与恢复，未选的推荐不纳入。写入 GDD 核心规则与状态，按 game-graybox.md 登记本版功能、循环顺序和关键组合，不改已确认的定位分组。送审 gdd-game-loop 并在原型中逐项验证。'
         : '按用户意见只修订受影响的视角及必要示意图，保持共同场景和候选 ID，按 gameCamera 复评后刷新 game-camera 原卡。';
     }
     if (advanceFoundation && kind === 'foundation-review') {

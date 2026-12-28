@@ -12,7 +12,7 @@ export function reviewInputHash(work) {
 
 /** 集中交付、实体、控制器交稿、动画导出及验收均保留专属确认流程。 */
 function eligible(record, work) {
-  return record?.decision === 'APPROVED' && !record.deliverySubmissionId && !record.entityReview && !record.exportRef
+  return record?.decision === 'APPROVED' && !record.grayboxMode && !record.deliverySubmissionId && !record.entityReview && !record.exportRef
     && (['V1', 'V2'].includes(record.stage) || (record.stage === '4' && record.kind !== 'foundation-review'))
     && !(record.kind === 'formal-design' && ['visual-target', 'content-design'].includes(record.reviewId))
     && record.kind !== 'frame-animation' && record.reviewInputHash === reviewInputHash(work);

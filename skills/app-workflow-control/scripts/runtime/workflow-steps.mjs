@@ -1,3 +1,4 @@
+import { needsGraybox } from './game-graybox.mjs';
 import { TRANSITIONS } from './constants.mjs';
 import { canFreezeIncrement, engineeringIncrement } from './module-increment.mjs';
 import { isDesignProposal } from './figma-app-contract.mjs';
@@ -53,6 +54,7 @@ export function visualHandoff(work, repo) {
   if (!['PROPOSAL', 'REVIEW'].includes(work.globalState)) return;
   if (stage === 'V1' && isDesignProposal(work)) return '完成 V0 需求与生产分析，绑定 visual.modulePlanRef，核对视觉调研后执行 visual-stage --to V2，仅交付设计提案。';
   if (repo && stage === 'V1' && canFreezeIncrement(repo, work)) return '完成本批 V0，补齐本批增量方案和验收，执行 visual-stage --to V2 自动冻结，不附人工决定。';
+  if (stage === 'V1' && needsGraybox(repo, work)) return '完成 V0 和完整方案后执行 graybox-checklist，跨模块集成并实测首版完整循环，补齐全部缺口后用 module-plan 送审。只有明确试玩通过或授权跳过才执行 visual-stage --to V2 --decision <决定路径>。';
   if (stage === 'V1') return '完成 V0 后在工坊输出 module-plan 审阅卡，等待用户确认模块方案后执行 visual-stage --to V2 --decision <决定路径>。';
   if (stage === 'V2') return isDesignProposal(work)
     ? '确认设计提案后执行 transition --to COMPLETE，交付 V2 提案。'
@@ -67,7 +69,7 @@ export function visualHandoff(work, repo) {
 export function assertApplicableTransition(work, to) {
   const stage = work.visual?.stage ?? work.moduleStage;
   if (stage && work.globalState !== 'BLOCKED' && stage !== 'V3' && ['IMPLEMENTING', 'VALIDATING'].includes(to)) {
-    throw new WorkflowError('模块仅在 V3 实现与验证，请按 visual-stage 相邻推进');
+    throw new WorkflowError('正式实施包仅在 V3 执行与验证，V1 灰盒在方案阶段制作并实测，请按 visual-stage 相邻推进');
   }
   if (stage && stage !== 'V4' && !isDesignProposal(work) && ['PASSED', 'INTEGRATING', 'RELEASE_APPROVAL_REQUIRED', 'COMPLETE'].includes(to)) {
     throw new WorkflowError('模块通过、集成或最终关闭前必须到达 V4 审阅与定稿');

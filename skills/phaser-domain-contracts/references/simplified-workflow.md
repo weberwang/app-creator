@@ -29,7 +29,7 @@
 
 ## 四步单场景视图
 
-V1 确认模块范围、流程、关键事件与验收标准。按风险验证，白盒可选。
+V1 确认模块范围、流程、关键事件与验收标准。按[完整灰盒要求](../../app-workflow-control/references/game-graybox.md)接通首版全部适用功能，集成实测后交用户试玩。简化流程不豁免试玩确认或明确跳过授权。
 
 对象视觉阶段及实际产物见[公共工作流](../../app-creator-workflow/references/workflow.md)。
 

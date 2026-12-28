@@ -1,4 +1,5 @@
 import { recordWorkshopHistory } from './workshop-history.mjs';
+import { grayboxPanel } from './game-graybox.mjs';
 import { checkedReviewChoices, choiceAnswersSchema } from './project-review-choices.mjs';
 import { deliveryImageBinding, deliveryPanel, deliveryReceipts, openDeliveryReview, submitDelivery } from './delivery-review.mjs';
 import { currentReviewDecisionSource, guardExistingChatDecision, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
@@ -93,7 +94,7 @@ export const stage5ReviewTools = [
   visualTuningTool,
   {
     name: STAGE5_REVIEW_SHOW, title: '展示阶段 5 审阅卡片',
-    description: 'V1 module-plan 合并审阅模块设计、适用实体字段和本批范围，首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。游戏场景与关卡、内容批次在 module-plan 顶层提交 graybox，默认 play，申请 skip 须说明依据和风险，逐批人工明确勾选。内容批次绑定 productionBatchId 和范围附件。首批 V4 归档后滚动追加。跨模块增量用 content-plan 统一确认，纯扩关用 level-content，同一前置 V4 覆盖全部行为的内容增量可用 content-delta。仅新增对象图用 formal-design 的 content-design 图集集中确认。按需先用 module-art-design 整卡确认 V2.0 专项设定，再将 artReferences 交给 V2.1。V2.1 界面主稿用交稿返回的 reviewManifestRef.path 作 manifestPath，formal-design 整批人工确认后自主拆解、生产与冻结。V3 自主验证。V4 runtime-acceptance 用 evidenceRef、productionGroupsRef 整卡验收。可附 productionScopeRef 和 closeVersion 一并收尾，事后可用 version-scope 确认。',
+    description: 'V1 module-plan 合并审阅模块设计、适用实体字段和本批范围，首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。正式游戏须先运行 graybox-checklist，在 module-plan 顶层提交 graybox。默认 play 实现首版全部玩法并提供同版连续试玩轨迹和自动化报告。partial 仅局部验证，skip 说明依据、风险、未验与补验计划，独立人工授权。内容批次绑定 productionBatchId 和范围附件。首批 V4 归档后滚动追加。跨模块增量用 content-plan 统一确认，纯扩关用 level-content，同一前置 V4 覆盖全部行为的内容增量可用 content-delta。仅新增对象图用 formal-design 的 content-design 图集集中确认。按需先用 module-art-design 整卡确认 V2.0 专项设定，再将 artReferences 交给 V2.1。V2.1 界面主稿用交稿返回的 reviewManifestRef.path 作 manifestPath，formal-design 整批人工确认后自主拆解、生产与冻结。V3 自主验证。V4 runtime-acceptance 用 evidenceRef、productionGroupsRef 整卡验收。可附 productionScopeRef 和 closeVersion 一并收尾，事后可用 version-scope 确认。',
     inputSchema: { type: 'object', properties: { ...common,
       deliveryManifests: { type: 'array', minItems: 1, description: '同一冻结范围、同一 reviewGroup 或关卡交付计划内的其他同阶段工作项。逐项保留确认或退修，不重复主项。',
         items: { type: 'object', required: ['workItemPath', 'manifestPath'], additionalProperties: false,
@@ -232,6 +233,7 @@ function panelState(binding, content, slot, token) {
     ...(/^V[1-4]$/.test(binding.stage) && { workItemId: binding.workItemId }),
     ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
+    ...(content.choices?.graybox && { graybox: grayboxPanel(content.choices, decision) }),
     ...(content.finalAcceptance && { finalAcceptance: content.finalAcceptance }),
     ...(!decision && content.moduleChangeSummary && { moduleChangeSummary: content.moduleChangeSummary }),
     ...(content.choices && { choiceGroups: content.choices.groups }), ...(choiceAnswers && { choiceAnswers }),
@@ -818,7 +820,7 @@ async function prepareSubmission(binding, args, signal, state) {
     workItemId: current.workItemId, stage: current.stage, kind: current.kind, reviewId: current.reviewId,
     manifestRef: current.manifestRef, decision: args.decision, ...newReviewDecisionIdentity(),
     ...(current.moduleChangeHash && { moduleChangeHash: current.moduleChangeHash }),
-    ...(choiceAnswers && { choiceAnswers, userText: summary }),
+    ...(choiceAnswers && { choiceAnswers, userText: summary }), ...(content.choices?.graybox && { grayboxMode: content.choices.graybox.mode }),
     submittedAt: new Date().toISOString(),
     ...(args.decision === 'APPROVED' && canReuseManifest(current) && { reviewInputHash: reviewInputHash(work) }),
     ...(current.moduleRunRef && { moduleRunRef: current.moduleRunRef }),

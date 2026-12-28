@@ -3,8 +3,12 @@ import { resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { isDirectEntry } from '../../app-skill-runtime/direct-entry.mjs';
 import { GAME_STACKS, GATES, STACKS, TRANSITIONS, VISUAL_STAGES } from './runtime/constants.mjs';
-import { repoPath, WorkflowError } from './runtime/io.mjs';
-import { recoverWorkLock } from './runtime/work-lock.mjs';
+import { assertRequirementExploration, exploreRequirements } from './runtime/requirement-exploration.mjs';
+import { assertProductionAnalysis } from './runtime/production-analysis.mjs';
+import { freezeGrayboxScope } from './runtime/graybox-scope.mjs';
+import { grayboxChecklist } from './runtime/game-graybox.mjs';
+import { readJson, repoPath, WorkflowError } from './runtime/io.mjs';
+import { recoverWorkLock, withWorkLock } from './runtime/work-lock.mjs';
 import { loadProfile, requireOneOf, requireText } from './runtime/validation.mjs';
 import { assessChange, reviseModule, advanceVisual, canVerifyEngineering, checkProtectedAction, checkVisualDraft, completeUnit, initializeWork, inspect, loadWork, response, retryStageCommit, transitionWork } from './runtime/workflow.mjs';
 import { prepareWorkRecords, reassessWork, recordWorkResult } from './runtime/records.mjs';
@@ -17,7 +21,6 @@ import { assertProductProjectReady } from './runtime/product-stage-gates.mjs';
 import { checkStage4StyleDraft } from './runtime/stage4-style-review-tools.mjs';
 import { visualTarget } from './runtime/target-command.mjs';
 import { currentRequirements } from './runtime/current-requirements.mjs';
-import { exploreRequirements } from './runtime/requirement-exploration.mjs';
 import { projectDesigns } from './runtime/project-designs.mjs';
 import { productExpansion } from './runtime/product-expansion.mjs';
 import { expansionStep } from './runtime/product-expansion-record.mjs';
@@ -36,6 +39,7 @@ const OPTIONS = Object.freeze({
   'explore-requirements': ['repo', 'work-item', 'scope', 'spec'],
   'design-idea': ['repo', 'work-item', 'id', 'spec'],
   'expand-product': ['repo', 'work-item', 'spec'],
+  'graybox-checklist': ['repo', 'work-item', 'manifest'],
   'art-library': ['repo', 'work-item'],
   'current-requirements': ['repo', 'work-item', 'write'],
   'revise-module': ['repo', 'work-item', 'spec'],
@@ -136,6 +140,26 @@ export async function main(argv = process.argv.slice(2)) {
   if (command === 'transition') {
     requireText(args.to, '--to');
     return output(await transitionWork({ repo, workItem: args['work-item'], to: args.to, args }));
+  }
+  if (command === 'graybox-checklist') {
+    // 首次制作先持锁冻结原始范围。诊断和历史回查不覆盖原清单，不生成决定。
+    return withWorkLock(repo, args['work-item'], async () => {
+      const work = loadWork(repo, args['work-item']);
+      const manifest = args.manifest && readJson(repo, args.manifest, '灰盒审阅清单');
+      if (manifest && (manifest.kind !== 'module-plan' || manifest.workItemId !== work.workItemId
+        || manifest.productionBatchId !== work.productionBatchId)) throw new WorkflowError('灰盒检查清单与工作项或批次不匹配');
+      if ((work.visual?.stage ?? work.moduleStage) === 'V1') {
+        assertRequirementExploration(repo, work);
+        const plan = work.visual?.modulePlanRef ?? work.modulePlanRef;
+        if (!plan) throw new WorkflowError('请先绑定当前完整玩法方案');
+        assertProductionAnalysis(readJson(repo, plan.path), repo, work);
+      }
+      const report = grayboxChecklist(repo, work, manifest);
+      if (!manifest && (work.visual?.stage ?? work.moduleStage) === 'V1') {
+        report.changed = await freezeGrayboxScope(repo, work, report.metadata.graybox);
+      }
+      return output(report, Boolean(manifest));
+    });
   }
   if (command === 'art-library') {
     const work = loadWork(repo, args['work-item']);
@@ -246,7 +270,7 @@ async function lintPackage(repo) {
     'evidence-manifest.schema.json', 'human-review.schema.json', 'grilling-record.schema.json',
     'asset-review.schema.json', 'visual-asset-acceptance.schema.json', 'global-visual-baseline.schema.json', 'visual-research.schema.json', 'figma-app-design.schema.json', 'app-visual-source.schema.json', 'release-result.schema.json',
     'release-preparation.schema.json', 'work-plan.schema.json', 'execution-report.schema.json',
-    'production-groups.schema.json', 'production-scope.schema.json', 'production-coverage.schema.json', 'level-run.schema.json', 'world3d-scene.schema.json', 'world2d-scene.schema.json',
+    'production-groups.schema.json', 'production-scope.schema.json', 'production-coverage.schema.json', 'graybox-run.schema.json', 'level-run.schema.json', 'world3d-scene.schema.json', 'world2d-scene.schema.json',
     'system-coverage.schema.json', 'integration-system-coverage.schema.json',
   ];
   for (const file of schemaFiles) {
@@ -299,6 +323,10 @@ function parseCommandArgs(argv) {
 function commandError(error, argv) {
   const detail = { status: 'BLOCKED', stage: null, changed: false, blocking: [error.message], next: [], metadata: { code: error.code ?? 'UNEXPECTED_ERROR' } };
   // 只把复算通过的位移交给执行方，控制器不代改工程、验收记录或用户已确认的设计。
+  if (error.code === 'GRAYBOX_REWORK') {
+    detail.metadata.returnTo = 'V1';
+    detail.next.push('在原工程执行 graybox-checklist，按灰盒缺口协作补齐，复测关联项和全部循环，原卡重新送审。');
+  }
   if (error.fidelity) {
     detail.metadata.fidelity = error.fidelity;
     detail.next.push('按组件和状态核对原稿标注、拆解、素材与工程实测，按根因返修后重新验证。');

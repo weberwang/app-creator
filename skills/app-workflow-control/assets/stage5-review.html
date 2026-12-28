@@ -133,6 +133,7 @@
         <ul id="artifacts" class="artifacts"></ul>
         <div id="tab-actions"></div>
       </section>
+      <section id="graybox-review" hidden></section>
       <section id="choice-groups" aria-label="本稿选择题" hidden></section>
       <label id="feedback-label" for="feedback">修改说明</label>
       <div id="delivery-marks" hidden></div>
@@ -184,17 +185,12 @@
       approve: document.getElementById('approve'),
     };
     const pending = new Map();
-    let images;
-    let sequence = 0;
-    let snapshot = null;
+    let images, sequence = 0, snapshot = null;
     let activeItemId = null, selectedItemId = null;
     let attachmentText = '';
     let imageRequest = 0, modelRequest = 0, mediaRequest = 0;
-    let imageZoomLabel;
-    let modelViewer = null;
-    let player = null;
-    let busy = false, handoffSent = false, handoffFailed = false;
-    let comparison, designReview, deliveryReview;
+    let imageZoomLabel, modelViewer = null, player = null;
+    let busy = false, handoffSent = false, handoffFailed = false, comparison, designReview, deliveryReview;
     /** 标签编辑结果由宿主持久化，整个审阅统一提交。 */
     async function callTool(name, args) {
       const result = await request('tools/call', { name, arguments: args });
@@ -353,7 +349,7 @@
       const missingChoices = choiceReview?.sync(snapshot, busy || complete, needsRevision, tabEdits.pending());
       const mustSelect = !complete && !needsRevision && snapshot.mode === 'select-one' && !selectedItem;
       elements.status.textContent = busy ? (complete ? '正在发送给 Codex…' : '正在提交审阅…')
-        : snapshot.decision === 'APPROVED' ? '审阅已确认。'
+        : snapshot.decision === 'APPROVED' ? (snapshot.graybox?.mode === 'partial' ? '已确认局部验证，仍需补齐完整玩法。' : '审阅已确认。')
           : snapshot.feedbackOnly ? (handoffSent ? '修改意见已发送，等待重新送审。' : '修改意见尚未发送。')
             : snapshot.decision === 'REJECTED' ? '修改意见已保存，等待调整后重新审阅。'
               : mustSelect ? '选择一项后可确认。' : needsRevision ? '确认后提交修改意见。'
@@ -379,6 +375,7 @@
           : snapshot.kind === 'version-scope' ? (needsRevision ? '提交修改意见' : '确认本版交付范围')
           : snapshot.kind === 'content-plan' ? (needsRevision ? '退回调整范围' : selectedItem?.title || '确认批次选择')
           : snapshot.choiceGroups && needsRevision ? '提交修改意见'
+          : snapshot.graybox?.mode === 'partial' ? '仅授权局部验证'
           : snapshot.kind === 'runtime-acceptance' ? (needsRevision ? '提交修改意见' : '确认完成') : '确认审阅';
       // 读取失败时仍可提出修改，避免误将缺失的对照图当作已经看过。
       elements.approve.disabled = busy || (complete ? handoffSent
@@ -749,7 +746,7 @@
       const validItems = Array.isArray(next?.items) && next.items.length > 0
         && next.items.every((item) => typeof item?.id === 'string' && typeof item?.title === 'string');
       if (result?.isError || typeof next?.token !== 'string' || !validItems
-        || ((next.choiceGroups !== undefined || next.choiceAnswers !== undefined) && !choiceReview?.valid(next))
+        || ((next.choiceGroups !== undefined || next.choiceAnswers !== undefined || next.graybox !== undefined) && !choiceReview?.valid(next))
         || (next.delivery && !window.validStage5Delivery?.(next, choiceReview))
         || !['all', 'select-one'].includes(next.mode) || !['PENDING', 'APPROVED', 'REJECTED'].includes(next.decision)) {
         elements.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取审阅内容，请重新打开。';
@@ -764,6 +761,7 @@
         designReview = window.createStage5Design(next);
       }
       window.workshopCardClient?.open(next, rawRequest);
+      window.renderStage5Graybox?.(document.getElementById('graybox-review'), next, elements.feedback, make);
       window.workshopReviewVisual?.moduleChanges?.(document.getElementById('module-changes'), next);
       selectedItemId = next.selectedId || null;
       elements.title.textContent = next.title || '工作流审阅';
@@ -848,6 +846,7 @@
             ? { selectedId: selectedItemId } : {}),
         });
         window.workshopCardClient?.open(snapshot, rawRequest);
+        window.renderStage5Graybox?.(document.getElementById('graybox-review'), snapshot, elements.feedback, make);
         window.workshopReviewVisual?.moduleChanges?.(document.getElementById('module-changes'), snapshot);
         saved = true;
       } catch (error) {
@@ -872,6 +871,7 @@
         const decisionPath = snapshot.decisionRef?.path;
         if (!snapshot.feedbackOnly && (typeof decisionPath !== 'string' || !decisionPath.trim())) throw new Error('缺少已保存的审阅记录路径。');
         const text = snapshot.workshopContinuation?.message || deliveryReview?.handoff(snapshot)
+          || (snapshot.decision === 'APPROVED' && snapshot.graybox?.mode === 'partial' && `《${snapshot.title}》仅确认局部验证。请补齐完整玩法后在 V1 重新送审。`)
           || snapshot.handoffText || window.workshopCardClient?.reviewHandoffText?.(snapshot)
             || (snapshot.decision === 'REJECTED'
               ? `审阅《${snapshot.title || '当前卡片'}》需要修改。${snapshot.feedback ? `\n用户意见「${snapshot.feedback}」` : ''}\n请完成修改并重新送审。`

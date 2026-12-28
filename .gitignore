@@ -15,6 +15,7 @@ __pycache__/
 !/docs/technical-decision-rules.md
 !/docs/technical-decision-review.md
 !/docs/stage5-image-text-restoration.md
+!/docs/graybox-upgrade.md
 
 # 本地插件目录只保留市场清单
 /.agents/*

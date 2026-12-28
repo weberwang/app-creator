@@ -37,7 +37,9 @@ test('三栈项目模板先验证功能并声明完整 V1–V4', async () => {
     const tdd = templates.CORE_TEMPLATES['TDD.md'];
     const assets = templates.OPTIONAL_TEMPLATES.assets['asset-license-register.md'];
     // 用户体验确认与三维技术验证分开，纯数据批次也需明确本批灰盒决定。
-    assert.match(design, /玩法、场景和每个新增关卡默认制作可玩灰盒.*玩法 UI 和纯数据扩关.*工坊确认试玩或明确同意跳过后进入相关 V2/);
+    assert.match(design, /graybox-checklist.*跨模块制作完整玩法灰盒.*局部验证不放行/);
+    assert.match(tdd, /统一正常入口连续实测完整循环、联动和恢复.*缺项留在 V1 补齐复验/);
+    assert.match(design, /玩法、场景和每个新增关卡默认制作完整玩法灰盒.*玩法 UI 和纯数据扩关.*工坊确认试玩或明确同意跳过后进入相关 V2/);
     assert.match(tdd, /低风险可免额外空间灰模.*中风险验证关键组件或使用局部灰模.*高风险使用分区或完整灰模并在引擎中运行.*V2 先确认机位稿再制作正式场景/);
     assert.match(tdd, /空间、UI 与 HUD 分组复用/);
     assert.doesNotMatch(design, /UI 原型按需）→ 本批整体空间人工确认/);

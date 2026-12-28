@@ -776,9 +776,7 @@ test('新增玩法先在 V0 实选再做灰盒，待审、错选与跳过申请�
   assert.equal(needsGraybox(repo, work), true);
   /** 用 V1 的正式校验入口模拟未决状态和带错 ID 的灰盒。 */
   function check(graybox) {
-    const items = [{ description: '验证运输' }];
-    grayboxChoices(repo, work, { kind: 'module-plan', graybox }, items);
-    return items[0].description;
+    return grayboxChoices(repo, work, { kind: 'module-plan', graybox }).graybox.gameplay.join(' ');
   }
   assert.throws(() => check(grayboxSkip), /V0/);
   const choose = { action: 'decide', userMessageRef: '用户决定' };
@@ -809,7 +807,8 @@ test('新增玩法先在 V0 实选再做灰盒，待审、错选与跳过申请�
   const wrong = await evidence('run.json', { ...record, gameplayIds: ['route'] });
   assert.throws(() => check({ ...graybox, runRef: wrong }), /gameplayIds/);
   const runRef = await evidence('run.json', { ...record, gameplayIds: ['fuel'] });
-  assert.match(check({ ...graybox, runRef }), /只在上坡时消耗燃料[\s\S]*何时耗油[\s\S]*剩余路程/);
+  // 正确绑定实选 ID 后还要核对完整实测，旧版局部输出不能直接升级成首版通过。
+  assert.throws(() => check({ ...graybox, runRef }), /运行记录/);
   assert.throws(() => check({ ...graybox, runRef, focus: [] }), /体验重点/);
   assert.throws(() => check({ ...graybox, runRef, focus: ['何时耗油', ' 何时耗油 '] }), /体验重点不能重复/);
 });
