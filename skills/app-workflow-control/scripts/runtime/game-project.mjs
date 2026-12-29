@@ -15,7 +15,8 @@ import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, stac
 import { response } from './responses.mjs';
 import { progressCleanup } from './workflow-cleanup.mjs';
 import { withWorkLock } from './work-lock.mjs';
-import { bindGameCameraSource, bindMonetizationSource, bindWorkSource, getWorkSource } from './work-source.mjs';
+import { bindGameCameraSource, bindMonetizationSource, bindWechatOperations, bindWorkSource, getWorkSource } from './work-source.mjs';
+import { approvedWechatOperations } from './wechat-operations-review.mjs';
 import { gameCameraExemption, GDD_FINAL_REVIEW, productFinalSections, PRODUCT_REVIEW_TITLES, productMonetizationScope, productReviewSource } from './product-spec-review.mjs';
 import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
@@ -210,6 +211,7 @@ function checkGameGddApprovals(repo, work, spec, product) {
   }
   let inventory;
   let camera;
+  let finalCard;
   for (const kind of kinds) {
     const label = PRODUCT_REVIEW_TITLES[kind];
     const approval = spec.gddReviews?.[kind];
@@ -232,9 +234,10 @@ function checkGameGddApprovals(repo, work, spec, product) {
     if (kind === GDD_FINAL_REVIEW && JSON.stringify(card.basis?.sectionDecisions) !== JSON.stringify(sectionDecisions)) {
       throw new WorkflowError('版本范围、成长与验收须在前两组当前决定全部确认后重新送审');
     }
+    if (kind === GDD_FINAL_REVIEW) finalCard = { card, text: source.text };
     sectionDecisions[kind] = approval.cardDecisionRef;
   }
-  return { inventory, camera };
+  return { inventory, camera, finalCard };
 }
 
 /** 试玩绑定已确认的 GDD、原型和说明，盈利选择单独核对实际选项。 */
@@ -290,11 +293,12 @@ function checkStageSpec(repo, work, phase, spec, inventory) {
     if (!['start', 'action', 'resolution', 'feedback', 'result', 'next'].every((key) => typeof spec.gameLoop?.[key] === 'string' && spec.gameLoop[key].trim())) {
       throw new WorkflowError('游戏循环须记录开始、动作、判定、反馈、结果和结算后的下一步');
     }
-    const { inventory: items, camera } = checkGameGddApprovals(repo, work, spec, product);
+    const { inventory: items, camera, finalCard } = checkGameGddApprovals(repo, work, spec, product);
     checkProductApprovals(repo, work, spec, prototype);
     // 先校验实际卡片选择，防止调用方改写模式跳过某个渠道的评估。
     const channels = productMonetizationScope(GDD_FINAL_REVIEW, product.content.toString('utf8'), spec.monetizationReview.selectedId);
-    return { inventory: items, channels, camera };
+    const wechat = approvedWechatOperations(channels, finalCard.text, finalCard.card);
+    return { inventory: items, channels, camera, wechat };
   } else {
     const architecture = checkRef(repo, spec.architectureRef, '项目架构方案');
     const { template } = gameArchitectureTemplate(repo, work.stack);
@@ -321,6 +325,8 @@ function checkStageSpec(repo, work, phase, spec, inventory) {
 /** 复验保存过的阶段记录及其来源，失效时要求退回受影响阶段。 */
 function checkCompletedStages(repo, work, count, completedStageIds) {
   bindGameCameraSource(work, undefined);
+  bindWechatOperations(work, undefined);
+  let wechat;
   let camera;
   let monetizationId;
   let channels;
@@ -333,7 +339,7 @@ function checkCompletedStages(repo, work, count, completedStageIds) {
     const checked = checkStageSpec(repo, work, phase, spec, inventory);
     // 阶段记录与签署卡片已核对一致，复用同一轮的盈利和语言选择，避免下游重复读盘。
     if (phase === 2) {
-      ({ inventory, channels } = checked);
+      ({ inventory, channels, wechat } = checked);
       camera = checked.camera?.summary;
       monetizationId = spec.monetizationReview.selectedId;
       languages = spec.monetizationReview.selectionDetails.languages;
@@ -342,7 +348,8 @@ function checkCompletedStages(repo, work, count, completedStageIds) {
     completedStageIds?.push(PROJECT_STAGES[phase - 1]);
   }
   bindGameCameraSource(work, camera);
-  return { monetizationId, channels, languages, inventory, plan, camera };
+  bindWechatOperations(work, wechat);
+  return { monetizationId, channels, languages, inventory, plan, camera, wechat };
 }
 
 /** 取已绑定项目的整版内容清单，单独检查生产范围时也要从真实上游恢复。 */
@@ -436,6 +443,7 @@ export async function advanceGameStage({ repo, workItem, specPath, returnTo, rea
         const { assertCurrentIdeas } = await import('./product-expansion.mjs');
         assertCurrentIdeas(repo, workItem, work);
         bindGameCameraSource(work, checked.camera?.summary);
+        bindWechatOperations(work, checked.wechat);
       }
     work.gameStageRefs[phase] = { path: file.relative };
       work.stageId = PROJECT_STAGES[phase] ?? work.stageId;
@@ -491,6 +499,18 @@ function matchesGameProject(work, item) {
   return isGameProject(item) && item.stack === work.stack && item.projectId === work.projectId;
 }
 
+/** 独立发布工作项没有 gameProjectRef，按同项目同栈唯一来源复核阶段 2 的真实决定。 */
+export function releaseWechatOperations(repo, context) {
+  const projects = context.projectWorkPath
+    ? [readJson(repo, context.projectWorkPath, '微信小游戏项目')]
+    : findWork(repo, item => matchesGameProject(context, item)).map(entry => entry.work);
+  if (projects.length > 1) throw new WorkflowError('当前项目存在多个游戏方案，无法确定微信运营范围');
+  const project = projects[0];
+  if (!project || !matchesGameProject(context, project) || !project.gameStageRefs?.[2]
+    || PROJECT_STAGES.indexOf(project.stageId) < 2) return;
+  return checkCompletedStages(repo, project, 2).wechat;
+}
+
 /** 新建后续任务时固定游戏方案来源和适用挂载点。 */
 export function bindGameArchitecture(repo, work, { source, mount }) {
   if (!GAME_STACKS.includes(work.stack) || work.workItemType === 'PROJECT' || work.workItemType === 'RELEASE') {
@@ -503,7 +523,7 @@ export function bindGameArchitecture(repo, work, { source, mount }) {
   if (matches.length !== 1 || !sameGame(matches[0].work)) throw new WorkflowError('请提供唯一且同项目、同技术栈的 --game-project');
   const project = matches[0].work;
   if (project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE') throw new WorkflowError('阶段 3 技术方案完成后才能绑定游戏工程');
-  const { monetizationId, channels, languages, plan, camera } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
+  const { monetizationId, channels, languages, plan, camera, wechat } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
   work.gameProjectRef = { path: repoPath(repo, matches[0].path, '游戏项目方案').relative };
   if (work.workItemType === 'FOUNDATION' && work.workflowMode === 'light') throw new WorkflowError('从零游戏的阶段 4 基础工程使用标准模式');
   if (work.workItemType === 'SCENE') {
@@ -515,6 +535,7 @@ export function bindGameArchitecture(repo, work, { source, mount }) {
   } else if (mount !== undefined) throw new WorkflowError('只有可见模块需要指定 --mount-layer');
   bindMonetizationSource(work.gameProjectRef, monetizationId, channels, languages);
   bindGameCameraSource(work, camera);
+  bindWechatOperations(work, wechat);
   contentPlans.set(work.gameProjectRef, plan);
 }
 
@@ -550,6 +571,7 @@ export function assertGameProjectReady(repo, work, verifyFoundation) {
 /** 核对本轮游戏项目的绑定，避免用已被重置的产品定义解释当前状态。 */
 function currentGameProject(repo, work) {
   bindGameCameraSource(work, undefined);
+  bindWechatOperations(work, undefined);
   const project = readJson(repo, work.gameProjectRef.path, '游戏项目方案');
   // 重审期间暂缓生产，待项目重新完成后才能判断原绑定是否失效。
   if (matchesGameProject(work, project) && (project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE')) {
@@ -558,9 +580,10 @@ function currentGameProject(repo, work) {
   if (!matchesGameProject(work, project)) {
     throw new WorkflowError('当前工作项的阶段 1–3 基线已变更，请用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   }
-  const { monetizationId, channels, languages, plan, camera } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
+  const { monetizationId, channels, languages, plan, camera, wechat } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
   bindMonetizationSource(work.gameProjectRef, monetizationId, channels, languages);
   bindGameCameraSource(work, camera);
+  bindWechatOperations(work, wechat);
   contentPlans.set(work.gameProjectRef, plan);
   return project;
 }

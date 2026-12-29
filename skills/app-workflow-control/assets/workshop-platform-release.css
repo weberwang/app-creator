@@ -16,3 +16,13 @@
 #workshop-platform-release .platform-release-image { display: block; max-width: 100%; max-height: 190px; object-fit: contain; border: 1px solid var(--workshop-border, #7775); border-radius: 5px; }
 #workshop-platform-release .platform-release-record { overflow-wrap: anywhere; }
 #workshop-platform-release button { justify-self: start; }
+#workshop-platform-release .wechat-operations { min-width: 0; overflow-wrap: anywhere; }
+#workshop-platform-release .wechat-operations > :not(summary) { margin-top: 8px; }
+#workshop-platform-release .wechat-operations fieldset { min-width: 0; margin-inline: 0; padding: 0; border: 0; }
+#workshop-platform-release .wechat-operations legend { padding: 0; font-weight: 600; }
+#workshop-platform-release .wechat-operations .platform-release-grid { margin-top: 6px; gap: 4px 12px; }
+#workshop-platform-release .wechat-choice { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+#workshop-platform-release .wechat-choice label { min-height: 32px; cursor: pointer; }
+#workshop-platform-release .wechat-choice small { color: var(--workshop-accent, Highlight); white-space: nowrap; }
+#workshop-platform-release .wechat-choice details[open] { flex-basis: 100%; }
+#workshop-platform-release .wechat-operations button { max-width: 100%; white-space: normal; }

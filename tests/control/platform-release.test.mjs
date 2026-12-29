@@ -29,6 +29,88 @@ async function current(call, platformId) {
   return result.platformRelease.platforms.find(({ id }) => id === platformId);
 }
 
+test('微信运营方案按项目保存，核对证据不跨能力，已选草稿随物料交付', async t => {
+  const { repo, workItemPath } = await fixture(t);
+  const call = api(repo, workItemPath);
+  const platformId = 'wechat-minigame';
+  const data = await current(call, platformId);
+  assert.equal(data.wechatOperations.plan, null);
+  assert.equal((await current(call, 'douyin-minigame')).wechatOperations, undefined);
+  /** 通过正式工具保存，仅在写入成功时推进修订号。 */
+  let revision = data.revision;
+  async function save(section, itemId, value) {
+    const result = await call('save_platform_release', { platformId, section, itemId, revision, value });
+    const current = result.platformRelease.platforms[0];
+    revision = current.revision;
+    return current;
+  }
+  const value = JSON.stringify({ genre: 'arcade', selected: ['materials', 'share'] });
+  await assert.rejects(call('save_platform_release', { platformId: 'douyin-minigame', section: 'wechat-operations',
+    itemId: 'plan', value, revision }), /仅适用于/);
+  await assert.rejects(save('wechat-operations', 'plan', '{'), /JSON/);
+  const saved = await save('wechat-operations', 'plan', value);
+  assert.deepEqual(saved.wechatOperations.plan.selected, ['share', 'materials']);
+  assert.equal(saved.wechatOperations.checks.length, 2);
+  assert.ok(saved.readiness.release.missing.includes('微信运营需要开启分享与社交 SDK'));
+  assert.ok(!saved.readiness.debug.missing.some(label => label.includes('微信运营')));
+  const path = 'ops.json';
+  const report = { projectId: data.wechatOperations.projectId, operation: 'share', verified: true, observation: '核对分享入口和无效关卡回退' };
+  await writeFile(join(repo, path), JSON.stringify(report));
+  await assert.rejects(save('wechat-evidence', 'club', path), /已选/);
+  await assert.rejects(save('wechat-evidence', 'materials', path), /当前项目和能力/);
+  await assert.rejects(save('wechat-evidence', 'share', '../ops.json'), /不能包含/);
+  const checked = await save('wechat-evidence', 'share', path);
+  assert.equal(checked.wechatOperations.checks[0].status, 'ready');
+  await writeFile(join(repo, path), '{}');
+  assert.equal((await current(call, platformId)).wechatOperations.checks[0].status, 'stale');
+  const { requestId } = await call('request_platform_release_action', { platformId, revision, action: 'export-materials' });
+  const task = await call('read_platform_release_request', { platformId, requestId });
+  assert.ok(task.wechatDrafts.some(text => text.includes('分享文案')));
+  assert.doesNotMatch(JSON.stringify(task.platform), /ops\.json/);
+  const result = await call('record_platform_release_action', { platformId, requestId, status: 'completed',
+    materials: { fields: [{ id: 'listing-title', value: '采矿日记' }] } });
+  const output = result.platformRelease.platforms[0];
+  const entries = zipEntries(await readFile(join(repo, output.requests.at(-1).output)));
+  assert.match(entries.get('填写稿.txt').toString('utf8'), /微信运营草稿[\s\S]+分享文案/);
+  revision = output.revision;
+  const skipped = await save('wechat-operations', 'plan', '{"genre":"arcade","selected":[]}');
+  assert.deepEqual(skipped.wechatOperations.checks, []);
+  assert.ok(!skipped.readiness.release.missing.some(label => label.includes('微信运营')));
+});
+
+test('微信正式导出复核已选能力，证据修改与正式 AppID 更换均撤销放行', async t => {
+  const { repo, workItemPath } = await fixture(t, 'cocos');
+  const call = api(repo, workItemPath);
+  const platformId = 'wechat-minigame';
+  await completePackagingCheck(repo, call, platformId, 0);
+  /** 每次从平台重新读取修订，覆盖正式用户端保存路径。 */
+  async function act(name, args) {
+    return call(name, { ...args, platformId, revision: (await current(call, platformId)).revision });
+  }
+  const app = { section: 'field', mode: 'release', itemId: 'wechat-app-id' };
+  await act('save_platform_release', { ...app, value: 'test-app-a' });
+  await act('save_platform_release', { ...app, itemId: 'output-directory', value: 'dist' });
+  await act('save_platform_release', { section: 'wechat-operations', itemId: 'plan', value: '{"genre":"arcade","selected":["daily"]}' });
+  const sdk = await act('request_platform_release_action', { action: 'check-sdk' });
+  const state = await current(call, platformId);
+  await writeFile(join(repo, 'sdk.txt'), '核对当前项目的小游戏适配器');
+  const sdks = state.sdks.map(({ id, required }) => ({ id, enabled: required, evidencePath: 'sdk.txt' }));
+  await call('record_platform_release_action', { platformId, requestId: sdk.requestId, status: 'completed', sdks });
+  const request = { action: 'export', mode: 'release' };
+  await assert.rejects(act('request_platform_release_action', request), /每日挑战/);
+  const evidence = { section: 'wechat-evidence', itemId: 'daily', value: 'daily.json' };
+  await writeFile(join(repo, evidence.value), JSON.stringify({ projectId: state.wechatOperations.projectId,
+    operation: 'daily', verified: true, observation: '合成数据检查跨日切换，验证断线重试和普通开局' }));
+  await act('save_platform_release', evidence);
+  const { requestId } = await act('request_platform_release_action', request);
+  await writeFile(join(repo, evidence.value), '{}');
+  assert.throws(() => call('read_platform_release_request', { platformId, requestId }), /失效/);
+  const stale = await current(call, platformId);
+  assert.equal(stale.requests.find(entry => entry.id === requestId).status, 'stale');
+  await act('save_platform_release', { ...app, value: 'test-app-b' });
+  assert.equal((await current(call, platformId)).wechatOperations.checks[0].status, 'missing');
+});
+
 test('打包前清理与压缩必须各成功至少一次，跨平台和模式复用，报告失效后阻止旧请求', async (t) => {
   const { repo, workItemPath } = await fixture(t);
   const call = api(repo, workItemPath);

@@ -19,6 +19,20 @@ const sources = new WeakMap();
 const monetizationBySource = new WeakMap();
 // 项目本身尚无 gameProjectRef，阶段 3 与后续生产都只读取本轮已核验的视角。
 const cameraBySource = new WeakMap();
+// 只交接经过阶段 2 核验的微信方案，独立项目不会继承其他工作项的勾选。
+const wechatBySource = new WeakMap();
+
+/** 每次重验时先清除旧选择，避免上游失效后继续使用。 */
+export function bindWechatOperations(work, plan) {
+  const key = work.gameProjectRef ?? work;
+  if (plan) wechatBySource.set(key, plan);
+  else wechatBySource.delete(key);
+}
+
+/** 返回当前游戏的已签署方案，空选与尚未作决定分别处理。 */
+export function getWechatOperations(work) {
+  return wechatBySource.get(work?.gameProjectRef ?? work);
+}
 
 /** 重新校验前清空旧值，避免依据失效后仍把上次选择交给下游。 */
 export function bindGameCameraSource(work, camera) {

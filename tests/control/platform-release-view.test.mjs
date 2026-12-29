@@ -7,6 +7,7 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { PLATFORM_RELEASE_CATALOG } from '../../skills/app-workflow-control/scripts/runtime/platform-release-catalog.mjs';
+import { WECHAT_GENRES, WECHAT_OPERATIONS, recommendWechatOperations, wechatOperationsPlan } from '../../skills/app-workflow-control/scripts/runtime/wechat-operations.mjs';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { attachWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 
@@ -19,6 +20,8 @@ async function fixture({ withIcon = false, withCover = false, respond, connected
     return { tag, children: [], isConnected: true, append(...items) { this.children.push(...items); },
       replaceChildren(...items) { this.children = items; }, setAttribute(name, value) { this[name] = value; },
       addEventListener(name, fn) { handlers[name] = fn; }, click() { if (!this.disabled) handlers.click?.(); }, focus() {},
+      /** 按真实表单事件更新草稿并触发提交。 */
+      dispatch(name) { handlers[name]?.({ preventDefault() {} }); },
       contains(node) { return !!find((child) => child === node, [this]); },
       matches() { return tag === 'input'; },
       getRootNode() { return document; } };
@@ -110,6 +113,96 @@ test('阶段 8 平台与模式切换更新导出门禁，并把选中的范围�
     workItemPath: 'work/release.json', action: 'export', mode: 'debug',
   } }]);
   assert.deepEqual(messages, ['回填已登记请求']);
+});
+
+test('微信运营多选与推荐保留为本地草稿，显式保存后才能回填对应能力的核对记录', async () => {
+  let snapshot;
+  const { find, calls, data, reopen, refreshPending } = await fixture({
+    /** 模拟工具返回权威方案与记录，重新读取时只推进版本。 */
+    respond(_name, args) {
+      const platform = snapshot.platforms[1];
+      const operations = platform.wechatOperations;
+      const next = { ...operations };
+      if (args.section === 'wechat-operations') {
+        next.plan = wechatOperationsPlan(JSON.parse(args.value));
+        next.source = 'platform';
+        next.checks = next.plan.steps.map(({ id, label }) => ({ id, label, status: 'missing' }));
+      } else if (args.section === 'wechat-evidence') {
+        next.checks = operations.checks.map(check => check.id === args.itemId ? { ...check, status: 'ready', value: args.value } : check);
+      }
+      snapshot = { ...snapshot, platforms: [snapshot.platforms[0], { ...platform, revision: platform.revision + 1, wechatOperations: next }] };
+      return { stageId: 'release', platformRelease: snapshot };
+    },
+  });
+  const wechatOperations = { projectId: 'game', genres: WECHAT_GENRES, catalog: WECHAT_OPERATIONS,
+    recommendations: Object.fromEntries(WECHAT_GENRES.map(({ id }) => [id, recommendWechatOperations(id)])),
+    source: 'none', plan: null, checks: [] };
+  const steam = { ...data.platforms[0], wechatOperations };
+  const wechat = { ...steam, id: 'wechat-minigame', label: '微信小游戏', requests: [{ id: 'sdk', action: 'check-sdk', status: 'pending' }] };
+  snapshot = { ...data, platforms: [steam, wechat] };
+  reopen(snapshot);
+  /** 界面重绘后必须从当前节点重新定位控件。 */
+  const button = label => find(node => node.tag === 'button' && node.textContent === label);
+  /** 仅匹配运营多选项，避开其他表单输入。 */
+  const box = id => find(node => node.type === 'checkbox' && node.value === id);
+  assert.equal(button('保存运营方案'), undefined);
+  button('微信小游戏').click();
+  const panel = find(node => node.tag === 'details' && node.children[0]?.textContent === '微信小游戏运营');
+  assert.equal(panel.open, false);
+  panel.open = true;
+  panel.dispatch('toggle');
+  assert.equal(button('保存运营方案').disabled, true);
+  const genre = find(node => node.tag === 'select');
+  genre.value = 'puzzle';
+  genre.dispatch('change');
+  assert.equal(box('share').checked, false);
+  assert.ok(find(node => node.tag === 'small' && !node.hidden));
+  button('采用推荐').click();
+  assert.equal(box('share').checked, true);
+  assert.equal(box('analytics').checked, false);
+  box('analytics').checked = true;
+  box('analytics').dispatch('change');
+  assert.equal(calls.length, 0);
+  await refreshPending();
+  assert.equal(box('analytics').checked, true);
+  assert.equal(find(node => node.tag === 'details' && node.children[0]?.textContent === '微信小游戏运营').open, true);
+  button('保存运营方案').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.at(-1), { name: 'save_platform_release', args: { projectPath: '/current/project',
+    workItemPath: data.workItemPath, revision: 8, platformId: wechat.id, section: 'wechat-operations', itemId: 'plan',
+    value: JSON.stringify({ genre: 'puzzle', selected: ['share', 'favorite', 'analytics', 'materials'] }) } });
+  assert.ok(find(node => node.textContent?.includes('share_click')));
+  assert.ok(find(node => node.textContent?.includes('公告草稿')));
+  const editor = find(node => node.tag === 'details' && node.children[0]?.textContent?.endsWith('（share）'));
+  const input = find(node => node.tag === 'input', [editor]);
+  input.value = ' evidence/share.json ';
+  input.dispatch('input');
+  find(node => node.tag === 'form', [editor]).dispatch('submit');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.at(-1).args, { projectPath: '/current/project', workItemPath: data.workItemPath, revision: 9,
+    platformId: wechat.id, section: 'wechat-evidence', itemId: 'share', value: 'evidence/share.json' });
+  assert.ok(find(node => node.textContent === '已登记本地核对记录'));
+  button('暂不接入').click();
+  assert.equal(calls.length, 3);
+  button('保存运营方案').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(JSON.parse(calls.at(-1).args.value), { genre: 'puzzle', selected: [] });
+  assert.equal(button('保存证据'), undefined);
+  const inherited = { ...wechatOperations, source: 'gdd', plan: wechatOperationsPlan({ genre: 'puzzle', selected: ['share'] }),
+    checks: [{ id: 'share', label: '好友分享', status: 'stale' }] };
+  reopen({ ...snapshot, platforms: [{ ...wechat, wechatOperations: inherited }] });
+  assert.ok(find(node => node.textContent?.startsWith('阶段 2 已确认')));
+  assert.ok(find(node => node.textContent?.includes('版本范围、成长与验收')));
+  assert.ok(find(node => node.textContent === '待重新核对'));
+  assert.equal(box('share').checked, true);
+  assert.equal(button('采用推荐').disabled, true);
+  assert.equal(box('share').disabled, true);
+  assert.equal(find(node => node.tag === 'select').disabled, true);
+  assert.equal(button('保存运营方案').disabled, true);
+  assert.equal(button('保存证据').disabled, false);
+  reopen({ ...snapshot, platforms: [{ ...wechat, supported: false, wechatOperations: { ...inherited, source: 'platform' } }] });
+  assert.equal(box('share').disabled, true);
+  assert.equal(button('保存证据').disabled, true);
 });
 
 /** 用成功次数构造项目缺项，同时保留各平台、各模式自己的构建条件。 */

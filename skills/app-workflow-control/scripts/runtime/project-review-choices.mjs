@@ -44,7 +44,8 @@ function checkGameplayChoices(groups, kind) {
 
 /** 只转换紧随问题的平级列表。正文另行展示，原文及其路径不因卡片排版而改变。 */
 export function projectReviewChoices(text, variant = {}) {
-  if (variant.kind !== 'gdd-positioning' && !/单选|多选|请选择|选项|备选方案|[二三]选一/u.test(text)) return;
+  const wechat = variant.kind === 'gdd-release-scope' && variant.basis?.wechatOperations;
+  if (!wechat && variant.kind !== 'gdd-positioning' && !/单选|多选|请选择|选项|备选方案|[二三]选一/u.test(text)) return;
   const lines = text.split(/\r?\n/u);
   const groups = [];
   for (const heading of workshopMarkdownHeadingRanges(text, true)) {
@@ -72,6 +73,9 @@ export function projectReviewChoices(text, variant = {}) {
     lines.fill('', heading.start, end);
   }
   checkGameplayChoices(groups, variant.kind);
+  // 保留正文原有题号，渠道专属问题始终追加在最后。推荐只加标记，不代填用户决定。
+  if (wechat) groups.push({ id: 'q' + (groups.length + 1), title: '微信小游戏运营能力', multiple: true,
+    wechat: true, options: wechat.options });
   if (groups.length) return { groups, displayText: lines.join('\n').trim() };
 }
 
@@ -102,7 +106,7 @@ export function checkedReviewChoices(choices, decision, answers) {
   }
   if (!Array.isArray(answers) || answers.length !== choices.groups.length) throw new WorkflowError('请完成卡片中的每一项选择');
   const labels = [];
-  const choiceAnswers = choices.groups.map(({ id, title, multiple, options }) => {
+  const choiceAnswers = choices.groups.map(({ id, title, multiple, options, wechat }) => {
     const answer = answers.find(row => row?.groupId === id);
     const ids = answer?.optionIds;
     if (!Array.isArray(ids) || !ids.length || (!multiple && ids.length !== 1) || ids.length > options.length
@@ -112,6 +116,9 @@ export function checkedReviewChoices(choices, decision, answers) {
     const requested = new Set(ids);
     const selected = options.filter(option => requested.has(option.id));
     if (ids.length !== selected.length) throw new WorkflowError('「' + title + '」含有无效或重复的选项');
+    if (wechat && ids.length > 1 && selected.some(row => row.operation === 'none')) {
+      throw new WorkflowError('暂不接入不能与具体微信运营能力同时选择');
+    }
     labels.push(title + '：' + selected.map(option => option.label).join('、'));
     return { groupId: id, optionIds: selected.map(option => option.id) };
   });

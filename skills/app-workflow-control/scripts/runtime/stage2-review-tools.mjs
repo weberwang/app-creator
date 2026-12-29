@@ -7,6 +7,7 @@ import { acceptsProjectReview, callProjectReviewTool, currentGddDecisionRef, lis
 import { isGameProject } from './game-project.mjs';
 import { languageSchema, languageSelection, scopeReviewTitle } from './stage2-languages.mjs';
 import { cameraSelection, readGameCamera } from './game-camera.mjs';
+import { wechatReviewBasis } from './wechat-operations-review.mjs';
 import { gameCameraExemption, PRD_FINAL_REVIEW, PRODUCT_REVIEW_TITLES, monetizationDesignInstruction,
   productFinalSections, productMonetizationScope } from './product-spec-review.mjs';
 
@@ -120,9 +121,10 @@ const config = {
     if (!sectionDecisions) throw new WorkflowError('请先完成同一份产品文档的前置分组确认');
     assertIdeaSelection(root, work, results, ref.path);
     // 依据已签署的模式检查实际末组，不把推荐稿或早期分组的占位内容当成已定方案。
-    productMonetizationScope(kind, text, choice.selectedId);
+    const channels = productMonetizationScope(kind, text, choice.selectedId);
+    const wechatOperations = kind === 'gdd-release-scope' && wechatReviewBasis(channels, text, work.stack);
     // 文件引用仍冻结全文，单独签署卡片所展示的末组章节，供其他分组换稿后逐项复核。
-    return { basis: { sectionDecisions, monetizationRef } };
+    return { basis: { sectionDecisions, monetizationRef, ...(wechatOperations && { wechatOperations }) } };
   },
   /** 按卡片类别展示本轮候选及其参数、语言选项或原型。 */
   present: ({ text, ref, variant, prototypeRef, prototypeHtml }) => ({

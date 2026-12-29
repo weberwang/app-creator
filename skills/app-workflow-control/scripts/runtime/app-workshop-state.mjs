@@ -119,10 +119,12 @@ export function currentFoundation(items, current) {
 /** 阶段 8 沿用当前选中的项目身份，优先取同项目 RELEASE 工作项作为导出依据。 */
 export function platformReleaseContext(dashboard) {
   const current = dashboard.current;
+  const projects = dashboard.workItems.filter(item => item.type === 'PROJECT'
+    && item.projectId === current?.projectId && item.stack === current?.stack);
   const release = current?.type === 'RELEASE' ? current : dashboard.workItems.find((item) =>
     item.type === 'RELEASE' && item.projectId === current?.projectId && item.stack === current?.stack);
   return { projectId: current?.projectId, stack: current?.stack, workItemPath: current?.path,
-    releaseWorkItemPath: release?.path };
+    releaseWorkItemPath: release?.path, ...(projects.length === 1 && { projectWorkPath: projects[0].path }) };
 }
 
 /** 同时间戳按路径排序，跨平台重复读取保持稳定。 */

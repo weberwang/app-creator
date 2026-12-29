@@ -31,8 +31,8 @@ function tool(name, title, description, fields, required, options = {}) {
 
 /** 只有阶段卡可以发起执行请求，聊天负责读取请求、按平台执行并记录实际结果。 */
 export const platformReleaseTools = [
-  tool('save_platform_release', '回填平台发布要素', '保存实际材料路径、SDK 选择或构建字段。密码字段只接受本机环境变量名。',
-    { revision: { type: 'integer' }, section: { type: 'string', enum: ['material', 'sdk', 'field'] },
+  tool('save_platform_release', '回填平台发布要素', '保存材料、SDK 或构建字段。微信运营方案用 wechat-operations、plan 和含 genre、selected 的 JSON 字符串，wechat-evidence 按能力 ID 提交本地核对报告路径。密码字段只接受本机环境变量名。',
+    { revision: { type: 'integer' }, section: { type: 'string', enum: ['material', 'sdk', 'field', 'wechat-operations', 'wechat-evidence'] },
       itemId: { type: 'string' }, value: { type: 'string' }, enabled: { type: 'boolean' }, mode, selectedMode: mode },
     ['revision', 'section', 'itemId']),
   tool('request_platform_release_action', '请求执行平台准备或导出', '由平台标签页发起生成图片、替换启动页、检查 SDK、一键执行清理或压缩、打包物料或导出构建候选。',

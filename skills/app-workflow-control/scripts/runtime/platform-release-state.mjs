@@ -9,6 +9,8 @@ import { releaseFile, releaseFileCurrent, releaseImage } from './platform-releas
 import { collectPlatformMaterials, platformMaterialContract, platformMaterialsDownloadable, readPlatformMaterialsArchive } from './platform-materials.mjs';
 import { writePlatformMaterialsArchive } from './platform-materials-archive.mjs';
 import { signedRelease, sdkPrivacyCurrent, verifySdkPrivacy, verifySignedPackage } from './release-sdk-privacy.mjs';
+import { projectWechatItem, saveWechatOperations, wechatReleasePanel } from './wechat-operations-release.mjs';
+import { wechatOperationsPlan } from './wechat-operations.mjs';
 
 const STATE_LIMIT = 8 * 1024 * 1024;
 const PREVIEW_LIMIT = 3 * 1024 * 1024;
@@ -50,6 +52,13 @@ function platform(id) {
 /** 创建平台初始状态，默认选项与实际 SDK 检查结果分别保存。 */
 function initial() {
   return { revision: 0, materials: {}, sdks: {}, modes: { debug: {}, release: {} }, requests: [] };
+}
+
+/** 导出、回填和卡片共享相同的微信产品范围，项目目录保持轻量。 */
+function platformItem(repo, context, state, spec) {
+  const item = state.platforms[spec.id] ?? initial();
+  return spec.id === 'wechat-minigame' && spec.stacks.includes(context.stack)
+    ? projectWechatItem(repo, context, item) : item;
 }
 
 /** 只接受本次点击范围内的成功项。部分失败时保留已完成项，重试无需再跑一遍。 */
@@ -138,7 +147,7 @@ function projectValue(repo, stored, budget, strict) {
 
 /** 状态快照是导出请求的内容依据，避免中途更新后回填旧结果。 */
 function basis(item) {
-  return JSON.stringify([item.materials, item.sdks, item.modes]);
+  return JSON.stringify([item.materials, item.sdks, item.modes, ...(item.wechat ? [item.wechat] : [])]);
 }
 
 /** 图片请求只冻结自己的当前材料，不同材料可以独立完成和回填。 */
@@ -151,7 +160,8 @@ function requestBasis(item, request, packaging) {
     const privacy = request.mode === 'release' ? item.sdkPrivacy : undefined;
     return JSON.stringify([basis(item), privacy, packaging.basis]);
   }
-  if (request.action === EXPORT_MATERIALS) return JSON.stringify(item.materials);
+  if (request.action === EXPORT_MATERIALS) return JSON.stringify(item.wechat
+    ? [item.materials, item.wechat.scope] : item.materials);
   const id = request.itemId ?? IMAGE_MATERIALS[request.action];
   if (!id) return basis(item);
   return JSON.stringify([id, item.materials[id] ?? null]);
@@ -178,6 +188,7 @@ function projectPlatform(repo, spec, item, context, budget, packaging, strict = 
   const modes = {};
   const readiness = {};
   const supported = Boolean(context.stack && spec.stacks.includes(context.stack));
+  const wechatOperations = spec.id === 'wechat-minigame' && supported && wechatReleasePanel(repo, context, item, strict);
   // 单模式浏览只检查该版本的构建输入，正式导出检查继续读取完整依赖。
   for (const mode of selectedMode ? [selectedMode] : ['debug', 'release']) {
     const config = spec.modes[mode];
@@ -186,6 +197,15 @@ function projectPlatform(repo, spec, item, context, budget, packaging, strict = 
     if (!context.projectId || !context.workItemPath) missing.push('请选择项目工作项');
     if (!supported) missing.push('当前项目技术栈尚未确认支持该平台');
     if (!config) missing.push('该模式不适用');
+    // 调试包可用于补做核对。仅正式候选要求已选能力有当前记录，未选项不设门槛。
+    if (wechatOperations && mode === 'release') {
+      if (wechatOperations.blocked) missing.push('微信小游戏阶段 2 基线待核对');
+      for (const check of wechatOperations.checks) {
+        if (check.status !== 'ready') missing.push(`微信运营待核对：${check.label}`);
+      }
+      if (wechatOperations.plan?.selected.some(id => ['share', 'challenge', 'ranking'].includes(id))
+        && !sdks.sharing.configured) missing.push('微信运营需要开启分享与社交 SDK');
+    }
     for (const key of packaging.missing) missing.push(`${PACKAGING_TASKS[key]}缺少成功记录`);
     if (mode === 'release' && signedRelease(spec, item) && !sdkPrivacyCurrent(repo, item, strict)) {
       missing.push('请检查 SDK 隐私流程、允许后的初始化和业务调用');
@@ -213,17 +233,20 @@ function projectPlatform(repo, spec, item, context, budget, packaging, strict = 
   const requests = item.requests.filter(({ workItemPath, mode }) => workItemPath === context.workItemPath
     && (!selectedMode || !mode || mode === selectedMode));
   return { ...spec, supported, revision: item.revision, signedRelease: signedRelease(spec, item), values: { materials, sdks, modes }, readiness,
-    requests: requests.map((request) => presentRequest(repo, item, request, context, spec.id, packaging)) };
+    ...(wechatOperations && { wechatOperations }),
+    requests: requests.map((request) => presentRequest(repo, item, request, context, spec.id, packaging, wechatOperations)) };
 }
 
 /** 待办和已完成的构建候选都要核对输入，失效候选不再提供产物位置。 */
-function presentRequest(repo, item, request, context, platformId, packaging) {
+function presentRequest(repo, item, request, context, platformId, packaging, wechatOperations) {
   const { id, action, itemId, mode, status, output, evidence, detail, basis: original } = request;
   const candidate = action === 'export' && status === 'completed';
   const signedOutput = candidate && mode === 'release'
     && signedRelease(platform(platformId), item, extname(output?.path ?? '').slice(1).toLowerCase());
   // 生成图片和导出物料本身会回填资料，完成后不能再用原输入判断这些动作是否失效。
   const stale = ((status === 'pending' || candidate) && original !== requestBasis(item, request, packaging))
+    || (action === 'export' && mode === 'release' && wechatOperations
+      && (wechatOperations.blocked || wechatOperations.checks.some(check => check.status !== 'ready')))
     || (signedOutput && !sdkPrivacyCurrent(repo, item, false))
     || Boolean(output && !releaseFileCurrent(repo, output)) || Boolean(evidence && !releaseFileCurrent(repo, evidence));
   return { id, action, ...(itemId && { itemId }), ...(mode && { mode }), status: stale ? 'stale' : status,
@@ -255,7 +278,7 @@ export function readPlatformRelease(repo, context = {}, platformId, selectedMode
   return { ...(context.stack && { stack: context.stack }), ...(context.workItemPath && { workItemPath: context.workItemPath }),
     packaging: { ready: packaging.ready, cleanup: packaging.cleanup, compression: packaging.compression },
     ...(platformId && { selectedPlatformId: platformId }), ...(selectedMode && { selectedMode }),
-    platforms: (platformId ? [platform(platformId)] : PLATFORM_RELEASE_CATALOG).map((entry) => projectPlatform(repo, entry, state.platforms[entry.id] ?? initial(), context, budget, packaging, false, selectedMode)) };
+    platforms: (platformId ? [platform(platformId)] : PLATFORM_RELEASE_CATALOG).map((entry) => projectPlatform(repo, entry, platformItem(repo, context, state, entry), context, budget, packaging, false, selectedMode)) };
 }
 
 /** 平台候选审阅绑定已完成的真实导出，并重新核对输入、文件和证据。 */
@@ -270,7 +293,7 @@ export function assertPlatformReleaseCandidate(repo, work, manifest) {
   const spec = platform(candidate.platformId);
   const state = load(repo, context);
   const packaging = packagingStatus(repo, state, true);
-  const item = state.platforms[spec.id] ?? initial();
+  const item = platformItem(repo, context, state, spec);
   const request = item.requests.find((entry) => entry.id === candidate.requestId);
   if (!request || request.action !== 'export' || request.status !== 'completed' || request.mode !== candidate.mode
     || !request.output || !request.evidence || request.basis !== requestBasis(item, request, packaging)) {
@@ -304,10 +327,11 @@ async function mutate(repo, context, args, signal, callback) {
   return withWorkLock(repo, path, async () => {
     signal?.throwIfAborted();
     const state = load(repo, context);
-    const item = state.platforms[spec.id] ?? initial();
+    const item = platformItem(repo, context, state, spec);
     if (args.revision !== undefined && args.revision !== item.revision) throw new WorkflowError('平台资料已更新，请刷新后重试');
     const result = await callback(spec, item, state);
     item.revision += 1;
+    delete item.wechatBlocked;
     state.platforms[spec.id] = item;
     signal?.throwIfAborted();
     await atomicWriteJson(repo, path, state);
@@ -318,7 +342,9 @@ async function mutate(repo, context, args, signal, callback) {
 /** 按栏目保存单项资料，不接受不属于该平台的任意字段。 */
 export async function savePlatformRelease(repo, context, args, signal) {
   return mutate(repo, context, args, signal, async (spec, item) => {
-    if (args.section === 'material') {
+    if (args.section === 'wechat-operations' || args.section === 'wechat-evidence') {
+      saveWechatOperations(repo, context, spec, item, args);
+    } else if (args.section === 'material') {
       const definition = spec.materials.find(({ id }) => id === args.itemId);
       if (!definition) throw new WorkflowError('材料不存在');
       const value = await inputValue(repo, definition, args.value);
@@ -333,6 +359,9 @@ export async function savePlatformRelease(repo, context, args, signal) {
       const definition = mode?.fields.find(({ id }) => id === args.itemId);
       if (!definition) throw new WorkflowError('构建参数不存在');
       const value = await inputValue(repo, definition, args.value);
+      // 微信运营的后台配置与正式 AppID 绑定，换号后原账号的核对不能继续放行。
+      if (item.wechat && args.mode === 'release' && args.itemId === 'wechat-app-id'
+        && item.modes.release[args.itemId]?.value !== value?.value) item.wechat.evidence = {};
       if (value) item.modes[args.mode][definition.id] = value;
       else delete item.modes[args.mode][definition.id];
     } else throw new WorkflowError('平台资料栏目无效');
@@ -415,7 +444,7 @@ export async function requestPlatformReleaseAction(repo, context, args, signal) 
 export function readPlatformReleaseRequest(repo, context, args) {
   const spec = platform(args.platformId);
   const state = load(repo, context);
-  const item = state.platforms[spec.id] ?? initial();
+  const item = platformItem(repo, context, state, spec);
   const packaging = packagingStatus(repo, state, true);
   const request = currentRequest(item, context, args.requestId, packaging);
   const snapshot = projectPlatform(repo, spec, item, context, { remaining: 0 }, packaging, request.action === 'export');
@@ -426,6 +455,7 @@ export function readPlatformReleaseRequest(repo, context, args) {
     const values = Object.fromEntries([...contract.fields, ...contract.uploads]
       .map(({ id: key }) => [key, snapshot.values.materials[key]]).filter(([, value]) => value));
     return { request: { ...request }, platform: { id, label, reference, values: { materials: values } }, contract,
+      ...(snapshot.wechatOperations?.plan?.drafts.length && { wechatDrafts: snapshot.wechatOperations.plan.drafts }),
       projectId: context.projectId, workItemPath: context.workItemPath, releaseWorkItemPath: context.releaseWorkItemPath, stack: context.stack };
   }
   const privacy = snapshot.signedRelease && (request.action === 'check-sdk' || (request.action === 'export' && request.mode === 'release'));
@@ -448,6 +478,11 @@ export async function recordPlatformReleaseAction(repo, context, args, signal) {
       if (request.action === EXPORT_MATERIALS) {
         if (!args.materials) throw new WorkflowError('请回填实际文案、上传素材及待补项');
         const bundle = await collectPlatformMaterials(repo, spec, item, args.materials);
+        // 只向本地物料包追加已选文案，核对记录、后台标识和构建参数不进 ZIP。
+        if (item.wechat?.scope.selected.includes('materials') && !item.wechatBlocked) {
+          bundle.fields.push({ id: 'wechat-drafts', label: '微信运营草稿（待人工核对）',
+            value: wechatOperationsPlan(item.wechat.scope).drafts.join('\n') });
+        }
         request.output = await writePlatformMaterialsArchive(repo, { ...bundle, platformId: spec.id,
           platformLabel: spec.label, requestId: request.id }, signal);
         // 平台已有文字项在生成后直接回填，只有校验通过的填写值才参与候选门禁。
@@ -538,7 +573,8 @@ export function allowPlatformReleaseHandoff(repo, context, text) {
   const state = load(repo, context);
   const packaging = packagingStatus(repo, state);
   return PLATFORM_RELEASE_CATALOG.some(({ id }) => {
-    const item = state.platforms[id];
+    if (!state.platforms[id]) return false;
+    const item = platformItem(repo, context, state, platform(id));
     return item?.requests.some((request) => request.status === 'pending' && request.workItemPath === context.workItemPath
       && request.basis === requestBasis(item, request, packaging) && text === handoff(repo, context, request, id));
   });

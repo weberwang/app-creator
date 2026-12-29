@@ -134,6 +134,7 @@ function mountPlatformRelease({ container, selectionKey = container, data, callT
   /** 每次只保存当前材料或字段，失败时保持所在平台和模式。 */
   function fieldRow(platform, definition, stored, section, mode) {
     const row = node('div', 'platform-release-item');
+    const evidence = section === 'wechat-evidence';
     const title = definition.label + (definition.required ? '（必填）' : '');
     const usesPath = ['image', 'file'].includes(definition.kind) || ['output-directory', 'web-entry'].includes(definition.id);
     const label = node('label', 'platform-release-field', usesPath ? '项目内路径' : title);
@@ -156,17 +157,22 @@ function mountPlatformRelease({ container, selectionKey = container, data, callT
     const draftKey = JSON.stringify([platform.id, section, mode, definition.id]);
     input.value = selection.drafts.get(draftKey) ?? stored?.value ?? '';
     input.addEventListener('input', () => { selection.drafts.set(draftKey, input.value); });
-    input.disabled = busy || !data.workItemPath;
+    input.disabled = busy || !data.workItemPath || (evidence && !platform.supported);
+    if (evidence) {
+      input.required = true;
+      input.placeholder = '项目内 JSON 文件相对路径';
+    }
     input.autocomplete = 'off';
     label.append(input);
     const form = node('form', 'platform-release-form');
-    const submit = node('button', '', '回填');
+    const submit = node('button', '', evidence ? '保存证据' : '回填');
     submit.type = 'submit';
     submit.disabled = input.disabled;
     form.append(label, submit);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const value = input.value.trim();
+      if (input.disabled || (evidence && !value)) return;
       void execute(platform, 'save_platform_release', { section, itemId: definition.id,
         ...(value && { value }), ...(mode && { mode }) }, draftKey);
     });
@@ -177,7 +183,8 @@ function mountPlatformRelease({ container, selectionKey = container, data, callT
       edit.append(node('summary', '', `${verb}${definition.label}`), form);
       row.append(node('p', '', title), edit);
     } else row.append(form);
-    row.append(node('p', 'workshop-muted', statuses[stored?.status] || '待准备'));
+    const status = evidence && stored?.status === 'ready' ? '已登记本地核对记录' : statuses[stored?.status];
+    row.append(node('p', 'workshop-muted', status || '待准备'));
     if (definition.kind === 'secret') row.append(node('p', 'workshop-muted', '密码原值在本机构建环境中配置。'));
     if (typeof stored?.preview === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/u.test(stored.preview)) {
       const image = node('img', 'platform-release-image');
@@ -239,6 +246,138 @@ function mountPlatformRelease({ container, selectionKey = container, data, callT
     const enabled = typeof state?.enabled === 'boolean' ? (state.enabled ? '开启' : '关闭') : '待检查';
     row.append(label, node('p', 'workshop-muted', `目录默认${sdk.defaultEnabled ? '开启' : '关闭'} · 工程实际${enabled} · ${statuses[state?.status] || '待核对'}`));
     return row;
+  }
+
+  /** 只按已确认的方案展示埋点、素材和核对项，勾选草稿不改变证据归属。 */
+  function wechatPlan(platform) {
+    const { plan, checks, projectId, source, genres } = platform.wechatOperations;
+    const saved = node('div', 'platform-release-item');
+    const origin = source === 'gdd' ? '阶段 2 已确认' : '平台已保存';
+    const genre = genres.find(({ id }) => id === plan.genre)?.label;
+    saved.append(node('h4', '', `${origin} · ${genre} · ${plan.steps.map(step => step.label).join('、') || '暂不接入'}`));
+    if (!plan.selected.length) return saved;
+    if (plan.events.length || plan.drafts.length) {
+      const materials = node('details');
+      const title = [plan.events.length && '运营埋点', plan.drafts.length && '素材草稿'].filter(Boolean).join('与');
+      materials.append(node('summary', '', title));
+      if (plan.events.length) materials.append(node('p', '', plan.events.join('、')));
+      for (const draft of plan.drafts) materials.append(node('p', '', draft));
+      saved.append(materials);
+    }
+    const evidence = node('details');
+    evidence.open = Boolean(selection.wechatEvidenceOpen);
+    evidence.addEventListener('toggle', () => { if (evidence.isConnected) selection.wechatEvidenceOpen = evidence.open; });
+    evidence.append(node('summary', '', '核对证据'),
+      node('p', 'workshop-muted', `填写项目内已有的 JSON 文件路径。文件须含 projectId（${projectId}）、operation（下列能力 ID）、observation（实际核对结果）和 verified（true）。请勿填写密钥或凭据。`));
+    const grid = node('div', 'platform-release-grid');
+    for (const check of checks) {
+      if (!plan.selected.includes(check.id)) continue;
+      grid.append(fieldRow(platform, { id: check.id, label: `${check.label}（${check.id}）`, kind: 'file' }, check, 'wechat-evidence'));
+    }
+    evidence.append(grid);
+    saved.append(evidence);
+    return saved;
+  }
+
+  /** 推荐只标记可选项。沿用当前项目和工作项的草稿，明确保存后才写入平台。 */
+  function wechatOperations(platform, actionsDisabled) {
+    const { genres, catalog, recommendations, plan, source } = platform.wechatOperations;
+    const key = JSON.stringify([platform.id, 'wechat-operations', 'plan']);
+    // 阶段 2 确认后以签署范围为准，清除先前未提交的平台草稿，核对记录仍可单独回填。
+    const locked = source === 'gdd';
+    if (locked) selection.drafts.delete(key);
+    const draft = selection.drafts.get(key) ?? plan;
+    const disabled = busy || actionsDisabled || locked;
+    const section = node('details', 'platform-release-section wechat-operations');
+    section.open = Boolean(selection.wechatOpen);
+    section.addEventListener('toggle', () => { if (section.isConnected) selection.wechatOpen = section.open; });
+    if (platform.wechatOperations.blocked) {
+      section.append(node('summary', '', '微信小游戏运营'), node('p', 'workshop-notice', '阶段 2 产品依据待核对，请检查当前游戏项目和版本范围后重试。'));
+      return section;
+    }
+    section.append(node('summary', '', '微信小游戏运营'), node('p', 'workshop-muted', locked
+      ? '运营范围已在阶段 2 确认。如需修改，请回到阶段 2 的「版本范围、成长与验收」复审。'
+      : '选择游戏类型后，可采用推荐或自定义多选。保存仅记录方案，不会自动开通能力。'));
+    const toolbar = node('div', 'platform-release-form');
+    const field = node('label', 'platform-release-field', '游戏类型');
+    const genre = node('select');
+    for (const { id, label } of [{ id: '', label: '请选择' }, ...genres]) {
+      const option = node('option', '', label);
+      option.value = id;
+      genre.append(option);
+    }
+    genre.value = draft?.genre ?? '';
+    genre.disabled = disabled;
+    field.append(genre);
+    const recommend = node('button', '', '采用推荐');
+    const skip = node('button', '', '暂不接入');
+    const save = node('button', '', '保存运营方案');
+    recommend.type = skip.type = save.type = 'button';
+    skip.disabled = disabled;
+    toolbar.append(field, recommend, skip);
+    section.append(toolbar);
+
+    const groups = new Map();
+    const choices = [];
+    for (const entry of catalog) {
+      if (!groups.has(entry.group)) {
+        const group = node('fieldset');
+        const grid = node('div', 'platform-release-grid');
+        group.append(node('legend', '', entry.group), grid);
+        groups.set(entry.group, grid);
+        section.append(group);
+      }
+      const row = node('div', 'wechat-choice');
+      const label = node('label', 'platform-release-sdk');
+      const box = node('input');
+      box.type = 'checkbox';
+      box.value = entry.id;
+      box.disabled = disabled;
+      box.checked = draft?.selected.includes(entry.id) ?? false;
+      box.addEventListener('change', () => update(true));
+      const badge = node('small', '', '推荐');
+      choices.push({ box, badge });
+      label.append(box, node('span', '', entry.label), badge);
+      const details = node('details');
+      const summary = node('summary', 'workshop-muted', '说明');
+      summary.setAttribute('aria-label', `${entry.label}接入说明`);
+      details.append(summary, node('p', '', entry.reason), node('p', '', `流程：${entry.flow}`),
+        node('p', '', `前提：${entry.requires}`), node('p', '', `核对：${entry.check}`), node('p', '', `降级：${entry.fallback}`));
+      if (entry.apis.length) details.append(node('p', '', `接口：${entry.apis.join('、')}`));
+      row.append(label, details);
+      groups.get(entry.group).append(row);
+    }
+    const footer = node('div', 'platform-release-form');
+    const count = node('p', 'workshop-muted');
+    count.setAttribute('role', 'status');
+    footer.append(save, count);
+    section.append(footer);
+    if (plan) section.append(wechatPlan(platform));
+
+    /** 就地更新勾选与提示，避免编辑时重建焦点或折叠说明。 */
+    function update(changed, replace) {
+      const suggested = recommendations[genre.value] ?? [];
+      const selected = [];
+      for (const { box, badge } of choices) {
+        badge.hidden = !suggested.includes(box.value);
+        if (replace) box.checked = replace.includes(box.value);
+        if (box.checked) selected.push(box.value);
+      }
+      if (changed) selection.drafts.set(key, { genre: genre.value, selected });
+      recommend.disabled = disabled || !suggested.length;
+      save.disabled = disabled || !genre.value || !selection.drafts.has(key);
+      count.textContent = selection.drafts.has(key)
+        ? `未保存 · ${selected.length ? `已选 ${selected.length} 项` : '保存后暂不接入'}` : '';
+    }
+    genre.addEventListener('change', () => update(true));
+    recommend.addEventListener('click', () => update(true, recommendations[genre.value]));
+    skip.addEventListener('click', () => update(true, []));
+    save.addEventListener('click', () => {
+      void execute(platform, 'save_platform_release', { section: 'wechat-operations', itemId: 'plan',
+        value: JSON.stringify(selection.drafts.get(key)) }, key);
+    });
+    update(false);
+    return section;
   }
 
   /** 历史和重发使用原请求范围，避免部分完成后把旧任务误标成当前缺项。 */
@@ -390,6 +529,7 @@ function mountPlatformRelease({ container, selectionKey = container, data, callT
       section.append(grid);
       panel.append(section);
     }
+    if (platform.id === 'wechat-minigame' && platform.wechatOperations) panel.append(wechatOperations(platform, actionsDisabled));
     const build = node('section', 'platform-release-section');
     build.append(node('h4', '', '构建与导出'), packagingRow(platform, actionsDisabled));
     build.append(tabList('构建模式', modes.map(([id, spec]) => [id, spec.label]), mode,

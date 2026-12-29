@@ -67,7 +67,7 @@ window.createProjectReviewChoices = function createProjectReviewChoices(onChange
     if (stage5 && !valid(next)) return false;
     if (stage5 && (before.graybox?.mode !== next.graybox?.mode || before.graybox?.version !== next.graybox?.version)) return false;
     // 宿主转发 JSON 时字段顺序可以变化，题目与候选的数组顺序仍须一致。
-    const keys = ['id', 'title', 'graybox', 'multiple', 'options', 'label', 'recommended'];
+    const keys = ['id', 'title', 'graybox', 'multiple', 'options', 'label', 'recommended', 'wechat', 'operation'];
     if (JSON.stringify(before.choiceGroups, keys) !== JSON.stringify(next.choiceGroups, keys)) return false;
     if (submitted === undefined) return next.choiceAnswers === undefined;
     return submitted.length === next.choiceAnswers?.length
@@ -100,9 +100,17 @@ window.createProjectReviewChoices = function createProjectReviewChoices(onChange
         }
         const input = label.children[0];
         // 避免浏览器把上批勾选自动填入新稿，只有已批准的快照能回显答案。
-        if (group.graybox || gameplay || snapshot.kind === 'global-art-boards') input.autocomplete = 'off';
+        if (group.graybox || gameplay || group.wechat || snapshot.kind === 'global-art-boards') input.autocomplete = 'off';
         input.checked = choiceAnswers?.[index].optionIds.includes(option.id) ?? false;
-        input.addEventListener('change', onChange);
+        // 暂不接入与具体能力互斥，切换时保留其他分组的答案。
+        input.addEventListener('change', group.wechat ? (event) => {
+          if (input.checked) {
+            inputs.forEach((other, i) => {
+              if (other !== input && (option.operation === 'none' || group.options[i].operation === 'none')) other.checked = false;
+            });
+          }
+          onChange(event);
+        } : onChange);
         if (option.recommended) {
           const badge = document.createElement('small');
           badge.textContent = '推荐';

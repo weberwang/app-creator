@@ -6,6 +6,12 @@
 
 工坊总览第 8 阶段展示[渠道平台接入](../../app-release/references/channel-platform-integration.md)已有专项规范的九个渠道。选中平台标签页后，读取该渠道的材料、SDK 实态及 Debug 或 Release 构建输入。目录默认值供准备时参考，实际启用状态以工程证据为准。
 
+## 微信小游戏运营
+
+微信小游戏详情页展开「微信小游戏运营」，查看选中能力的流程、前提、降级、接口及证据。已签署 GDD 的范围只读，变更回到阶段 2 复审。独立项目选类型后可以采用推荐、自定义或暂不接入，点击保存才写入。保存草稿和勾选均不会开通微信能力。
+
+沿用 `save_platform_release`。方案用 `section=wechat-operations`、`itemId=plan`，`value` 为 `{"genre":"arcade","selected":["share","analytics"]}` 这样的 JSON 字符串。核对记录用 `section=wechat-evidence`、`itemId` 为已选能力 ID，`value` 为项目内 JSON 相对路径。两者均带当前修订号，按[专项方案](../../app-release/references/wechat-operations.md)解释材料、核对记录和正式导出缺项。运营准备不授权后台写入、发送或发奖。
+
 ## 材料与构建输入
 
 - 将已有图标、启动图片、截图、宣传素材和平台资料以实际项目内路径或文字回填。图片可在卡片内预览。

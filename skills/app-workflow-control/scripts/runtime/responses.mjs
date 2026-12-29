@@ -10,7 +10,7 @@ import { sceneOwner } from './v3-scene-routing.mjs';
 import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
 import { explorationInstruction, pendingExploration, requirementExploration } from './requirement-exploration.mjs';
 import { moduleArtStatus } from './module-art-direction.mjs';
-import { getWorkChannels, getWorkGameCamera, getWorkMonetization, getWorkSource } from './work-source.mjs';
+import { getWorkChannels, getWorkGameCamera, getWechatOperations, getWorkMonetization, getWorkSource } from './work-source.mjs';
 import { hasModulePlanReview } from './stage5-review-records.mjs';
 import { loadingIdeation, loadingComponents, toastMotion } from './stage4-sketch-directions.mjs';
 import { levelGuidance } from './level-production.mjs';
@@ -181,6 +181,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const expansion = repo && status === 'PASS' && work?.stageId === 'requirements-scope'
     && work.globalState !== 'COMPLETE' ? currentIdeas(repo, getWorkSource(work), work) : undefined;
   const gameCamera = isGame && getWorkGameCamera(work);
+  const wechatOperations = isGame ? getWechatOperations(work) : undefined;
   const isApp = APP_STYLE_STACKS.includes(work?.stack);
   const direct = work?.visual?.designSource?.kind === 'figma-direct';
   // 只在方案准备阶段提示默认推荐，已进入审阅的方案继续按原决定推进。
@@ -188,7 +189,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const projectDraft = isGame && drafting && work.workItemType === 'PROJECT'
     ? {
       'commercial-initiation': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给一套同类游戏的原创推荐构想。',
-      'requirements-scope': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给出一套原创推荐 GDD。先写定位与体验表达，创意确认或跳过后再完善同一份 GDD 的核心流程。在「内容与进程」用表格列出内容类别、本版规模和解锁条件。区分预计规模、待定和明确最低交付目标。',
+      'requirements-scope': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给出一套原创推荐 GDD。先写定位与体验表达，创意确认或跳过后再完善同一份 GDD 的核心流程。在「内容与进程」用表格列出内容类别、本版规模和解锁条件。区分预计规模、待定和明确最低交付目标。首版渠道含微信小游戏时，在持续游玩设计另起一行写「微信运营类型：主玩法类型」，按 game-live-ops.md 选类型，末组自动生成运营多选题。',
       'global-baseline': '结合已确认玩法、试玩结果、目标平台和固定架构模板，形成一套推荐技术方案，已决定的路线直接沿用，未决路线在技术方案原卡选择。在「模块规划」后按 skills/app-workflow-control/references/game-content-plan.md 填写「内容扩展规划」，确认首批和扩展能力。后续编号在首批验收后确定。',
     }[work.stageId] : undefined;
   const foundationDraft = drafting && work.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
@@ -355,6 +356,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
         ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。已决定的路线直接沿用。有多条可行路线且仍待决定时，按推荐实现编写正文，引用 [技术路线](./technical-routes.json) 的 technicalRoutes，直接送 stage3_review 同卡选择，无需先在聊天提问。ROUTES_SELECTED 时仅按已选实现同步 routeSyncRequired 对应章节并登记 applied，带 previousReview 调用 refresh_app_workshop 的 stage3_review。校验一致后沿用原决定自动 APPROVED，直接推进。仅新增选项、待决问题或超范围改动回原卡询问。只有 APPROVED 可冻结。'] : []),
       ...(projectDraft ? [projectDraft] : []),
+      ...(wechatOperations?.selected.length ? ['按 metadata.wechatOperations.steps 交接微信小游戏已选能力。按 app-release/references/wechat-operations.md 落实入口、降级和核对记录，未选项不接入，禁止自动发布或发送消息。'] : []),
       ...(expansion ? [expansionStep(expansion)] : []),
       ...(operations ? [operations] : []),
       ...(isGame && drafting && work.stageId === 'requirements-scope'
@@ -373,6 +375,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     metadata: {
       ...(expansion && { productExpansion: expansion }),
       ...(gameCamera && { gameCamera }),
+      ...(wechatOperations && { wechatOperations }),
       ...(uniTask && { uniTask }),
       ...(content?.progress && { contentProgress: content.progress }),
       ...(analysis && { productionAnalysis: analysis }),

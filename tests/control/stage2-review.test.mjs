@@ -20,6 +20,7 @@ import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { readWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
 import { bindReviewQuality, takeWorkshopQuality, qualityAction } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-quality.mjs';
 import { planProjectReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-project-reset.mjs';
+import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 
 /** 在隔离项目通过阶段 1，生成真实可校验的阶段 2 工件。 */
 async function fixture(t, mode = 'none') {
@@ -80,6 +81,45 @@ async function fixture(t, mode = 'none') {
     submit: (card, args) => callStage2ReviewTool(repo, 'submit_stage2_review', { token: card.token, ...args }),
   };
 }
+
+test('微信渠道只在 GDD 末组推荐，阶段 3 与发布面板继承实签的能力和证据边界', async t => {
+  const { repo, workItemPath, card, submit, put, advance, core, monetization, prototype, productRef } = await fixture(t);
+  const source = gddText().replace('首版 Web', '首版 微信小游戏')
+    .replace('持续游玩设计的具体方案。', '微信运营类型：街机\n结算后可选择重玩。');
+  await put(productRef.path, source);
+  const monetizationReview = await approveMonetization(repo, workItemPath, monetization.briefPath);
+  const gddReviews = {};
+  for (const kind of gddGroups.slice(0, -1)) {
+    const panel = await card({ kind, briefPath: productRef.path });
+    assert.ok(!panel.choiceGroups?.some(row => row.wechat));
+    gddReviews[kind] = (await submit(panel, { decision: 'APPROVED', ...(kind === 'gdd-positioning' && miningChoice) })).approval;
+    if (kind === 'gdd-positioning') await confirmExpansion(repo, workItemPath);
+  }
+  const kind = 'gdd-release-scope';
+  const panel = await card({ kind, briefPath: productRef.path });
+  const question = panel.choiceGroups.at(-1);
+  assert.equal(question.wechat, true);
+  assert.ok(question.options.find(row => row.operation === 'challenge').recommended);
+  assert.equal(panel.choiceAnswers, undefined);
+  /** 模拟由用户点选，故意不采用已标注为推荐的擂台赛。 */
+  const select = (...keys) => submit(panel, { decision: 'APPROVED', choiceAnswers: [
+    { groupId: question.id, optionIds: question.options.filter(row => keys.includes(row.operation)).map(row => row.id) },
+  ] });
+  await assert.rejects(select('share', 'none'), /暂不接入/);
+  gddReviews[kind] = (await select('daily', 'analytics')).approval;
+  const approval = (await submit(await card(core), { decision: 'APPROVED' })).approval;
+  const done = await advance(2, { productRef, prototypeRef: prototype, monetizationReview, gddReviews, approval,
+    gameLoop: { start: '进场', action: '采矿', resolution: '撤离', feedback: '显示奖励', result: '保存奖励', next: '再次出发' } });
+  assert.deepEqual(done.metadata.wechatOperations.selected, ['daily', 'analytics']);
+  assert.ok(done.metadata.wechatOperations.events.includes('daily_finish'));
+  const scope = { projectPath: repo, workItemPath, platformId: 'wechat-minigame' };
+  const result = await callAppWorkshopTool('read_app_workshop_stage', { ...scope, stageId: 'release', view: 'detail' });
+  const platform = result.platformRelease.platforms[0];
+  assert.equal(platform.wechatOperations.source, 'gdd');
+  assert.deepEqual(platform.wechatOperations.plan, done.metadata.wechatOperations);
+  await assert.rejects(callAppWorkshopTool('save_platform_release', { ...scope, revision: platform.revision,
+    section: 'wechat-operations', itemId: 'plan', value: '{"genre":"idle","selected":[]}' }), /阶段 2/);
+});
 
 test('游戏定位送审须提供两到三个不同的核心玩法单选项且仅推荐一项', async t => {
   const { repo, workItemPath, put, productRef, monetization, card } = await fixture(t);
