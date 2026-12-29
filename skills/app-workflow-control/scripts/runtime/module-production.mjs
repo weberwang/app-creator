@@ -126,6 +126,9 @@ export function assertGroupDomains(work, data) {
   }
   const world = ['world-2d', 'world-3d'].includes(work.visual.designRoute);
   if (world && !kinds.has('world')) throw new WorkflowError('游戏场景须单独登记 world 生产组');
+  if (work.visual.designRoute === 'world-3d' && kinds.has('hud') && !work.visual.hud?.scopeIds?.length) {
+    throw new WorkflowError('V2 发现未在 V1 声明的常驻 HUD，须先核对宿主范围');
+  }
   if (!world && kinds.has('world')) throw new WorkflowError('纯界面不应重复登记 world 生产组，请复用宿主场景');
   if ((work.gameMount === 'hud' || work.visual.hud?.scopeIds?.length) && !kinds.has('hud')) {
     throw new WorkflowError('已声明 HUD，须独立登记 hud 生产组');

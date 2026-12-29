@@ -101,7 +101,10 @@ export function assertUIProduction(repo, plan, data, { producing = false } = {})
       throw new WorkflowError('V2 输入目标须绑定实际操作所在的 ui、hud 或 world 组');
     }
     for (const id of targetIds(group.inputTargets, targets, 'V2 ' + group.id)) missing.delete(id);
-    if (!['ui', 'hud'].includes(group.kind)) {
+    // 场景内成组复制的三维实体也按数据集合核对，但不要求提供屏幕控件标注。
+    const worldCollection = group.kind === 'world' && plan.entries.some(entry => entry.kind === 'element'
+      && entry.displayRole === 'world' && entry.assembly === 'dynamic-container' && entry.id === group.id);
+    if (!worldCollection && !['ui', 'hud'].includes(group.kind)) {
       if (group.assembly !== undefined || group.dynamic !== undefined) {
         throw new WorkflowError('数据容器只用于 ui 或 hud 组，世界装配沿用关卡合同');
       }

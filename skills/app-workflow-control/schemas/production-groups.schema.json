@@ -52,6 +52,10 @@
           "id": {"$ref": "#/$defs/text"},
           "name": {"$ref": "#/$defs/text"},
           "kind": {"enum": ["ui", "hud", "world", "asset", "logic", "data", "service"]},
+          "uiRestoration": {
+            "$ref": "#/properties/groups/items/properties/hudRestoration",
+            "description": "三维宿主中的菜单、弹窗和其他平面界面按状态独立标注，不能借用常驻层的运行结果。"
+          },
           "hudRestoration": {
             "type": "array", "minItems": 1,
             "description": "三维世界内常驻 HUD 逐状态提交的屏幕空间独立标注和文字资源。",

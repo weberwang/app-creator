@@ -705,7 +705,11 @@ test('纯二维编辑器场景整体交接，不创建拆解、布局或跨关�
 
 test('三维场景不能拿机位图做拆解，只允许已登记的界面稿', async (t) => {
   const { repo, work, workPath, manifest, call, save } = await setup(t,
-    { stage: 'V2', type: 'SCENE', stack: 'threejs', designRoute: 'world-3d' });
+    { stage: 'V2', type: 'SCENE', stack: 'threejs', designRoute: 'world-3d',
+      // 生产目标在 V2 登记，常驻层本身必须在 V1 审批前声明。
+      beforeEngineering({ work, stage }) {
+        if (stage === 'V1') work.visual.hud = { scopeIds: ['score'] };
+      } });
   const { visual } = work;
   const { domainEvidenceRef } = visual;
   const image = manifest.items[0].image;
@@ -716,7 +720,7 @@ test('三维场景不能拿机位图做拆解，只允许已登记的界面稿',
   await assert.rejects(call('show_production_decomposition_review'), /level_designer_3d/);
   await save({ stage: 'V2', kind: 'native-handoff', reviewId: 'city', items });
   assert.equal((await call('show_stage5_review')).kind, 'native-handoff');
-  const hud = { scopeIds: ['score'], targets: [{ targetId: 'overlay', referenceTarget: image }] };
+  const hud = { ...visual.hud, targets: [{ targetId: 'overlay', referenceTarget: image }] };
   await putJson(repo, workPath, { ...work, visual: { ...visual, hud } });
   await save(card);
   assert.equal((await call('show_production_decomposition_review')).v3.elements[0].id, 'score');

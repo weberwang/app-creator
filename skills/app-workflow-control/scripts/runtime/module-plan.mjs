@@ -12,6 +12,7 @@ import { assertGameModuleStates } from './game-visible-states.mjs';
 import { assertFeedbackPlan } from './module-feedback.mjs';
 import { assertProductionAnalysis } from './production-analysis.mjs';
 import { assertUIPlan } from './module-ui.mjs';
+import { assertDisplayResponsibilities } from './display-responsibility.mjs';
 import { assertModuleArtPlan } from './module-art-direction.mjs';
 import { assertPlacementPeers, assertPlacementPlan } from './module-placements.mjs';
 
@@ -54,6 +55,7 @@ export function readModulePlan(repo, work, { historical = false } = {}) {
     if (!plan.entries.some((entry) => entry.kind === kind)) throw new WorkflowError(`V1 模块方案必须登记 ${kind}`);
   }
   assertUIPlan(plan);
+  assertDisplayResponsibilities(work, plan);
   assertModuleArtPlan(repo, work, plan);
   assertPlacementPlan(work, plan, repo);
   // 在冻结及首次出稿前排除只靠故障才能到达的分支，历史快照仍按原始身份读取。

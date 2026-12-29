@@ -1,4 +1,5 @@
 import { readProductionDefinition } from './production-scope.mjs';
+import { assertDisplayResponsibilities } from './display-responsibility.mjs';
 import { isDesignProposal } from './figma-app-contract.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { readJson, WorkflowError } from './io.mjs';
@@ -50,11 +51,13 @@ export function planFacts(repo, work, plan) {
   plan ??= readJson(repo, ref.path, 'V1 模块方案');
   const entries = (plan.entries ?? []).map(entry => ({
     ...pick(entry, ['kind', 'id', 'requirementId', 'command', 'acceptance', 'objectId', 'stateId', 'stateIds', 'assembly',
-      'fromStateId', 'toStateId', 'controlIds', 'assetIds', 'groupId', 'inputTargetIds']),
+      'fromStateId', 'toStateId', 'controlIds', 'assetIds', 'groupId', 'inputTargetIds', 'displayRole']),
+    ...(entry.displayRole !== undefined && pick(entry, ['control'])),
     impacts: listed(entry.design?.impacts, ['kind', 'id']),
     feedback: listed(entry.design?.feedbackCases, ['event', 'mode', 'targets', 'source', 'checks']),
   })).sort((a, b) => (a.kind + ':' + a.id).localeCompare(b.kind + ':' + b.id, 'en'));
   return { ...identity(work), path: ref.path, entries, production: batchFacts(repo, work),
+    ...(work.visual?.hud && { hudScope: [...work.visual.hud.scopeIds].sort() }),
     analysis: listed(plan.productionAnalysis, ['functionIds']),
     entities: listed(plan.dataLayer?.records, ['id', 'entityId', 'owner', 'functionIds', 'fields']),
     dependencies: listed(plan.dependencies, ['id', 'objectId', 'workItemRef']),
@@ -72,6 +75,7 @@ export function planFacts(repo, work, plan) {
 /** 不让业务代码组、豁免文字或一个已交付组遮蔽另一组真实存在的显示和资源责任。 */
 export function assertGroupCapabilities(work, plan, data, repo) {
   capabilityFacts(work, data, repo);
+  assertDisplayResponsibilities(work, plan, data.groups);
   const visible = new Set(['ui', 'hud', 'world']);
   const displays = new Set();
   const requiredAssets = new Set();
@@ -83,6 +87,7 @@ export function assertGroupCapabilities(work, plan, data, repo) {
       throw new WorkflowError('V2 显示对象错误分类，须按实际用途登记 ' + group.id);
     }
     if (group.hudRestoration && group.kind !== 'hud') throw new WorkflowError('V2 HUD 还原证据错绑 ' + group.id);
+    if (group.uiRestoration && group.kind !== 'ui') throw new WorkflowError('V2 UI 还原证据错绑 ' + group.id);
     if (group.kind === 'asset' || group.art?.some(row => row.kind === 'asset')) requiredAssets.add(group.id);
     if (group.entryKeys !== undefined && (!Array.isArray(group.entryKeys) || !group.entryKeys.length
       || new Set(group.entryKeys).size !== group.entryKeys.length
@@ -160,7 +165,7 @@ function capabilityFacts(work, data, repo) {
 /** 原件与收据可在同一位置持续维护，不能据此撤掉已经冻结的分组、消费关系或专项制作步骤。 */
 export function groupFacts(repo, work, data) {
   const groups = data.groups.map(group => ({
-    ...pick(group, ['id', 'kind', 'sourceRef', 'assembly', 'objectId', 'hostId', 'dynamic', 'sceneIds', 'targetIds', 'compactControls', 'hudRestoration']),
+    ...pick(group, ['id', 'kind', 'sourceRef', 'assembly', 'objectId', 'hostId', 'dynamic', 'sceneIds', 'targetIds', 'compactControls', 'hudRestoration', 'uiRestoration']),
     states: [...group.stateIds].sort(), dependencies: [...group.dependsOn].sort(),
     entries: [...group.entryKeys ?? []].sort(), inputs: [...group.inputTargets ?? []].sort(),
     art: listed(group.art, ['target', 'kind', 'assetRef']),
@@ -191,6 +196,19 @@ export function diagnoseProductionIntegrity(repo, work) {
       problem('V1', 'identity', '已进入生产的工作项不能删除阶段或改为轻量任务');
     }
     return issues;
+  }
+  // 缺少历史快照时仍从现存原件指出可定位的职责缺口，避免只有一条泛化的迁移错误。
+  if (work.visual?.modulePlanRef?.path) {
+    const ref = work.visual.modulePlanRef.path;
+    try {
+      const plan = readJson(repo, ref, 'V1 模块方案');
+      assertDisplayResponsibilities(work, plan);
+      if (phase !== 'V2' && work.productionGroupsRef?.path) {
+        const groups = work.productionGroupsRef.path;
+        try { assertDisplayResponsibilities(work, plan, readJson(repo, groups, 'V2 生产分组').groups); }
+        catch (error) { problem('V2', 'display', error.message, ref, groups); }
+      }
+    } catch (error) { problem('V1', 'display', error.message, ref); }
   }
   for (const stage of phase === 'V2' ? ['V1'] : ['V1', 'V2']) {
     const next = stage === 'V1' ? 'V2' : 'V3';

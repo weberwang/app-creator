@@ -82,9 +82,24 @@ export function frozenTargetGroups({ brief, design, data, steps }) {
 
 /** 豁免只能用于不交付屏幕的任务。三维世界仍走场景、镜头和原生证据门。 */
 function checkExemption(work, data) {
-  if (data.visualTarget === undefined) return;
   const target = data.visualTarget;
   const world = work.visual?.designRoute === 'world-3d';
+  if (target === undefined) {
+    // 单独调用本入口也要拒绝空交接；正式分组校验另逐区域比对原稿和运行数据。
+    if (world) for (const group of data.groups) {
+      if (!['ui', 'hud'].includes(group.kind)) continue;
+      const specs = group[group.kind + 'Restoration'];
+      if (!Array.isArray(specs) || !specs.length || !group.stateIds?.length
+        || group.stateIds.some(id => !specs.some(spec => spec?.stateId === id && spec.regions?.length))) {
+        throw new WorkflowError('V2 混合场景界面缺少逐状态还原依据 ' + group.id);
+      }
+    }
+    return;
+  }
+  // 三维空间无需平面主稿，混合宿主的界面仍须逐组交接，不能沿用整项豁免。
+  if (world && (work.visual.hud?.scopeIds?.length || data.groups.some(group => ['hud', 'ui'].includes(group.kind)))) {
+    throw new WorkflowError('V2 混合场景不能使用整项二维豁免，请按 UI 和 HUD 各自状态交接标注');
+  }
   const fields = Object.keys(target ?? {});
   if (target?.mode !== 'exempt' || fields.some(key => !['mode', 'reason', 'basisRef'].includes(key))
       || (!world && data.groups.some(group => !['logic', 'service', 'data'].includes(group.kind)))) {

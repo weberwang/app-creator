@@ -292,6 +292,8 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 
 <a id="editor-sources"></a>
 
+混合场景按[显示职责和逐状态实测](world3d-scenes.md#persistent-hud)分别核对世界、常驻层和菜单。界面不能通过主场景的豁免跳过布局验证。分组或范围不一致时，先核对原始方案，再按影响范围返工。
+
 **编辑器来源。** 按[编辑器优先](../../app-domain-toolkit/references/editor-display-authoring.md#编辑器优先)装配。Unity、Cocos Creator、Roblox 在每个 `ui`、`hud` 组的每条状态观察中填写非空 `editorSources` 数组。每项对应一个实际消费的正式源，沿用本行独立输出保留原生回读依据。
 
 - `sourceRef` 使用正式文件的项目相对路径。Unity 使用场景、Prefab 或 UXML，Creator 使用 Scene 或 Prefab，Roblox 使用正式 Place 快照。业务脚本不能替代正式源。

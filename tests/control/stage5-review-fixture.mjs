@@ -42,10 +42,10 @@ export async function prepareModuleReviewV4(repo, workPath, coverage) {
 }
 
 /** 使用隔离的项目与令牌目录，所有审阅决定落在本测试的临时工作项。 */
-export async function setup(t, { type = 'PAGE', stack, designRoute, designImageMethod, explore = true, stage = 'V1', preparePlan } = {}) {
+export async function setup(t, { type = 'PAGE', stack, designRoute, designImageMethod, explore = true, stage = 'V1', preparePlan, beforeEngineering } = {}) {
   const world = stage === 'V2' && designRoute === 'world-3d';
   const { repo, workPath } = world
-    ? await (await import('./world3d-completed-fixture.mjs')).prepareWorld3DStage(t, 'V2', { stack })
+    ? await (await import('./world3d-completed-fixture.mjs')).prepareWorld3DStage(t, 'V2', { stack, beforeEngineering })
     : await createFixture({ type, designRoute, designImageMethod, ...(stack && { stack }) });
   const savedTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
   const previousPreviews = process.env.WORKSHOP_RESET_PREVIEWS_DIR;

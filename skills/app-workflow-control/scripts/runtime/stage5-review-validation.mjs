@@ -1,4 +1,5 @@
 import { isDesignProposal } from './figma-app-contract.mjs';
+import { assertDisplayResponsibilities } from './display-responsibility.mjs';
 import { assertExperienceReady } from './artifacts.mjs';
 import { assertProductionIntegrity } from './production-integrity.mjs';
 import { CONTENT_REVIEW, GAME_STACKS, VERSION_REVIEW } from './constants.mjs';
@@ -259,6 +260,10 @@ function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, histor
   const level = getLevelPlan(repo, work);
   const content = level?.kind === 'content';
   const plan = work.visual?.modulePlanRef ?? work.modulePlanRef;
+  // 在签发新决定前核实屏幕对象，不向用户提交必然无法冻结的范围。
+  if (!historical && verifyFiles && plan?.path && work.visual) {
+    assertDisplayResponsibilities(work, JSON.parse(readReferenced(repo, plan, 'V1 模块方案', 16 * 1024 * 1024).bytes));
+  }
   /** 送审及提交时同时核对路径，防止同名批次更换范围或工具后沿用旧批准。 */
   const includesRef = expected => first.artifacts?.some(ref =>
     fileIdentityKey(repo, ref.path) === fileIdentityKey(repo, expected.path));

@@ -224,6 +224,8 @@ export function assertModuleVisualDesign(repo, work, plan) {
     const key = JSON.stringify([item?.kind, item?.id]);
     if (!pending.delete(key)) throw new WorkflowError(`模块设计稿条目重复或超出 V1 模块方案：${key}`);
     const label = `${item.kind}:${item.id}`;
+    const role = item.kind === 'element' && worldContract
+      ? plannedItems.find(row => row.kind === item.kind && row.id === item.id)?.displayRole : undefined;
     if (item.additionalTargets !== undefined && !Array.isArray(item.additionalTargets)) {
       throw new WorkflowError(`V2 条目 ${label} 的附加目标 additionalTargets 必须为数组`);
     }
@@ -237,7 +239,7 @@ export function assertModuleVisualDesign(repo, work, plan) {
       if (!matches.length) throw new WorkflowError(`模块设计目标未绑定 V2 已确认的实际稿件：${label}`);
       if (matches.every((candidate) => usedByItem.has(candidate))) throw new WorkflowError(`V2 条目 ${label} 重复引用同一设计稿`);
       if (matches.some((candidate) => candidate.world)) {
-        if (item.kind === 'element') throw new WorkflowError(`V2 二维要素 ${item.id} 须绑定已确认的 HUD 或场景二维稿`);
+        if (item.kind === 'element' && role !== 'world') throw new WorkflowError(`V2 二维要素 ${item.id} 须绑定已确认的 HUD 或场景二维稿`);
         assertWorldStateArtifact(repo, work, worldContract, target);
       }
       for (const candidate of matches) {
@@ -246,6 +248,14 @@ export function assertModuleVisualDesign(repo, work, plan) {
         // Figma 按已匹配的节点稿区分。三维方向和空间可跨状态共用，实际状态设计由独立工件标识。
         bindings?.add(candidate.world ? fileIdentityKey(repo, target.designRef.path) : candidate);
       }
+    }
+    // 真实三维对象与常驻层各自必须有本类稿件，不能只拿另一类界面图作依据。
+    if (role === 'world' && ![...usedByItem].some(candidate => candidate.world)) {
+      throw new WorkflowError('V2 世界要素缺少独立机位稿 ' + item.id);
+    }
+    if (role === 'hud' && ![...usedByItem].some(candidate =>
+      visual.hud?.targets?.some(target => sameRef(repo, target.referenceTarget, candidate.targetRef)))) {
+      throw new WorkflowError('V2 常驻要素未绑定 HUD 目标 ' + item.id);
     }
     if (bindings) stateTargets.set(item.id, bindings);
   }

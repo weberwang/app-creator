@@ -85,6 +85,12 @@ AI 在 V1 按本批变化、可复用的验证结果及尚不确定的通行、�
 
 ## 同场景常驻 HUD
 
+混合场景在 V1 的 `element` 上登记 `displayRole`、适用的 `stateIds` 和负责的 `groupId`。角色取 `world`（三维实体）、`hud`（常驻屏幕元素）或 `ui`（菜单等独立界面）。控件出现的状态也须覆盖。常驻层另在 `visual.hud.scopeIds` 声明范围。世界中的钱堆和人物可以由数据驱动，跟随物体投影到屏幕的标签按实际界面职责划分。
+
+V2 核对每个对象的承接组与状态。混合场景省略模块级 `visualTarget`，仅纯世界可明确豁免二维主稿。同场景 `ui` 组使用 `uiRestoration`、`uiNodes`、`uiSampling`，结构与下方常驻层一致。每类屏幕对象都需要本组的原稿标注和实测，不能互借。独立模块继续走完整二维生产流程。
+
+每个适用状态的区域用 `id` 对应同名要素，复合区域或分件使用 `elementIds` 列明原始要素。多组共用时，逐个检查实际消费对象。不能用一个无关标签的实测代替整组控件。
+
 在三维世界的每个 `hud` 组写 `hudRestoration`。每个组内状态一项，包含 `stateId,viewport,source,regions` 和适用的 `relations,fonts`。按[图文标注和采样](visual-fidelity.md)使用屏幕设计单位。每个区域写同一状态 ID、组件 ID、角色、布局与可见范围，图片和纯色层补 `artTarget`，文字补实际 `value` 与排版方案 `text`。V3 在对应 `observations[]` 逐态提交 `hudNodes`，按实际屏幕采样时补 `hudSampling`。由本组目标直接对照实测，保持原有三维机位、遮挡与安全区检查。独立二维 HUD 继续执行完整的视觉生产流程。
 
 V1 明确常驻 HUD 及范围。V2 将 HUD 按独立组和状态变体生产，多个机位可共用同一组件。V3 复验世界、镜头与 HUD 组合中输入、遮挡和安全区，V4 由用户检查实际显示。只改 HUD 时复用未变的空间与模型，用 `assess-change` 检查 HUD 与镜头、输入和安全区的联动，再按[影响评估](change-impact.md)执行 `revise-module`。
