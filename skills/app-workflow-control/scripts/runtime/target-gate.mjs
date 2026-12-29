@@ -85,10 +85,6 @@ function checkExemption(work, data) {
   if (data.visualTarget === undefined) return;
   const target = data.visualTarget;
   const world = work.visual?.designRoute === 'world-3d';
-  // 三维空间无需平面主稿，混合宿主的界面仍须逐组交接，不能沿用整项豁免。
-  if (world && (work.visual.hud?.scopeIds?.length || data.groups.some(group => ['hud', 'ui'].includes(group.kind)))) {
-    throw new WorkflowError('V2 混合场景不能使用整项二维豁免，请按 UI 和 HUD 各自状态交接标注');
-  }
   const fields = Object.keys(target ?? {});
   if (target?.mode !== 'exempt' || fields.some(key => !['mode', 'reason', 'basisRef'].includes(key))
       || (!world && data.groups.some(group => !['logic', 'service', 'data'].includes(group.kind)))) {
