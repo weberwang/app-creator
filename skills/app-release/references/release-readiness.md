@@ -29,6 +29,8 @@ TapTap 候选另外按[填写信息与资质材料](taptap-release-preparation.m
 
 选定 YouTube Playables、CrazyGames、微信小游戏、抖音小游戏、TapTap、Google Play 或 App Store 时，按[渠道接入任务](channel-platform-integration.md#接入任务与完成条件)与对应平台专项核对实际工程／包、SDK、环境、资质、隐私、广告、支付和审核访问资料。TapTap 按 CLI 专项关联当前草稿、包体与审核版本，管理操作成功不代表游戏内 SDK 或宿主验证通过。一个平台通过不能覆盖其他终端或宿主，渠道准备、上传、提审、审核结果和正式上线分别记录；不改变本节 prepare／publish 的合同及授权边界。
 
+Unity、Cocos Creator 各渠道正式候选在构建前按[引擎启动页](../../app-domain-toolkit/references/system-launch-screen.md#engine-splash)关闭默认闪屏或换用正式定制。构建后核对实际输出，按[发布动作证据](../../app-workflow-control/references/platform-release-review.md#engine-splash)回填或复用当前候选的有效记录。仍有默认引擎标识、受许可限制无法处理或无法核实结果时，阻断该渠道正式发布。
+
 包含 Android、iOS/iPadOS 目标时，按[系统启动屏制作与交付](../../app-domain-toolkit/references/system-launch-screen.md#任务安排与完成条件)核对设计依据、制作源与所需平台变体，以及最终候选实际包含的原生配置、本地资源、首帧衔接和适用的人工显示结论。生成配置或重新构建后的实际引用与当前制作输入一致。输入未变可复用已有有效证据；品牌开场、引导页、应用内加载页不充当系统启动屏验收，缺少原生运行材料时如实标记未验证，不自动真机验收。
 
 ## 内购 SDK 必要性与移除

@@ -6,6 +6,7 @@ import { PLATFORM_RELEASE_CATALOG } from './platform-release-catalog.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { releaseFile, releaseFileCurrent, releaseImage } from './platform-release-files.mjs';
+import { needsEngineSplash, splashCurrent, splashInstructions, verifyEngineSplash } from './release-engine-splash.mjs';
 import { collectPlatformMaterials, platformMaterialContract, platformMaterialsDownloadable, readPlatformMaterialsArchive } from './platform-materials.mjs';
 import { writePlatformMaterialsArchive } from './platform-materials-archive.mjs';
 import { signedRelease, sdkPrivacyCurrent, verifySdkPrivacy, verifySignedPackage } from './release-sdk-privacy.mjs';
@@ -138,7 +139,7 @@ function projectValue(repo, stored, budget, strict) {
     }
     const preview = stored.preview?.length <= budget.remaining ? stored.preview : undefined;
     if (preview) budget.remaining -= preview.length;
-    // 启动配置变化会阻止导出，原图文件有效时仍可预览上一版。
+    // 原图和交稿证据可复用。重新构建会改写设置文件，导出时单独核验新设置与原图的对应关系。
     const status = stored.evidence && !releaseFileCurrent(repo, stored.evidence, strict) ? 'stale' : 'ready';
     return { value: stored.path, status, ...(preview && { preview }), ...(stored.evidence && { detail: stored.evidence.path }) };
   }
@@ -233,6 +234,7 @@ function projectPlatform(repo, spec, item, context, budget, packaging, strict = 
   const requests = item.requests.filter(({ workItemPath, mode }) => workItemPath === context.workItemPath
     && (!selectedMode || !mode || mode === selectedMode));
   return { ...spec, supported, revision: item.revision, signedRelease: signedRelease(spec, item), values: { materials, sdks, modes }, readiness,
+    ...(supported && needsEngineSplash(context.stack, { action: 'export', mode: 'release' }) && { engineSplash: true }),
     ...(wechatOperations && { wechatOperations }),
     requests: requests.map((request) => presentRequest(repo, item, request, context, spec.id, packaging, wechatOperations)) };
 }
@@ -248,6 +250,7 @@ function presentRequest(repo, item, request, context, platformId, packaging, wec
     || (action === 'export' && mode === 'release' && wechatOperations
       && (wechatOperations.blocked || wechatOperations.checks.some(check => check.status !== 'ready')))
     || (signedOutput && !sdkPrivacyCurrent(repo, item, false))
+    || (status === 'completed' && needsEngineSplash(context.stack, request) && !splashCurrent(repo, request.splashFiles))
     || Boolean(output && !releaseFileCurrent(repo, output)) || Boolean(evidence && !releaseFileCurrent(repo, evidence));
   return { id, action, ...(itemId && { itemId }), ...(mode && { mode }), status: stale ? 'stale' : status,
     ...(action === PACKAGING && { packagingTasks: request.packagingTasks }),
@@ -308,6 +311,10 @@ export function assertPlatformReleaseCandidate(repo, work, manifest) {
     .flatMap((entry) => Array.isArray(entry?.artifacts) ? entry.artifacts : []);
   if (candidate.mode === 'release' && signedRelease(spec, item, extname(request.output.path).slice(1).toLowerCase())) {
     verifySignedPackage(repo, spec, item, request);
+  }
+  if (needsEngineSplash(work.stack, request)) {
+    if (!splashCurrent(repo, request.splashFiles)) throw new WorkflowError('引擎启动页配置或实际图片已变化，请重新导出候选');
+    verifyEngineSplash(repo, context, spec.id, request, item.materials['startup-image']?.path);
   }
   for (const ref of [request.output, request.evidence]) {
     if (!artifacts.some((artifact) => artifact?.path === ref.path)) {
@@ -383,7 +390,7 @@ function handoff(repo, context, request, platformId) {
     return `$app-creator-workshop:app-release 工坊导出物料。用参数 ${args} 调用 read_platform_release_request。按返回渠道规范和实际项目内容生成可填写文案，复用有效素材，按需制作平台允许的公开图片。用 record_platform_release_action 回填 materials，工坊将自动打包 ZIP。真实截图、视频及资质缺口记为待补，留待人工确认。不执行上传或发布。`;
   }
   const generation = request.itemId || IMAGE_MATERIALS[request.action] ? '请用此请求 ID 为新图片命名，保留已回填的原图文件。生成失败时记录 failed。' : '';
-  return `工坊阶段 8 平台接入请求。请用参数 ${args} 调用 read_platform_release_request，按平台规范执行已登记动作，再调用 record_platform_release_action 回填实际结果。${generation}`;
+  return `工坊阶段 8 平台接入请求。请用参数 ${args} 调用 read_platform_release_request，按平台规范执行已登记动作，再调用 record_platform_release_action 回填实际结果。${generation}${splashInstructions(context.stack, request)}`;
 }
 
 /** 只有当前项目和材料版本的待办可读取、交接或回填。 */
@@ -460,6 +467,7 @@ export function readPlatformReleaseRequest(repo, context, args) {
   }
   const privacy = snapshot.signedRelease && (request.action === 'check-sdk' || (request.action === 'export' && request.mode === 'release'));
   return { request: { ...request }, platform: snapshot, projectId: context.projectId,
+    ...(needsEngineSplash(context.stack, request) && { engineSplashInstructions: splashInstructions(context.stack, request) }),
     ...(request.action === PACKAGING && { packagingInstructions: '按 app-workflow-control/references/platform-release-review.md 实际执行 request.packagingTasks 中的缺项。先复用可核实记录，cleanup 用 app-artifact-cleanup 执行项目清理，compression 中适用的静态图统一用 app-image-optimization 默认执行一次 256 色感知量化，再按原格式编码。仅在用户明确指定 WebP 且允许相应格式变更时使用 --format webp 直接编码。其他资源使用本栈工具。保留原件，不越权删除、覆盖或发布。evidencePath 的 JSON 填 projectId、requestId，仅为成功项填 successfulRuns 和 observation。部分失败回填 failed、原因及成功项证据。' }),
     ...(privacy && { privacyInstructions: '按 app-workflow-control/references/platform-release-review.md 的正式签名上传包规则，核对隐私流程对 SDK 初始化与实际调用的影响。在 evidencePath 的 JSON 中回填 sdkPrivacy。缺少真实证据不得报通过。' }),
     workItemPath: context.workItemPath, releaseWorkItemPath: context.releaseWorkItemPath, stack: context.stack };
@@ -534,6 +542,9 @@ export async function recordPlatformReleaseAction(repo, context, args, signal) {
           request.output = releaseFile(repo, args.path, { format: true });
           request.evidence = releaseFile(repo, args.evidencePath);
           if (request.mode === 'release' && signedRelease(spec, item, extension)) verifySignedPackage(repo, spec, item, request);
+          if (needsEngineSplash(context.stack, request)) {
+            request.splashFiles = verifyEngineSplash(repo, context, spec.id, request, item.materials['startup-image']?.path);
+          }
         } else {
           const id = request.itemId ?? IMAGE_MATERIALS[request.action];
           if (!spec.materials.some((material) => material.id === id && material.generate)) throw new WorkflowError('该平台没有对应图片材料');
@@ -545,6 +556,10 @@ export async function recordPlatformReleaseAction(repo, context, args, signal) {
           const output = await releaseImage(repo, args.path);
           if (request.action === 'generate-startup') {
             request.evidence = releaseFile(repo, args.evidencePath);
+            if (needsEngineSplash(context.stack, request)) {
+              // 先核实引擎确实引用这张图，失败时不替换平台卡片上的现有材料。
+              request.splashFiles = verifyEngineSplash(repo, context, spec.id, { ...request, output });
+            }
             output.evidence = request.evidence;
           }
           item.materials[id] = output;

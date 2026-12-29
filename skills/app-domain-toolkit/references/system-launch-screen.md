@@ -1,14 +1,24 @@
 # 系统启动屏制作与交付
 
-在 Android、iOS/iPadOS 客户端新建基础工程，或修改启动配置、应用图标、主题和首帧衔接时读取。适用于游戏和非游戏 App，按目标操作系统实施；不因采用 Unity、Cocos、Phaser、Three.js、Flutter 或 Expo 而另建一套系统启动屏。
+在 Android、iOS/iPadOS 客户端新建基础工程，或修改启动配置、应用图标、主题和首帧衔接时读取。游戏和非游戏 App 按目标操作系统实施。Unity、Cocos 的所有正式发布渠道另读[引擎启动页](#engine-splash)，非移动目标只需执行该节。
 
 ## 范围与归属
 
-系统启动屏是操作系统在应用尚未绘制首帧时显示的原生画面。它不是品牌开场、引导页、隐私页面、登录页或应用内加载页，也不属于场景/页面/弹出层的全局加载显示层。Unity 内建 Splash 是引擎画面，不是系统启动屏；只在本任务检查两者衔接，不默认新增品牌开场或更改引擎许可标识。
+系统启动屏是操作系统在应用尚未绘制首帧时显示的原生画面。它不是品牌开场、引导页、隐私页面、登录页或应用内加载页，也不属于场景/页面/弹出层的全局加载显示层。基础工程核对系统启动屏与引擎画面的衔接，不默认新增品牌开场。
 
 只处理已选的 Android、iOS/iPadOS 目标。纯 Web、桌面、小游戏、ESP32 GUI 与 Node.js 服务不自动创建移动系统启动屏；宿主有独立要求时再按其实际能力处理。使用当前基础工程的 SHARED/MODULE 范围及已有技术设计、平台清单和证据，不为系统启动屏另建 PAGE/DISPLAY_LAYER、V2 视觉生产门或确认账本。
 
 原生方案按项目实际路线分流：Cocos 使用 Creator 自身的原生构建与工程配置，不套用 Capacitor/WebView；Phaser、Three.js 等 Web 应用只有在明确选择移动宿主时才按下文封装原生规则处理。Unity、Flutter、Expo 沿各自原生工程配置，不能为了统一启动屏换一条打包路线。
+
+<a id="engine-splash"></a>
+## 正式发布前处理引擎启动页
+
+Unity、Cocos Creator 的每个正式发布目标都要去掉或替换默认引擎启动页，包括桌面、Web、小游戏和移动原生。导出前主动处理，无需用户先点击「生成并替换启动页」。单独识别操作系统启动屏、渠道或宿主必显画面、引擎闪屏与应用内加载页，只改引擎闪屏，保留其他画面的独立要求。
+
+1. 按本机项目锁定的引擎版本、许可、地区和目标平台核实官方支持的设置。已有正式定制就复用，用户已选替换图则接入选定素材，确保不再显示默认引擎标识。没有定制时默认关闭闪屏，无需另制图片。若版本、许可或平台不允许消除默认画面，说明限制并阻断该目标正式发布。禁止破解、修改二进制或用其他画面遮挡。
+2. **Unity** 在 `Project Settings → Player → Splash Image` 或对应版本的官方 API 中关闭 `Show Splash Screen`。保留定制闪屏时启用该项，关闭 `Show Unity Logo`（`PlayerSettings.SplashScreen.showUnityLogo = false`），从 Logo 列表移除残留的 Unity 默认 Logo 图层，核对定制 Logo 和背景引用。
+3. **Cocos Creator** 在项目设置的闪屏配置与「构建发布」中选定目标平台，核对平台覆盖项。用该版本支持的关闭选项取消默认闪屏，或在替换闪屏配置中选用正式图片，清除默认引擎标识。切换平台后重新核对，不强改 `totalTime` 或直接改写生成目录。Creator 3.8 的闪屏在打包后生效，编辑器预览不能证明已去除。
+4. 保存并回读实际生效的构建配置，核对当前候选的构建记录、导出配置与适用的打包资源，确保构建过程未恢复默认画面。输入改变时重建受影响候选并复验。按[工坊发布动作](../../app-workflow-control/references/platform-release-review.md#engine-splash)回填，同一候选已有有效证据直接复用。工程核对与用户显示检查分别记录，未验证项如实标明，不新增审阅或自动启动真机。
 
 ## 内容与制作
 
@@ -90,7 +100,8 @@ Android 与 Apple 内容及制作边界于 2026-11-12 核对，实际执行时�
 - [Android Splash screens](https://developer.android.com/develop/ui/views/launch/splash-screen)：系统画面组成、资源与动画边界。
 - [Android 启动屏迁移](https://developer.android.com/develop/ui/views/launch/splash-screen/migrate)：避免系统启动屏与自定义 Activity 重复。
 - [Apple Launching](https://developer.apple.com/design/human-interface-guidelines/launching)：系统启动画面接近首屏，避免文字与额外品牌展示。
-- [Unity Splash Screen](https://docs.unity3d.com/6000.1/Documentation/Manual/class-PlayerSettingsSplashScreen.html)：引擎 Splash 与自制首场景的区别；执行时核对实际锁定版本。
+- [Unity Splash Image](https://docs.unity3d.com/6000.1/Documentation/Manual/class-PlayerSettingsSplashScreen.html) 与 [showUnityLogo](https://docs.unity3d.com/ja/current/ScriptReference/PlayerSettings.SplashScreen-showUnityLogo.html) 分别说明闪屏配置与 Unity 标识开关。
+- [Creator 3.8 项目设置](https://docs.cocos.com/creator/3.8/manual/en/editor/project/)与[构建选项](https://docs.cocos.com/creator/3.8/manual/en/editor/publish/build-options.html)说明闪屏替换、分平台设置及预览限制。
 - [Flutter Android 启动屏](https://docs.flutter.dev/platform-integration/android/splash-screen)、[Flutter iOS 启动屏](https://docs.flutter.dev/platform-integration/ios/launch-screen)：原生宿主配置与框架首帧的衔接。
 - [Expo SplashScreen](https://docs.expo.dev/versions/latest/sdk/splash-screen/)：原生启动屏的配置、首帧交接与 release build 验证边界，执行时核对项目锁定 SDK。
 - [Capacitor Splash Screen](https://capacitorjs.com/docs/apis/splash-screen)、[构建与同步](https://capacitorjs.com/docs/basics/workflow)、[配置](https://capacitorjs.com/docs/config)：系统启动与程序显示路径、版本适用配置，以及 Web 资源到原生工程的消费链；执行时核对项目锁定版本。

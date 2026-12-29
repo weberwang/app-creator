@@ -49,7 +49,7 @@ async function fixture({ withIcon = false, withCover = false, respond, connected
   /** 构造用于切换模式的最小字段集。 */
   const mode = (label) => ({ label, fields: [], artifactExtensions: ['zip'] });
   /** 每个平台独立提供签名条件，便于验证切换时刷新门禁。 */
-  const platform = (id, label, ready) => ({ id, label, supported: true, revision: 7,
+  const platform = (id, label, ready) => ({ id, label, supported: true, revision: 7, engineSplash: true,
     materials: [...(withIcon ? [{ id: 'app-icon', label: 'App 图标', kind: 'image', generate: true }] : []),
       ...(withCover ? [{ id: 'cover', label: '商店封面', kind: 'image', generate: true },
         { id: 'screenshots', label: '截图', kind: 'image' }] : [])],
@@ -104,7 +104,9 @@ test('阶段 8 平台与模式切换更新导出门禁，并把选中的范围�
   button('App Store').click();
   assert.equal(button('导出候选').disabled, true);
   assert.ok(find((node) => node.textContent?.includes('签名证书')));
+  assert.ok(find((node) => node.textContent?.includes('默认关闭引擎启动页')));
   button('Debug').click();
+  assert.ok(!find((node) => node.textContent?.includes('默认关闭引擎启动页')));
   assert.equal(button('导出候选').disabled, false);
   button('导出候选').click();
   await new Promise((resolve) => setImmediate(resolve));

@@ -16,12 +16,27 @@
 
 - 将已有图标、启动图片、截图、宣传素材和平台资料以实际项目内路径或文字回填。图片可在卡片内预览。
 - 点击「生成图标」后，使用真实品牌风格及目标商店规范处理请求。区分商店图标与引擎使用的启动器图标。生成或编辑图片沿用会话约定的图像制作委派，由用户检查成品。
-- 点击「生成并替换启动页」后，按实际技术栈的[系统启动屏](../../app-domain-toolkit/references/system-launch-screen.md)修改当前工程真正消费的启动配置。回填生成图片和实际配置证据。
+- 点击「生成并替换启动页」后，Unity、Cocos 按[引擎启动页](#engine-splash)处理。其他技术栈按目标宿主和[系统启动屏](../../app-domain-toolkit/references/system-launch-screen.md)修改实际消费的启动配置。回填生成图片和实际配置证据。
 - 商店封面、Google Play 精选大图、YouTube 各比例静态缩略图及 CrazyGames 各比例静态封面可在对应材料项生成。按平台要求的比例和用途制作，真实运行截图须从实际运行画面采集，视频按实际视频素材准备。
 - 图片生成后，预览自动回填到发起请求的平台和材料项。用户可在该项重新生成。每次使用请求 ID 为新图片命名，保留上一版原文件。回填校验通过后才切换预览，失败时保留上一版。
 - 按[渠道 SDK 选择](../../app-release/references/channel-sdk-selection.md)核对所选宿主、必选及可选能力。检查当前渠道的全部 SDK 项，逐项回填工程中的默认启用状态和可证明此状态的依赖、配置或初始化入口。有默认建议的项目也须读取实际配置。
 - 准备正式签名 Release 上传包时，按[SDK 隐私流程与业务可用性检查](../../app-release/references/release-readiness.md#sdk-隐私流程与业务可用性检查)盘点实际包中的直接和间接第三方 SDK，检查隐私状态对初始化和首次业务调用的影响，并核对自动启动及同意管理自身依赖。记录可复用的实际证据和待验证范围，构建后对照当前签名包复核；必要证据缺失或存在误阻塞时不标记正式上传就绪。
 - 构建字段随平台和模式变化。证书、描述文件和密钥库用项目内文件引用。密码字段填写本机构建环境的环境变量名，密码原值通过实际平台的安全通道提供，勿写入聊天、界面记录或日志。
+
+<a id="engine-splash"></a>
+
+## Unity 与 Cocos 引擎启动页
+
+所有渠道的 Release 导出在构建前按[引擎设置](../../app-domain-toolkit/references/system-launch-screen.md#engine-splash)处理。即使没有点击生成启动图，也要执行。未定制时默认关闭，已选图片优先使用，已有正式定制可沿用。按当前版本和许可选择官方选项，不能消除默认标识时回填失败及原因。系统启动屏、渠道加载页、应用内加载画面分别保留。
+
+读取请求的 `engineSplashInstructions`。沿用本次 `evidencePath` 的 JSON，在其他检查项旁增加 `engineSplash` 对象。记录以下字段。
+
+- `stack`、`platformId`、`requestId` 必须匹配本次请求。`mode` 为 `disabled` 或 `custom`，`settingsPath` 指向项目内实际生效配置，不能指向报告自身。正式导出还须填入与回填产物一致的 `packagePath`。
+- 定制时填 `imagePath`，指向实际使用的正式图片。生成替换时必须与本次输出相同，导出时若有已选启动图必须继续使用该图。只关闭时省略，不生成空白图。
+- Unity 回读正式工程的 `ProjectSettings/ProjectSettings.asset`。关闭时核对引擎闪屏开关。定制时核对 Unity Logo 已关闭，启动 Logo 列表中的 Sprite 与 `Assets` 内正式图的 `.meta` GUID 一致。回读目标 Build Profile，遇到覆盖设置时必须同步生效，不能仅改系统 Launch Screen。
+- Cocos Creator 回读目标构建产物中的设置 JSON，核对实际 `splashScreen`。关闭时应能读到禁用结果或无 Logo，定制时核对自定义 Logo 或无 Logo 时的定制背景与正式图片内容一致。内嵌图片以构建实际消费的版本为准。不能手改生成文件绕过编辑器限制，也不能用预览代替构建回读。
+
+独立的 `RELEASE` 发布工作项在 `publish` 进入工程通过前，用现有证据清单登记一条 `category: "engine-splash"` 的 PASS 记录。该记录位于当前证据目录，复用实际工程报告的 `engineSplash`，补充当前 `workItemId` 与 `target`（对应 `action.target`），保留实际栈、包、处理方式和配置引用。纯资料准备与 Debug 不要求发布包。用户视觉验收和外部发布授权独立进行。
 
 ## 打包前检查清理和压缩
 

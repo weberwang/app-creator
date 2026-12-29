@@ -9,7 +9,7 @@ Cocos 按 `app-stack-cocos/references/resource-policy.md` 复核资源审计。
 
 按岗位选读[运营策划](references/roles/live_ops_designer.md)。
 
-从工坊第 8 阶段发起图标、启动页替换、SDK 检查或导出请求时，按[平台审阅卡与回填](../app-workflow-control/references/platform-release-review.md)读取请求并写回实际成果。App Store 的「运行提审预检」使用[工坊内置扫描](references/app-store-preflight.md)。签名密码使用本机安全通道。
+工坊阶段 8 的图标、启动页替换、SDK 检查与导出按[平台审阅卡与回填](../app-workflow-control/references/platform-release-review.md)读取请求并写回实际成果。App Store 的「运行提审预检」使用[工坊内置扫描](references/app-store-preflight.md)。签名密码使用本机安全通道。
 
 已上线游戏涉及活动、远程配置或运营轮次时，按[游戏持续运营](references/game-live-operations.md)准备生效范围、时序、验证、监测和恢复。符合当前委派条件且宿主提供 `live_ops_designer` 时，可将运营策划和限定范围内的本地准备交给该角色；否则由现有执行者按同一流程完成。实际发布及外部写入沿用现有授权，并由主代理协调执行。
 
@@ -27,7 +27,7 @@ TapTap 发布准备按[填写信息与资质材料](references/taptap-release-pr
 
 微信小游戏、CrazyGames 使用[渠道 SDK 复用资源](references/channel-sdk-reuse.md)，按当前引擎接入渠道专属 API 的具名、强类型具体实现；登录、广告、支付、分享及平台数据按项目使用，不逐项目重写，也不以通用转发代替。网络、文件、音频、渲染、输入等基础接口由引擎提供。Google Play 沿用引擎原生 SDK 接入。
 
-为内部评审或正式发布准备可重现、可识别、可恢复的候选交付物；核实所有实际启用的第三方参数及目标环境，面向商店交付时组织真实截图和宣传图，并让用户决定是否扩展性能检查、优化或图集打包。
+准备可识别、可重现和可恢复的候选，核实已启用的第三方参数和环境，为商店准备真实截图和宣传图。
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。以下共用步骤不能跳过所选原生适配规定的操作顺序、资源格式与平台边界；必要的用户确认按协议执行。
 
@@ -36,6 +36,8 @@ TapTap 发布准备按[填写信息与资质材料](references/taptap-release-pr
 - 已冻结的源代码与版本标识；目标平台、渠道和环境；验证结果及缺陷状态；当前候选的配置与恢复要求。只有任务明确要求升级兼容或数据迁移时，再纳入版本范围、迁移计划与旧数据约束。
 
 ## 共用操作步骤
+
+Unity、Cocos 各渠道正式导出前关闭或替换[默认引擎启动页](../app-domain-toolkit/references/system-launch-screen.md#engine-splash)。
 
 阶段 8 打包前核对[执行记录](references/release-readiness.md#打包前执行记录)。本项目清理和资源压缩须各至少成功执行一次，已有有效记录直接复用。缺项时暂停打包，在审阅卡提示并提供一键执行。
 

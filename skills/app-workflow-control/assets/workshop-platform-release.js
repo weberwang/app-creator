@@ -543,6 +543,11 @@ function mountPlatformRelease({ container, selectionKey = container, data, callT
     }
     const readiness = platform.readiness?.[mode];
     build.append(buildPanel);
+    if (mode === 'release' && platform.engineSplash) {
+      build.append(node('p', 'workshop-muted', platform.values?.materials?.['startup-image']?.value
+        ? '正式导出将使用所选启动图并检查默认引擎标识已移除。'
+        : '正式导出默认关闭引擎启动页，已有自定义启动图时保留。系统启动屏不变。'));
+    }
     // 项目级缺项已在执行按钮旁提示，构建模式下只列其余条件。
     const missing = readiness?.missing?.filter((reason) => !Object.values(packagingReasons).includes(reason));
     if (missing?.length) build.append(node('p', 'workshop-muted', `待准备：${missing.join('、')}`));

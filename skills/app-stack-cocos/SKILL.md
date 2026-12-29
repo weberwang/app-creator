@@ -15,6 +15,8 @@ description: 在 Cocos Creator 项目中实现或审查场景、节点、Compone
 
 已选 CrazyGames、微信／抖音小游戏、Google Play 或 App Store 时，按[渠道接入](../app-release/references/channel-platform-integration.md)选择当前 Creator 版本的对应平台构建与 SDK；Cocos 使用自身原生导出路线，不默认套用 WebView 包装，编辑器／浏览器结果不代替真实宿主验证。
 
+各渠道正式导出前按[引擎启动页](../app-domain-toolkit/references/system-launch-screen.md#engine-splash)核对版本与许可，通过 Creator 项目设置与构建发布选项逐平台关闭或替换默认闪屏。核对实际候选，受限时阻断对应渠道发布。
+
 大场景和多状态流程按[分批生产](../app-domain-toolkit/references/incremental-production.md)安排，沿用同一正式 Scene、Prefab 与 AssetDB 身份；共享编辑器源保持单写者并在每批保存、回读。
 
 按[制关与验收](../app-workflow-control/references/level-batches.md)只先实现首关。首关涉及的全部场景经 V4 人工验收并归档后，后续关卡可分批制作。复用 Creator 场景和 Prefab 布置空间，用稳定标识把关卡表关联到部件。核对 AssetDB 导入、切场清理和重开后的源文件，数据变化无需为每关复制 Scene。

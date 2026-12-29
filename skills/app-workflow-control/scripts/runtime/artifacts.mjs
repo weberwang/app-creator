@@ -1,4 +1,5 @@
 import { assertProductionIntegrity } from './production-integrity.mjs';
+import { assertPublishSplash } from './release-engine-splash.mjs';
 import { assertCreatorResources } from './creator-resource-gate.mjs';
 import { currentModuleStage, executionStage, modulePlan, verifyModuleRun } from './module-production.mjs';
 import { GAME_STACKS, GATES, PROTECTED_ACTIONS, WORK_STAGES, TRANSITIONS, VERSION } from './constants.mjs';
@@ -760,6 +761,7 @@ function assertReadyToPassInContext(repo, work, { historical = false, awaitingRe
   const stage = currentModuleStage(work);
   if (stage && !['V3', 'V4'].includes(stage)) throw new WorkflowError('须完成 V2 生产后才能验证运行结果');
   const { manifest, pack } = validateEvidence(repo, work, { requireEngineering: true, requireVisual: Boolean(work.visual) });
+  assertPublishSplash(repo, work, manifest);
   // 复读当前项目，不以计划声明或先前的通过结论替代真实引用检查。
   if (!historical) assertCreatorResources(repo, work, pack, 'verify');
   validateProductionBatchEvidence(repo, work, manifest, { historical });

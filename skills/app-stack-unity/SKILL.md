@@ -13,6 +13,8 @@ description: 在已选用 Unity 的游戏或交互项目中制定与实现 Unity
 
 已选 CrazyGames、微信／抖音小游戏、Google Play 或 App Store 时，按[渠道接入](../app-release/references/channel-platform-integration.md)核实当前 Unity 版本对应的 Web、小游戏适配或原生构建路线，再接入所选平台能力；Editor 或普通 WebGL 可运行不证明渠道通过。
 
+各渠道正式导出前按[引擎启动页](../app-domain-toolkit/references/system-launch-screen.md#engine-splash)核对版本与许可，在 Player 的 Splash Image 中关闭默认闪屏，或使用正式定制并移除 Unity 标识。核对实际候选，受限时阻断对应渠道发布。
+
 大场景和多状态流程按[分批生产](../app-domain-toolkit/references/incremental-production.md)安排，维持同一正式 Scene、Prefab 和资源身份；共享编辑器源保持单写者并在每批保存、回读。
 
 按[制关与验收](../app-workflow-control/references/level-batches.md)只先实现首关。首关涉及的全部场景经 V4 人工验收并归档后，后续关卡可分批制作。场景布局和锚点沿用 Scene 与 Prefab，配置可用现有 ScriptableObject 或关卡表。验证场景重入、跨场景引用及存档，只有原有 Inspector 无法支持反复修改时才扩展编辑能力。

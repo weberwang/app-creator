@@ -7,6 +7,19 @@ import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/r
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { completePackagingCheck } from './controller-fixture.mjs';
+import { assertPlatformReleaseCandidate } from '../../skills/app-workflow-control/scripts/runtime/platform-release-state.mjs';
+import { assertPublishSplash } from '../../skills/app-workflow-control/scripts/runtime/release-engine-splash.mjs';
+
+/** 临时项目的 PlayerSettings 只保留与启动页相关的真实序列化字段。 */
+async function unitySplash(repo, show, logo = false, guid = '1'.repeat(32)) {
+  const settingsPath = 'ProjectSettings/ProjectSettings.asset';
+  await mkdir(join(repo, 'ProjectSettings'), { recursive: true });
+  await writeFile(join(repo, settingsPath), [
+    'PlayerSettings:', '  m_ShowUnitySplashScreen: ' + Number(show), '  m_ShowUnitySplashLogo: ' + Number(logo),
+    '  m_SplashScreenLogos:', '  - logo: {fileID: 21300000, guid: ' + guid + ', type: 3}', '    duration: 2',
+  ].join('\n'));
+  return settingsPath;
+}
 
 /** 为每项测试提供隔离的本地项目及真实控制器工作项。 */
 async function fixture(t, stack = 'unity') {
@@ -265,6 +278,7 @@ test('正式 APK 上传包检查隐私阻塞、实际调用、隐藏依赖和最
   const loaded = await call('read_platform_release_request', { platformId, requestId });
   assert.match(loaded.privacyInstructions, /初始化与实际调用/);
   const path = 'dist/game.apk';
+  const settingsPath = await unitySplash(repo, false);
   const bytes = Buffer.from('504b03040000', 'hex');
   await mkdir(join(repo, 'dist'));
   await writeFile(join(repo, path), bytes);
@@ -273,7 +287,8 @@ test('正式 APK 上传包检查隐私阻塞、实际调用、隐藏依赖和最
     const evidencePath = 'build.json';
     const sdkPrivacy = { ...common, requestId, sdkIds: ['taptap-login', 'indirect'], signatureChecked: true,
       autoStartChecked: true, packagePath: path, ...overrides };
-    await writeFile(join(repo, evidencePath), JSON.stringify({ sdkPrivacy }));
+    const engineSplash = { stack: 'unity', platformId, requestId, mode: 'disabled', packagePath: path, settingsPath };
+    await writeFile(join(repo, evidencePath), JSON.stringify({ sdkPrivacy, engineSplash }));
     return call('record_platform_release_action', { platformId, requestId, status: 'completed', path, evidencePath });
   }
   await assert.rejects(finish({ sdkIds: ['taptap-login'] }), /清单/);
@@ -574,7 +589,10 @@ test('图标与启动页生成请求回填对应材料和实际配置证据', as
   const call = api(repo, workItemPath);
   const platformId = 'steam';
   await writeFile(join(repo, 'icon.png'), syntheticDesignPng('图标', 32, 32));
-  await writeFile(join(repo, 'startup.png'), syntheticDesignPng('启动页', 32, 32));
+  await mkdir(join(repo, 'Assets'));
+  const imagePath = 'Assets/startup.png';
+  await writeFile(join(repo, imagePath), syntheticDesignPng('启动页', 32, 32));
+  await writeFile(join(repo, imagePath + '.meta'), 'guid: ' + '1'.repeat(32));
   await writeFile(join(repo, 'startup-config.txt'), '正式引擎启动页引用 startup.png');
   let state = await current(call, platformId);
   const icon = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'generate-icon' });
@@ -586,16 +604,100 @@ test('图标与启动页生成请求回填对应材料和实际配置证据', as
   assert.equal(state.values.materials['app-icon'].value, 'icon.png');
   const startup = await call('request_platform_release_action', { platformId, revision: state.revision, action: 'generate-startup' });
   await assert.rejects(call('record_platform_release_action', { platformId, requestId: startup.requestId,
-    status: 'completed', path: 'startup.png' }));
-  await call('record_platform_release_action', { platformId, requestId: startup.requestId, status: 'completed',
-    path: 'startup.png', evidencePath: 'startup-config.txt' });
+    status: 'completed', path: imagePath }));
+  const args = { platformId, requestId: startup.requestId, status: 'completed', path: imagePath, evidencePath: 'startup-config.txt' };
+  await assert.rejects(call('record_platform_release_action', args), /引擎启动页/);
+  const engineSplash = { stack: 'unity', platformId, requestId: startup.requestId, imagePath,
+    mode: 'custom', settingsPath: await unitySplash(repo, true, true) };
+  await writeFile(join(repo, args.evidencePath), JSON.stringify({ engineSplash }));
+  await assert.rejects(call('record_platform_release_action', args), /Unity Logo/);
+  await unitySplash(repo, true, false, '2'.repeat(32));
+  await assert.rejects(call('record_platform_release_action', args), /GUID/);
+  await unitySplash(repo, true);
+  await call('record_platform_release_action', args);
   state = await current(call, platformId);
-  assert.equal(state.values.materials['startup-image'].value, 'startup.png');
+  assert.equal(state.values.materials['startup-image'].value, imagePath);
   assert.equal(state.requests.find(({ id }) => id === startup.requestId).status, 'completed');
   await writeFile(join(repo, 'startup-config.txt'), '启动配置更新，尚未核对实际生效图片');
   const previous = (await current(call, platformId)).values.materials['startup-image'];
   assert.equal(previous.status, 'stale');
   assert.match(previous.preview, /^data:image\//u);
+});
+
+for (const stack of ['unity', 'cocos', 'phaser']) {
+  test(stack + ' 正式导出按引擎核对启动配置，失效后不再提供旧候选', async t => {
+    const { repo, workItemPath } = await fixture(t, stack);
+    const call = api(repo, workItemPath);
+    const platformId = 'itchio';
+    const work = JSON.parse(await readFile(join(repo, workItemPath), 'utf8'));
+    await completePackagingCheck(repo, call, platformId, 0);
+    /** 从工坊读取每次修订，避免测试直接改写控制器状态。 */
+    async function act(name, args) {
+      return call(name, { platformId, revision: (await current(call, platformId)).revision, ...args });
+    }
+    for (const [itemId, value] of Object.entries({ 'output-directory': 'dist', 'target-host': 'HTML',
+      'itch-project': 'demo', 'itch-channel': 'web' })) {
+      await act('save_platform_release', { section: 'field', mode: 'release', itemId, value });
+    }
+    const { requestId } = await act('request_platform_release_action', { action: 'export', mode: 'release' });
+    const pending = await call('read_platform_release_request', { platformId, requestId });
+    const path = 'dist/game.zip', evidencePath = 'build.json';
+    await mkdir(join(repo, 'dist'));
+    await writeFile(join(repo, path), Buffer.from('504b03040000', 'hex'));
+    const args = { platformId, requestId, status: 'completed', path, evidencePath };
+    await writeFile(join(repo, evidencePath), '{}');
+    if (stack === 'phaser') {
+      assert.equal(pending.engineSplashInstructions, undefined);
+      await call('record_platform_release_action', args);
+      return;
+    }
+    assert.match(pending.engineSplashInstructions, /默认关闭/);
+    await assert.rejects(call('record_platform_release_action', args), /engineSplash/);
+    const settingsPath = stack === 'unity' ? await unitySplash(repo, true, true) : 'dist/settings.json';
+    const engineSplash = { stack, requestId, platformId, packagePath: path, settingsPath, mode: 'disabled' };
+    /** Creator 夹具只模拟导出设置，不调用编辑器或执行正式构建。 */
+    async function saveCreator(logo) {
+      await writeFile(join(repo, settingsPath), JSON.stringify({ splashScreen: { totalTime: 800, background: { type: 'color' }, logo } }));
+    }
+    if (stack === 'cocos') await saveCreator({ type: 'default' });
+    await writeFile(join(repo, evidencePath), JSON.stringify({ engineSplash }));
+    await assert.rejects(call('record_platform_release_action', args), /启动页|默认标识/);
+    if (stack === 'unity') await unitySplash(repo, false, true);
+    else await saveCreator({ type: 'none' });
+    await writeFile(join(repo, evidencePath), JSON.stringify({ engineSplash: { ...engineSplash, packagePath: 'dist/old.zip' } }));
+    await assert.rejects(call('record_platform_release_action', args), /engineSplash/);
+    await writeFile(join(repo, evidencePath), JSON.stringify({ engineSplash }));
+    await call('record_platform_release_action', args);
+    const manifest = { platformCandidate: { platformId, requestId, mode: 'release' },
+      items: [{ artifacts: [{ path }, { path: evidencePath }] }] };
+    assertPlatformReleaseCandidate(repo, work, manifest);
+    if (stack === 'unity') await unitySplash(repo, true, true);
+    else await saveCreator({ type: 'default' });
+    assert.throws(() => assertPlatformReleaseCandidate(repo, work, manifest), /启动页/);
+    const latest = (await current(call, platformId)).requests.find(row => row.id === requestId);
+    assert.equal(latest.status, 'stale');
+    assert.equal(latest.output, undefined);
+  });
+}
+
+test('Cocos 直接发布必须匹配本轮定制图，默认标识、伪造图片和错绑目标都不能通过', async t => {
+  const { repo } = await fixture(t, 'cocos');
+  const work = { workItemId: 'candidate', workItemType: 'RELEASE', releaseIntent: 'publish', stack: 'cocos', action: { target: '渠道' } };
+  const manifest = { items: [{ category: 'engine-splash', status: 'PASS', path: 'check.json' }] };
+  const engineSplash = { workItemId: work.workItemId, stack: work.stack, target: work.action.target, mode: 'custom',
+    settingsPath: 'settings.json', imagePath: 'brand.png', packagePath: 'game.zip' };
+  const image = syntheticDesignPng('品牌', 32, 32);
+  await writeFile(join(repo, 'game.zip'), Buffer.from('504b03040000', 'hex'));
+  await writeFile(join(repo, 'brand.png'), image);
+  await writeFile(join(repo, 'check.json'), JSON.stringify({ engineSplash }));
+  assert.throws(() => assertPublishSplash(repo, work, { items: [] }), /engine-splash/);
+  const logo = { type: 'custom', base64: 'data:image/png;base64,' + image.toString('base64') };
+  await writeFile(join(repo, 'settings.json'), JSON.stringify({ splashScreen: { logo, background: { type: 'color' }, totalTime: 800 } }));
+  assertPublishSplash(repo, work, manifest);
+  assert.throws(() => assertPublishSplash(repo, { ...work, action: { target: '其他平台' } }, manifest), /发布工作项/);
+  await writeFile(join(repo, 'brand.png'), syntheticDesignPng('另一张', 32, 32));
+  assert.throws(() => assertPublishSplash(repo, work, manifest), /自定义启动图/);
+  assertPublishSplash(repo, { ...work, releaseIntent: 'prepare' }, { items: [] });
 });
 
 test('同平台重新生成图标时，失败保留旧图，成功后换成新文件', async (t) => {
