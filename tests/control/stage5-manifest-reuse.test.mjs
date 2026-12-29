@@ -123,10 +123,8 @@ test('重置、待审与退回决定均不能借副本恢复早先的批准', as
 
 /** 同批素材和接入卡通过资产编号联动，接入清单没有显式写入上游决定路径。 */
 async function resetAsset(t) {
-  const fixture = await setup(t);
+  const fixture = await setup(t, { stage: 'V2' });
   const { repo, work, workPath, call, save, reportPath } = fixture;
-  work.visual.stage = 'V2';
-  await putJson(repo, workPath, work);
   const source = { workItemPath: workPath, manifestPath: 'approval/source.json' };
   const target = { workItemPath: workPath, manifestPath: 'approval/target.json' };
   const asset = { stage: 'V2', assetId: 'tree', kind: 'asset-review', reviewId: 'tree',

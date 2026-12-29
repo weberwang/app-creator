@@ -1,4 +1,5 @@
 import { prepareImplementation, moduleDecision } from './module-phase-fixture.mjs';
+import { writeRuntimeFixture } from './controller-fixture.mjs';
 import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 /** 验证真实控制器的生产范围、计划冻结和跨批次依赖接线。 */
 import assert from 'node:assert/strict';
@@ -80,10 +81,12 @@ async function completeFirst(context, { deleted = false } = {}) {
   let work = loadWork(repo, workPath);
   const root = work.evidenceRoot;
   if (deleted) unlinkSync(join(repo, 'src/flow.ts'));
-  else put(repo, 'src/flow.ts', '// 合同测试的合成代码\n');
+  // 验证删除历史时，另交付承接业务的新入口，不能引用已经删除的实现。
+  const entryRef = put(repo, deleted ? 'src/editor.ts' : 'src/flow.ts', '// 合同测试的合成代码\n');
   const raw = put(repo, `${root}/raw.txt`, '合同测试合成输出，不代表真实 App 已运行\n');
-  put(repo, root + '/runtime.json', { workItemId: work.workItemId, stack: work.stack, productionGroupsRef: work.productionGroupsRef,
-    observations: [{ groupId: 'main', consumer: '业务单元', action: '编辑', result: '已完成', outputRef: raw }] });
+  const runtime = await writeRuntimeFixture(repo, work, {
+    entryRef,
+    observations: [{ groupId: 'main', consumer: '业务单元', action: '编辑表单', result: '已回读修改后的字段' }] });
   const coverage = {
     schemaVersion: '1.0', scopeId: 'edit-flow', workItemId: work.workItemId, projectId: 'fixture', stack: 'expo',
     productionBatchId: 'edit', implementationPackageRef: work.implementationPackageRef.path, status: 'PASS',
@@ -92,9 +95,9 @@ async function completeFirst(context, { deleted = false } = {}) {
   put(repo, `${root}/coverage.json`, coverage);
   const reportPath = `${root}/report.json`;
   put(repo, reportPath, {
-    files: deleted ? [] : ['src/flow.ts'], ...(deleted ? { deletedFiles: ['src/flow.ts'] } : {}), commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile: raw.path }],
+    files: [entryRef.path], ...(deleted ? { deletedFiles: ['src/flow.ts'] } : {}), commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile: raw.path }],
     evidence: [
-      { category: 'module-runtime', path: root + '/runtime.json' }, { category: 'typecheck', path: raw.path }, { category: 'tests', path: raw.path },
+      ...runtime, { category: 'typecheck', path: raw.path }, { category: 'tests', path: raw.path },
       { category: 'production-coverage', path: `${root}/coverage.json` }, { category: 'production-output', path: raw.path },
     ],
   });
@@ -202,7 +205,7 @@ test('后批重建历史删除路径时仍保留删除前基线验证', async (t
   const repo = project(t);
   put(repo, 'docs/flow.json', definition());
   put(repo, 'src/flow.ts', '// 删除前的业务文件\n');
-  const first = await prepare(repo, 'edit', 'edit');
+  const first = await prepare(repo, 'edit', 'edit', undefined, ['src/flow.ts', 'src/editor.ts']);
   const finished = await completeFirst(first, { deleted: true });
   put(repo, 'docs/dependencies.json', [{ batchId: 'edit', workItemRef: { path: first.workPath } }]);
   const second = await prepare(repo, 'save', 'save', 'docs/dependencies.json');

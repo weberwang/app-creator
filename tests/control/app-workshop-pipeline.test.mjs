@@ -19,6 +19,7 @@ import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
 import { attachWorkshopReviewTabs, saveWorkshopReviewTab } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-tabs.mjs';
 import { MCP, withWorkshopMcp } from './workshop-mcp-fixture.mjs';
+import { prepareReviewV2 } from './stage5-review-fixture.mjs';
 
 let resetPreviewDirectory;
 const originalResetPreviewDirectory = process.env.WORKSHOP_RESET_PREVIEWS_DIR;
@@ -82,10 +83,7 @@ test('阶段 5 待审 V2 直达复核原轮次且不创建令牌文件', async (
     else process.env.WORKSHOP_REVIEW_TABS_DIR = previousTabs;
     await rm(repo, { recursive: true, force: true });
   });
-  const work = await readWork(repo, workPath);
-  work.globalState = 'PROPOSAL';
-  work.visual.stage = 'V2';
-  await putJson(repo, workPath, work);
+  const work = await prepareReviewV2(repo, workPath);
   const image = await put(repo, 'overview/screen.png', syntheticDesignPng('预览', 64, 64));
   const manifestPath = await putJson(repo, 'overview/v3.json', {
     schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V2', kind: 'decomposition',
@@ -124,7 +122,8 @@ test('阶段 5 待审 V2 直达复核原轮次且不创建令牌文件', async (
     assert.equal(result.isError, undefined, result.content[0].text);
     const { html, snapshot } = result.structuredContent;
     assert.match(html, /已确认|原图/);
-    assert.deepEqual(Object.keys(result.structuredContent).sort(), ['html', 'snapshot']);
+    assert.deepEqual(Object.keys(result.structuredContent).sort(), ['html', 'previousReview', 'snapshot']);
+    assert.equal(result.structuredContent.previousReview.title, '模块方案');
     assert.equal(snapshot.reviewVersion, original.reviewVersion);
     assert.notEqual(snapshot.editorSession, editorId);
     const input = { name: 'read_stage5_review_image', arguments: { token: snapshot.token, itemId: 'approved-v2-source' } };
@@ -161,9 +160,7 @@ test('阶段 5 概览保留当前待审的 V2 帧动画', async (t) => {
     else process.env.STAGE5_REVIEW_TOKENS_DIR = previousTokens;
     await rm(repo, { recursive: true, force: true });
   });
-  const work = await readWork(repo, workPath);
-  work.globalState = 'PROPOSAL';
-  work.visual.stage = 'V2';
+  const work = await prepareReviewV2(repo, workPath);
   work.visual.targets = [{ targetId: 'scene-view' }];
   await putJson(repo, workPath, work);
   const frames = [];

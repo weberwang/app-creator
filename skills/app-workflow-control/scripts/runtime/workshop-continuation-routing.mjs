@@ -1,3 +1,4 @@
+import { diagnoseProductionIntegrity } from './production-integrity.mjs';
 import { recordKey } from './reference-keys.mjs';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
@@ -317,6 +318,11 @@ export function canAdvance(entry, candidate, sameWork, target, repo, source, { s
   if (['stage-reset', 'module-repair'].includes(entry.payload?.action) && (!sameWork || fromPhase !== toPhase)) return false;
   if (entry.intent === 'revise') return sameWork && (entry.node === candidate || isDesignRevision(entry, candidate, target));
   if (entry.payload?.action === 'stage4-style-source') return sameWork && toKind === 'global-style';
+  // 续作只接续满足前置的真实目标。退回与修复入口留在上方，以便原地补证。
+  if (sameWork && toVisual && ['V2', 'V3', 'V4'].includes(toVisual)) {
+    if (diagnoseProductionIntegrity(repo, target).length) return false;
+    if (toVisual === 'V4' && inspectWork(repo, target).status !== 'PASS') return false;
+  }
   const phaseStep = STAGES.indexOf(toPhase) - STAGES.indexOf(fromPhase);
   if (!sameWork && fromPhase === 'scene-production' && candidate === 'global-integration-validation//final-acceptance') {
     return followsIntegratedModule(repo, entry, source, target, sourceDecision, receipt);

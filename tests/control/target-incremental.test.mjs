@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, utimes } from 'node:fs/promises';
+import { link, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { groupChangeScope } from '../../skills/app-workflow-control/scripts/runtime/change-groups.mjs';
-import { checkTargetAssets } from '../../skills/app-workflow-control/scripts/runtime/target-assets.mjs';
+import { checkTargetAssets, saveTargetAssets } from '../../skills/app-workflow-control/scripts/runtime/target-assets.mjs';
+import { rasterizeSvg } from '../../skills/app-domain-toolkit/scripts/visual/svg-rasterization.mjs';
 import { checkComponentCoverage, checkLayoutChange, decomposeTarget, linkLayoutPeers, loadTargetLayout } from '../../skills/app-workflow-control/scripts/runtime/target-components.mjs';
 import { checkReusedAssets, resolveTargetAssets, resolveTargetLayout } from '../../skills/app-workflow-control/scripts/runtime/target-reuse.mjs';
 import { assertProducedAfter, saveTargetBytes, saveTargetJson, targetPng } from '../../skills/app-workflow-control/scripts/runtime/target-records.mjs';
@@ -25,7 +26,8 @@ async function original(t) {
   const decisions = [{ id: 'frame', parentId: null }, { id: 'leaf', parentId: 'frame', referenceId: 'frame' }];
   const nodes = decisions.map((row, i) => ({ ...row, bounds: components[i].bounds }));
   const layout = { components, decisions, nodes, tasks: [{ componentId: 'leaf', name: '叶子', groupId: 'tools',
-    masterRef, artTarget: '装饰', production: { method: 'reuse', transparent: false }, region: { imageRef: masterRef, bounds: components[1].bounds } }] };
+    masterRef, artTarget: '装饰', stateIds: ['ready'], production: { method: 'reuse', transparent: false },
+    region: { stateId: 'ready', imageRef: masterRef, bounds: components[1].bounds } }] };
   const tasksRef = await saveTargetJson(repo, 'old/tasks.json', { workItemId: work.workItemId, tasks: layout.tasks });
   // 复用链最终指向正式导入清单，不能凭只有组件编号的历史制作记录通过。
   const sourceRef = await saveTargetJson(repo, 'old/import.json', { workItemId: work.workItemId, stack: 'phaser',
@@ -35,7 +37,8 @@ async function original(t) {
   });
   const groups = ['shell', 'tools'].map(id => ({ id, name: id, kind: 'hud', stateIds: ['ready'], dependsOn: [],
     sourceRef: { path: 'lib/' + id }, art: id === 'tools' ? [{ kind: 'asset', target: '装饰', assetRef }] : [] }));
-  const data = { workItemId: work.workItemId, groups, states: [{ stateId: 'ready', groupIds: ['shell', 'tools'] }] };
+  const data = { workItemId: work.workItemId, groups, states: [{ stateId: 'ready', groupIds: ['shell', 'tools'] }],
+    productionEvidence: [{ ...sourceRef, category: 'asset-loading' }] };
   const groupsRef = await saveTargetJson(repo, 'old/draft.json', data);
   const manifestRef = await saveTargetJson(repo, 'old/manifest.json', { tasksRef, groupsRef,
     assets: [{ componentId: 'leaf', assetRef, recordRef, transparent: false }] });
@@ -166,7 +169,7 @@ test('已有工程沿用真实导入报告，运行截图类别、失败结论�
     groupIds: ['tools'], outputs: [assetRef] };
   /** 相同素材和当前任务仅替换原始证明，排除下游输入不一致造成的误报。 */
   async function check(proof) {
-    const sourceRef = await saveTargetJson(repo, 'prior-import.json', proof);
+    const sourceRef = await saveTargetJson(repo, 'old/import.json', proof);
     const recordRef = await saveTargetJson(repo, 'next/reuse.json', {
       kind: 'asset-reuse', componentId: 'leaf', workItemId: work.workItemId, tasksRef, assetRef, sourceRef,
       reason: '同一关卡的正式源和局部设计未变',
@@ -183,8 +186,33 @@ test('已有工程沿用真实导入报告，运行截图类别、失败结论�
   await assert.rejects(check({ ...report, category: 'runtime-capture' }), /正式导入报告/);
   await assert.rejects(check({ ...report, verdict: 'FAIL' }), /正式导入报告/);
   await assert.rejects(check({ ...report, outputs: [] }), /原始素材导入清单/);
+  for (const patch of [{ workItemId: 'other' }, { groupIds: ['shell'] }, { groupIds: ['tools', 'missing'] },
+    { groupIds: ['tools', 'tools'] }]) await assert.rejects(check({ ...report, ...patch }), /实际消费组/);
+  data.productionEvidence[0].path = 'unrelated.json';
+  await assert.rejects(check(report), /productionEvidence/);
+  data.productionEvidence[0].path = 'old/import.json';
+  data.groups.push({ id: 'library', kind: 'asset' });
+  await assert.rejects(check({ ...report, groupIds: ['library'] }), /实际消费组/);
+  data.groups[1].dependsOn.push('library');
+  await check({ ...report, groupIds: ['library'] });
   const groupsRef = await saveTargetJson(repo, 'other-groups.json', { ...data, workItemId: 'other' });
   await assert.rejects(check({ tasksRef, groupsRef, assets: [{ componentId: 'leaf', assetRef }] }), /原始素材清单/);
+});
+
+test('不同路径的主稿硬链接不能代替复用资产，空容器也不能独立代表显示状态', async t => {
+  const { repo, work, data, layout } = await original(t);
+  const assetRef = { path: 'alias.png' };
+  await link(join(repo, layout.tasks[0].masterRef.path), join(repo, assetRef.path));
+  data.groups[1].art[0].assetRef = assetRef;
+  const tasksRef = { path: 'old/tasks.json' };
+  const sourceRef = await saveTargetJson(repo, 'old/import.json', { ...work, category: 'asset-loading', groupIds: ['tools'], outputs: [assetRef] });
+  const recordRef = await saveTargetJson(repo, 'alias.json', { kind: 'asset-reuse', ...work, componentId: 'leaf', tasksRef, assetRef, sourceRef, reason: '沿用' });
+  assert.throws(() => checkTargetAssets(repo, work, data, layout, tasksRef, [
+    { componentId: 'leaf', recordRef, assetRef, transparent: false },
+  ]), /禁止整张效果图/);
+  const components = [{ role: 'container', groupId: 'shell', stateIds: ['ready'] },
+    { role: 'asset', groupId: 'tools', stateIds: ['ready'], artTarget: '装饰' }];
+  assert.throws(() => checkComponentCoverage(data, { components }), /显示组缺少状态/);
 });
 
 test('拒绝损坏的 PNG 数据和倒序制作的旧文件', async t => {
@@ -195,4 +223,38 @@ test('拒绝损坏的 PNG 数据和倒序制作的旧文件', async t => {
   assert.throws(() => targetPng(repo, ref, '交稿'), /完整 PNG/);
   await utimes(join(repo, assetRef.path), new Date(1), new Date(1));
   assert.throws(() => assertProducedAfter(repo, brief.sourceGroupsRef, assetRef, '旧文件'), /早于本轮任务/);
+});
+
+test('混合路线逐件核验已有素材、SVG 转换与动画帧来源', async t => {
+  const { repo, work, data, layout, assetRef } = await original(t);
+  const [existing] = layout.tasks;
+  const size = { width: 32, height: 32 };
+  Object.assign(existing.production, size);
+  for (const method of ['svg-to-png', 'animation-frame']) {
+    layout.tasks.push({ ...existing, name: method, componentId: method, artTarget: method, production: { ...existing.production, method } });
+    layout.components.push({ ...layout.components[1], id: method });
+  }
+  const tasksRef = await saveTargetJson(repo, 'mixed/tasks.json', { workItemId: work.workItemId, tasks: layout.tasks });
+  const assets = [{ componentId: 'leaf', assetRef, transparent: false, recordRef: await saveTargetJson(repo, 'mixed/reuse.json',
+    { kind: 'asset-reuse', workItemId: work.workItemId, componentId: 'leaf', tasksRef, assetRef,
+      sourceRef: { path: 'old/import.json' }, reason: '与本轮设计使用的叶片规格一致' }) }];
+  const svg = Buffer.from('<svg viewBox="0 0 32 32"><rect width="32" height="32" fill="#123456"/></svg>');
+  const converted = await rasterizeSvg(svg, { ...size, alpha: 'opaque' });
+  for (const { componentId, production, masterRef, region } of layout.tasks.slice(1)) {
+    const isSvg = production.method === 'svg-to-png';
+    const output = await saveTargetBytes(repo, 'mixed/' + componentId + '.png', isSvg ? converted : syntheticDesignPng('帧', 32, 32));
+    const sourceRef = isSvg ? await saveTargetBytes(repo, 'mixed/source.svg', svg) : output;
+    const recordRef = await saveTargetJson(repo, 'mixed/' + componentId + '.json', { kind: 'asset-production',
+      componentId, tasksRef, masterRef, region, method: production.method, sourceRef, assetRef: output, workItemId: work.workItemId });
+    data.groups[1].art.push({ kind: 'asset', assetRef: output, target: componentId });
+    assets.push({ componentId, recordRef, assetRef: output, transparent: false });
+  }
+  /** 固定同一批输入，仅替换其中一件的文件，验证另一种已通过的路线不会豁免它。 */
+  const save = () => saveTargetAssets(repo, work, 'mixed', data, layout, tasksRef, { assets });
+  await save();
+  await writeFile(join(repo, assets[1].assetRef.path), syntheticDesignPng('替换', 32, 32));
+  await assert.rejects(save(), /与 SVG 转换结果不一致/);
+  await writeFile(join(repo, assets[1].assetRef.path), converted);
+  await saveTargetJson(repo, assets[2].assetRef.path, { invalid: true });
+  await assert.rejects(save(), /审阅图片必须是 PNG/);
 });

@@ -1,6 +1,7 @@
-import { readJson, repoPath, WorkflowError } from './io.mjs';
+import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { requireOneOf, requireText, validateWork } from './validation.mjs';
 import { readFrozenVisualBaseline } from './visual-baseline-identity.mjs';
+import { targetFileKey } from './target-records.mjs';
 import { isFigmaApp } from './figma-app-contract.mjs';
 import { isWorld3D } from './world3d-contract.mjs';
 import { isWorld2D, validateWorld2DDesign } from './scene-design-contract.mjs';
@@ -82,8 +83,7 @@ export function assertVisualReuse(repo, work, visited = new Set()) {
     if (inherited.includes(name)) continue;
     const sourceRef = source.visual.reviews?.[name];
     const targetRef = work.visual.reviews?.[name];
-    if (sourceRef?.path && targetRef?.path &&
-        repoPath(repo, sourceRef.path).relative === repoPath(repo, targetRef.path).relative) {
+    if (sourceRef?.path && targetRef?.path && samePath(repo, sourceRef.path, targetRef.path)) {
       throw new WorkflowError(`visual.reviews.${name} 指向来源记录但未声明为可继承确认`);
     }
   }
@@ -132,18 +132,15 @@ function assertSceneReuseBinding(repo, work, source, reuse) {
   }
 }
 
-/** 比较受项目路径约束的实际引用，不接受空路径。 */
+/** 禁止复用时同时排除同一文件的硬链接，允许继承的路径则由下方严格核对。 */
 function samePath(repo, left, right) {
   if (!left || !right) return false;
-  const leftPath = repoPath(repo, left).relative;
-  const rightPath = repoPath(repo, right).relative;
-  // Windows 路径大小写不同仍可能指向同一文件，不能绕过来源引用限制。
-  return process.platform === 'win32' ? leftPath.toLowerCase() === rightPath.toLowerCase() : leftPath === rightPath;
+  return targetFileKey(repo, { path: left }) === targetFileKey(repo, { path: right });
 }
 
-/** 比较项目内规范路径。 */
+/** 允许继承时要求原路径，不能把硬链接另存的别名登记成已授权的原始引用。 */
 function sameFileIdentity(repo, left, right) {
-  return Boolean(left && right && samePath(repo, left.path, right.path));
+  return Boolean(left?.path && right?.path && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
 }
 
 /** 复验场景阶段确认的来源链，返回真实来源工作项身份。 */
@@ -194,15 +191,11 @@ function assertSameVisualIdentity(target, source) {
 
 /** RETURN 作废记录可持续追溯，但任何已作废路径都不能继续作为继承引用。 */
 function assertNotInvalidated(repo, work, paths) {
-  const pathKey = (value) => {
-    const normalized = repoPath(repo, value, '视觉复用引用').relative;
-    return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
-  };
   const invalidated = new Set([
     ...(work.invalidatedRefs ?? []),
     ...(work.returnRecord?.invalidatedRefs ?? []),
-  ].map((reference) => pathKey(reference.path)));
+  ].map(reference => targetFileKey(repo, reference)));
   for (const path of paths) {
-    if (invalidated.has(pathKey(path))) throw new WorkflowError(`视觉复用重新绑定了 RETURN 已作废引用：${path}`);
+    if (invalidated.has(targetFileKey(repo, { path }))) throw new WorkflowError(`视觉复用重新绑定了 RETURN 已作废引用：${path}`);
   }
 }

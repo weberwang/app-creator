@@ -6,7 +6,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
-import { initializeWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { initializeWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { advanceGameStage, gameArchitectureTemplate } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
@@ -19,7 +19,9 @@ import { contentGuidance, reviewGameScope, reviewModuleContent } from '../../ski
 import { assertLevelRelease } from '../../skills/app-workflow-control/scripts/runtime/level-production.mjs';
 import { freezeProductionDependencies, validateProductionScope } from '../../skills/app-workflow-control/scripts/runtime/production-scope.mjs';
 import { validateProductionBatchEvidence, validateProductionIntegration } from '../../skills/app-workflow-control/scripts/runtime/production-coverage.mjs';
-import { createFixture, frozenReview, prepareExploration, projectGrillingFixture, put, putJson } from './controller-fixture.mjs';
+import { createFixture, frozenReview, prepareExploration, projectGrillingFixture, put, putJson, readWork } from './controller-fixture.mjs';
+import { prepareModuleReviewV4 } from './stage5-review-fixture.mjs';
+import { prepareRegisteredFoundation } from './registered-foundation-fixture.mjs';
 import { withChatMcp } from './workshop-mcp-fixture.mjs';
 import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
 import { approveGdd, approveMonetization, gddText, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
@@ -111,7 +113,8 @@ async function game(t, scale = '至少2') {
     const slot = reviewSlotWrite(binding, { manifest });
     const record = { schemaVersion: '1.0', workItemId, stage, kind, reviewId: kind, slotKey: slot.value.slotKey, generation: slot.value.generation,
       ...(kind === 'module-plan' && { ...grayboxConsent, grayboxMode: 'skip', userText: '跳过灰盒申请：我明确同意本批跳过灰盒验证' }),
-      manifestRef: ref, decision: 'APPROVED', userMessageRef: 'codex-panel:' + randomUUID(), moduleRunRef: binding.moduleRunRef,
+      manifestRef: ref, obligations: binding.obligations, closeVersion: binding.closeVersion,
+      decision: 'APPROVED', userMessageRef: 'codex-panel:' + randomUUID(), moduleRunRef: binding.moduleRunRef,
       versionAcceptanceRef: binding.versionAcceptanceRef, ...(options.choice && { selectedId: options.choice }) };
     const signed = await save(work.evidenceRoot + '/' + kind + '-decision.json', record);
     await putJson(repo, slot.path, { ...slot.value, decisionRef: signed });
@@ -235,14 +238,17 @@ test('单模块随 V1 确认，跨批次统一选择，暂缓与取消不授权�
 });
 
 test('真实 V4 卡可一并确认本版，或在归档后独立收尾。撤回任一批准会使收尾失效', async t => {
-  const { repo, base, first, save, decision, final } = await game(t, '待定');
-  const { work, path } = first;
-  const plan = await decision(first, 'module-plan');
-  const moduleRunRef = await save('run/frozen.json', { run: 'current' });
-  const productionGroupsRef = await save('run/groups.json', { workItemId: work.workItemId, groups: [] });
-  const evidenceRef = await save('run/manifest.json', { items: [] });
-  Object.assign(work, { globalState: 'VALIDATING', moduleStage: 'V4', moduleRunRef, evidenceRef, productionGroupsRef });
-  await putJson(repo, path, work);
+  const { repo, base, first, final } = await game(t, '待定');
+  const { path } = first;
+  await prepareRegisteredFoundation(repo, first.work.stack);
+  // 通过真实迁移冻结首批采矿行为，后面的独立收尾和合并收尾都从这份待审状态开始。
+  const validating = await prepareModuleReviewV4(repo, path, {
+    scopeId: 'mining', caseId: 'collect', objectIds: ['cave'], stepIds: ['dig'], stateIds: ['ready'],
+    contentIds: ['mine1'], output: { mine: 'mine1', drops: 1 },
+  });
+  const { moduleRunRef, evidenceRef, productionGroupsRef } = validating;
+  const run = await readWork(repo, moduleRunRef.path);
+  let work = validating;
   const card = { schemaVersion: '1.0', workItemId: work.workItemId, kind: 'runtime-acceptance', reviewId: 'runtime', title: '本次采矿体验',
     stage: 'V4', mode: 'all', productionScopeRef: base, evidenceRef, productionGroupsRef, items: [{ id: 'mine', title: '首次采矿' }] };
   /** 通过真实送审工具创建令牌，保证提交时仍重新读取本版清单。 */
@@ -250,11 +256,12 @@ test('真实 V4 卡可一并确认本版，或在归档后独立收尾。撤回�
     const manifestPath = await putJson(repo, 'review/' + manifest.reviewId + '.json', manifest);
     return callStage5ReviewTool(repo, 'show_stage5_review', { workItemPath: path, manifestPath });
   }
-  /** 模拟归档环节保存已核对的实际验收决定引用。 */
+  /** 将工坊实际签发的验收决定交给控制器，独立收尾只读取正式归档结果。 */
   async function archive(panel) {
     const accepted = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: panel.token, decision: 'APPROVED' });
-    Object.assign(work, { moduleAcceptanceRef: accepted.decisionRef, globalState: 'COMPLETE' });
-    await putJson(repo, path, work);
+    await transitionWork({ repo, workItem: path, to: 'PASSED', args: { decision: accepted.decisionRef.path } });
+    await transitionWork({ repo, workItem: path, to: 'COMPLETE', args: {} });
+    work = loadWork(repo, path);
   }
   const close = { ...card, reviewId: 'version-scope', kind: 'version-scope' };
   await assert.rejects(show(close), /可审阅/);
@@ -291,23 +298,24 @@ test('真实 V4 卡可一并确认本版，或在归档后独立收尾。撤回�
   assert.equal(contentGuidance(repo, work).progress.frozen, true);
   assert.ok(listGenericWorkshopReviewResults(repo, path, loadWork(repo, path)).some(row => row.kind === 'version-scope' && row.decision === 'APPROVED'));
   // 换一张普通验收卡后不能复用旧收尾，再测试原地改稿并合并批准。
-  work.globalState = 'VALIDATING';
-  delete work.moduleAcceptanceRef;
-  await putJson(repo, path, work);
+  await putJson(repo, path, validating);
   await archive(await show({ ...card, title: '修改后的首次采矿' }));
   assert.equal(progress(repo, work).frozen, true);
   assert.doesNotThrow(() => validateProductionScope(repo, final(base)));
-  work.globalState = 'VALIDATING';
-  delete work.moduleAcceptanceRef;
-  await putJson(repo, path, work);
+  await putJson(repo, path, validating);
   const combined = await show({ ...card, closeVersion: true });
   assert.match(combined.items[0].description, /确认本版交付范围/);
   await archive(combined);
   assert.equal(progress(repo, work).frozen, true);
   await putJson(repo, moduleRunRef.path, { run: 'changed' });
   assert.doesNotThrow(() => validateProductionScope(repo, final(base)));
-  await putJson(repo, moduleRunRef.path, { run: 'current' });
-  await putJson(repo, plan.path, plan.value);
+  await putJson(repo, moduleRunRef.path, run);
+  // 撤回已冻结的 V1 批准，不能再凭本轮 V4 的决定认定整版已完成。
+  const plan = await readWork(repo, work.modulePlanDecisionRef.path);
+  const slotPath = work.reviewStageRoots.V1 + '/stage5-card-reviews/' + plan.slotKey + '.json';
+  const slot = await readWork(repo, slotPath);
+  delete slot.decisionRef;
+  await putJson(repo, slotPath, slot);
   assert.throws(() => validateProductionScope(repo, final(base)), /尚未完成 V4/);
 });
 

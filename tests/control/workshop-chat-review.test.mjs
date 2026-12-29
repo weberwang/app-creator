@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises';
 import test from 'node:test';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
-import { createFixture, projectGrillingFixture, put, putJson, readWork } from './controller-fixture.mjs';
+import { createFixture, projectGrillingFixture, put, readWork } from './controller-fixture.mjs';
 import { withChatMcp } from './workshop-mcp-fixture.mjs';
 import { setup } from './stage5-review-fixture.mjs';
 
@@ -414,9 +414,8 @@ test('V1 同名批次以不同目标独立签署，模块决定可由原工具�
 });
 
 test('V2 媒体原件不能在聊天代签，纯文字返修不改变决定或生成交接，重连可识别同一意见', async (t) => {
-  const { repo, work, workPath, call: panel, save } = await setup(t);
+  const { repo, workPath, call: panel, save } = await setup(t, { stage: 'V2' });
   const scope = { projectPath: repo, workItemPath: workPath };
-  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V2' } });
   await save({ stage: 'V2', kind: 'asset-review' });
   await panel('show_production_asset_review');
   const feedback = '请把纹理明暗分区改得更清楚';
@@ -440,7 +439,9 @@ test('V2 媒体原件不能在聊天代签，纯文字返修不改变决定或�
     assert.deepEqual(row.pendingFeedback, { feedback, decisionSource: 'chat' });
     const repeated = await call(request, { ...scope, targetId: row.targetId, intent: 'revise', feedback });
     assert.equal(repeated.status, 'already-feedback');
-    assert.equal((await call('read_workshop_history', scope)).records.length, 1);
+    // 项目历史还包含基础工程和 V1 方案，只核对当前资产卡的反馈没有重复归档。
+    const history = await call('read_workshop_history', { ...scope, visualStage: 'V2' });
+    assert.deepEqual(history.records.map(record => record.kind), ['asset-review']);
   });
 });
 

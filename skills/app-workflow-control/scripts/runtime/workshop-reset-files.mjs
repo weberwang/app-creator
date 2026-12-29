@@ -178,8 +178,8 @@ function sourceRecords(repo, work) {
   return { root, manifestPath, manifest, pack, state, entries, registeredAt };
 }
 
-/** 工程候选同时要求实施前不存在、单元实际交付且清理清单中已明确登记。 */
-function engineeringEligibility(repo, work, records, entry, path) {
+/** 相邻的编辑器身份文件也可能触发未登记交付，清理预览须优先说明应保留的具体原因。 */
+function editorProtection(repo, path) {
   if (NATIVE_ASSET.test(path)) return '引擎原生资源需要通过其资源管理器处理。';
   for (const suffix of ['.meta', '.import', '.uid']) {
     try {
@@ -190,6 +190,10 @@ function engineeringEligibility(repo, work, records, entry, path) {
       if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') return '无法核对引擎资源标识旁文件。';
     }
   }
+}
+
+/** 工程候选同时要求实施前不存在、单元实际交付且清理清单中已明确登记。 */
+function engineeringEligibility(repo, work, records, entry, path) {
   const key = fileIdentityKey(repo, path);
   if (key.startsWith('.agents/') || key.startsWith('.git/') || key.startsWith('.workflow-control/')) return '该路径属于项目配置或工作流记录。';
   if (!work.allowedPaths?.some((pattern) => pathMatch(path, pattern))
@@ -273,7 +277,7 @@ function collectFiles(repo, { workItemPath, work, nextWork, affectedStages, dele
     let reason = '';
     if (!file) reason = '文件缺失、不是普通文件或包含链接。';
     else if (SENSITIVE_EXTENSION.test(path) || CONTROL_FILE.test(posix.basename(path))) reason = '密钥、用户数据或项目控制文件需要保留。';
-    else if (entry.conflict || warnings.some((warning) => warning.includes('工作项'))) reason = '文件归属或其他工作项引用无法确认。';
+    else if (entry.conflict || warnings.some((warning) => warning.includes('工作项'))) reason = (entry.category === 'engineering' && editorProtection(repo, path)) || '文件归属或其他工作项引用无法确认。';
     else if (refs.has(fileIdentityKey(repo, path))) reason = '文件仍被工作项或冻结记录引用。';
     else if (owners.some((other) => other.evidenceRoot
       && pathMatch(fileIdentityKey(repo, path), fileIdentityKey(repo, other.evidenceRoot)))) {
@@ -291,7 +295,7 @@ function collectFiles(repo, { workItemPath, work, nextWork, affectedStages, dele
         || !/^(?:drafts|previews)\/.+/.test(suffix) || !['draft', 'preview'].includes(entry.kind)) {
         reason = '工作流文件不是已登记的临时草稿或预览。';
       }
-    } else reason = engineeringEligibility(repo, work, records, entry, path);
+    } else reason = editorProtection(repo, path) || engineeringEligibility(repo, work, records, entry, path);
     const selected = entry.category === 'workflow' ? deleteWorkflowFiles : deleteEngineeringFiles;
     if (!reason && !selected) reason = '未选择清理该类文件。';
     files.push({ path, category: entry.category, action: reason ? 'keep' : 'delete',

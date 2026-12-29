@@ -19,8 +19,10 @@ export function levelTemplateTarget(repo, work) {
       throw new WorkflowError('扩关视觉模板须定位到同一宿主 V4 验收记录 ' + sceneId);
     }
     const data = readTargetJson(repo, source.productionGroupsRef, '扩关原场景生产分组');
-    // 旧版已验收场景只保留其真实依赖关系，绝不反向补造一张已通过的设计图。
-    if (!data.visualTarget && !source.visual.targetProgressRef) continue;
+    // 纯扩关可以省去本轮制图，首关的批准和生产收据仍须存在。
+    if (!data.visualTarget?.designDecisionRef || !source.visual.targetProgressRef) {
+      throw new WorkflowError('扩关来源缺少首关已确认的完整视觉目标 ' + sceneId);
+    }
     const { masterRef, layoutRef } = data.visualTarget ?? {};
     verifiedMasterPng(repo, masterRef, '扩关复用主稿', data.visualTarget);
     readTargetJson(repo, layoutRef, '扩关复用布局');

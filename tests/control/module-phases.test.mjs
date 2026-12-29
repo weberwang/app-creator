@@ -3,10 +3,10 @@ import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
 import { rm, readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { freezeTarget } from './target-fixture.mjs';
-import { advanceVisual, assessChange, inspect, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { advanceVisual, assessChange, inspect, loadWork, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertGroupDomains, checkGroupCoverage, revisionImpact } from '../../skills/app-workflow-control/scripts/runtime/module-production.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
-import { loadManifest } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
+import { loadReviewForWorkshop } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
 import { approvePlan, moduleDecision, prepareImplementation } from './module-phase-fixture.mjs';
 import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 
@@ -160,6 +160,8 @@ test('多步业务只返修指定组，保留共用组和 V1 决定，并重验�
   const data = { schemaVersion: '1.0', workItemId: work.workItemId, modulePlanRef: work.modulePlanRef,
     ...groupData(await frozenReview(repo, await put(repo, 'lib/flow.dart'))) };
   for (const group of data.groups) group.kind = 'logic';
+  // 同一状态有两个逻辑组，明确由共享组执行流程，局部组只消费结果。
+  data.groups[0].entryKeys = ['function:flow'];
   const groups = await putJson(repo, 'v2.json', data);
   await advanceVisual({ ...binding, to: 'V3', groups });
   await runEngineeringStage(context, 'V3');
@@ -229,10 +231,12 @@ test('游戏场景从 V1 反馈决定到 V4 一次试玩，工坊给出关注点
   await advanceVisual({ ...binding, to: 'V4' });
   const approval = await moduleDecision(repo, workPath, 'V4');
   const record = await readWork(repo, approval.path);
-  const work = await readWork(repo, workPath);
-  const { items, manifest } = loadManifest(repo, work, record.manifestRef.path, 'runtime-acceptance');
+  // 工坊展示实测入口，原始审阅清单仍保留用户提交的说明。
+  const work = loadWork(repo, workPath);
+  const { items, manifest } = loadReviewForWorkshop(repo, work, record.manifestRef.path, 'runtime-acceptance');
   assert.equal(items.length, 1);
   assert.equal(manifest.items[0].description, '验证各操作状态及恢复');
+  assert.match(items[0].description, /体验入口.*从首页进入测试模块/);
   assert.match(items[0].descriptionHtml, /试玩关注点[\s\S]*接收输入后立即切换.*入口高亮.*保留状态文字/);
   assert.equal((items[0].description.match(/试玩关注点/g) ?? []).length, 1);
   await transitionWork({ ...binding, to: 'PASSED', args: { decision: approval.path } });

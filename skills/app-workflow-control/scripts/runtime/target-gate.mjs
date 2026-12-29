@@ -4,7 +4,6 @@ import { checkTargetLayerMetrics } from './target-layer-metrics.mjs';
 import { checkStatePreviews } from './target-state-preview.mjs';
 import { assertRepairContent, isRepairedTarget } from './target-repair.mjs';
 import { WorkflowError } from './io.mjs';
-import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { requireText } from './validation.mjs';
 import { bindTargetFonts, checkTargetAssets } from './target-assets.mjs';
 import { checkBackgroundPreviews } from './target-background-previews.mjs';
@@ -13,7 +12,7 @@ import { checkDesign, loadDesignBrief } from './target-design.mjs';
 import { levelTemplateTarget } from './target-templates.mjs';
 import { readTargetReview, requireDesignApproval } from './target-review.mjs';
 import { checkReusedAssets } from './target-reuse.mjs';
-import { acceptedWithoutTarget, needsVisualTarget, readTargetJson, readTargetSteps, requireEqual, targetPng } from './target-records.mjs';
+import { needsVisualTarget, readTargetJson, readTargetSteps, requireEqual, targetFileKey, targetPng } from './target-records.mjs';
 
 /** 按生产顺序加载已签发步骤。只回读上游，便于从损坏的步骤起重做而不牵连正常文件。 */
 export function targetContext(repo, work, plan, steps, options = {}) {
@@ -54,6 +53,12 @@ export function targetContext(repo, work, plan, steps, options = {}) {
   const { assembledPreviewRef, annotationRef } = steps.preview.result;
   targetPng(repo, assembledPreviewRef, 'V2.4 实际素材组合预览', brief.viewport);
   targetPng(repo, annotationRef, 'V2.4 布局标注');
+  const reserved = new Set([...layout.designImages, ...manifest.assets.map(row => row.assetRef)].map(ref => targetFileKey(repo, ref)));
+  for (const ref of [assembledPreviewRef, annotationRef]) {
+    const key = targetFileKey(repo, ref);
+    if (reserved.has(key)) throw new WorkflowError('V2.4 组合预览和布局标注须独立生成，不能沿用设计稿或正式素材');
+    reserved.add(key);
+  }
   checkStatePreviews(repo, context);
   checkBackgroundPreviews(repo, layout, steps.preview.result.backgroundPreviews, steps.preview.result.backgroundLayerPreviews);
   const { layers } = checkTargetLayerMetrics(repo, context);
@@ -80,6 +85,10 @@ function checkExemption(work, data) {
   if (data.visualTarget === undefined) return;
   const target = data.visualTarget;
   const world = work.visual?.designRoute === 'world-3d';
+  // 三维空间无需平面主稿，混合宿主的界面仍须逐组交接，不能沿用整项豁免。
+  if (world && (work.visual.hud?.scopeIds?.length || data.groups.some(group => ['hud', 'ui'].includes(group.kind)))) {
+    throw new WorkflowError('V2 混合场景不能使用整项二维豁免，请按 UI 和 HUD 各自状态交接标注');
+  }
   const fields = Object.keys(target ?? {});
   if (target?.mode !== 'exempt' || fields.some(key => !['mode', 'reason', 'basisRef'].includes(key))
       || (!world && data.groups.some(group => !['logic', 'service', 'data'].includes(group.kind)))) {
@@ -99,12 +108,10 @@ export function assertVisualTarget(repo, work, plan, data, options = {}) {
     }
   }
   if (!needsVisualTarget(work)) return checkExemption(work, data);
-  if (acceptedWithoutTarget(work, data)) {
-    assertModuleDecision(repo, work, 'V4', 'runtime-acceptance', work.moduleAcceptanceRef);
-    return;
-  }
   if (!work.visual.targetProgressRef || !data.visualTarget) {
-    const next = work.visual.stage === 'V2' ? '执行 visual-target --step brief，完成 V2.1–V2.5'
+    const next = work.moduleAcceptanceRef || ['PASSED', 'INTEGRATING', 'RELEASING', 'COMPLETE'].includes(work.globalState)
+      ? '保留原终审记录，恢复本轮 V2 原始收据和分组，无法恢复时另开生产批次重新送审'
+      : work.visual.stage === 'V2' ? '执行 visual-target --step brief，完成 V2.1–V2.5'
       : '执行 visual-target --step migrate，保留 V1 并回到 V2';
     throw new WorkflowError('缺少已冻结的完整视觉目标，请' + next, 'VISUAL_TARGET_REQUIRED');
   }

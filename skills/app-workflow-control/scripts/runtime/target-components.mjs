@@ -98,7 +98,12 @@ function buildTasks(repo, plan, brief, design, components, layers, baseline) {
         || item.elementIds.some(id => !elements.has(id)) || item.stateIds.some(id => !states.has(id))) {
       throw new WorkflowError(item.id + ' 的 elementIds 或 stateIds 未关联 V1 显示要素和状态');
     }
-    for (const id of item.elementIds) missing.delete(id);
+    // 空布局节点本身没有可见内容，仅可独立承接 V1 明确列出的数据容器。
+    for (const id of item.elementIds) {
+      if (item.role !== 'container' || plan.entries.some(row => row.kind === 'element' && row.id === id
+          && row.assembly === 'dynamic-container' && item.groupId === id)) missing.delete(id);
+    }
+    if (item.role !== 'text' && item.text !== undefined) throw new WorkflowError(item.id + ' 的文字须拆为 text 组件');
     // 可点击对象必须由真实控件或玩法对象承载，不能通过透明装饰层绕过输入约束。
     if ((item.production?.background || item.production?.backgroundLayer) && brief.controlSpecs?.some(spec =>
       spec.interactive !== false && item.stateIds.includes(spec.stateId) && item.elementIds.includes(spec.id))) {
@@ -176,7 +181,14 @@ export function loadTargetLayout(repo, work, plan, brief, design, refs, baseline
   requireEqual(decomposition.sources, sources, '显示组件设计来源');
   requireEqual(record, { workItemId: work.workItemId, decompositionRef: refs.decompositionRef, layoutRef: refs.layoutRef, tasks },
     '组件任务与设计来源');
-  return { components, nodes, decisions, tasks, compact, ...(origin && { reuseSourceRef: origin.manifestRef }) };
+  // 同一批的其他状态和交稿前原件也不能充当组件，不能只排除当前裁片引用的那一张图。
+  const designImages = [design.masterRef, ...(design.variants ?? []).map(row => row.imageRef)];
+  if (design.recordRef) {
+    const source = readTargetJson(repo, design.recordRef, '原始设计交稿');
+    designImages.push(source.imageRef, ...(source.variants ?? []).map(row => row.imageRef));
+  }
+  return { components, nodes, decisions, tasks, compact, designImages, ...(origin && { reuseSourceRef: origin.manifestRef,
+    reuseOwner: readTargetJson(repo, brief.sourceGroupsRef, '复用分组').workItemId }) };
 }
 
 /** 从实际父子、跨组参照和有意叠放推导联动组。它们只参与变更评估，不制造生产依赖环。 */
@@ -258,7 +270,14 @@ export function checkComponentCoverage(data, { components, nodes, compact = [] }
     if (!group || component.stateIds.some(state => !group.stateIds.includes(state))) {
       throw new WorkflowError(component.id + ' 对应的生产组或状态超出已拆解范围');
     }
-    for (const state of component.stateIds) missing.get(group.id).delete(state);
+    // 组的可见状态必须有可见组件，空容器不能替整个状态提供设计依据。
+    if (component.role !== 'container') for (const state of component.stateIds) missing.get(group.id).delete(state);
+    if (group.kind === 'world' && (component.dialogBackdrop || component.assembly === 'dynamic-container')) {
+      throw new WorkflowError(component.id + ' 弹窗蒙版或界面数据容器须绑定 ui 或 hud 组');
+    }
+    if (component.role === 'container' && component.assembly === 'dynamic-container' && group.assembly !== component.assembly) {
+      throw new WorkflowError(component.id + ' 数据容器与正式组装配方式不一致');
+    }
     if (component.artTarget) {
       const source = group.art.find(entry => entry.target === component.artTarget);
       if (!source || component.role !== source.kind) throw new WorkflowError(component.id + ' 的美术生产方式或目标不匹配');

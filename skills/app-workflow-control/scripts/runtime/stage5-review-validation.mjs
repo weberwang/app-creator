@@ -1,3 +1,6 @@
+import { isDesignProposal } from './figma-app-contract.mjs';
+import { assertExperienceReady } from './artifacts.mjs';
+import { assertProductionIntegrity } from './production-integrity.mjs';
 import { CONTENT_REVIEW, GAME_STACKS, VERSION_REVIEW } from './constants.mjs';
 import { assertIncrementPlan, assertIncrementVerification } from './module-increment.mjs';
 import { moduleReviewChoices } from './project-review-choices.mjs';
@@ -136,6 +139,17 @@ function assertRuntimeInputs(repo, work, manifest, read, first) {
   }
 }
 
+/** 展示机器可复核的实际入口与覆盖；人工体验、视觉验收独立保留。 */
+function appendExperience(first, { entryPoint, entryRef, sessionId, coverage, unverified }) {
+  const labels = { 'manual-visual': '人工视觉', 'manual-experience': '人工体验', 'physical-device': '真机', 'external-system': '外部系统' };
+  const pending = new Set(['人工体验', ...unverified.map(item => labels[item])]);
+  const lines = coverage.map(row => '- ' + [row.groupId, row.stateId, row.consumer, row.action, row.result,
+    row.durationMs + ' ms / ' + row.budgetMs + ' ms'].filter(Boolean).join(' · '));
+  first.description = [first.description, '### 本轮运行记录', '体验入口 · ' + entryPoint, '交付文件 · ' + entryRef.path, '运行会话 · ' + sessionId,
+    lines.join('\n'), '待核验 · ' + [...pending].join('、')].filter(Boolean).join('\n\n');
+  first.descriptionHtml = renderWorkshopMarkdown(first.description);
+}
+
 /** 修改和试玩提示只出现在原卡说明中，不改变原清单、选择项或用户决定。 */
 function appendReviewNotes(repo, work, first, bytes, guide) {
   const impact = workshopRevisionImpact(repo, work);
@@ -174,7 +188,8 @@ export function assertModuleDecision(repo, work, stage, kind, decisionRef) {
   const binding = bindingFor(repo, workItemPath, work, ref, manifest);
   const slot = currentSlot(binding);
   const decision = currentDecision(binding, slot);
-  if (slot?.decisionRef?.path !== decisionRef.path
+  // 宿主在提交时单独登记本轮选择。仅拼接旧审批路径或伪造格式正确的消息编号，不能产生新授权。
+  if (slot?.decisionRef?.path !== decisionRef.path || !slot?.submission || !Number.isFinite(Date.parse(slot.submission.submittedAt))
     || decision?.decision !== 'APPROVED' || decision.reviewId !== manifest.reviewId
     || consumesReview(manifest, slot.invalidInputs ?? [])) {
     throw new WorkflowError(stage + ' 需要当前版本的人工确认');
@@ -197,6 +212,19 @@ export function loadManifest(repo, work, manifestPath, kind, verifyFiles = true,
   const ref = { path: file.relative };
   assertTargetCard(repo, work, ref, manifest);
   return { ...validateManifest(repo, work, manifest, kind, verifyFiles, undefined, historical), ref };
+}
+
+/** 解析清单只负责生成投影。工坊开卡、继续和提交必须另外回读本轮实际生产依据。 */
+export function loadReviewForWorkshop(repo, work, path, kind, verifyFiles = true) {
+  const content = loadManifest(repo, work, path, kind, verifyFiles);
+  if (['V2', 'V3', 'V4'].includes(content.manifest.stage)) {
+    assertProductionIntegrity(repo, work);
+    if (!isDesignProposal(work)) assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
+  }
+  if (content.manifest.kind === 'runtime-acceptance' && verifyFiles) {
+    appendExperience(content.items[0], assertExperienceReady(repo, work));
+  }
+  return content;
 }
 
 /** 只有原批次覆盖全部对象、步骤、转移与路径时才复用方案图。来源必须是实际依赖且已由用户验收。 */
@@ -286,7 +314,9 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
   const read = reader ?? readReferenced;
   if (manifest?.schemaVersion !== '1.0' || manifest.workItemId !== work.workItemId) throw new WorkflowError('审阅清单与工作项不匹配');
   // 已通过的工作项和上游阶段仍须核对原材料，不能再次要求它们处于可开卡状态。
-  if (!historical) validateWorkStage(work, manifest.stage, manifest.kind);
+  if (!historical) {
+    validateWorkStage(work, manifest.stage, manifest.kind);
+  }
   if (kind && ![kind].flat().includes(manifest.kind)) throw new WorkflowError('审阅清单类别与卡片入口不匹配');
   text(manifest.reviewId, '审阅标识', 200);
   text(manifest.title, '审阅标题', 300);
@@ -354,7 +384,9 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
   // 已归档的决定仍可只读查阅。新送审或提交时，后续关卡必须已有可复核的首关验收。
   if (!historical && work.stageId === 'scene-production') assertLevelRelease(repo, work);
   choices = grayboxChoices(repo, work, manifest, choices, reader);
-  if (manifest.kind === 'runtime-acceptance') assertRuntimeInputs(repo, work, manifest, read, reader || historical ? undefined : items[0]);
+  if (manifest.kind === 'runtime-acceptance') {
+    assertRuntimeInputs(repo, work, manifest, read, reader || historical ? undefined : items[0]);
+  }
   reviewGameScope(repo, work, manifest, items, { reader, historical });
   reviewCollections(repo, work, manifest, items[0], !reader && !historical);
   // 在已有内容验签的入口传入比较器，避免评分和进度查询反向加载整条生产依赖。

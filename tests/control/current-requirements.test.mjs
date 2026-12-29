@@ -1,4 +1,4 @@
-import { confirmFixtureArt } from './foundation-art-fixture.mjs';
+import { prepareRegisteredFoundation } from './registered-foundation-fixture.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -11,12 +11,11 @@ import { currentRequirements } from '../../skills/app-workflow-control/scripts/r
 import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
 import { exportCurrentRequirements } from '../../skills/app-workflow-control/scripts/runtime/current-requirements-export.mjs';
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
-import { gameArchitectureTemplate, readGameRequirements } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
+import { readGameRequirements } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
-import { advanceVisual, assessChange, completeUnit, initializeWork, loadWork, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { advanceVisual, assessChange, initializeWork, loadWork, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { commitWorkshopReset, planWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
-import { bindEvidence, bindImplementation, createFixture, frozenReview, prepareExploration, prepareGlobalVisualFixture, put, putFoundationDataFixture,
-  putJson, readWork, runEngineeringStage, submitPassingUnits } from './controller-fixture.mjs';
+import { createFixture, frozenReview, prepareExploration, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { moduleDecision, prepareImplementation } from './module-phase-fixture.mjs';
 import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { miningPlan } from './stage2-gdd-fixture.mjs';
@@ -107,41 +106,7 @@ async function registeredModule(t, stack) {
   const architecturePath = await put(repo, 'docs/architecture.md', body);
   const review = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
   await advance(await callStage3ReviewTool(repo, 'submit_stage3_review', { token: review.token, decision: 'APPROVED' }));
-  const initialized = await initializeWork({ repo, args: { id: 'foundation', stack, type: 'FOUNDATION', objective: '建立公共宿主' } });
-  const workPath = initialized.metadata.workItemPath;
-  const foundation = loadWork(repo, workPath);
-  await putFoundationDataFixture(repo, foundation);
-  const ref = await prepareGlobalVisualFixture(repo, { ...foundation, visual: {} });
-  foundation.foundationVisualRef = await frozenReview(repo, await putJson(repo, 'docs/visual.json', {
-    schemaVersion: '1.0', projectId: foundation.projectId, stack, foundationWorkItemPath: workPath,
-    baselineDecisionRef: await confirmFixtureArt(repo, workPath, foundation, [ref]),
-    baselines: [{ route: game ? 'image' : 'figma-app', ref }],
-  }));
-  Object.assign(foundation.gateStatus, { F0: 'PASS', F1: 'PASS', F2: 'PASS' });
-  await putJson(repo, workPath, foundation);
-  const binding = { repo, workItem: workPath, args: {} };
-  for (const to of ['BASELINE', 'PROPOSAL', 'REVIEW']) await transitionWork({ ...binding, to });
-  const template = game && gameArchitectureTemplate(repo, stack).template;
-  const unitPaths = game ? template.project.entryPoints : ['lib/foundation.dart'];
-  const { packPath, units } = await bindImplementation({ repo, workPath, work: loadWork(repo, workPath), stage: 'foundation', unitPaths });
-  const pack = await readWork(repo, packPath);
-  pack.systemCoverage.modules[0].designRefs.push(foundation.foundationVisualRef);
-  await putJson(repo, packPath, pack);
-  await transitionWork({ ...binding, to: 'IMPLEMENTING' });
-  await submitPassingUnits({ repo, workPath, work: loadWork(repo, workPath), packPath, units });
-  await completeUnit({ repo, workItem: workPath, resultPath: units[0].resultPath });
-  await bindEvidence({ repo, workPath, work: loadWork(repo, workPath), packPath, stage: 'foundation' });
-  if (game) {
-    const manifest = await readWork(repo, loadWork(repo, workPath).evidenceRef.path);
-    await putJson(repo, manifest.items.find(row => row.category === 'architecture-structure').path, {
-      schemaVersion: '1.0', workItemId: foundation.workItemId, stack, templateVersion: template.templateVersion,
-      entryPoints: unitPaths, nativeSourceRef: await frozenReview(repo, await put(repo, 'src/game/ui.ts', '测试宿主')),
-      layers: template.display.layers.filter(row => !row.optional).map(({ id, mount }) => ({
-        id, mount, nativePath: id === 'content' ? 'Play/ContentRoot' : mount, ...(id === 'popups' && { childCount: 0 }),
-      })),
-    });
-  }
-  for (const to of ['VALIDATING', 'PASSED', 'COMPLETE']) await transitionWork({ ...binding, to });
+  await prepareRegisteredFoundation(repo, stack);
   const module = await initializeWork({ repo, args: { id: 'orders', stack, type: 'MODULE', objective: '读取订单' } });
   return { repo, workItem: module.metadata.workItemPath, body, architecturePath };
 }

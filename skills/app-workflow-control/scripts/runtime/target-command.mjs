@@ -1,3 +1,4 @@
+import { assertProductionIntegrity } from './production-integrity.mjs';
 import { needsRemeasure, repairStep } from './target-repair.mjs';
 import { checkDraftSubmission } from './workshop-draft-improvement.mjs';
 import { saveMeasurements } from './target-measurements.mjs';
@@ -29,7 +30,7 @@ async function migrateTarget(repo, workItem, work, dryRun) {
   const unchanged = reason => response({ repo, status: 'PASS', work, changed: false, metadata: { reason } });
   if (!needsVisualTarget(work) || stage === 'V1') return unchanged('本工作项无需迁移，按当前阶段继续');
   if (['PASSED', 'INTEGRATING', 'RELEASING', 'COMPLETE'].includes(work.globalState) || work.moduleAcceptanceRef) {
-    return unchanged('保留原有终审及其历史依据');
+    return unchanged('保留原有终审及其历史依据。缺少视觉生产证据时请恢复原始收据和分组，无法恢复时另开生产批次重新送审');
   }
   if (['RETURN', 'BLOCKED'].includes(work.globalState)) throw new WorkflowError('请先处理已有退回或阻断，不得通过迁移绕过原有条件');
   const previousSteps = readTargetSteps(repo, work);
@@ -170,6 +171,7 @@ export async function visualTarget({ repo, workItem, step, spec, groups, dryRun 
     if (step === 'migrate') return migrateTarget(repo, workItem, work, dryRun);
     if (!needsVisualTarget(work)) throw new WorkflowError('该模块不走正式二维视觉生产流程');
     checkVisualDraft({ repo, workItem });
+    assertProductionIntegrity(repo, work);
     assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
     const plan = assertFrozenModulePlan(repo, work);
     const first = repairStep(work);

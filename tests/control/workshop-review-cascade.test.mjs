@@ -13,6 +13,7 @@ import { commitReviewWrites } from '../../skills/app-workflow-control/scripts/ru
 import { readTargetSteps } from '../../skills/app-workflow-control/scripts/runtime/target-records.mjs';
 import { assertStageReviews } from '../../skills/app-workflow-control/scripts/runtime/engineering-review-gate.mjs';
 import { moduleCardPlanFixture } from './module-rules-fixture.mjs';
+import { prepareReviewV2 } from './stage5-review-fixture.mjs';
 
 /** 临时项目独占预览令牌，测试只通过真实工作项和审阅入口确认。 */
 async function setup(t, options = {}) {
@@ -162,10 +163,8 @@ test('已归档的 V1 原卡可重置，保持同级独立卡的原始决定与�
 });
 
 test('同场景只重置主动打开的目标编辑卡，保留兄弟卡片和独立结果', async (t) => {
-  const { repo, work, workPath } = await setup(t, { type: 'SCENE', stack: 'phaser' });
-  Object.assign(work, { globalState: 'PROPOSAL' });
-  work.visual.stage = 'V2';
-  await putJson(repo, workPath, work);
+  const { repo, workPath } = await setup(t, { type: 'SCENE', stack: 'phaser' });
+  const work = await prepareReviewV2(repo, workPath);
   for (const id of ['main', 'bonus']) {
     const manifestPath = await putJson(repo, id + '.json', { schemaVersion: '1.0', workItemId: work.workItemId,
       stage: 'V2', reviewId: id, targetId: id, kind: 'formal-design', title: id, mode: 'all', items: [{id, title: id}] });
@@ -176,7 +175,7 @@ test('同场景只重置主动打开的目标编辑卡，保留兄弟卡片和�
   const impact = await previewWorkshopReviewReset(repo, { workItemPath: workPath,
     reviewId: rows.find(row => row.title === 'main').id, reason: '修改主页面' });
   assert.deepEqual(impact.affectedReviews.map(row => row.title), ['main']);
-  assert.deepEqual(impact.retainedReviews.map(row => row.title), ['bonus']);
+  assert.deepEqual(impact.retainedReviews.map(row => row.title).sort(), ['bonus', '模块方案', '数据实体审阅'].sort());
   await applyWorkshopReviewReset(repo, impact.token);
   assert.equal(listWorkshopReviewResults(repo, workPath, work, 'scene-production', 'V2')
     .find(row => row.title === 'bonus').decision, 'APPROVED');
@@ -198,10 +197,7 @@ test('V1 局部决定只沿真实引用传到 V2，同目标独立稿、另一�
     return (await callStage5ReviewTool(repo, 'submit_stage5_review', { token, decision: 'APPROVED' })).decisionRef;
   }
   const source = await approve('local', 'display-requirements', { targetId: 'panel' });
-  work.reviewStageRoots = { V1: work.evidenceRoot };
-  work.evidenceRoot += '-V2-r2';
-  work.visual.stage = 'V2';
-  await putJson(repo, workPath, work);
+  Object.assign(work, await prepareReviewV2(repo, workPath));
   const fields = { assetId: 'icon', targetId: 'hud', productionBatchId: 'one' };
   await approve('used', 'asset-review', fields, [source]);
   await approve('attached', 'integration-review', fields);
@@ -211,9 +207,9 @@ test('V1 局部决定只沿真实引用传到 V2，同目标独立稿、另一�
   const bound = await readWork(repo, consumer);
   bound.visual.modulePlanRef = independent;
   await putJson(repo, consumer, bound);
-  const impact = await preview('V1');
+  const impact = await preview('V1', 'local');
   assert.deepEqual(impact.affectedReviews.map(row => row.title).sort(), ['attached', 'local', 'used']);
-  assert.deepEqual(impact.retainedReviews.map(row => row.title).sort(), ['other-batch', 'own-design']);
+  assert.deepEqual(impact.retainedReviews.map(row => row.title).sort(), ['other-batch', 'own-design', '模块方案', '数据实体审阅'].sort());
   await applyWorkshopReviewReset(repo, impact.token);
   assert.deepEqual(await readWork(repo, consumer), bound);
   const after = listWorkshopReviewResults(repo, workPath, loadWork(repo, workPath), 'scene-production', 'V2');
@@ -310,10 +306,8 @@ test('跨模块更新决定引用时同一选择可沿用，改选后即使接�
 });
 
 test('V2 通过已确认输出逐步传到 UV、贴图和接入，同名输入不牵连独立资产', async (t) => {
-  const { repo, work, workPath } = await setup(t);
-  work.visual.stage = 'V2';
-  work.globalState = 'PROPOSAL';
-  await putJson(repo, workPath, work);
+  const { repo, workPath } = await setup(t);
+  const work = await prepareReviewV2(repo, workPath);
   const shared = await frozenReview(repo, await putJson(repo, 'spec.json', { type: '共用规格' }));
   /** 每一步的批准决定作为下一张卡实际消费的工件，批次名称不参与依赖判定。 */
   async function asset(assetId, id, prior, kind = 'asset-review') {

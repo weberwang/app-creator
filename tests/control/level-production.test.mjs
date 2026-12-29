@@ -258,6 +258,8 @@ test('V2 按装配方式分组，配置覆盖正式数据，纯扩关不能改�
   const world = { id: 'port', kind: 'world', targetIds: ['dock', 'boat'] };
   const data = { groups: [...first.groups, world] };
   assert.doesNotThrow(() => validateScopedGroups(first.repo, first.work, data));
+  world.targetIds = ['dock'];
+  assert.throws(() => validateScopedGroups(first.repo, first.work, data), /缺少场景目标.*boat/);
   world.targetIds = ['reef-board'];
   assert.throws(() => validateScopedGroups(first.repo, first.work, data), /超出场景范围/);
 });

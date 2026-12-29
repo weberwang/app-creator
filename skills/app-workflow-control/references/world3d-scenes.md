@@ -39,7 +39,7 @@ V1 确认空间与业务方案。V2 先确认[世界机位设计稿](#world-came
 | atmosphere | fog、volumetric、artistic、off |
 | postProcessing | enabled、off |
 
-**V3 运行证据**　在 `module-runtime` 顶层写 `engineSessionId` 和 `environmentRef`。后者用路径 引用本轮证据根内独立的原始 JSON，登记为证据清单中的 `world-environment` PASS。记录实际宿主、分辨率、负载和采样口径，必填以下内容。
+**V3 运行证据**　按[原始运行观察与报告](version-visual-gate.md#module-observations)登记同一 `sessionId`。在 `module-runtime` 顶层另写与之相同的 `engineSessionId` 和单独的 `environmentRef`。后者引用本轮证据根内独立的环境实测 JSON，登记为证据清单中的 `world-environment` PASS。记录实际宿主、分辨率、负载和采样口径，必填以下内容。
 
 - `workItemId`、`engineSessionId` 与本轮一致，`basisPath` 取 `productionGroupsRef.path`，`status` 为 `PASS`。原始输出不套控制器封套，不夹带人工决定。
 - `camera` 标识可复现的代表机位。顶层 `settings` 的键与上表六项一致，每项包含与方案相符的 `mode` 和回读值文本 `value`。阴影开启时另填 `settings.shadows.casters`、`receivers` 两段对象路径说明。停用项也要回读真实关闭状态。

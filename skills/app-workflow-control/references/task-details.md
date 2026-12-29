@@ -2,12 +2,13 @@
 
 ## 控制器命令速查
 
-在目标项目根执行 `node "<技能根目录>/app-workflow-control/scripts/workflow-control.mjs" <命令> --repo "<项目路径>" ...`。技能根目录是当前 `app-workflow-control/SKILL.md` 所在技能目录的父目录，参考文档示例中的 `.agents/skills/` 前缀也使用该根目录。除 `init` 等项目级命令外，以 `--work-item <项目内相对路径>` 指定工作项。
+在目标项目根执行 `node "<技能根目录>/app-workflow-control/scripts/workflow-control.mjs" <命令> --repo "<项目路径>" ...`。技能根目录是当前 `app-workflow-control/SKILL.md` 所在技能目录的父目录，参考文档示例中的 `.agents/skills/` 前缀也使用该根目录。除 `init`、全项目 `integrity` 等命令外，以 `--work-item <项目内相对路径>` 指定工作项。
 
 | 命令 | 使用方式 |
 | --- | --- |
 | `init` | `--stack <技术栈> --id <ID> --type <类型> --objective <目标>`。PROJECT 使用默认登记路径，从立项开始。已有非游戏工程可用 `--stage requirements-scope` 进入需求阶段。INTEGRATION 用 `--integration-purpose feature\|final`，已登记项目最终集成需绑定 `--production-scope`。有显示对象时另读[视觉初始化](../references/version-visual-gate.md#视觉路由与初始化)。 |
 | `status`、`check`、`run` | 读取当前状态、检查门禁或推进安全控制状态。`status --progress` 只输出一行，用于最终回复缺少当前进度时。 |
+| `integrity` | `integrity --repo . [--work-item <路径>]` 只读检查[历史依据和缺口](#integrity)，不修改进度或决定。 |
 | `git-commit` | 工程验收通过后控制器自动尝试一次[本地 Git 提交](../../app-creator-workflow/references/workflow.md#工作流记录与提交范围)。查看 `metadata.gitCommit` 中的状态、提交号及被忽略的交付文件 `ignored`。失败时用 `git-commit --repo . --work-item <路径>` 重试，只接受当前分支与验证时一致、文件未变的同一版交付。Git 在私有目录的 `workshop-delivery-<随机编号>/index` 中按验收轮次保留交付索引，独立于用户暂存区。删除该索引后将无法重试对应交付。 |
 | `visual-stage` | V1 带 `--to V2 --decision <决定>`，V2 带 `--to V3 --groups <分组>`，V3 验证通过后带 `--to V4` |
 | `assess-change` | 修改前用 `--spec <修改文件>` 只读预览组、文件、宿主和消费者的[影响范围](change-impact.md) |
@@ -30,6 +31,16 @@
 `plan`、`record`、`unit-check` 不运行验收命令。实施者根据真实工程证据完成 F3，F4 绑定实际授权。正式模块的 `visual-stage`、`revise-module` 及对应证据查[视觉工作项](../references/version-visual-gate.md#视觉工作项字段)；功能重验查[功能依赖](../references/function-dependencies.md)。
 
 `RELEASE` 默认 `releaseIntent=prepare`，使用 [准备模板](../templates/release-preparation.json)。真实发布须显式选择 `init --release-intent publish`，并绑定 [发布结果](../templates/release-result.json)。发布准备和发布完成分别按证据报告。
+
+<a id="integrity"></a>
+
+## 只读诊断与修复
+
+在目标项目根运行 `node "<技能根目录>/app-workflow-control/scripts/workflow-control.mjs" integrity --repo .`，扫描 `.workflow-control/work-items/` 本层的 JSON。追加 `--work-item <项目内相对路径>` 可单查。历史来源不明、上游证据缺失或冻结范围变化时使用，无需将它增设为每次续作的前置步骤。
+
+查看 `metadata.workItems`。在制项只查已经跨过的门，未到达的制作和待确认步骤不算缺口。已通过的来源再核对历史依据。逐项区分 `in-progress`、`verified`、`gaps`、`unknown`。发现问题或没有可查工作项时返回 `BLOCKED`，无阻断时返回 `STOPPED`，均为只读。历史可核实不保证当前交付或人工验收通过。
+
+按 `issues` 中的对象、检查项与路径核对原件，结合 `earliestStage`、`actions` 及可定位的 `scope`、`relatedWorkItems` 评估影响。无法定位时先核实来源，不能默认全部失效或全部通过。保留无关工作，按缺口补证、复验并走已有确认流程。诊断不授权回退、重置、改写决定或自动批准。正常续作仍读取当前工作项的 `status`、`check` 与 `run` 结果。
 
 ## 返工和中断恢复
 

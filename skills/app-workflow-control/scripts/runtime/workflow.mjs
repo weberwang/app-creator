@@ -1,3 +1,4 @@
+import { assertProductionIntegrity } from './production-integrity.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { repairHistory } from './target-repair.mjs';
 import { currentImpactPlan } from './impact-recheck.mjs';
@@ -29,7 +30,7 @@ export { initializeWork };
 export { inspectProductionDependencySource } from './production-dependency-inspector.mjs';
 import { existsSync, unlinkSync } from 'node:fs';
 import { PROTECTED_ACTIONS, TRANSITIONS, VERSION, VISUAL_STAGES } from './constants.mjs';
-import { assertFinalCompletion, assertGates, assertNoOpenGrilling, assertReadyToPass, assertTransitionInputs, bindWorkSource, hasPreciseApproval, loadPackage, requiresProtectedActionApproval, validateEvidence, validateGlobalBaseline, validateUnitResult, verifyFoundation } from './artifacts.mjs';
+import { assertFinalCompletion, assertExperienceReady, assertGates, assertNoOpenGrilling, assertReadyToPass, assertTransitionInputs, bindWorkSource, hasPreciseApproval, loadPackage, requiresProtectedActionApproval, validateEvidence, validateGlobalBaseline, validateUnitResult, verifyFoundation } from './artifacts.mjs';
 import { validateFinalIntegration, validateIntegrationScope } from './final-integration.mjs';
 import { atomicWriteJson, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { captureWorld3DFileSnapshots, withWorld3DFileSnapshots } from './world3d-file-snapshots.mjs';
@@ -44,7 +45,7 @@ import { assertStageReviews } from './engineering-review-gate.mjs';
 import { assertPlanningReviews } from './planning-review-files.mjs';
 import { validateFeatureDependencies } from './feature-dependencies.mjs';
 import { engineeringEvidence } from './function-evidence.mjs';
-import { freezeDeletionBaseline } from './deletion-baseline.mjs';
+import { assertReportedChanges, engineeringInventory, freezeDeletionBaseline } from './deletion-baseline.mjs';
 import { withFoundationSubmission } from './foundation-evolution.mjs';
 import { inspectExecution, validateExecutionState } from './execution-state.mjs';
 import { isFigmaApp, isDesignProposal } from './figma-app-contract.mjs';
@@ -276,7 +277,8 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
   if (['VALIDATING', 'PASSED', 'INTEGRATING', 'RELEASE_APPROVAL_REQUIRED', 'RELEASING', 'COMPLETE'].includes(work.globalState)) {
     try {
       if (work.globalState === 'COMPLETE') assertFinalCompletion(repo, work, { historical });
-      else if (currentModuleStage(work) !== 'V4' || work.globalState !== 'VALIDATING') assertReadyToPass(repo, work, { historical });
+      else if (currentModuleStage(work) === 'V4' && work.globalState === 'VALIDATING') assertExperienceReady(repo, work, { historical });
+      else assertReadyToPass(repo, work, { historical });
     } catch (error) { blocking.push(error.message); }
   }
   if (['PASSED', 'INTEGRATING', 'COMPLETE'].includes(work.globalState)) {
@@ -312,7 +314,7 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
     else next.push(...nextTransitions(work, activeBatch).map((state) => `可按门禁显式迁移到 ${state}`));
   }
   if (!blocking.length && !visualStep && work.globalState === 'REVIEW' && work.implementationPackageRef) next.push('显式迁移到 IMPLEMENTING 并生成新证据目录');
-  return { status: blocking.length ? 'BLOCKED' : 'PASS', blocking, next: [...new Set(next)], activeBatch };
+  return { status: blocking.length ? 'BLOCKED' : 'PASS', blocking: [...new Set(blocking)], next: [...new Set(next)], activeBatch };
 }
 
 /** 按结果中的 unitId 提交当前批次成员，整批通过后才开放下一批。 */
@@ -346,8 +348,10 @@ async function completeUnitLocked({ repo, workItem, resultPath }) {
   const previousState = JSON.parse(JSON.stringify(state));
   const stateIndex = state.units.findIndex((entry) => entry.unitId === unit.unitId);
   const sampleSnapshot = freezeSampleResult(repo, work, unit, result);
-  state.units[stateIndex] = { ...state.units[stateIndex], status: 'PASS', ...(sampleSnapshot ? { sampleSnapshot } : {}) };
+  state.units[stateIndex] = { ...state.units[stateIndex], status: 'PASS',
+    delivery: { files: result.files, deletedFiles: result.deletedFiles ?? [] }, ...(sampleSnapshot ? { sampleSnapshot } : {}) };
   state.activeBatch = expectedActiveBatch(state.executionPlan.batches, state.units);
+  if (!state.activeBatch.length) assertReportedChanges(repo, work, pack, state, state.units.map(row => row.delivery));
   if (JSON.stringify(state.activeBatch) !== JSON.stringify(activeBatch)) freezeDeletionBaseline(repo, pack, state);
   work.revision += 1;
   await atomicWriteJson(repo, statePath, state);
@@ -579,6 +583,7 @@ async function startImplementation(repo, work) {
     implementationPackageRef: work.implementationPackageRef.path,
     ...(work.workItemType === 'INTEGRATION' && work.integrationPurpose === 'final' ? { integrationScopeRef: structuredClone(work.integrationScopeRef) } : {}),
     executionPlan,
+    engineeringInventory: engineeringInventory(repo, work, pack),
     units: pack.executionUnits.map(({ unitId, sequence }) => ({ unitId, sequence, status: 'PENDING' })),
     activeBatch: executionPlan.batches[0]?.unitIds ?? [],
   };
@@ -656,6 +661,7 @@ export function assertFunctionBaseline(repo, work, { historical = false } = {}) 
 
 /** 核对 V1 方案、生产组和本轮运行记录，禁止跳过规划审批。 */
 function assertFunctionBaselineInContext(repo, work, { historical = false } = {}) {
+  assertProductionIntegrity(repo, work);
   if (!work.visual || isDesignProposal(work) || work.visual.stage === 'V1') return;
   const ref = work.visual.functionBaselineRef;
   if (!ref?.path) throw new WorkflowError('缺少有效功能基线');
@@ -665,7 +671,7 @@ function assertFunctionBaselineInContext(repo, work, { historical = false } = {}
   if (snapshot.schemaVersion !== VERSION || snapshot.workItemId !== work.workItemId || snapshot.projectId !== work.projectId || snapshot.stack !== work.stack || snapshot.objectId !== work.visual.objectId) throw new WorkflowError('功能基线工作项、项目或对象身份错绑');
   if (snapshot.mode === 'module-plan') {
     // V3/V4 的生产组已回放原票。升级后停留在 V2 的项目也必须重验，不能仅凭旧冻结文件显示通过。
-    if (work.visual.stage === 'V2' && needsGraybox(repo, work)) assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
+    if (work.visual.stage === 'V2') assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
     if (['V3', 'V4'].includes(work.visual.stage)) readProduction(repo, work, { historical });
     assertFrozenModulePlan(repo, work, snapshot, { historical });
     assertModuleRuntime(repo, work, { historical });
@@ -694,6 +700,7 @@ async function advanceVisualLocked({ repo, workItem, to, decision, groups }) {
   }
   if ((decision && to !== 'V2') || (groups && to !== 'V3')) throw new WorkflowError('决定仅用于 V1，分组仅在 V2 冻结');
   // 优先核对审批所绑定的原始方案，避免用另一工作项的方案驱动装配检查。
+  assertProductionIntegrity(repo, work);
   if (from === 'V2') assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
   assertTransitionInputs(repo, work, work.globalState, inspectFunctionSource);
   assertNoOpenGrilling(repo, work);
@@ -729,9 +736,9 @@ async function advanceVisualLocked({ repo, workItem, to, decision, groups }) {
     assertFunctionBaseline(repo, work);
     inspectExecution(repo, work, { requireComplete: true });
     assertFunctionHostResults(repo, work);
-    assertReadyToPass(repo, work);
+    const experience = assertReadyToPass(repo, work);
     if (isWorld3D(work)) await captureWorld3DFileSnapshots(repo, work);
-    await freezeModuleRuntime(repo, work, collectFunctionFiles(repo, work), fileReference);
+    await freezeModuleRuntime(repo, work, collectFunctionFiles(repo, work), fileReference, experience);
   }
   const archivePath = await archiveModuleVisual(repo, work, to, fileReference);
   if (work.visual) work.visual.stage = to;
@@ -744,6 +751,7 @@ async function advanceVisualLocked({ repo, workItem, to, decision, groups }) {
   work.revision += 1;
   const increment = to === 'V2' && work.moduleIncrementRef;
   (work.transitionHistory ??= []).push({ from: previousState + '/' + from, to: work.globalState + '/' + to, revision: work.revision,
+    ...(!isDesignProposal(work) && { productionArchiveRef: { path: archivePath } }),
     ...(increment && { moduleIncrementRef: increment, incrementSourceRef }) });
   validateWork(work, { repo });
   await atomicWriteJson(repo, workItem, work);

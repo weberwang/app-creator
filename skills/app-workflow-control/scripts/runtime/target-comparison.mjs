@@ -11,7 +11,7 @@ import { validateDialogObservations } from './dialog-backdrop.mjs';
 import { validateBackgroundObservations } from './target-background.mjs';
 import { validateSliceObservations } from './target-nine-slice.mjs';
 import { assertRewardIcons } from './control-design.mjs';
-import { acceptedWithoutTarget, needsVisualTarget, readTargetJson, requireEqual, targetPng } from './target-records.mjs';
+import { needsVisualTarget, readTargetJson, requireEqual, targetFileKey, targetPng } from './target-records.mjs';
 
 /** 只提取当前清单内的独立运行输出，不允许把源图、预览或调试附件当成实际画面。 */
 function captureRef(repo, work, manifest, target, restoration) {
@@ -28,7 +28,8 @@ function captureRef(repo, work, manifest, target, restoration) {
     ...states.flatMap(({ sourceRef, materialRef, assembledRef }) => [sourceRef, materialRef, assembledRef]),
     ...target.variants.map(variant => variant.imageRef), ...(target.backgroundPreviews ?? []).map(row => row.imageRef),
     ...(target.backgroundLayerPreviews ?? []).map(row => row.imageRef)];
-  if (reserved.some(source => source.path === ref.path)) throw new WorkflowError('运行画面不得引用主稿、差异稿或组合预览');
+  const captureKey = targetFileKey(repo, ref);
+  if (reserved.some(source => targetFileKey(repo, source) === captureKey)) throw new WorkflowError('运行画面不得引用主稿、差异稿或组合预览');
   return { runtimeImageRef: ref, states };
 }
 
@@ -53,7 +54,7 @@ function localComparisons(states, target) {
 /** 只核对运行证据与实测几何。最终美术效果、偏差取舍和体验由用户在 V4 确认。 */
 export function assertVisualRestoration(repo, work, plan, manifest, report) {
   if (work.visual?.designRoute === 'world-3d') return checkWorldHudFidelity(repo, work, plan, report.observations);
-  if (!needsVisualTarget(work) || acceptedWithoutTarget(work, plan)) return;
+  if (!needsVisualTarget(work)) return;
   const target = plan.visualTarget;
   const restoration = report?.visualRestoration;
   if (!target || !restoration || restoration.source !== 'runtime-capture') {
@@ -66,6 +67,7 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
   const { nodes } = readTargetJson(repo, target.layoutRef, 'V2 布局');
   const { viewport, safeArea, stateId } = target;
   const { runtimeImageRef, states } = captureRef(repo, work, manifest, target, restoration);
+  const captureKey = targetFileKey(repo, runtimeImageRef);
   const observations = new Map(report.observations.map(row => [JSON.stringify([row.groupId, row.stateId]), row]));
   const visibleArt = new Set();
   // 每个可见状态核对本组实际消费者，其他状态出现过该资源不能替代本状态的使用记录。
@@ -78,7 +80,7 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
       const source = plan.groups.find(group => group.id === component.groupId)?.art?.find(entry => entry.target === component.artTarget);
       if (!source || !actual) throw new WorkflowError('V3 缺少对应状态的美术消费记录 ' + component.id + '/' + id);
       requireEqual(actual, source, 'V3 组件实际消费 ' + component.id);
-      if (source.assetRef?.path === runtimeImageRef.path) throw new WorkflowError('不能用素材原图代替运行画面');
+      if (source.assetRef && targetFileKey(repo, source.assetRef) === captureKey) throw new WorkflowError('不能用素材原图代替运行画面');
     }
   }
   // 同一美术目标可能被多个节点共用。汇总全部使用状态后，再排除切换状态时残留的旧前景。
@@ -144,7 +146,6 @@ export function comparisonView(comparison, itemId) {
 export function readTargetComparison(repo, work) {
   if (work.visual?.stage !== 'V4' || !needsVisualTarget(work)) return;
   const plan = readTargetJson(repo, work.productionGroupsRef, 'V4 生产分组');
-  if (acceptedWithoutTarget(work, plan)) return;
   // 审阅期间资产清单或任务来源被替换时，即使三张成图都未变化，旧卡也不得继续确认。
   const modulePlan = readTargetJson(repo, work.visual.modulePlanRef, 'V4 对应的 V1 方案');
   assertVisualTarget(repo, work, modulePlan, plan, { historical: work.globalState === 'COMPLETE' });

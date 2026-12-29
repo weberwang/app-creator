@@ -358,7 +358,7 @@ function validateDeliveryPlan({ deliveryPlan: plan, batches }, deliveryIds) {
 }
 
 /** 沿原路径读取冻结范围。纯数据扩关只加批次，后续玩法和独立场景可增补对象与行为。 */
-function readProductionDefinition(repo, work, path) {
+export function readProductionDefinition(repo, work, path) {
   let scope = readJson(repo, path, '生产总范围');
   /** 两种增量必须沿相同的引用链读取，不能通过混用字段截断上一版。 */
   const extendsScope = value => value?.extendsLevelScopeRef !== undefined || value?.extendsContentScopeRef !== undefined;

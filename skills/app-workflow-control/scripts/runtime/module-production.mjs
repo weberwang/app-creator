@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
+import { assertProductionIntegrity, assertGroupCapabilities } from './production-integrity.mjs';
+import { moduleEntryCoverage } from '../../../app-domain-toolkit/scripts/visual/module-observations.mjs';
 import { changeImpactPlan } from './impact-plan.mjs';
 import { assertRetainedSources, assertRevisionGroups, retainedSources } from './change-boundary.mjs';
 import { confirmRevisionImpact } from './change-assessment.mjs';
@@ -22,6 +25,7 @@ import { checkWorldHudFidelity } from './target-hud.mjs';
 import { repairPlan, repairStep, rewindTarget } from './target-repair.mjs';
 import { invalidateSingleDomainEvidence } from './visual-domain-invalidation.mjs';
 import { assertModuleVisualDesign } from './module-visual-design.mjs';
+import { isWorld3D, world3dScopeIds } from './world3d-contract.mjs';
 import { assertEnvironmentPlan } from './world3d-environment.mjs';
 
 /** 视觉对象和正式业务模块共享阶段，但不为服务端虚构显示对象。 */
@@ -136,17 +140,26 @@ export function validateScopedGroups(repo, work, data) {
   if (content?.kind === 'content' && data.groups.some(group => group.kind !== 'data')) {
     throw new WorkflowError('纯扩关只接受关卡 data 组，机制或资源变化须交由正式制作批次');
   }
+  const declared = production?.objects.get(work.visual?.objectId)?.targetIds;
+  const missing = new Set(declared);
   // 一个生产组可负责一组场景目标，不再为每个变式强制出一张图。
   for (const group of data.groups) {
     if (group.sceneIds !== undefined && (!content || group.kind !== 'data')) {
       throw new WorkflowError('只有关卡 data 组可声明消费场景 sceneIds');
     }
     if (group.targetIds === undefined) continue;
-    const declared = production?.objects.get(work.visual?.objectId)?.targetIds;
     if (!declared || !['ui', 'world', 'hud'].includes(group.kind)) throw new WorkflowError('只有正式场景的显示组可绑定 targetIds');
     for (const id of uniqueIds(group.targetIds, group.id + ' 目标', true)) {
+      missing.delete(id);
       if (!declared.includes(id)) throw new WorkflowError('生产组目标超出场景范围 ' + id);
     }
+  }
+  if (missing.size) {
+    // 同一目标可以由正式组或已装配的专项空间承担，不能借另一个场景的组填补。
+    const targets = isWorld3D(work) && work.visual.domainEvidenceRef ? world3dScopeIds(repo, work)
+      : (work.visual?.targets ?? []).map(target => target.targetId);
+    for (const id of targets) missing.delete(id);
+    if (missing.size) throw new WorkflowError('V2 当前对象缺少场景目标 ' + [...missing].join('、'));
   }
   if (content) {
     const sources = levelDataSources(repo, data.groups, production.batch.objectIds);
@@ -158,6 +171,7 @@ export function validateScopedGroups(repo, work, data) {
 
 /** 复核冻结的审批身份与分组版本。正式源码在 V3 可继续编辑，原始生产清单不可静默替换。 */
 export function readProduction(repo, work, { producing = false, historical = false } = {}) {
+  assertProductionIntegrity(repo, work);
   assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
   const plan = modulePlan(repo, work, { historical });
   const data = readJson(repo, productionIdentity(repo, work.productionGroupsRef, 'V2 生产分组'), 'V2 生产分组');
@@ -174,6 +188,7 @@ export function validateProductionData(repo, work, plan, data, { producing = fal
   }
   const batches = checkGroupCoverage(plan, data);
   assertGroupDomains(work, data);
+  assertGroupCapabilities(work, plan, data, repo);
   if (work.visual?.designRoute === 'world-3d') {
     // 三维仅免于二维拆图。正式分组交接和实施回读都要核对机位稿及对应的用户确认。
     assertModuleVisualDesign(repo, work, plan);
@@ -184,10 +199,12 @@ export function validateProductionData(repo, work, plan, data, { producing = fal
   assertGameFeedback(work, plan, data, { repo, historical });
   assertUIProduction(repo, plan, data, { producing });
   assertCompactControls(plannedControls(plan), data);
-  if (producing) {
-    assertRevisionGroups(repo, work.moduleRevision, data);
-    assertNativeModule(repo, work, 'V2', data);
+  if (producing) assertRevisionGroups(repo, work.moduleRevision, data);
+  // V2.3 的底稿还没有完整拆解引用。冻结和后续回读均按成品推导，不允许用分组自选采样。
+  if (data.visualTarget || !work.visual || work.visual.designRoute === 'world-3d' || !producing) {
+    moduleEntryCoverage(repo, data, plan);
   }
+  if (!historical) assertNativeModule(repo, work, 'V2', data);
   return batches;
 }
 
@@ -196,10 +213,16 @@ export function verifyModuleRun(repo, work, manifest, options) {
   const { data, plan } = readProduction(repo, work, options);
   // 历史批次允许后继任务更新源码，复核当前候选时仍需遵守本轮修改边界。
   if (!options?.historical) assertRetainedSources(repo, work.moduleRevision);
-  assertNativeModule(repo, work, 'V3', data, manifest, plan, options);
-  if (currentModuleStage(work) === 'V4') {
+  const experience = assertNativeModule(repo, work, 'V3', data, manifest, plan, options);
+  // 验收期间必须持续对应同一次观测，不能把原决定套用到替换后的会话或缩小后的范围。
+  if (currentModuleStage(work) === 'V4' && (!experience ||
+    !isDeepStrictEqual(readJson(repo, work.moduleRunRef.path, 'V3 运行冻结记录').experience, experience))) {
+    throw new WorkflowError('V4 体验入口、运行会话或覆盖范围与 V3 冻结记录不一致');
+  }
+  if (currentModuleStage(work) === 'V4' && !options?.awaitingReview) {
     assertModuleDecision(repo, work, 'V4', 'runtime-acceptance', work.moduleAcceptanceRef);
   }
+  return experience;
 }
 
 /** 在工作项锁内开启局部修订。归档旧执行轮次，保留原决定和反馈供再次审阅。 */

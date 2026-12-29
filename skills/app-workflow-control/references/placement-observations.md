@@ -4,7 +4,7 @@
 
 ## 记录方式
 
-从项目正式入口执行。在 `module-runtime` 现有的组与状态观察 `observations[]` 下追加 `placementRuns` 数组。沿用该行的 `consumer`、`action`、`result` 与独立 PASS 输出 `outputRef`。V1 有 `stateId` 时，挂在进入点位时的对应状态下。无界面服务记录实际调用事件和结果即可。每条运行填写以下字段，并按形式补充下文的实测值。
+从项目正式入口执行。在 `module-runtime` 现有的组与状态观察 `observations[]` 下追加 `placementRuns` 数组。沿用该行的 `consumer`、`action`、`result` 与 `outputRef`，在该引用指向的独立 [module-observations](version-visual-gate.md#module-observations) 中保留完全一致的点位实测。V1 有 `stateId` 时，挂在进入点位时的对应状态下。无界面服务记录实际调用事件和结果即可。每条运行填写以下字段，并按形式补充下文的实测值。
 
 | 字段 | 填写内容 |
 | --- | --- |

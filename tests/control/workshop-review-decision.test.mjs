@@ -4,7 +4,7 @@ import { setImmediate } from 'node:timers/promises';
 import { isReviewDecisionIdentity, newReviewDecisionIdentity, withChatReviewDecision } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-decision.mjs';
 import { readWorkshopHistory, resetHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
 import { listWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
-import { putJson, readWork } from './controller-fixture.mjs';
+import { readWork } from './controller-fixture.mjs';
 import { setup } from './stage5-review-fixture.mjs';
 
 test('异步的聊天提交不会改变并发卡片、失败后的请求或同一轮的其他决定', async () => {
@@ -65,8 +65,7 @@ test('聊天决定由原卡片回读与重试，保留同一版本、渠道和�
 });
 
 test('资产文字返修仅归档渠道，卡片参数无法指定后续正式确认的身份', async (t) => {
-  const { repo, workPath, work, call, save } = await setup(t);
-  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V2' } });
+  const { repo, workPath, call, save } = await setup(t, { stage: 'V2' });
   await save({ stage: 'V2', kind: 'asset-review' });
   const card = await call('show_production_asset_review');
   const feedback = await withChatReviewDecision(() => call('submit_stage5_review', {

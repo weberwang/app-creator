@@ -10,9 +10,8 @@ import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 /** 复用真实工作项与审阅槽，在隔离项目写入可追溯的合成材料。 */
 async function stage(t, name) {
-  const context = await setup(t);
-  const { repo, work, workPath } = context;
-  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: name } });
+  const context = await setup(t, { stage: name });
+  const { repo } = context;
   /** 按当前内容重算引用，用相同路径覆盖旧文件来模拟实际返修。 */
   const file = async (path, bytes) => frozenReview(repo, await put(repo, path, bytes));
   return { ...context, file };

@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import * as zlib from 'node:zlib';
 import { crc32 as portableCrc32 } from '../../../app-asset-workflow/scripts/png-raster.mjs';
-import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
+import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { isDesignProposal } from './figma-app-contract.mjs';
 import { inspectGenerationFile } from './generation-files.mjs';
 import { readReferenced, imageType } from './stage5-review-records.mjs';
@@ -18,10 +18,12 @@ export function needsVisualTarget(work) {
     && work.visual.designRoute !== 'world-3d');
 }
 
-/** 历史豁免仅用于仍持有真实终审的旧工作项。新生产包缺件必须按原合同修复。 */
-export function acceptedWithoutTarget(work, data) {
-  return !work.visual?.targetProgressRef && data?.visualTarget === undefined && Boolean(work.moduleAcceptanceRef)
-    && work.visual?.stage === 'V4' && ['PASSED', 'INTEGRATING', 'RELEASING', 'COMPLETE'].includes(work.globalState);
+/** 除规范路径外也识别硬链接。仅用于查重，不允许别名替换已登记的正式引用。 */
+export function targetFileKey(repo, ref) {
+  const file = repoPath(repo, ref?.path, '视觉生产文件');
+  const stat = statSync(file.absolute, { bigint: true, throwIfNoEntry: false });
+  // 已清理的临时原件没有可用的文件号，仍按规范路径防止同名重绑。
+  return stat?.ino ? 'file:' + stat.dev + ':' + stat.ino : 'path:' + fileIdentityKey(repo, file.relative);
 }
 
 /** 由阅读器一次完成项目边界、普通文件和 JSON 校验，避免每层生产收据重复解析路径。 */

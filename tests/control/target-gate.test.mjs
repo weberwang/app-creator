@@ -177,13 +177,24 @@ test('V2 缺稿、无依据豁免、跳步、挪用功能图、路径错误和�
   await assert.rejects(advanceVisual({ ...binding, to: 'V3', groups: renamed }), /正式分组/);
   // 不仅校验冻结分组中的引用，还须读回工坊当前决定，阻止删除批准后直接拿旧分组放行。
   const decisionBytes = await readFile(join(repo, approved.decisionRef.path));
+  // 原卡槽、路径和人工身份均保留，单独替换批准范围仍须阻断。
+  for (const field of ['objectId', 'stateId', 'userMessageRef']) {
+    const decision = JSON.parse(decisionBytes);
+    if (field === 'objectId') decision.obligations.objectId = 'other';
+    else if (field === 'userMessageRef') decision.userMessageRef = 'codex-panel:10000000-0000-4000-8000-000000000000';
+    else decision.obligations.items[0].stateId = 'other';
+    await putJson(repo, approved.decisionRef.path, decision);
+    await assert.rejects(advanceVisual({ ...binding, to: 'V3', groups: productionGroupsRef.path }), /用户决定/);
+  }
   await putJson(repo, approved.decisionRef.path, { decision: 'APPROVED' });
   assert.equal(inspect(binding).status, 'BLOCKED');
   await assert.rejects(advanceVisual({ ...binding, to: 'V3', groups: productionGroupsRef.path }), /用户决定/);
   await put(repo, approved.decisionRef.path, decisionBytes);
   const bytes = await readFile(join(repo, masterRef.path));
   await put(repo, masterRef.path, syntheticDesignPng('替换', viewport.width, viewport.height));
-  // 同尺寸合法原件仍沿用原卡。文件损坏时必须在推进前识别当前文件错误。
+  // 不能把已审图片替换成尺寸相同的其他稿件。恢复交稿原件后可沿用原决定。
+  assert.equal(inspect(binding).status, 'BLOCKED');
+  await put(repo, masterRef.path, bytes);
   assert.equal(inspect(binding).status, 'PASS');
   await put(repo, masterRef.path, '无效的设计图');
   assert.equal(inspect(binding).status, 'BLOCKED');
@@ -358,7 +369,9 @@ test('弹窗蒙版从 V2 冻结到 V3 逐态阻断，缺失、偏移、穿透和
   const report = await readWork(repo, path);
   /** 复用该轮冻结图和输入，只替换运行记录中待测的字段。 */
   async function advance() {
-    await putJson(repo, path, report);
+    // 此用例只检验蒙版采样，报告与独立运行观测使用同一份本轮合成数据。
+    const { writeRuntimeFixture } = await import('./controller-fixture.mjs');
+    await writeRuntimeFixture(repo, work, report);
     await advanceVisual({ ...binding, to: 'V4' });
   }
   await assert.rejects(advance(), /输入范围/);
@@ -412,7 +425,7 @@ test('V3 只接受同轮实际画面和采样，V4 三视图按令牌读取并�
   await deny({ ...original, runtimeImageRef: original.masterRef }, /实际运行画面/);
   await putJson(repo, reportPath, report);
   await advanceVisual({ ...binding, to: 'V4' });
-  const pending = await readWork(repo, workItem);
+  const pending = loadWork(repo, workItem);
   const expected = [original.masterRef, original.assembledPreviewRef, capture];
   const comparison = readTargetComparison(repo, pending);
   assert.deepEqual(comparison.views.map(row => row.image), expected);
@@ -501,7 +514,8 @@ test('迁移旧 V3、V4 保留 V1 和工程，重复调用无写入，已终审�
   await putJson(repo, workItem, accepted);
   assert.equal((await migrate()).changed, false);
   const bound = loadWork(repo, workItem);
-  assert.doesNotThrow(() => assertVisualTarget(repo, bound, {}, legacyData));
+  assert.throws(() => assertVisualTarget(repo, bound, {}, legacyData), /完整视觉目标.*保留原终审/);
+  assert.throws(() => readTargetComparison(repo, bound), /完整视觉目标/);
   assert.throws(() => assertVisualTarget(repo, { ...bound, globalState: 'VALIDATING' }, {}, legacyData), /完整视觉目标/);
 });
 

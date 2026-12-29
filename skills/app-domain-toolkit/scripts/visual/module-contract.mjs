@@ -10,6 +10,7 @@ import { assertVisualRestoration } from '../../../app-workflow-control/scripts/r
 import { loadProfile, requireText } from '../../../app-workflow-control/scripts/runtime/validation.mjs';
 import { getWorkLanguages } from '../../../app-workflow-control/scripts/runtime/work-source.mjs';
 import { assertModuleEnvironment } from '../../../app-workflow-control/scripts/runtime/world3d-environment.mjs';
+import { assertModuleObservations } from './module-observations.mjs';
 
 /** 限定机器报告的来源，不把中间生产记录当成人工决定。 */
 function nativeReport(repo, work, path, label) {
@@ -30,10 +31,10 @@ function checkProduction(repo, work, plan, requirements) {
   for (const group of plan.groups) productionIdentity(repo, group.sourceRef, `V2 组件组 ${group.id} 正式源`);
   const assets = new Set(plan.groups.filter(({ kind }) => kind === 'asset').map(({ id }) => id));
   const imported = new Map();
-  if (!work.visual && !assets.size) return assertArtProduction(work, plan, imported);
   const reports = plan.productionEvidence ?? [];
   if (!Array.isArray(reports)) throw new WorkflowError('V2 productionEvidence 须为数组');
   if (!reports.length) {
+    if (!work.visual && !assets.size) return assertArtProduction(work, plan, imported);
     if (assets.size) throw new WorkflowError('V2 已声明素材组，须提交资源导入报告');
     requireText(plan.noAssetsReason, 'V2 纯原生无素材理由 noAssetsReason');
     return assertArtProduction(work, plan, imported);
@@ -167,4 +168,5 @@ export function assertNativeModule(repo, work, phase, plan, manifest, modulePlan
   assertPlacementObservations(modulePlan?.placements, report.observations);
   // 正式工作项在各栈原生消费检查之后，以同一设计坐标核对运行实测值。
   if (work.visual?.stageModel || plan.visualTarget) assertVisualRestoration(repo, work, plan, manifest, report);
+  return assertModuleObservations(repo, work, plan, manifest, modulePlan, report, historical);
 }

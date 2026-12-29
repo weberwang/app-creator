@@ -1,3 +1,4 @@
+import { assertProductionIntegrity } from './production-integrity.mjs';
 import { assertCreatorResources } from './creator-resource-gate.mjs';
 import { randomUUID } from 'node:crypto';
 import {
@@ -57,6 +58,7 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
   if (work.workItemType === 'FOUNDATION') assertFoundationVisual(repo, work, { loadWork, validateGlobalBaseline });
   const workSourcePath = repoPath(repo, workItem, 'Work Item 路径').relative;
   const sourcePath = repoPath(repo, planPath, 'Work Plan 路径').relative;
+  assertProductionIntegrity(repo, work);
   const { plan } = readCoveragePlan(repo, sourcePath);
   validatePlanShape(plan, work);
   // 先检查需求、设计与任务闭环，缺项时不创建实施包或证据目录。

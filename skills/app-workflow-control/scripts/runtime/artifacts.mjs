@@ -1,3 +1,4 @@
+import { assertProductionIntegrity } from './production-integrity.mjs';
 import { assertCreatorResources } from './creator-resource-gate.mjs';
 import { currentModuleStage, executionStage, modulePlan, verifyModuleRun } from './module-production.mjs';
 import { GAME_STACKS, GATES, PROTECTED_ACTIONS, WORK_STAGES, TRANSITIONS, VERSION } from './constants.mjs';
@@ -112,6 +113,7 @@ function readBoundPackage(repo, work, inspectDependencies) {
   });
   const typed = new Set(pack.executionUnits.map((unit) => unit.type).filter((type) => ['SCENE', 'PAGE', 'DISPLAY_LAYER'].includes(type)));
   if (typed.size > 1) throw new WorkflowError('SCENE/PAGE/DISPLAY_LAYER 不能混入同一实施包');
+  if (work.workItemType === 'MODULE' && !work.visual && typed.size) throw new WorkflowError('显示实施单元不能通过无显示模块免除专项制作');
   assertUniqueResultPaths(repo, pack.executionUnits);
   assertResultPathsAvoidReservedFiles(repo, work, pack.executionUnits);
   buildExecutionBatches(pack.executionUnits, { repo });
@@ -120,6 +122,7 @@ function readBoundPackage(repo, work, inspectDependencies) {
   assertFoundationChangePlan(repo, work, pack);
   if (['V3', 'V4'].includes(currentModuleStage(work))) {
     // 在开始实施前就发现漏项，此后仍验证同一实施包中的真实执行结果。
+    assertProductionIntegrity(repo, work);
     assertModuleRuntimeCoverage(modulePlan(repo, work), pack);
   }
   validateSamplePlan(repo, work, pack, { validateGlobalBaseline });
@@ -191,6 +194,7 @@ export function collectWorkReferencePaths(work, repo) {
   collect(work.moduleRevision?.previousGroupsRef);
   // 增量和接管记录跨执行轮次复用，后续结果不得占用这些历史证据的路径。
   for (const event of work.transitionHistory ?? []) {
+    collect(event?.productionArchiveRef);
     collect(event?.moduleChangeRef);
     collect(event?.moduleChangeAcceptanceRef);
     collect(event?.foundationChangeRef);
@@ -736,14 +740,22 @@ export function assertReadyToPass(repo, work, { historical = false } = {}) {
   return withWorld3DModelReuse(() => assertReadyToPassInContext(repo, work, { historical }));
 }
 
+/** V4 开卡前重新验证全部机器前置。只允许缺少尚未产生的本次用户决定，不能代替验收。 */
+export function assertExperienceReady(repo, work, { historical = false } = {}) {
+  if (currentModuleStage(work) !== 'V4') throw new WorkflowError('人工体验入口仅在 V4 可用');
+  assertModuleRuntime(repo, work, { historical });
+  inspectExecution(repo, work, { requireComplete: true, historical });
+  return withWorld3DModelReuse(() => assertReadyToPassInContext(repo, work, { historical, awaitingReview: true }));
+}
+
 /** 同一次只读门禁共享模型来源核验；后续迁移仍重新读取来源及证据。 */
-function assertReadyToPassInContext(repo, work, { historical = false } = {}) {
+function assertReadyToPassInContext(repo, work, { historical = false, awaitingReview = false } = {}) {
   // 立项和设计阶段只提醒，当前基础工程验收才要求依赖可定位，避免用今天的包状态改判历史证据。
   if (!historical && work.stack === 'unity' && work.workItemType === 'FOUNDATION') {
     const dependency = inspectUniTask(repo);
     if (['MISSING', 'UNVERIFIED', 'DECLARED'].includes(dependency.status)) throw new WorkflowError(dependency.warning);
   }
-  assertEngineeringReviews(repo, work);
+  if (!awaitingReview) assertEngineeringReviews(repo, work);
   assertGates(work, ['F0', 'F1', 'F2', 'F3']);
   const stage = currentModuleStage(work);
   if (stage && !['V3', 'V4'].includes(stage)) throw new WorkflowError('须完成 V2 生产后才能验证运行结果');
@@ -751,9 +763,10 @@ function assertReadyToPassInContext(repo, work, { historical = false } = {}) {
   // 复读当前项目，不以计划声明或先前的通过结论替代真实引用检查。
   if (!historical) assertCreatorResources(repo, work, pack, 'verify');
   validateProductionBatchEvidence(repo, work, manifest, { historical });
-  if (stage) verifyModuleRun(repo, work, manifest, { historical });
+  const experience = stage && verifyModuleRun(repo, work, manifest, { historical, awaitingReview });
   validateGlobalBaseline(repo, work);
   assertFrozenFoundationData(repo, work);
+  return experience;
 }
 
 /** 最终整项关闭必须完成所有用户可见对象的 V4 展示与人工验收。 */

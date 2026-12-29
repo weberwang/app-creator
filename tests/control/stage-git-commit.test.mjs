@@ -36,6 +36,7 @@ async function gitFixture(t, type) {
 async function prepareModule(t) {
   const context = await gitFixture(t, 'MODULE');
   const { repo, workPath, binding, git, base } = context;
+  await put(repo, 'lib/unrelated.dart', '实施前已有的工作区文件');
   await prepareImplementation(repo, workPath);
   assert.equal(git('rev-parse', 'HEAD'), base);
   await runEngineeringStage(context, 'V3');
@@ -49,7 +50,10 @@ test('模块仅在 V4 整卡批准并通过工程迁移后提交交付文件，�
   await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: {} }));
   const approved = await moduleDecision(repo, workPath, 'V4');
   assert.equal(git('rev-parse', 'HEAD'), base);
-  await put(repo, 'lib/unrelated.dart', '未纳入本次验收');
+  await put(repo, 'lib/omitted.dart', '未纳入本次验收');
+  await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: { decision: approved.path } }), /未登记交付.*omitted/);
+  assert.equal(git('rev-parse', 'HEAD'), base);
+  await rm(join(repo, 'lib/omitted.dart'));
   const passed = await transitionWork({ ...binding, to: 'PASSED', args: { decision: approved.path } });
   assert.equal(passed.metadata.gitCommit.status, 'committed');
   const head = git('rev-parse', 'HEAD');

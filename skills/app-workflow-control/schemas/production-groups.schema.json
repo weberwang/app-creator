@@ -66,6 +66,20 @@
           },
           "sourceRef": {"$ref": "#/$defs/ref"},
           "art": {"type": "array", "items": {"$ref": "#/$defs/artTarget"}, "description": "同组共用一次。纯文字或布局组填空数组。"},
+          "entryKeys": {"$ref": "#/$defs/ids", "minItems": 1, "description": "按 kind:id 标明承接的 V1 条目，多个生产组无法唯一推断时填写。"},
+          "exemptions": {
+            "description": "只核对本组的单项不适用依据，不能覆盖已独立推导的必要检查。",
+            "type": "array", "minItems": 1, "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["objectId", "capability", "check", "reason", "basisRef"],
+              "properties": {
+                "objectId": {"$ref": "#/$defs/text"}, "reason": {"$ref": "#/$defs/text"},
+                "basisRef": {"$ref": "#/$defs/ref"},
+                "capability": {"enum": ["display", "resource"]},
+                "check": {"enum": ["layout", "space", "import"]}
+              }
+            }
+          },
           "dependsOn": {"$ref": "#/$defs/ids"},
           "layoutPeers": {"$ref": "#/$defs/ids", "minItems": 1, "description": "跨状态或双向约束的显示组，只影响修改前评估，不改变生产顺序。"},
           "stateIds": {"$ref": "#/$defs/ids"},

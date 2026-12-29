@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import Ajv2020 from '../skills/app-skill-runtime/ajv2020.mjs';
@@ -11,6 +11,7 @@ import { assertGameFeedback, feedbackGuidance } from '../skills/app-workflow-con
 import { loadProfile } from '../skills/app-workflow-control/scripts/runtime/validation.mjs';
 import { assertNativeModule } from '../skills/app-domain-toolkit/scripts/visual/module-contract.mjs';
 import { bindMonetizationSource } from '../skills/app-workflow-control/scripts/runtime/work-source.mjs';
+import { observationFixture } from './control/controller-fixture.mjs';
 
 /** 每栈使用磁盘上的独立报告和输出，验证状态覆盖与原生类别均不能由人工决定替代。 */
 function fixture(t, stack) {
@@ -25,7 +26,11 @@ function fixture(t, stack) {
   const profile = loadProfile(repo, stack);
   const requirements = profile.evidenceRequirements;
   const identity = { workItemId: 'checkout', stack };
-  const work = { ...identity, ...(stack !== 'nodejs' && { visual: { stage: 'V2' } }) };
+  mkdirSync(join(repo, 'evidence'));
+  store('evidence/unit.json', { unitId: 'toolbar', files: ['component'] });
+  const pack = { ...identity, executionUnits: [{ unitId: 'toolbar', resultPath: 'evidence/unit.json', paths: ['component'] }] };
+  const work = { ...identity, evidenceRoot: 'evidence', implementationPackageRef: store('package.json', pack),
+    ...(stack !== 'nodejs' && { visual: { stage: 'V2' } }) };
   const groups = [{ id: 'toolbar', sourceRef: store('component', 'component tree'),
     ...(work.visual ? { kind: 'ui', art: [] } : { kind: 'logic' }) }];
   const states = work.visual ? ['ready', 'waiting'].map((stateId) => ({ stateId, groupIds: ['toolbar'] })) : [];
@@ -37,17 +42,22 @@ function fixture(t, stack) {
   const outputs = [...requirements.engineering, ...requirements.visual].map((category) => ({
     category, status: 'PASS', path: store(category, 'measured result').path,
   }));
+  const outputRef = { path: 'evidence/observations.json' };
+  outputs.push({ category: 'module-observations', status: 'PASS', ...outputRef });
   const editorRef = profile.sharedCapabilities.includes('editor-display-authoring')
     ? store(stack === 'roblox' ? 'sample.rbxlx' : 'sample.prefab', '合成界面源') : null;
   const observations = (states.length ? states : [{}]).map(({ stateId }) => ({
     groupId: 'toolbar', stateId, consumer: 'Submit', action: 'click', result: 'disabled',
     ...(editorRef && { editorSources: [{ sourceRef: editorRef, savedNodes: ['Toolbar/Submit', 'Toolbar/Reset'], runtimeOrigins: [{ path: 'Toolbar/Submit' }] }] }),
-    outputRef: store(outputs.at(-1).path, 'measured result'),
+    outputRef,
   }));
   /** 在同一批记录内修改观察样本，保留其余真实来源。 */
-  function check(rows, items = outputs, extra = {}, modulePlan, options) {
-    const runtime = store('module.json', { ...identity, productionGroupsRef: work.productionGroupsRef, observations: rows, ...extra });
-    return assertNativeModule(repo, work, 'V3', plan, { items: [...items, { category: 'module-runtime', status: 'PASS', path: runtime.path }] }, modulePlan, options);
+  function check(rows, items = outputs, extra = {}, modulePlan, options, useExistingOutput = false) {
+    const report = { ...identity, productionGroupsRef: work.productionGroupsRef, sessionId: 'synthetic-contract', observations: rows, ...extra };
+    const runtime = store('evidence/module.json', report);
+    const frozen = { entries: [{ kind: 'function', id: 'submit' }, ...states.map(row => ({ kind: 'state', id: row.stateId }))], ...modulePlan };
+    if (!useExistingOutput) store(outputRef.path, observationFixture(repo, work, plan, frozen, report));
+    return assertNativeModule(repo, work, 'V3', plan, { items: [...items, { category: 'module-runtime', status: 'PASS', path: runtime.path }] }, frozen, options);
   }
   return { repo, work, plan, observations, outputs, check, store };
 }
@@ -467,7 +477,7 @@ test('原生证据不允许静态自报、错绑分组或无关文件冒充运�
   store('asset', 'stale');
   assert.doesNotThrow(() => assertNativeModule(repo, work, 'V2', plan));
   store(observations[0].outputRef.path, 'overwritten');
-  assert.doesNotThrow(() => check(observations));
+  assert.throws(() => check(observations, undefined, {}, undefined, undefined, true), /module-observations/);
 });
 
 test('显式素材组必须被导入报告覆盖，不能由无素材理由或人工决定替代', (t) => {

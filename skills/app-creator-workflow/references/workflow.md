@@ -301,7 +301,9 @@ Expo 项目额外核对 `.easignore` 的源码上传范围；已有该文件时�
 
 ## 对象闭环
 
-SCENE 是真实游戏场景及常驻 HUD；PAGE 是 Flutter、Expo 应用页面、ESP32 设备页面，以及实际存在的公共导航框架及其语义状态。框架可以是工作项层面的显示对象，不要求为其虚构新的应用路由。DISPLAY_LAYER 是 modal、popup、drawer、toast 等瞬态层，具有独立 objectId、单一 hostId 和关闭/恢复行为；同一实现跨多个宿主时复用代码和资源，按实际宿主上下文分别验证，不能把一个宿主的结果当作全部宿主通过。宿主只提供运行上下文，不要求宿主 V3 完成、不能替瞬态层完成验收；同一个实施包不能混装三种对象类型。
+各栈和各类工作项先从已确认需求、本批流程和实际消费关系[判定本批范围](../../app-workflow-control/references/version-visual-gate.md#判定本批范围)。新建、续作、局部修改和复用都要从正式入口追到结果，不能仅按工作项名称或已有审批推断覆盖。
+
+SCENE 是真实游戏场景及常驻 HUD。PAGE 是应用页面、设备 GUI 页面，以及实际存在的公共导航框架及其语义状态。框架可以是工作项层面的显示对象，不要求为其虚构新的应用路由。DISPLAY_LAYER 是 modal、popup、drawer、toast 等瞬态层，具有独立 objectId、单一 hostId 和关闭/恢复行为；同一实现跨多个宿主时复用代码和资源，按实际宿主上下文分别验证，不能把一个宿主的结果当作全部宿主通过。宿主只提供运行上下文，不要求宿主 V3 完成、不能替瞬态层完成验收；同一个实施包不能混装三种对象类型。
 
 第 4 阶段按[共同设计依据](../../app-asset-workflow/references/interface-intent.md#design-basis)冻结全局风格。阶段 5 的 PAGE、SCENE、DISPLAY_LAYER 和 MODULE 每批都必须完成 [V0 需求分析](../../app-workflow-control/references/requirement-exploration.md)和[生产分析](../../app-workflow-control/references/content-production.md#v0-生产分析卡)。正式实现再按 V1–V4 推进，无界面模块按逻辑、数据和服务分组。`light` 模块修复只分析受影响路径，仍按单个单元实施。仅设计提案按约定交付设计，不扩展到工程实现。
 
@@ -321,7 +323,7 @@ SCENE 是真实游戏场景及常驻 HUD；PAGE 是 Flutter、Expo 应用页面�
 | --- | --- | --- |
 | V1 | 定稿模块核心方案 | 按[模块核心定稿](#module-core-decisions)从本批需求确定规则、边界和可观察结果。游戏世界完成本批[场景与关卡设计](../../app-domain-toolkit/references/game-design-exploration.md#v1-scene-design-task)。多状态显示用[草图](#v1-display-requirements)确认需求。反推数据并确定[模块技术方案](#v1-module-technical-plan)、显示方案及验收。冻结前完成适用体验审查和关键假设验证，游戏须取得[完整灰盒试玩确认或明确跳过授权](../../app-workflow-control/references/game-graybox.md)。具体素材拆分留到 V2 |
 | V2 | 设计与生产 | 逐组核对 V1 状态和反馈所需的生产内容及实际使用位置。正式二维显示先由用户确认[完整视觉目标](../../app-workflow-control/references/visual-target.md)，再按[多状态设计复用](#state-design-reuse)推理布局、生产、组合预览和冻结。区分必须保留的特征与随数据、视口、玩法变化的部分 |
-| V3 | 实现与验证 | 接入正式宿主并执行实施包。按 V1 验证全部适用状态、转换、异常恢复与实际消费者。核对 V2 几何、素材和实际运行画面来源。分别记录功能结果与体验依据，修复后复验。例如技能命中及扣血可查事件记录，反馈时序可测量，打击感留给用户试玩判断 |
+| V3 | 实现与验证 | 接入正式宿主并执行实施包。按 V1 验证全部适用状态、转换、异常恢复与实际消费者。核对 V2 几何、素材和实际运行画面来源。按[原始运行观察与报告](../../app-workflow-control/references/version-visual-gate.md#module-observations)分开保存 `module-observations` 和 `module-runtime`，修复后复验。例如技能命中及扣血可查事件记录，反馈时序可测量，打击感留给用户试玩判断 |
 | V4 | 审阅与定稿 | 在现有验收卡给出实际体验入口，按 V1 说明本批已实现的结果、体验差距、未验证项和待联调的跨模块路径。正式二维模块对照主稿、素材组合与运行画面。按反馈局部修改、复验并更新候选，用户确认当前版本后关闭。不得把本模块缺失的必要功能转列为待联调 |
 
 阶段表示整体完成程度。V2 满足适用的设计稿确认条件后按组依赖并行，准备就绪的组可提前开展不冲突的实现准备。进入 V3 时冻结生产分组，V3 的实施包和运行结果须对应同一版本。按[阶段 5 控制器命令](../../app-workflow-control/references/version-visual-gate.md#视觉工作项字段)交接。

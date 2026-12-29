@@ -14,13 +14,14 @@ import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { putFoundationDataFixture } from './controller-fixture.mjs';
 
 /** 创建独立临时项目并准备可冻结的工作项。 */
-async function createFixture({ id = 'records-sample', type = 'FOUNDATION', state = 'REVIEW', stack = 'flutter' } = {}) {
+async function createFixture({ id = 'records-sample', type = 'FOUNDATION', state = 'REVIEW', stack = 'flutter', prepareVisual } = {}) {
   const repo = await mkdtemp(resolve(tmpdir(), 'app-workflow-records-'));
   const initialized = await initializeWork({
     repo,
     args: { id, stack, type, ...(type === 'SCENE' && { 'design-route': 'game-ui' }), objective: '验证自动生成计划与执行记录', ...(type === 'DISPLAY_LAYER' ? { 'host-id': 'home', 'layer-type': 'modal' } : {}) },
   });
   const workPath = initialized.metadata.workItemPath;
+  if (prepareVisual) await prepareVisual(repo, workPath, await readJson(repo, workPath));
   const work = ['SCENE','PAGE','DISPLAY_LAYER'].includes(type)
     ? await prepareImplementation(repo, workPath) : await readJson(repo, workPath);
   if (type === 'FOUNDATION') await putFoundationDataFixture(repo, work);
@@ -84,7 +85,7 @@ async function start(fixture, executionUnits) {
 }
 
 /** 写入真实文件形状的报告输入与命令日志，供记录 API 校验。 */
-async function writeReport(fixture, work, unitId, { exitCode = 0, evidence = [], reportPath = 'docs/execution-report.json' } = {}) {
+async function writeReport(fixture, work, unitId, { exitCode = 0, evidence = [], reportPath = work.evidenceRoot + '/execution-report.json' } = {}) {
   const pack = await readJson(fixture.repo, work.implementationPackageRef.path);
   const plannedUnit = pack.executionUnits.find((entry) => entry.unitId === unitId);
   const outputFile = `${work.evidenceRoot}/command-${unitId}.log`;
@@ -165,13 +166,16 @@ test('从 Work Item 推导包身份、阶段、序号与结果路径，并收窄
 });
 
 test('依赖路径别名不阻断计划、记录和执行单元迁移', async (t) => {
-  const fixture = await createFixture({ id: 'alias-records', type: 'PAGE' });
+  const fixture = await createFixture({ id: 'alias-records', type: 'PAGE',
+    // 依赖在确认前登记，路径别名仍指向同一依据，不能在 V3 新增未经核实的功能来源。
+    async prepareVisual(repo, path, work) {
+      await putJson(repo, 'deps/source.json', { workItemId: 'source' });
+      await putJson(repo, 'deps/case.json', { caseId: 'case' });
+      work.visual.functionDependencies = [{ caseId: 'case', workItemRef: { path: './deps//source.json' }, evidenceRef: { path: 'deps/unused/../case.json' } }];
+      await putJson(repo, path, work);
+    },
+  });
   t.after(() => rm(fixture.repo, { recursive: true, force: true }));
-  await putJson(fixture.repo, 'deps/source.json', { workItemId: 'source' });
-  await putJson(fixture.repo, 'deps/case.json', { caseId: 'case' });
-  const work = await loadWork(fixture.repo, fixture.workPath);
-  work.visual.functionDependencies = [{ caseId: 'case', workItemRef: { path: './deps//source.json' }, evidenceRef: { path: 'deps/unused/../case.json' } }];
-  await putJson(fixture.repo, fixture.workPath, work);
   const started = await start(fixture, [unit('screen', { type: 'PAGE' })]);
   const input = await writeReport(fixture, started.work, 'screen');
   await recordWorkResult({ repo: fixture.repo, workItem: fixture.workPath, unitId: 'screen', reportPath: input.reportPath });
@@ -393,11 +397,14 @@ test('有效结果可被既有 unit-check 和 Evidence Manifest 校验器消费'
 });
 
 test('记录器保留逐目标证据绑定，拒绝未知场景目标', async (t) => {
-  const fixture = await createFixture({ id: 'scene-evidence', type: 'SCENE', stack: 'cocos' });
+  const fixture = await createFixture({ id: 'scene-evidence', type: 'SCENE', stack: 'cocos',
+    // 多目标也从实际冻结入口进入，不在实施过程中补写范围。
+    async prepareVisual(repo, path, work) {
+      work.visual.targets = [{ targetId: 'view-one' }, { targetId: 'view-two' }];
+      await putJson(repo, path, work);
+    },
+  });
   t.after(() => rm(fixture.repo, { recursive: true, force: true }));
-  const initial = await loadWork(fixture.repo, fixture.workPath);
-  initial.visual.targets = [{ targetId: 'view-one' }, { targetId: 'view-two' }];
-  await putJson(fixture.repo, fixture.workPath, initial);
   const { work } = await start(fixture, [unit('scene', { type: 'SCENE', paths: ['assets/scene.ts'] })]);
   const path = `${work.evidenceRoot}/shared-snapshot.txt`;
   await put(fixture.repo, path, '同批真实运行证据');

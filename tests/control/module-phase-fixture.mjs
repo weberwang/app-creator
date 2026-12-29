@@ -2,7 +2,8 @@ import { join } from 'node:path';
 import { grayboxConsent, grayboxSkip } from './graybox-fixture.mjs';
 import { freezeTarget } from './target-fixture.mjs';
 import { GAME_STACKS } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
-import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { needsGraybox } from '../../skills/app-workflow-control/scripts/runtime/game-graybox.mjs';
+import { advanceVisual, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { prepareExploration, prepareFormalVisualFixture, put, frozenReview, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
@@ -11,19 +12,22 @@ import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 
 /** 在隔离项目通过实际工坊接口提交决定，避免把人工批准字段伪造为机器结果。 */
 export async function moduleDecision(repo, workPath, stage, feedback = '') {
-  const work = await readWork(repo, workPath);
+  const first = stage === 'V1';
+  if (first) await prepareExploration(repo, workPath);
+  const work = loadWork(repo, workPath);
   const prefix = 'approval/' + work.workItemId + '-' + stage + '-' + work.revision;
   const manifestPath = prefix + '/manifest.json';
-  const first = stage === 'V1';
-  const graybox = first && work.workItemType === 'SCENE' && work.gameMount !== 'hud';
+  // 纯数据的游戏模块也可能需要试玩，按正式生产范围决定是否附带跳过申请。
+  const graybox = first && needsGraybox(repo, work);
   // 试玩只引用实际空间文件，不把设计稿、方向审批或整个合同放进灰盒申请。
-  const scene = graybox && (work.visual.designRoute === 'world-3d' ? work.visual.domainEvidenceRef : work.visual.sceneDesignRef);
+  const scene = graybox && work.visual && (work.visual.designRoute === 'world-3d' ? work.visual.domainEvidenceRef : work.visual.sceneDesignRef);
   const { spatialSpecRef, layoutRef, blockoutRef } = scene ? await readWork(repo, scene.path) : {};
-  if (first) await prepareExploration(repo, workPath);
   const item = first ? (await createModuleDiagramFixture(repo, prefix)).item
     : { id: 'runtime', title: '实际体验与验收', description: '验证各操作状态及恢复', artifacts: [] };
   const ref = first ? work.visual?.modulePlanRef ?? work.modulePlanRef : await frozenReview(repo, work.evidenceRef.path);
   item.artifacts.push(ref);
+  // 带集合的模块在方案和验收卡均须展示同一批次的范围原件。
+  if (work.productionScopeRef) item.artifacts.push(work.productionScopeRef);
   if (!first && work.visual?.designRoute === 'world-3d') {
     const evidence = await readWork(repo, work.evidenceRef.path);
     const capture = evidence.items.find(row => ['world-capture', 'runtime-capture'].includes(row.category));

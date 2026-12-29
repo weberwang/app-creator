@@ -1,13 +1,24 @@
+import { statSync } from 'node:fs';
 import { needsRemeasure } from './target-repair.mjs';
 import { visualSettings } from './visual-settings.mjs';
-import { WorkflowError } from './io.mjs';
+import { repoPath, WorkflowError } from './io.mjs';
 import { getWorkSource } from './work-source.mjs';
 import { bindingFor, consumesReview, currentDecision, currentSlot, reviewSlotWrite, reviewStageRoot } from './stage5-review-records.mjs';
-import { readTargetJson, readTargetSteps, requireEqual, saveTargetJson } from './target-records.mjs';
+import { targetPng, readTargetJson, readTargetSteps, requireEqual, saveTargetJson } from './target-records.mjs';
 
 /** 保留审阅号只用于控制器签发的完整设计稿，普通材料卡不能替代这次确认。 */
 export function isTargetReview(value) {
   return value?.stage === 'V2' && value.kind === 'formal-design' && value.reviewId === 'visual-target';
+}
+
+/** 随真实人工决定保留所审对象和每个状态的图页，防止批准后在原路径调换状态或宿主。 */
+export function targetDecisionScope(manifest) {
+  const { projectId, stack, workItemPath, objectId, hostId, layerType, briefRef, recordRef, sourceGroupsRef, items } = manifest;
+  // 目录枚举和续作定位只提供审阅号以计算槽名。正式卡片须通过完整清单校验才可生成决定。
+  if (!Array.isArray(items)) return;
+  return { projectId, stack, workItemPath, objectId, hostId: hostId ?? null, layerType: layerType ?? null,
+    briefRef, source: recordRef ?? sourceGroupsRef, items: items.map(({ id, stateId, image, description, designMapping }) =>
+      ({ id, stateId, image, description, ...(designMapping && { designMapping }) })) };
 }
 
 /** 内容图集只确认新增对象，不能充当页面母稿的放行依据。 */
@@ -49,6 +60,7 @@ function designManifest(repo, work, workItemPath, brief, briefRef, design) {
   return { schemaVersion: '1.0', stage: 'V2', kind: 'formal-design', reviewId: 'visual-target', mode: 'all',
     title: 'V2.1 设计稿确认', workItemPath, workItemId: work.workItemId, evidenceRoot: reviewStageRoot(work, 'V2'),
     projectId: work.projectId, stack: work.stack, objectId: work.visual.objectId, briefRef,
+    ...(work.visual.hostId && { hostId: work.visual.hostId }), ...(work.visual.layerType && { layerType: work.visual.layerType }),
     ...(brief.artReferences && { artReferences: brief.artReferences }),
     ...(design.recordRef ? { recordRef: design.recordRef } : { sourceGroupsRef: design.sourceGroupsRef }),
     items };
@@ -113,19 +125,35 @@ function reusedBinding(repo, work, brief, design, manifest) {
   requireEqual(design.sourceGroupsRef, brief.sourceGroupsRef, '复用原稿来源');
   requireEqual(design.reviewManifestRef, source.reviewManifestRef, '复用原稿审阅清单');
   if (!isTargetReview(manifest) || manifest.mode !== 'all' || manifest.projectId !== work.projectId
-      || manifest.stack !== work.stack || manifest.objectId !== work.visual.objectId || !source.designDecisionRef) {
+      || manifest.stack !== work.stack || manifest.objectId !== work.visual.objectId || !source.designDecisionRef
+      || manifest.hostId !== work.visual.hostId || manifest.layerType !== work.visual.layerType) {
     throw new WorkflowError('复用前须具备同一对象的 V2.1 人工确认，请重新制作设计稿');
   }
-  const originals = new Map(manifest.items.map(item => [item.stateId, item]));
-  for (const item of reviewItems(brief, design)) {
-    const original = originals.get(item.stateId);
-    if (item.id === 'master' && original?.id !== 'master') throw new WorkflowError('代表状态与已确认原稿不符');
-    requireEqual(item.image, original?.image, '复用已确认设计稿');
-    if (item.id === 'master') requireEqual(item.designMapping, original.designMapping, '复用已确认视口映射');
-    if (item.id !== 'master') requireEqual(item.description, original.description, '复用差异说明');
+  const owner = readTargetJson(repo, manifest.briefRef, '原始批准简报');
+  requireEqual(owner.workItemId, manifest.workItemId, '复用原稿工作项');
+  requireEqual(owner.objectId, manifest.objectId, '复用原稿对象');
+  requireEqual(owner.stateId, brief.stateId, '复用原稿代表状态');
+  const expectedItems = reviewItems(brief, design);
+  requireEqual(manifest.items?.length, expectedItems.length, '复用已确认设计稿整批状态');
+  for (const [index, item] of expectedItems.entries()) {
+    for (const key of Object.keys(item)) requireEqual(manifest.items[index]?.[key], item[key], '复用已确认设计稿 ' + key);
   }
   const binding = bindingFor(repo, manifest.workItemPath, manifest, design.reviewManifestRef, manifest);
   return { binding, expected: source.designDecisionRef };
+}
+
+/** 工坊副本被改写时，回到独立交稿原件逐字节核对。同图恢复可继续沿用批准，尺寸相同的换图不可。 */
+function assertSubmittedImages(repo, manifest, record) {
+  const submitted = Date.parse(record.submittedAt);
+  for (const item of manifest.items) {
+    const file = statSync(repoPath(repo, item.image.path).absolute);
+    if (Math.floor(file.mtimeMs) <= submitted && Math.floor(file.ctimeMs) <= submitted) continue;
+    const original = manifest.recordRef && readTargetJson(repo, manifest.recordRef, 'V2.1 原始交稿');
+    const row = original?.stateId === item.stateId ? original : original?.variants?.find(value => value.stateId === item.stateId);
+    if (!row?.imageRef || !targetPng(repo, item.image, 'V2.1 审阅图片').equals(targetPng(repo, row.imageRef, 'V2.1 交稿原图'))) {
+      throw new WorkflowError('V2.1 已确认的设计稿发生变化，须恢复原图或对变更重新送审 ' + item.stateId);
+    }
+  }
 }
 
 /** 从实际卡槽复核人工决定，不采信命令参数、文件名、历史决定副本或 AI 自报状态。 */
@@ -143,6 +171,14 @@ export function readTargetReview(repo, work, brief, briefRef, design) {
   }
   const slot = currentSlot(binding);
   const record = currentDecision(binding, slot);
+  if (record) {
+    const prefix = binding.evidenceRoot + '/stage5-card-reviews/' + slot.slotKey + '-';
+    const path = slot.decisionRef.path;
+    if (slot.reviewStage !== binding.stage || slot.reviewKind !== binding.kind || slot.reviewId !== binding.reviewId
+        || !path.startsWith(prefix) || !/^[a-f0-9-]{36}\.json$/u.test(path.slice(prefix.length))
+        || !Number.isFinite(Date.parse(record.submittedAt))) throw new WorkflowError('V2.1 人工决定未绑定本轮审阅槽');
+    if (record.decision === 'APPROVED') assertSubmittedImages(repo, manifest, record);
+  }
   if ((record && record.reviewId !== manifest.reviewId) || consumesReview(manifest, slot?.invalidInputs ?? [])) {
     throw new WorkflowError('V2.1 设计稿的审阅批次或上游依据已失效');
   }

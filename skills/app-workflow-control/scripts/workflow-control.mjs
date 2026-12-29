@@ -21,6 +21,7 @@ import { assertProductProjectReady } from './runtime/product-stage-gates.mjs';
 import { checkStage4StyleDraft } from './runtime/stage4-style-review-tools.mjs';
 import { visualTarget } from './runtime/target-command.mjs';
 import { currentRequirements } from './runtime/current-requirements.mjs';
+import { integrityReport } from './runtime/integrity-report.mjs';
 import { projectDesigns } from './runtime/project-designs.mjs';
 import { productExpansion } from './runtime/product-expansion.mjs';
 import { expansionStep } from './runtime/product-expansion-record.mjs';
@@ -42,6 +43,7 @@ const OPTIONS = Object.freeze({
   'graybox-checklist': ['repo', 'work-item', 'manifest'],
   'art-library': ['repo', 'work-item'],
   'current-requirements': ['repo', 'work-item', 'write'],
+  integrity: ['repo', 'work-item'],
   'revise-module': ['repo', 'work-item', 'spec'],
   'visual-target': ['repo', 'work-item', 'step', 'spec', 'groups', 'dry-run'],
   transition: ['decision', 'repo', 'work-item', 'to', 'reason', 'affected-scope', 'return-resolution'],
@@ -67,6 +69,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (!existsSync(repo)) throw new WorkflowError(`项目目录不存在：${repo}`, 'NOT_FOUND');
   if (command === 'init') return output(await initializeWork({ repo, args, workflowEntry: true }));
   if (command === 'lint') return output(await lintPackage(repo));
+  if (command === 'integrity') return output(integrityReport(repo, args['work-item']), true);
   if (command === 'run') return output(await runSafe({ repo, workItem: args['work-item'] }), true);
   requireText(args['work-item'], '--work-item');
   repoPath(repo, args['work-item'], 'Work Item 路径');

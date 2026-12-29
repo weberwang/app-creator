@@ -75,9 +75,9 @@ function imageBaseline(f, target) {
 }
 
 /** 构造当前或旧工作项留下的真实引用关系；文件内容均为合成测试数据。 */
-function trial(f, { producer = f.work.workItemId, scopeIds = ['building-a'], decision = 'APPROVED', includeDecision = true, writeResult = true, structured = true } = {}) {
+function trial(f, { producer = f.work.workItemId, scopeIds = ['building-a'], decision = 'APPROVED', includeDecision = true, writeResult = true, structured = true, modelSource } = {}) {
   const root = producer === f.work.workItemId ? f.work.evidenceRoot : `.workflow-control/evidence/${producer}`;
-  const sourceRef = f.write(`public/assets/${producer}-sample.glb`, '仅用于测试的样本来源');
+  const sourceRef = modelSource ?? f.write(`public/assets/${producer}-sample.glb`, '仅用于测试的样本来源');
   const runtimeRef = f.write(`${root}/sample-run.log`, '合成试接原始命令输出');
   const sceneRef = f.write('src/game/trial-scene.ts', '// 合成目标引擎首件场景');
   const outputRef = f.write(`public/assets/${producer}-output.glb`, '仅用于测试的首件输出');
@@ -282,6 +282,9 @@ test('公开计划入口拒绝确认错宿主的二维布局', async (t) => {
       acceptance: '符合当前场景', requirementId: 'fixture-requirement-1', command: 'node --version' })),
   }));
   attachLevelAssembly(f, work);
+  // 在 V2 冻结正确的目标范围，后续仅破坏待校验的布局确认和视口。
+  work.visual.targets = [target];
+  work.visual.coverageRef = coverageRef;
   await putJson(f.repo, result.metadata.workItemPath, work);
   work = await prepareImplementation(f.repo, result.metadata.workItemPath);
   const valid = target.reviews.LAYOUTLayout;
@@ -292,7 +295,6 @@ test('公开计划入口拒绝确认错宿主的二维布局', async (t) => {
   work.gateStatus.F0 = work.gateStatus.F1 = work.gateStatus.F2 = 'PASS';
   assert.equal(work.visual.stage, 'V3');
   work.visual.targets = [target];
-  work.visual.coverageRef = coverageRef;
   work.globalVisualBaselineRef = globalVisualBaselineRef;
   await putJson(f.repo, result.metadata.workItemPath, work);
   const plan = { executionUnits: units(target.reviews.LAYOUTLayout, false).map(({ sequence, resultPath, ...entry }) => entry) };
@@ -465,11 +467,13 @@ test('公开计划、记录与单元检查先冻结样本，再开放覆盖相�
   const pack = JSON.parse(readFileSync(join(repo, work.implementationPackageRef.path), 'utf8'));
   assert.equal(pack.executionUnits[0].sampleRole, 'sample');
   assert.deepEqual(pack.executionUnits[1].dependsOn, ['sample']);
+  // 原始建模输入与已试接的引擎产物均已存在；本轮交付只接入样本并扩批。
+  const modelSource = f.write(`spec/${producer}-source.blend`, '合成建模源文件');
+  const data = trial(f, { producer: producer === 'current' ? work.workItemId : producer, modelSource, writeResult: false, includeDecision: false });
   await transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} });
   work = await readWork(repo, workPath);
   f.work = work;
   f.unit = pack.executionUnits[0];
-  const data = trial(f, { producer: producer === 'current' ? f.work.workItemId : producer, writeResult: false, includeDecision: false });
   // 该消费文件是当前单元的真实交付；试接记录及日志独立保存在 evidenceRoot。
   await put(repo, 'src/game/sample-consumer.ts', '// 合成样本接入');
   const output = `${work.evidenceRoot}/sample-command.log`;

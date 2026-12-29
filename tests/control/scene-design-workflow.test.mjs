@@ -352,7 +352,7 @@ test('二维场景不能用新的 MODULE 功能证据替换已冻结的 V1 方�
   const candidate = await readWork(f.repo, f.workPath);
   candidate.visual.modulePlanRef = moduleWork.modulePlanRef;
   await putJson(f.repo, f.workPath, candidate);
-  await assert.rejects(advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V3' }), /方案|工作项|绑定|决定/);
+  await assert.rejects(advanceVisual({ repo: f.repo, workItem: f.workPath, to: 'V3' }), /方案|工作项|V1 已冻结|绑定|决定/);
   await putJson(f.repo, f.workPath, { ...candidate, visual });
   assert.deepEqual((await readWork(f.repo, f.workPath)).visual, visual);
 });

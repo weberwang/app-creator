@@ -6,7 +6,7 @@ import { projectWorkItems } from './project-presence.mjs';
 import { deliveryForWork } from './production-scope.mjs';
 import { sameContentRef } from './game-content-status.mjs';
 import { isContentDesign } from './target-review.mjs';
-import { currentDecision, currentSlot, consumesReview, reviewSlotWrite, slotKey, slotPath } from './stage5-review-records.mjs';
+import { currentDecision, currentSlot, consumesReview, recordSubmission, reviewSlotWrite, slotKey, slotPath } from './stage5-review-records.mjs';
 import { withReviewLocks, commitReviewWrites } from './workshop-review-transaction.mjs';
 import { combinedReviewWrite, withModuleEntityLock } from './module-entity-combined.mjs';
 import { findExistingReviewToken } from './workshop-review-tokens.mjs';
@@ -226,8 +226,7 @@ export async function submitDelivery(binding, args, signal, api) {
         const { current, content, slot } = states[index];
         record.deliverySubmissionId = deliverySubmissionId;
         if (!index) record.deliveryMembers = members;
-  const decisionRef = { path };
-        const writes = [{ path, value: record }, { path: slotPath(current), value: { ...slot, decisionRef } }];
+        const writes = [{ path, value: record }, { path: slotPath(current), value: recordSubmission({ ...slot }, path, record) }];
         if (content.entityData) writes.push(combinedReviewWrite(current, content.entityData, record));
         return { writes };
       });

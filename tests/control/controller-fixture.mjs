@@ -1,5 +1,6 @@
 import { confirmFixtureArt } from './foundation-art-fixture.mjs';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -13,6 +14,8 @@ import { moduleCardPlanFixture, withModuleRules } from './module-rules-fixture.m
 import { visualResearchFixture } from './visual-research-fixture.mjs';
 import { GAME_STACKS } from '../../skills/app-workflow-control/scripts/runtime/constants.mjs';
 import { unitySdkAsyncPackage } from '../../skills/app-skill-runtime/unity-sdk-async.mjs';
+import { readJson } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
+import { moduleEntryCoverage } from '../../skills/app-domain-toolkit/scripts/visual/module-observations.mjs';
 
 const qualityDimensions = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'];
 
@@ -249,7 +252,8 @@ export async function prepareFormalVisualFixture({ repo, workPath }) {
   foundation.gateStatus.F0 = foundation.gateStatus.F1 = foundation.gateStatus.F2 = 'PASS';
   await putJson(repo, foundationPath, foundation);
   const unitPath = target.stack === 'unity' ? `Assets/Scripts/${foundation.workItemId}.cs`
-    : target.stack === 'cocos' ? 'assets/foundation.ts' : 'lib/foundation.dart';
+    : target.stack === 'cocos' ? 'assets/foundation.ts'
+    : ['threejs', 'phaser'].includes(target.stack) ? 'src/game/foundation.ts' : 'lib/foundation.dart';
   const { packPath, units } = await bindImplementation({ repo, work: foundation, workPath: foundationPath, stage: 'foundation', unitPaths: [unitPath] });
   const pack = await readWork(repo, packPath);
   pack.systemCoverage.modules[0].designRefs.push(foundation.foundationVisualRef);
@@ -279,6 +283,17 @@ export async function prepareFormalVisualFixture({ repo, workPath }) {
   return { plan, foundationPath, baselineRef, foundationRefPath, planPath };
 }
 
+/** 编辑器界面源由实施单元交付，观测阶段只回读同一路径，避免完成单元后新增未登记文件。 */
+function editorFixturePaths(repo, work, data) {
+  const paths = new Map();
+  if (loadProfile(repo, work.stack).sharedCapabilities.includes('editor-display-authoring')) {
+    for (const group of data.groups.filter(row => ['ui', 'hud'].includes(row.kind))) {
+      paths.set(group.id, work.stack === 'roblox' ? 'fixture.rbxlx' : 'assets/' + group.id + '.prefab');
+    }
+  }
+  return paths;
+}
+
 /** 建立当前阶段的唯一实施包与执行结果路径。 */
 export async function bindImplementation({ repo, work, workPath, stage, commands = ['node --version'], unitPaths = ['lib/sample.dart'], resultPaths }) {
   // 完成后续作和局部修订均要保留上次执行包，不能覆盖已经冻结的来源。
@@ -290,8 +305,18 @@ export async function bindImplementation({ repo, work, workPath, stage, commands
     owner: 'test-owner', paths: [path], resultPath: resultPaths?.[index] ?? `${work.evidenceRoot}/${stage}-unit-${index + 1}.json`,
     acceptanceCommands: commands,
   }));
+  if (stage === 'V3' && work.productionGroupsRef && units.length) {
+    const data = await readWork(repo, work.productionGroupsRef.path);
+    // 多组可以共用同一场景，统一交给首个单元，避免重复声明文件所有权。
+    for (const path of new Set(editorFixturePaths(repo, work, data).values())) {
+      const files = work.stack === 'cocos' ? [path, path + '.meta', path.replace(/\.prefab$/, '.scene')] : [path];
+      for (const file of files) if (!unitPaths.includes(file)) units[0].paths.push(file);
+    }
+  }
   await putJson(repo, packPath, {
     schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack,
+    ...(work.productionScopeRef && { productionScopeRef: work.productionScopeRef, productionBatchId: work.productionBatchId,
+      productionDependencies: work.productionDependencies }),
     workItemType: work.workItemType, ...(work.visual ? { visualStage: stage } : {}), executionUnits: units,
     systemCoverage: createSystemCoverage(repo, work, units),
   });
@@ -306,6 +331,19 @@ export async function submitPassingUnits({ repo, work, workPath, packPath, units
   for (const [index, unit] of units.entries()) {
     const files = declaredPaths?.[index] ?? unit.paths;
     for (const path of files) await put(repo, path);
+    // Cocos 依靠 AssetDB 和场景序列化引用确认真实消费。合成源、元数据和宿主必须一同交付。
+    if (work.stack === 'cocos') for (const path of files.filter(file => file.endsWith('.prefab'))) {
+      const scene = path.replace(/\.prefab$/, '.scene');
+      if (!files.includes(path + '.meta') || !files.includes(scene)) continue;
+      const uuid = randomUUID();
+      const name = path.split('/').at(-1).replace(/\.prefab$/, '');
+      await putJson(repo, path, [{ __type__: 'cc.Prefab', data: { __id__: 1 } },
+        { __type__: 'cc.Node', _name: name, _children: [{ __id__: 2 }] }, { __type__: 'cc.Node', _name: 'Label' }]);
+      await putJson(repo, path + '.meta', { importer: 'prefab', uuid });
+      await putJson(repo, scene, [{ __type__: 'cc.Scene', _name: name, _children: [{ __id__: 1 }] },
+        { __type__: 'cc.Node', _name: name, _prefab: { __id__: 2 } },
+        { __type__: 'cc.PrefabInfo', asset: { __uuid__: uuid, __expectedType__: 'cc.Prefab' } }]);
+    }
     const commandOutputs = [];
     for (const [commandIndex, command] of unit.acceptanceCommands.entries()) {
       const outputFile = `${work.evidenceRoot}/command-${unit.unitId}-${commandIndex + 1}.txt`;
@@ -323,6 +361,41 @@ export async function submitPassingUnits({ repo, work, workPath, packPath, units
   return results;
 }
 
+/** 仅用于隔离测试项目，合成独立的模块运行测量，不能作为正式项目的运行记录。 */
+export function observationFixture(repo, work, data, plan, report) {
+  const keys = moduleEntryCoverage(repo, data, plan);
+  const first = readJson(repo, work.implementationPackageRef.path).executionUnits[0];
+  const entryRef = report.entryRef ?? { path: readJson(repo, first.resultPath).files[0] };
+  const sources = new Map(data.groups.map(group => [group.id, group.sourceRef]));
+  return {
+    schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack,
+    objectId: work.visual?.objectId, hostId: work.visual?.hostId,
+    implementationPackageRef: work.implementationPackageRef, productionGroupsRef: work.productionGroupsRef,
+    entryRef, entryPoint: work.visual ? '从首页进入测试模块' : '调用本地模块的测试入口',
+    unverified: work.visual ? ['manual-experience', 'manual-visual'] : [], sessionId: report.sessionId,
+    visualRestoration: report.visualRestoration,
+    observations: report.observations.map(({ outputRef, ...row }, index) => ({
+      ...row, sourceRef: sources.get(row.groupId), entryKeys: keys.get(JSON.stringify([row.groupId, row.stateId])),
+      startMs: index * 20, endMs: index * 20 + 10, budgetMs: 16,
+    })),
+  };
+}
+
+/** 由同一轮测试工程材料产生运行报告和原始记录，供手工提交与自动装配两条夹具路径复用。 */
+export async function writeRuntimeFixture(repo, work, report) {
+  const data = await readWork(repo, work.productionGroupsRef.path);
+  const plan = await readWork(repo, data.modulePlanRef.path);
+  const path = work.evidenceRoot + '/observations.json';
+  const sessionId = report.engineSessionId ?? 'synthetic-' + work.revision;
+  const runtime = { ...report, workItemId: work.workItemId, stack: work.stack, productionGroupsRef: work.productionGroupsRef,
+    sessionId, observations: report.observations.map(row => ({ ...row, outputRef: { path } })) };
+  await putJson(repo, path, observationFixture(repo, work, data, plan, runtime));
+  return [
+    { category: 'module-observations', path },
+    { category: 'module-runtime', path: await putJson(repo, work.evidenceRoot + '/runtime.json', runtime) },
+  ];
+}
+
 /** 绑定包含 profile 要求类别的合成非空证据材料。 */
 export async function bindEvidence({ repo, work, workPath, packPath, stage, extraCategories = [] }) {
   const profile = loadProfile(repo, work.stack);
@@ -334,7 +407,7 @@ export async function bindEvidence({ repo, work, workPath, packPath, stage, extr
     ...extraCategories,
   ])];
   const items = [];
-  for (const [index, category] of categories.entries()) {
+  for (const category of categories) {
     const path = `${work.evidenceRoot}/${stage}-${category}.txt`;
     await put(repo, path, `${category}：此固定文件只作为合同测试夹具。\n`);
     items.push({ category, status: 'PASS', path });
@@ -342,21 +415,14 @@ export async function bindEvidence({ repo, work, workPath, packPath, stage, extr
   if (stage === 'V3' && work.productionGroupsRef) {
     const { fixtureRestoration } = await import('./target-fixture.mjs');
     const data = await readWork(repo, work.productionGroupsRef.path);
-    const outputRef = await frozenReview(repo, items[0].path);
-    // 仅为使用原生编辑器的界面组构造隔离测试源，世界和非视觉组沿用原有证据。
-    const editorRefs = new Map();
-    if (profile.sharedCapabilities.includes('editor-display-authoring')) {
-      for (const group of data.groups.filter(row => ['ui', 'hud'].includes(row.kind))) {
-        const path = work.stack === 'roblox' ? 'fixture.rbxlx' : 'assets/' + group.id + '.prefab';
-        editorRefs.set(group.id, await frozenReview(repo, await put(repo, path, '模拟已保存的组件结构')));
-      }
-    }
+    const editorPaths = editorFixturePaths(repo, work, data);
     const observations = data.groups.flatMap(group => (group.stateIds.length ? group.stateIds : [undefined])
-      .map((stateId, index) => ({ groupId: group.id, stateId, consumer: group.name, action: '触发操作', result: '已记录输出', outputRef,
+      .map((stateId, index) => ({ groupId: group.id, stateId, consumer: group.name,
+        action: '调用' + group.name + '入口', result: group.name + '返回当前' + (stateId ?? '业务') + '数据',
         ...(group.hudRestoration && { hudNodes: [{ id: 'score', value: '99', fontSize: 18, fontFamily: 'Arial',
           color: '#ffffff', align: 'center', lineCount: 1, missingGlyphs: 0, clipped: false,
           bounds: { x: 18, y: 15, width: 22, height: 18 }, visibleBounds: { x: 18, y: 15, width: 22, height: 18 } }] }),
-        ...(editorRefs.has(group.id) && { editorSources: [{ sourceRef: editorRefs.get(group.id),
+        ...(editorPaths.has(group.id) && { editorSources: [{ sourceRef: { path: editorPaths.get(group.id) },
           savedNodes: [group.id + '/Label'], runtimeOrigins: [{ path: group.id + '/Label' }] }] }),
         // 现有逐组观察模拟一次空态到有数据的切换，共用输入目标只在首个适用状态登记。
         ...(index === 0 && group.assembly === 'dynamic-container' && { itemCounts: [0, 2] }),
@@ -381,12 +447,10 @@ export async function bindEvidence({ repo, work, workPath, packPath, stage, extr
         items.push({ category: 'world-capture', status: 'PASS', path: capture });
       }
     }
-    const path = await putJson(repo, work.evidenceRoot + '/runtime.json', {
-      ...environment,
-      workItemId: work.workItemId, stack: work.stack, productionGroupsRef: work.productionGroupsRef, observations,
-      ...await fixtureRestoration(repo, work, data.visualTarget, items),
+    const evidence = await writeRuntimeFixture(repo, work, {
+      ...environment, observations, ...await fixtureRestoration(repo, work, data.visualTarget, items),
     });
-    items.push({ category: 'module-runtime', status: 'PASS', path });
+    items.push(...evidence.map(item => ({ ...item, status: 'PASS' })));
   }
   const manifestPath = work.productionGroupsRef ? work.evidenceRoot + '/manifest.json' : `.workflow-control/evidence/${work.workItemId}/${stage}-manifest.json`;
   await putJson(repo, manifestPath, {
@@ -410,7 +474,9 @@ export async function runEngineeringStage(context, stage, { beforePassed } = {})
     work = await readWork(context.repo, context.workPath);
   }
   await putJson(context.repo, context.workPath, work);
-  const unitPaths = work.stack === 'cocos' ? ['assets/sample.ts'] : ['lib/sample.dart'];
+  // 合成工程同样遵循栈内正式源码根目录，避免通过无关语言的文件冒充交付。
+  const unitPaths = work.stack === 'cocos' ? ['assets/sample.ts'] : work.stack === 'nodejs' ? ['src/sample.ts']
+    : ['threejs', 'phaser'].includes(work.stack) ? ['src/game/sample.ts'] : ['lib/sample.dart'];
   const { packPath, units } = await bindImplementation({ repo: context.repo, work, workPath: context.workPath, stage, unitPaths });
   const started = await transitionWork({ repo: context.repo, workItem: context.workPath, to: 'IMPLEMENTING', args: {} });
   assert.ok(started.stage.endsWith('/IMPLEMENTING'));

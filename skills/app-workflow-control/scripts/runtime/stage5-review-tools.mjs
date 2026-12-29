@@ -13,10 +13,10 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, withInspectionPaths, WorkflowError } from './io.mjs';
 import { bindingFor, consumesReview, currentDecision, currentSlot, imageType, originalManifestRef, previewFields,
-  readReferenced, readReviewSlotFiles, registerReviewSlot, reviewStageRoot, slotKey, slotPath } from './stage5-review-records.mjs';
+  recordSubmission, readReferenced, readReviewSlotFiles, registerReviewSlot, reviewStageRoot, slotKey, slotPath } from './stage5-review-records.mjs';
 import { isTargetReview } from './target-review.mjs';
 import { inheritManifest, reviewInput } from './stage5-review-inheritance.mjs';
-import { approvedDecomposition, assertModuleDecision, EVIDENCE_KINDS, EVIDENCE_SELECTIONS, EVIDENCE_STAGES, KINDS, loadManifest, readModelBytes } from './stage5-review-validation.mjs';
+import { approvedDecomposition, assertModuleDecision, EVIDENCE_KINDS, EVIDENCE_SELECTIONS, EVIDENCE_STAGES, KINDS, loadReviewForWorkshop, readModelBytes } from './stage5-review-validation.mjs';
 import { verifyFoundation } from './artifacts.mjs';
 import { assertProjectReady } from './product-stage-gates.mjs';
 import { withWorkLock } from './work-lock.mjs';
@@ -332,7 +332,7 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
   const root = projectRoot(args.projectPath ?? repo);
   const workItemPath = repoPath(root, args.workItemPath, '工作项路径').relative;
   const work = loadWork(root, workItemPath);
-  const content = loadManifest(root, work, args.manifestPath, kind, verifyFiles);
+  const content = loadReviewForWorkshop(root, work, args.manifestPath, kind, verifyFiles);
   validateStage4ArtReview(root, workItemPath, work, content.manifest);
   // 展示用语取自工作项，清单不能自行切换应用和游戏的审阅提示。
   if (['global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design', 'global-visual-baseline'].includes(content.manifest.kind)) {
@@ -822,6 +822,7 @@ async function prepareSubmission(binding, args, signal, state) {
     workItemId: current.workItemId, stage: current.stage, kind: current.kind, reviewId: current.reviewId,
     manifestRef: current.manifestRef, decision: args.decision, ...newReviewDecisionIdentity(),
     ...(current.moduleChangeKey && { moduleChangeKey: current.moduleChangeKey }),
+    ...(current.obligations && { obligations: current.obligations }),
     ...(choiceAnswers && { choiceAnswers, userText: summary }),
     ...(current.closeVersion && { closeVersion: true }), ...(current.grayboxMode && { grayboxMode: current.grayboxMode }),
     submittedAt: new Date().toISOString(),
@@ -865,7 +866,7 @@ async function submit(args, signal) {
     signal?.throwIfAborted();
     // 证据落盘期间源文件可能被其他工具更新，重新核对后才绑定用户决定。
     boundState(binding);
-    slot.decisionRef = { path };
+    recordSubmission(slot, path, record);
     await atomicWriteJson(current.repo, slotPath(current), slot);
     if (content.entityData) await rememberCombinedReview(current, content.entityData, record);
     markReviewPhase('saveMs');

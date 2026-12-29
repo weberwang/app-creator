@@ -20,7 +20,7 @@ import { verifyBriefVisualStandards, visualStandardsFor } from './visual-standar
 import { bindWorkSource } from './work-source.mjs';
 import { plannedControls } from './module-placements.mjs';
 import { assertDesignControls, assertReusableControls } from './control-design.mjs';
-import { assertProducedAfter, readTargetJson, readTargetSteps, requireEqual, saveTargetBytes, saveTargetJson, saveTargetPng, targetPng } from './target-records.mjs';
+import { assertProducedAfter, readTargetJson, readTargetSteps, requireEqual, saveTargetBytes, saveTargetJson, saveTargetPng, targetFileKey, targetPng } from './target-records.mjs';
 
 /** 首次独立显示和整体变化必须重新制图。局部范围也只允许原样沿用。 */
 const NEW_SCOPES = ['scene', 'in-game', 'lobby', 'popup', 'page', 'layout', 'style'];
@@ -110,14 +110,19 @@ function reuseSource(repo, work, spec) {
     before = returnArchive(repo, work)?.work;
     if (!before) throw new WorkflowError('首次制作缺少已验收原稿，须选择 new');
   }
-  if (before.projectId !== work.projectId || before.stack !== work.stack || before.visual?.objectId !== work.visual.objectId
+  if (before.projectId !== work.projectId || before.stack !== work.stack || before.workItemType !== work.workItemType
+      || before.visual?.objectId !== work.visual.objectId
       || before.visual.designRoute !== work.visual.designRoute || before.visual.hostId !== work.visual.hostId
       || before.visual.layerType !== work.visual.layerType) throw new WorkflowError('不得借用另一项目、页面或独立弹窗的视觉目标');
   requireEqual(before.globalVisualBaselineRef, work.globalVisualBaselineRef, '全局美术方向');
   const previous = readTargetJson(repo, before.productionGroupsRef, '母稿生产组');
-  const { freeze } = readTargetSteps(repo, before);
+  const { freeze, master, layout, assets, preview } = readTargetSteps(repo, before);
   if (!freeze || !previous.visualTarget?.masterRef) throw new WorkflowError('原稿缺少有效视觉目标，须重新制图');
   requireEqual(freeze.result.productionGroupsRef, before.productionGroupsRef, '母稿冻结来源');
+  requireEqual(previous.workItemId, before.workItemId, '母稿所属工作项');
+  // 旧分组必须仍指向该工作项实际签发的设计、批准、拆解和素材，不能只继承一个可读的主稿文件。
+  for (const [key, value] of Object.entries({ ...master.result, ...layout.result, manifestRef: assets.result.manifestRef,
+    ...preview.result, previewStepRef: preview.ref })) requireEqual(previous.visualTarget[key], value, '母稿冻结来源 ' + key);
   for (const name of ['stateId', 'viewport', 'safeArea']) requireEqual(spec[name], previous.visualTarget[name], '复用原稿 ' + name);
   verifiedMasterPng(repo, previous.visualTarget.masterRef, '复用的完整效果图', { ...previous.visualTarget, sizePolicy: spec.sizePolicy });
   return before.productionGroupsRef;
@@ -182,6 +187,7 @@ export function loadDesignBrief(repo, work, plan, step, options) {
   checkBrief(repo, work, plan, brief, { historical: options?.historical || work.visual.stage !== 'V2' });
   if (work.stack === 'esp32' || brief.method === 'figma-direct') requireEqual(brief.sizePolicy, 'exact', '固定画布尺寸策略');
   requireEqual(brief.modulePlanRef, work.visual.modulePlanRef, '简报 V1 方案');
+  requireEqual(Object.keys(brief.stateLabels ?? {}).sort(), Object.keys(reviewStateLabels(plan)).sort(), '简报 V1 状态');
   // 每次继续制作和读回都复核确认记录，避免换图、撤回或新批准沿用旧简报。
   requireEqual(brief.artReferences, assertModuleArtReady(repo, work, plan), '简报 V2.0 专项设定');
   // 核对当前合成稿授权的公共控件。后续确认的模块主稿设置不能反向改写已有简报。
@@ -218,13 +224,15 @@ function checkReusedBrief(repo, brief, plan) {
 /** 有来源的设计资料也不得重复使用阶段 4 代表稿、V1 功能图或受控运行证据。 */
 function excludeNonDesign(repo, work, images) {
   assertIndependentModuleDrafts(repo, work, images);
-  const paths = new Set(images.map(ref => ref.path));
+  const paths = new Set(images.map(ref => targetFileKey(repo, ref)));
   const manifest = work.moduleIncrementRef ? readTargetJson(repo, work.moduleIncrementRef, 'V1 增量方案')
     : readTargetJson(repo, readTargetJson(repo, work.modulePlanDecisionRef, 'V1 决定').manifestRef, 'V1 设计图清单');
   /** V1 图可能嵌套于条目、预览或附件中，不能只检查文件名。 */
   function exclude(value) {
     if (!value || typeof value !== 'object') return;
-    if (paths.has(value.path)) throw new WorkflowError('不得使用 V1 流程图、旧运行截图代替生产前效果图');
+    if (typeof value.path === 'string' && paths.has(targetFileKey(repo, value))) {
+      throw new WorkflowError('不得使用 V1 流程图、旧运行截图代替生产前效果图');
+    }
     for (const part of Object.values(value)) exclude(part);
   }
   exclude(manifest);
@@ -272,8 +280,9 @@ function verifyRecord(repo, work, record, brief, briefRef) {
   requireEqual(record.briefRef, briefRef, '设计交稿的简报');
   requireEqual(record.artReferences, brief.artReferences, '设计交稿须继承 V2.0 专项设定 artReferences');
   // 设定页是构图参考，不能将其直接改名当作模块效果图。
-  const sources = new Set((brief.artReferences ?? []).map(row => row.imageRef.path));
-  if (sources.size && [record, ...(Array.isArray(record.variants) ? record.variants : [])].some(row => sources.has(row?.imageRef?.path))) {
+  const sources = new Set((brief.artReferences ?? []).map(row => targetFileKey(repo, row.imageRef)));
+  if (sources.size && [record, ...(Array.isArray(record.variants) ? record.variants : [])].some(row =>
+    row?.imageRef && sources.has(targetFileKey(repo, row.imageRef)))) {
     throw new WorkflowError('V2.0 专项设定原图不能代替 V2.1 完整效果图或差异稿');
   }
   // 有冻结节点的直接设计只核对原始节点与预览，不要求设计师编造生图提示词。
@@ -285,7 +294,7 @@ function verifyRecord(repo, work, record, brief, briefRef) {
   // 精调只产生一份新候选，仍须通过原始设计约束和新稿整卡确认。
   for (const row of [record, ...(record.variants ?? [])]) {
     if (row.visualStandards !== undefined) throw new WorkflowError('设计交稿通过 briefRef 继承视觉规范，不得另填 visualStandards');
-    if (brief.visualStandards?.some(standard => standard.imageRef && standard.imageRef.path === row.imageRef?.path)) {
+    if (brief.visualStandards?.some(standard => standard.imageRef && targetFileKey(repo, standard.imageRef) === targetFileKey(repo, row.imageRef))) {
       throw new WorkflowError('已批视觉规范的效果图不能代替 V2.1 新主稿或差异稿');
     }
     if (row.tuningRef) verifyTuningReference(repo, work, { tuningRef: row.tuningRef, image: row.imageRef });
@@ -327,7 +336,7 @@ export async function acceptDesign(repo, work, plan, brief, briefRef, spec, dire
   states.delete(brief.stateId);
   const images = [spec.imageRef, ...(spec.variants ?? []).map(item => item.imageRef)];
   for (const image of images) productionIdentity(repo, image, '设计交稿图片');
-  if (new Set(images.map(image => image.path)).size !== images.length) throw new WorkflowError('差异状态不得重复提交同一张效果图');
+  if (new Set(images.map(image => targetFileKey(repo, image))).size !== images.length) throw new WorkflowError('差异状态不得重复提交同一张效果图');
   excludeNonDesign(repo, work, images);
   const previousRef = work.moduleRevision?.previousGroupsRef ?? returnArchive(repo, work)?.work.productionGroupsRef;
   if (previousRef) {
@@ -355,6 +364,18 @@ export async function acceptDesign(repo, work, plan, brief, briefRef, spec, dire
 
 /** 冻结后读取控制器保存的原始字节，不依赖生图工具临时输出目录。 */
 export function checkDesign(repo, work, brief, briefRef, design) {
+  // 冻结后仍按 V1 枚举复查每张图的状态和文件，避免同时重写交稿与审阅清单蒙混过关。
+  const states = new Set([brief.stateId]);
+  const files = new Set([targetFileKey(repo, design.masterRef)]);
+  for (const { stateId, imageRef, difference } of design.variants) {
+    const key = targetFileKey(repo, imageRef);
+    if (!Object.hasOwn(brief.stateLabels, stateId) || states.has(stateId) || files.has(key)) {
+      throw new WorkflowError('差异稿须对应 V1 独立差异状态和独立图页');
+    }
+    requireText(difference, '差异稿须标明局部变化');
+    states.add(stateId);
+    files.add(key);
+  }
   let source;
   if (brief.mode === 'reuse') {
     requireEqual(design.sourceGroupsRef, brief.sourceGroupsRef, '效果图复用依据');

@@ -7,6 +7,7 @@ import test from 'node:test';
 import { findReviewConsumers, workItemConsumers } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-consumers.mjs';
 import { callStage5ReviewTool, listGenericWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { initializeWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { prepareReviewV2 } from './stage5-review-fixture.mjs';
 import { createFixture, frozenReview, prepareReviewAnalysis, putJson, readWork } from './controller-fixture.mjs';
 
 /** 使用正式工作项及真实文件摘要搭建依赖，每项测试只读自己的临时项目。 */
@@ -235,7 +236,8 @@ test('未冻结清单只重置实际使用决定的卡片，沿活动决定传�
   });
   const sourceDecision = await record('source-review.json', { userMessageRef: 'source-approval' });
   const shared = await record('common.json', { general: '共享功能说明' });
-  const first = await item('chapter', 'PAGE', { globalState: 'PROPOSAL', visual: { stage: 'V2' } });
+  const first = await item('chapter', 'PAGE', { globalState: 'PROPOSAL', visual: { stage: 'V1' } });
+  await prepareReviewV2(repo, first.path);
   const next = await item('next', 'PAGE', { globalState: 'PROPOSAL', visual: { stage: 'V1' } });
   await prepareReviewAnalysis(repo, next.path);
   /** 用真实送审和决定文件建立跨卡引用，避免直接拼写活动槽。 */

@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict';
-import { rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { callStage5ReviewTool, listGenericWorkshopReviewResults, reopenStage5Review } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { assertBreakdownApproval } from '../../skills/app-workflow-control/scripts/runtime/v4-model-breakdown.mjs';
-import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { prepareWorld3DStage } from './world3d-completed-fixture.mjs';
+import { frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 test('V2 使用冻结规格展示拆解、退回单件、重审并绑定实际决定，视图损坏后阻断', async (t) => {
-  const { repo, workPath } = await createFixture({ type: 'SCENE', stack: 'unity', designRoute: 'world-3d' });
-  t.after(() => rm(repo, { recursive: true, force: true }));
+  const { repo, workPath } = await prepareWorld3DStage(t, 'V2', { stack: 'unity' });
   const work = await readWork(repo, workPath);
-  work.globalState = 'PROPOSAL';
-  work.visual.stage = 'V2';
   const modelSpecRef = await frozenReview(repo, await putJson(repo, 'model.json',
     { modelingRoutes: [{assetId: 'building-a', route: 'blender'}] }));
   work.visual.domainEvidenceRef = await frozenReview(repo, await putJson(repo, 'domain.json', {

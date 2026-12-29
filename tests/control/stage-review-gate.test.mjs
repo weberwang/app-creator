@@ -10,6 +10,7 @@ import { slotPath } from '../../skills/app-workflow-control/scripts/runtime/stag
 import { advanceVisual, initializeWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, prepareReviewAnalysis, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { prepareImplementation } from './module-phase-fixture.mjs';
+import { prepareReviewV2 } from './stage5-review-fixture.mjs';
 import { productionAnalysisFixture, withModuleRules } from './module-rules-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 import { grayboxConsent, grayboxSkip } from './graybox-fixture.mjs';
@@ -171,14 +172,12 @@ test('活动槽身份缺失或改写不能把已送审批次伪装成其他阶�
 
 test('可见 V2 按需审阅不会阻止自主推进，V3 不再受理中间审阅', async (t) => {
   const { repo, workItem, show, submit } = await setup(t, 'PAGE');
-  const work = loadWork(repo, workItem);
-  work.globalState = 'PROPOSAL';
-  work.visual.stage = 'V2';
-  await putJson(repo, workItem, work);
+  await prepareReviewV2(repo, workItem);
   await submit(await show('V2', 'formal-design', 'design'), 'REJECTED');
-  assert.doesNotThrow(() => assertEngineeringReviews(repo, work));
-  work.visual.stage = 'V3';
-  await putJson(repo, workItem, work);
+  assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workItem)));
+  // 独立卡退修后仍须经正式母稿确认和分组冻结，才能证明没有阻断 V3 交接。
+  const work = await prepareImplementation(repo, workItem);
+  assert.equal(work.visual.stage, 'V3');
   await assert.rejects(show('V3', 'native-handoff', 'handoff'), /阶段|类别|类型/);
-  assert.doesNotThrow(() => assertEngineeringReviews(repo, work));
+  assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workItem)));
 });

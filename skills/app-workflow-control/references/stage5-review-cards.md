@@ -312,7 +312,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 阶段 5 的 V1–V3 按[持续模式](../../app-creator-workflow/references/workflow.md#stage5-persistent)执行。V1 送审后等待用户决定，收到反馈按当前节点续作。V2.1 新稿或补审稿整批送审后等待用户确认。V2.2 到 V3 无需另行确认。V4 送审后停止自主推进，等待人工验收。开启模式、查看卡片或收到刷新回执都不算批准。
 
-阶段 5 的常规审阅涵盖 V1 方案、适用的 V2.1 设计稿与 V4 结果。`read_stage5_review` 回读 `decision`、`userMessageRef`、`decisionRef` 和反馈。V1 用 `module-plan` 的真实批准进入设计与生产。V2.1 使用控制器生成的 `visual-target` 整卡。所有图成功加载后才能确认，加载失败可重试或提交反馈。换稿须整批重新送审。V4 用 `runtime-acceptance` 展示当前版本可体验入口、功能清单、验收路径、视觉检查要点及未验证项。已送审内容变化须刷新决定，自动检查不产生用户结论。
+阶段 5 的常规审阅涵盖 V1 方案、适用的 V2.1 设计稿与 V4 结果。`read_stage5_review` 回读 `decision`、`userMessageRef`、`decisionRef` 和反馈。V1 用 `module-plan` 的真实批准进入设计与生产。V2.1 使用控制器生成的 `visual-target` 整卡。所有图成功加载后才能确认，加载失败可重试或提交反馈。换稿须整批重新送审。V4 用 `runtime-acceptance` 展示当前版本可体验入口、功能清单、验收路径、视觉检查要点及未验证项。开卡和提交时重新核对[原始运行观察与报告](version-visual-gate.md#module-observations)。首项自动附本轮入口、会话、各组与状态的消费者、操作、结果、耗时与预算、待核验项。人工体验始终留给用户确认，不能用自填摘要或工程 PASS 代替。已送审内容变化须刷新决定，自动检查不产生用户结论。
 
 正式二维 V4 自动从[冻结资料](visual-target.md#运行还原与终审)提取原始设计稿、素材组合预览和实际运行画面。支持并排或单图切换、同步放大、按组件定位和重置。操作者可把设计、素材或工程偏差写入反馈草稿，切图、缩放和返回不提交决定。历史只保留当轮材料。
 

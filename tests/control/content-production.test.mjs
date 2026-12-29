@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setup } from './stage5-review-fixture.mjs';
-import { frozenReview, putJson } from './controller-fixture.mjs';
-import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { prepareModuleReviewV4, prepareReviewV2, setup } from './stage5-review-fixture.mjs';
+import { frozenReview, putJson, readWork } from './controller-fixture.mjs';
+import { withModuleRules } from './module-rules-fixture.mjs';
+import { initializeWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { productionAnalysis, reviewCollections } from '../../skills/app-workflow-control/scripts/runtime/content-production.mjs';
 import { assertModuleDecision } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
 import { bindWorkSource } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
@@ -27,15 +28,20 @@ async function pair(t, otherGroup = '主题') {
     stack: work.stack, objective: '配置主题' } })).metadata.workItemPath];
   const cards = [];
   for (const [i, id] of ids.entries()) {
-    const current = { ...work, workItemId: id, productionScopeRef: ref, productionBatchId: id,
-      evidenceRoot: '.workflow-control/evidence/' + id, visual: { ...work.visual, objectId: id, stage: 'V2' } };
+    const current = await readWork(repo, paths[i]);
+    Object.assign(current, { productionScopeRef: ref, productionBatchId: id });
     await putJson(repo, paths[i], current);
+    // 两页的步骤与状态各自归属本批，方案和流程必须在确认前同步到范围中的标识。
+    await prepareReviewV2(repo, paths[i], (_, plan) => {
+      for (const entry of plan.entries) if (['state', 'step'].includes(entry.kind)) entry.id = id;
+      return withModuleRules(plan);
+    });
     const manifestPath = 'approval/' + id + '.json';
     await save({ workItemId: id, stage: 'V2', kind: 'formal-design', reviewId: 'content-design',
       items: [{ id, title: '主题外观', description: '只核对新增主题的预览图', image: manifest.items[0].image }] }, manifestPath);
     cards.push({ workItemPath: paths[i], manifestPath });
   }
-  const lead = { ...work, productionScopeRef: ref, productionBatchId: ids[0] };
+  const lead = await readWork(repo, workPath);
   return { ...fixture, lead, cards };
 }
 
@@ -52,7 +58,6 @@ test('页面图集集中展示并独立退修，图集决定不能放行母稿',
     deliveryDecisions: [{ key: peer.key, decision: 'REJECTED', feedback: '修改海洋主题' }] });
   assert.equal(signed.decision, 'APPROVED');
   assert.equal(signed.deliveryResults[0].decision, 'REJECTED');
-  lead.visual.stage = 'V2';
   assert.throws(() => assertModuleDecision(repo, bindWorkSource(lead, cards[0].workItemPath),
     'V2', 'formal-design', signed.decisionRef), /审阅阶段或当前模块方案无效/);
 });
@@ -83,31 +88,33 @@ test('应用集合由 V4 真实决定确认，重新打开已确认的工作项�
       precondition: '进入页面', action: '点选', expectedResult: '预览主题' }],
     batches: [{ batchId: 'theme', objectIds: ['home'], stepIds: ['preview'], transitionIds: [],
       collections: [{ category: '主题', source: '内置', minimum: 1, mode: 'expandable', itemIds: ['tree'], caseId: 'switch' }] }] });
-  const evidenceRef = await ref('report.json', { items: [] });
-  const productionGroupsRef = await ref('groups.json', { workItemId: work.workItemId, groups: [] });
-  Object.assign(work, { globalState: 'VALIDATING', moduleStage: 'V4', productionScopeRef, productionBatchId: 'theme',
-    evidenceRef, productionGroupsRef, moduleRunRef: await ref('run.json', { id: 'theme' }) });
+  // 移除卡片专用的简略草稿，让正式夹具生成可实施方案并冻结本批实际运行材料。
+  delete work.modulePlanRef;
+  Object.assign(work, { productionScopeRef, productionBatchId: 'theme' });
   await putJson(repo, workPath, work);
+  const { evidenceRef, productionGroupsRef } = await prepareModuleReviewV4(repo, workPath, {
+    scopeId: 'theme', caseId: 'switch', objectIds: ['home'], stepIds: ['preview'], stateIds: ['preview'],
+    contentIds: ['tree'], output: { selected: 'tree', preview: 'tree' },
+  });
   await save({ stage: 'V4', kind: 'runtime-acceptance', reviewId: 'runtime', completeCategories: ['主题'],
     evidenceRef, productionGroupsRef, items: [{ id: 'theme', title: '主题', artifacts: [productionScopeRef] }] });
   const card = await call('show_stage5_review');
   assert.match(card.items[0].description, /主题」已完整/);
   const result = await call('submit_stage5_review', { token: card.token, decision: 'APPROVED' });
-  Object.assign(work, { globalState: 'COMPLETE', moduleAcceptanceRef: result.decisionRef });
-  await putJson(repo, workPath, work);
-  const analysis = productionAnalysis(repo, work, 'V4');
+  await transitionWork({ repo, workItem: workPath, to: 'PASSED', args: { decision: result.decisionRef.path } });
+  await transitionWork({ repo, workItem: workPath, to: 'COMPLETE', args: {} });
+  const analysis = productionAnalysis(repo, await readWork(repo, workPath), 'V4');
   assert.equal(analysis.collections[0].confirmed, true);
   assert.equal(analysis.collections[0].acceptedCount, 1);
   assert.equal(analysis.instruction, '');
 });
 
 test('普通首批不能声明纯增量免交方案图，内容图集拒绝漏图', async t => {
-  const { call, work, repo, workPath, save } = await setup(t);
+  const { call, repo, workPath, save } = await setup(t);
   const items = [{ id: 'content-delta', title: '变化', description: '只补主题' }];
   await save({ items });
   await assert.rejects(call('show_stage5_review'), /content-delta/);
-  work.visual.stage = 'V2';
-  await putJson(repo, workPath, work);
+  await prepareReviewV2(repo, workPath);
   await save({ stage: 'V2', kind: 'formal-design', reviewId: 'content-design', items });
   await assert.rejects(call('show_stage5_review'), /内容图集/);
 });

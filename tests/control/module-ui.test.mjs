@@ -10,8 +10,8 @@ import { groupChangeScope } from '../../skills/app-workflow-control/scripts/runt
 import { assertUIObservations, assertUIPlan, assertUIProduction, uiGuidance } from '../../skills/app-workflow-control/scripts/runtime/module-ui.mjs';
 import { response } from '../../skills/app-workflow-control/scripts/runtime/responses.mjs';
 import { continuationInstruction } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation.mjs';
-import { loadManifest } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
-import { advanceVisual, assessChange, inspect, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { loadManifest, loadReviewForWorkshop } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
+import { advanceVisual, assessChange, inspect, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { moduleDecision } from './module-phase-fixture.mjs';
 import { productionAnalysisFixture } from './module-rules-fixture.mjs';
@@ -249,7 +249,8 @@ test('正式页面从 V1 集合进入 V2，V3 拒绝缺失的观察，V4 沿原�
   }
   await putJson(repo, runtime.path, report);
   await advanceVisual({ ...binding, to: 'V4' });
-  const active = await readWork(repo, workPath);
+  // V4 送审会沿真实工作项路径复查 V1 决定和运行证据。
+  const active = loadWork(repo, workPath);
   const options = { stageId: 'scene-production', workItemPath: workPath, visualStage: 'V4' };
   const detail = await readAppWorkshopStage(repo, options);
   const notes = detail.summaries.filter(row => row.title === '数据展示与操作');
@@ -260,7 +261,7 @@ test('正式页面从 V1 集合进入 V2，V3 拒绝缺失的观察，V4 沿原�
   const impact = assessChange({ ...binding, spec }).metadata.impact;
   assert.ok(impact.groups.some(row => row.id === 'confirm' && row.relations.includes('consumer')));
   const final = await moduleDecision(repo, workPath, 'V4');
-  const card = loadManifest(repo, active, (await readWork(repo, final.path)).manifestRef.path, 'runtime-acceptance');
+  const card = loadReviewForWorkshop(repo, active, (await readWork(repo, final.path)).manifestRef.path, 'runtime-acceptance');
   assert.equal(card.items.length, 1);
   assert.match(card.items[0].descriptionHtml, /数据容器 1 组.*移动端.*触摸/);
   assert.doesNotMatch(card.items[0].description, /private/);

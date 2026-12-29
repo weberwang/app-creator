@@ -20,7 +20,7 @@
 
 V2.1 将完整主稿与必要差异稿放入同一张 `formal-design` 卡，暂停并等待用户确认。核对有效决定覆盖当前整套稿件后再拆解。原样复用已确认稿无需重复确认，未确认过的旧稿须补审。收到反馈先评估影响，修改受影响的稿件后重新整卡送审。拆解、布局、素材和预览不单独送审。
 
-V3 用同一状态、视口与代表数据回读实际节点和素材消费者，在 `module-runtime.visualRestoration` 关联运行图与布局。机器检查文件、结构和尺寸，截图由用户在 V4 对照原稿、预览和实机或已授权宿主的实际画面检查。先做[影响评估](../../app-workflow-control/references/change-impact.md)，设计偏差回到主稿或布局，素材偏差回到生产，工程偏差回到实现。联动检查尺寸、位置、热区与适配，重做失效的下游步骤。
+V3 用同一状态、视口与代表数据回读实际节点和素材消费者，在 `module-runtime.visualRestoration` 关联运行图与布局，并与独立 [module-observations](../../app-workflow-control/references/version-visual-gate.md#module-observations) 的原始实测逐项核对。机器检查文件、结构和尺寸，截图由用户在 V4 对照原稿、预览和实机或已授权宿主的实际画面检查。先做[影响评估](../../app-workflow-control/references/change-impact.md)，设计偏差回到主稿或布局，素材偏差回到生产，工程偏差回到实现。联动检查尺寸、位置、热区与适配，重做失效的下游步骤。
 
 ## 弹窗工作项与场景解耦
 

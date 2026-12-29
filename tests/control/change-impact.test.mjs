@@ -13,7 +13,7 @@ import { buildChangeScope } from '../../skills/app-workflow-control/scripts/runt
 import { recordReferenceLocations } from '../../skills/app-workflow-control/scripts/runtime/change-peers.mjs';
 import { groupChangeScope } from '../../skills/app-workflow-control/scripts/runtime/change-groups.mjs';
 import { assertDisplayAssessment, DISPLAY_CHECKS } from '../../skills/app-workflow-control/scripts/runtime/change-display.mjs';
-import { assertRevisionGroups, assertRevisionOwnership } from '../../skills/app-workflow-control/scripts/runtime/change-boundary.mjs';
+import { assertRetainedSources, assertRevisionGroups, assertRevisionOwnership } from '../../skills/app-workflow-control/scripts/runtime/change-boundary.mjs';
 import { confirmRevisionImpact, readRevisionImpact, revisionEditIds } from '../../skills/app-workflow-control/scripts/runtime/change-assessment.mjs';
 import { checkGroupCoverage } from '../../skills/app-workflow-control/scripts/runtime/module-production.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
@@ -468,6 +468,7 @@ test('V4 修改意见先评估再落盘，按原 V1 返修、复验和确认，�
   const work = await readWork(repo, workPath);
   const data = { schemaVersion: '1.0', workItemId: work.workItemId, modulePlanRef: work.visual.modulePlanRef,
     noAssetsReason: '原生控件', ...grouped([group('dialog'), group('button', ['ready'], ['dialog']), group('header')]) };
+  data.groups[0].entryKeys = ['step:enter'];
   for (const row of data.groups) {
     row.art = [];
     row.sourceRef = await frozenReview(repo, await put(repo, row.sourceRef.path));
@@ -532,11 +533,11 @@ test('V4 修改意见先评估再落盘，按原 V1 返修、复验和确认，�
   for (const row of data.groups.slice(0, 2)) row.sourceRef = await frozenReview(repo, await put(repo, row.sourceRef.path, '已调整'));
   const updated = await putJson(repo, 'new-groups.json', data);
   await advanceVisual({ ...binding, to: 'V3', groups: await freezeTarget(binding, updated) });
-  await runEngineeringStage(context, 'V3');
-  // 仅复验的源可原地更新，但仍须保留原路径，不能让受影响组引用悬空。
+  // 复验组不在本轮实施授权内。先验证缺失会阻断，再于实施前恢复原始来源。
   await rm(join(repo, title));
-  await assert.rejects(advanceVisual({ ...binding, to: 'V4' }), /仅复验或未授权修改.*header/);
-  await put(repo, title, '已同步的标题');
+  assert.throws(() => assertRetainedSources(repo, revised.moduleRevision), /仅复验或未授权修改.*header/);
+  await put(repo, title, '已实现标题');
+  await runEngineeringStage(context, 'V3');
   await advanceVisual({ ...binding, to: 'V4' });
   await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: { decision: old.path } }));
   const fresh = await moduleDecision(repo, workPath, 'V4');

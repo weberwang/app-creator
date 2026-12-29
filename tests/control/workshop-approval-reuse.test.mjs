@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { createFixture, frozenReview, put } from './controller-fixture.mjs';
 import { setup } from './stage5-review-fixture.mjs';
 import { withChatMcp } from './workshop-mcp-fixture.mjs';
 
@@ -93,9 +93,7 @@ test('V1 原批次可沿用，旧批准不能充当待审回执，核对其他�
 });
 
 test('正式资产只提交文字反馈时，重复送审仍须等待确认', async t => {
-  const { repo, workPath, manifestPath, call: panel, save } = await setup(t);
-  const work = await readWork(repo, workPath);
-  await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V2' } });
+  const { repo, workPath, manifestPath, call: panel, save } = await setup(t, { stage: 'V2' });
   await save({ stage: 'V2', kind: 'asset-review' });
   const { token } = await panel('show_production_asset_review');
   const feedback = await panel('submit_stage5_review', { token, decision: 'REJECTED', feedback: '更换配色' });

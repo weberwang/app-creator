@@ -2,7 +2,14 @@
 
 以下描述首次交付。[日常增改](change-impact.md#module-change)使用同一套工程校验，自动登记不涉及游戏体验的非视觉增量，不重复确认未变化的方案或实体。V1 按 [F 功能与依赖](../../app-creator-workflow/references/decision-f.md)确认方案，V2 按 [G 视觉与制作](../../app-creator-workflow/references/decision-g.md)交付设计稿，用户确认后自主生产，V3 自主实现与验证，V4 按实际体验修改并由用户定稿。
 
-所有正式 `PAGE`、`SCENE`、`DISPLAY_LAYER` 都执行此合同。新增或修改正式显示物体须先出设计稿并确认，局部工作可沿用未变部分。游戏 V1 灰盒占位和试玩调整无需出稿，纯美术改稿不影响灰盒确认。绑定[生产总范围](../schemas/production-scope.schema.json)时，用 `versionVisual.workItemPaths` 登记第 7 阶段必须纳入的正式来源。各模块按自身批次推进。
+所有正式 `PAGE`、`SCENE`、`DISPLAY_LAYER` 和标准无显示 `MODULE` 共用 V1–V4，按实际对象执行适用专项。新增或修改正式显示物体须先出设计稿并确认，局部工作可沿用未变部分。游戏 V1 灰盒占位和试玩调整无需出稿，纯美术改稿不影响灰盒确认。绑定[生产总范围](../schemas/production-scope.schema.json)时，用 `versionVisual.workItemPaths` 登记第 7 阶段必须纳入的正式来源。各模块按自身批次推进。
+
+## 判定本批范围
+
+各栈新建、增改、复用、恢复、送审或引用上游时，都从已确认需求、本批路径、正式源及实际消费者重新核对范围。先列业务入口、状态变化和可观察结果，再沿宿主、调用与资源依赖定位对象。对照方案、分组和工程交付，反查漏项、错分和串用。名称、工作项类型、豁免理由、勾选结果或已有通过记录均不能单独决定适用范围。
+
+- 纯后台调用按真实服务或数据路径验证。若同批改变了客户端的显示、输入或反馈，另核对实际显示对象及其宿主。不得把已有显示职责降为纯逻辑、轻量修复或设计提案。
+- 基础工程、集成、整体验收和发布按各自合同核对真实来源及影响范围，不为其虚构模块阶段。已完成的上游仍要能追溯原方案、分组、执行结果和适用确认，缺口按[只读诊断与修复](task-details.md#integrity)处理。
 
 ## 视觉路由与初始化
 
@@ -41,6 +48,8 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 阶段 5 的用户选稿、确认和修改意见统一使用[工坊审阅卡片](stage5-review-cards.md)。
 
 ## V1 确认方案
+
+送审、确认和冻结均从方案原件与工作项核对本批范围。冻结对象、宿主和显示路线，逐条保留业务标识、对应需求与命令、适用状态和转换端点，连同流程顺序、影响与反馈、跨模块依赖和适用的输入、控件、点位与资源归属归档。已绑定总范围时同时核对本批对象、步骤、路径和前置批次。后续追加独立批次不扩大本次确认。按[审阅复用规则](review-reuse.md)区分普通改稿和范围变化。
 
 游戏场景、首关和新增内容批次按[灰盒试玩与跳过确认](game-graybox.md)处理。默认提供与已确认首版功能范围一致的完整可玩版本。可先协同完成多模块集成，无需逐模块人工批准。按清单自动测试、实际运行并补齐复验 100% 适用项后提交原卡。用户实际试玩确认或明确同意跳过后才能进入正式美术和后续扩展。普通批准与自动冻结增量不能代替该决定。
 
@@ -122,9 +131,13 @@ V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/ref
 | --- | --- |
 | `schemaVersion`、`workItemId`、`modulePlanRef` | `"1.0"`、当前工作项标识及所依据的 V1 方案文件引用 |
 | `groups` | 每组有唯一 `id`、`name`、`kind`、`stateIds`、`dependsOn`、`sourceRef`。类型选 `ui`、`hud`、`world`、`asset`、`logic`、`data` 或 `service`。依赖用组标识，不可循环。`ui`、`hud`、`world` 组须关联至少一个状态 |
+| `groups[].entryKeys` | 多组共享状态且无法确定条目归属时，在实际负责组填写非空、不重复的 V1 `kind:id` 数组，例如 `["function:save","transition:submit"]`。已有明确归属可省略，不能覆盖组件、控件、反馈或状态给出的限制 |
+| `groups[].exemptions` | 可选。每项的 `objectId` 必须是本组 ID，`basisRef` 指向本轮 V1 方案，`reason` 解释具体依据。`capability/check` 只接受 `display/layout`、`display/space`、`resource/import`。控制器从宿主、拆解、组依赖和导入原件核实不适用，其他组及运行观测不继承豁免。没有豁免时省略该字段。 |
 | `layout`、`variants` | 按需在组内记录布局及 `[{stateId,difference}]`。局部差异写明触发、变动部件、输入限制、反馈与恢复。无变化的节点不重复声明 |
 | `states` | `[{stateId,groupIds}]`，逐状态列出实际使用的组，与各组 `stateIds` 对照。无状态模块可用空数组 |
 | `productionEvidence` | `[{category,path}]`，按技术栈的 `evidenceRequirements.assetImport` 提供实际导入记录。每份 JSON 记录 `workItemId`、`stack`、`category`、`groupIds` 和 `outputs:[{path}]`。无素材的原生实现说明 `noAssetsReason` |
+
+每个可见状态都要有实际显示组。显示装配、控件、输入和美术不得放入逻辑、数据、服务或素材组，HUD 还原只归 `hud`。按组分别检查正式来源和依赖，`asset` 组或显示组引用了独立素材就不能声明模块无素材。按 `dependsOn` 并行推进就绪的独立组，保留各自所需的二维、三维、导入和业务依据。交接 V3 时冻结分组、状态归属、正式源、依赖和适用的生产依据。
 
 例如填写和提交共用 `shell` 与 `editor`。两组都列出 `edit`、`saving`，两条状态都引用相同组。只在 `editor.variants` 记录提交中禁用输入、显示进度、失败后恢复表单的差异。完成后替换为 `result` 内容，保留 `shell`。边界数据、重排和显隐由组内规则决定。
 
@@ -246,7 +259,36 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 
 每个控件在下述同一份组观察中回读全部 `visibleText`、图标、`stateFeedback`、读屏和布局。按[控件与跨页联测](monetization-placements.md)和[实际运行观察](placement-observations.md)补 `controls`、`placementRuns`。V4 用户确认信息简洁、无歧义并检查适用的观看或支付条件、读屏、主操作和误触，机器检查不代替人工验收。
 
-**V3 实现与验证。** 正式二维补交[实测几何和运行画面](visual-target.md#运行还原与终审)。复用冻结组完成正式宿主装配和业务实现。按实施包的 `requirementId` 和 `command` 执行工程验证。逐个核对状态和转换，覆盖消费者、异常和恢复。保留当前栈规定的工程、显示证据和实际输出。`module-runtime` 类别的 PASS 项绑定 JSON，填写 `workItemId`、`stack`、`productionGroupsRef` 和 `observations`。每项含 `groupId`、适用的 `stateId`、`consumer`、`action`、`result`、`outputRef:{path}`，覆盖状态与组的每个实际组合，以及无状态组。每个组合只记录一次，输出须引用当前 `evidenceRoot` 内另一项 PASS 的实际输出文件，不能引用报告自身。命令失败时修复、复验，停在受阻的实际范围，不能自动填入人工通过。
+**V3 实现与验证。** 正式二维补交[实测几何和运行画面](visual-target.md#运行还原与终审)。复用冻结组完成正式宿主装配和业务实现。按实施包的 `requirementId` 和 `command` 执行工程验证。逐个核对状态和转换，覆盖消费者、异常和恢复。保留当前栈规定的工程、显示证据和实际输出。命令失败时修复、复验，停在受阻的实际范围，不能自动填入人工通过。
+
+<a id="module-observations"></a>
+
+### 原始运行观察与报告
+
+正式模块从可复现入口运行，先采集原始记录，再据实生成报告。本轮 `evidenceRoot` 内独立登记一份 `module-observations` 和一份 `module-runtime`，在证据清单中分别标记实际验证结果。进入 V4 时两项均须 PASS。原始 JSON 独立于报告、源码、方案、工程输出、截图和其他附件，不能用硬链接或别名复用同一文件。
+
+| 文件 | 必填内容 |
+| --- | --- |
+| 两份 JSON | 同一 `workItemId`、`stack`、`productionGroupsRef`、`sessionId` 和 `observations`。有 `visualRestoration` 时两份实测一致，三维报告的 `engineSessionId` 与运行会话一致 |
+| `module-observations` | 另填 `schemaVersion: "1.0"`、`implementationPackageRef`、实际体验或调用入口 `entryPoint`、该入口对应的本轮实际交付文件 `entryRef: {path}` 和 `unverified`。按工作项原样带入适用的 `objectId`、`hostId`。报告若重复这些身份、入口或未验证项，值须一致 |
+| 两份 `observations[]` | 按冻结的每个组与状态组合各记录一次，无状态组只录一次且省略 `stateId`。逐行对应 `groupId`、适用的 `stateId`、实际消费者 `consumer`、操作 `action`、具体结果 `result` 及本行全部专项实测 |
+| 仅原始行 | 加 `sourceRef: {path}` 指向该组 V2 正式源，`entryKeys` 列出该采样点全部应验条目，`startMs`、`endMs` 为实测起止时间，`budgetMs` 为适用预算。三者均为有限数，起点非负，耗时须大于零且不超过预算 |
+| 仅报告行 | 加 `outputRef: {path}` 指向上述同一份 `module-observations`。报告不替代各栈工程证据或独立专项附件 |
+
+采样范围从 V1 条目及适用状态、流程、转换的本地端点和 V2 分组推导，结合组件、控件、动态容器、反馈事件和明确的消费归属定位。不能按报告自行抽样。例如 `shell` 负责从 `edit` 到 `saving` 的 `transition:submit`，这两个状态下该组的原始行都要包含此键，并各自包含对应的状态键及其他应验条目。
+
+以下为无状态服务的原始行示例。报告行保留组、消费者、操作和结果，将来源、条目和计时字段换成指向原始文件的 `outputRef`。
+
+~~~json
+{
+  "groupId": "orders", "consumer": "订单查询接口",
+  "action": "用订单号 A12 查询两次", "result": "两次都返回已支付，第二次命中缓存",
+  "sourceRef": {"path": "src/orders.ts"}, "entryKeys": ["function:lookup"],
+  "startMs": 54, "endMs": 63, "budgetMs": 20
+}
+~~~
+
+原始文件和两份观察行均不得写入人工决定或自填 `status`、`verdict`、`passed`，也不能用 PASS 或待办占位。原始 `unverified` 是不重复的数组，仅列实际未核验的 `manual-experience`、`manual-visual`、`physical-device`、`external-system`，没有则填 `[]`。缺少必要机器实测或超过预算须补测或修复，不能移入未验证项。
 
 <a id="editor-sources"></a>
 
@@ -256,7 +298,7 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 - `savedNodes` 列出退出运行后重开源文件读到的节点路径。`runtimeOrigins` 逐项填写实际消费的节点或实例在该源中的稳定 `path`。控件还要填写 `controlId`，覆盖本组本状态的全部 `controls[].id`。列表为空时回读固定容器，有条目时另核对条目模板。只记录空宿主不能证明弹窗内部已保存。
 - 例如暂停弹窗来自 `Pause.prefab`，编辑器回读 `["Pause/Title","Pause/Resume","Pause/Settings"]`。当前状态仅显示标题和继续按钮，运行来源填 `[{"path":"Pause/Title","controlId":"title"},{"path":"Pause/Resume","controlId":"resume"}]`。从实例回溯到的节点缺失时，修正正式源和消费路径，重新保存并采集。机器核对文件身份和记录一致性，不能替代编辑器实测与人工视觉验收。
 
-**V4 审阅与定稿。** 正式二维对照主稿、真实素材组合和实际运行画面。展示正式体验入口、已实现范围、验证结果、检查要点和未验证项。绑定当前生产分组与运行证据，提交[审阅卡](stage5-review-cards.md#用户决定与现有门禁)。截图、录屏由用户检查。普通反馈先按[修改前评估](change-impact.md)核对分组、布局约束、宿主与消费者，确定联动和复验后再执行 `revise-module`。实施问题回 V3，布局、资源和配置等生产变化回 V2，保留已确认 V1 及无关组。局部返修保留组标识，需增删组时通过 RETURN 回到 V2。更新本轮证据并重新送审，旧决定不能放行新候选。实质需求变化通过 `RETURN` 回 V1，全局方向变化回阶段 4。外部写入、付费、真机、签名、上传和发布仍需单独授权。
+**V4 审阅与定稿。** 开卡和提交时复核本轮生产依据、实施单元与原始运行观察。工程通过只表示具备送审所需的工程证据，人工体验仍待用户确认。正式二维对照主稿、真实素材组合和实际运行画面。展示正式体验入口、已实现范围、验证结果、检查要点和未验证项。绑定当前生产分组与运行证据，提交[审阅卡](stage5-review-cards.md#用户决定与现有门禁)。截图、录屏由用户检查。普通反馈先按[修改前评估](change-impact.md)核对分组、布局约束、宿主与消费者，确定联动和复验后再执行 `revise-module`。实施问题回 V3，布局、资源和配置等生产变化回 V2，保留已确认 V1 及无关组。局部返修保留组标识，需增删组时通过 RETURN 回到 V2。更新本轮证据并重新送审，旧决定不能放行新候选。实质需求变化通过 `RETURN` 回 V1，全局方向变化回阶段 4。外部写入、付费、真机、签名、上传和发布仍需单独授权。
 
 ## 视觉工作项字段
 

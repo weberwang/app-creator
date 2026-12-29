@@ -10,7 +10,7 @@ import { prepareWorkRecords, reassessWork, recordWorkResult } from '../../skills
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { assertPlanningArtFiles } from '../../skills/app-workflow-control/scripts/runtime/planning-review-files.mjs';
 import { loadProfile } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
-import { createFixture, frozenReview, prepareExploration, put, putJson, readWork } from './controller-fixture.mjs';
+import { createFixture, frozenReview, prepareExploration, put, putJson, readWork, writeRuntimeFixture } from './controller-fixture.mjs';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { createModuleDiagramFixture } from './v1-module-diagram-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
@@ -76,17 +76,17 @@ async function planningFixture(t, type) {
     for (const category of loadProfile(repo, work.stack).evidenceRequirements.engineering) {
       evidence.push({ category, path: await put(repo, work.evidenceRoot + '/' + category + '.txt') });
     }
+    const entryRef = await frozenReview(repo, await put(repo, 'lib/main.dart'));
     if (type === 'MODULE') {
-      // 正式模块需要把业务观察绑定到实际命令证据，供 V4 复验。
-      const outputRef = await frozenReview(repo, evidence[0].path);
-      const path = await putJson(repo, work.evidenceRoot + '/runtime.json', {
-        workItemId: work.workItemId, stack: work.stack, productionGroupsRef: work.productionGroupsRef,
-        observations: [{ groupId: 'main', consumer: '主体', action: '触发操作', result: '已记录输出', outputRef }],
-      });
-      evidence.push({ category: 'module-runtime', path });
+      // 实施包在计划冻结后才绑定，提交运行记录时需要重读当前版本。
+      evidence.push(...await writeRuntimeFixture(repo, read(), {
+        entryRef,
+        observations: [{ groupId: 'main', consumer: '主体', action: '执行入口调用', result: '返回本次操作数据' }],
+      }));
     }
-    const reportPath = await putJson(repo, 'docs/report.json', {
-      files: [await put(repo, 'lib/main.dart')], evidence,
+    // 执行报告归入本轮证据目录，避免把验证记录计作未登记的工程文档。
+    const reportPath = await putJson(repo, work.evidenceRoot + '/report.json', {
+      files: [entryRef.path], evidence,
       commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile: await put(repo, work.evidenceRoot + '/command.log', 'node --version\nv22') }],
     });
     const result = await recordWorkResult({ ...input, unitId: 'main', reportPath });

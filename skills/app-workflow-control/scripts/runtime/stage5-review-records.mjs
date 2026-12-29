@@ -1,3 +1,5 @@
+import { planFacts } from './production-integrity.mjs';
+import { isTargetReview, targetDecisionScope } from './target-review.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { moduleReviewChoices } from './project-review-choices.mjs';
 import { randomUUID } from 'node:crypto';
@@ -113,8 +115,8 @@ export function displayedImagePath(manifest) {
 }
 
 /** 重置只撤销决定，保留展示的原件、试玩范围与收尾选择，避免复用不同授权。 */
-export function previewFields({ previewSources, displayedImagePath, closeVersion, grayboxMode }) {
-  return { ...(previewSources && { previewSources }), ...(displayedImagePath && { displayedImagePath }),
+export function previewFields({ questions, obligations, previewSources, displayedImagePath, closeVersion, grayboxMode }) {
+  return { ...(questions && { questions }), ...(obligations && { obligations }), ...(previewSources && { previewSources }), ...(displayedImagePath && { displayedImagePath }),
     ...(closeVersion && { closeVersion }), ...(grayboxMode && { grayboxMode }) };
 }
 
@@ -139,12 +141,15 @@ export function renewedReviewFields(binding, { manifest, previewSources }) {
 /** 从清单和工作项创建用于登记或校验的固定身份。 */
 export function bindingFor(repo, workItemPath, work, ref, manifest) {
   const changeKey = moduleChangeKey(work, manifest.kind);
+  const obligations = manifest.kind === 'module-plan' ? planFacts(repo, work)
+    : isTargetReview(manifest) ? targetDecisionScope(manifest) : undefined;
   // 位置编号相同也可能已更换选项，避免把用户的原选择套在另一种含义上。
   const questions = manifest.stage === 'V1' && Array.isArray(manifest.items)
     ? moduleReviewChoices(manifest, structuredClone(manifest.items))?.groups : undefined;
   return { schemaVersion: '1.0', repo, workItemPath, workItemId: work.workItemId,
     ...(changeKey && { moduleChangeKey: changeKey }),
     ...(questions && { questions }),
+    ...(obligations && { obligations: JSON.parse(JSON.stringify(obligations)) }),
     ...(manifest.closeVersion === true && { closeVersion: true }),
     // 局部试玩只授权该段验证，改为完整试玩时不能复用局部授权。
     ...(manifest.graybox?.mode && { grayboxMode: manifest.graybox.mode }),
@@ -162,6 +167,7 @@ export function reviewSlotWrite(binding, content) {
     ...(binding.closeVersion && { closeVersion: true }),
     ...(binding.grayboxMode && { grayboxMode: binding.grayboxMode }),
     ...(binding.questions && { questions: binding.questions }),
+    ...(binding.obligations && { obligations: binding.obligations }),
     ...renewedReviewFields(binding, content),
     ...(binding.moduleChangeKey && { moduleChangeKey: binding.moduleChangeKey }),
     ...(binding.moduleRunRef && { moduleRunRef: binding.moduleRunRef }),
@@ -204,11 +210,20 @@ export function currentSlot(binding) {
   const slot = registeredSlot(binding);
   if (!slot || slot.moduleChangeKey !== binding.moduleChangeKey || !isDeepStrictEqual(slot.questions, binding.questions)) return null;
   // 同一审阅号再次验收时，旧运行冻结记录即使使用了相同附件也不能复用。
+  if (!isDeepStrictEqual(slot.obligations, binding.obligations)) return null;
   if (slot.closeVersion !== binding.closeVersion || slot.grayboxMode !== binding.grayboxMode || slot.moduleRunRef?.path !== binding.moduleRunRef?.path) return null;
   if (slot.versionAcceptanceRef?.path !== binding.versionAcceptanceRef?.path) return null;
   if (slot.displayedImagePath !== binding.displayedImagePath) return null;
   return slot.manifestRef?.path === binding.manifestRef.path
     && slot.decompositionDecisionRef?.path === binding.decompositionDecisionRef?.path ? slot : null;
+}
+
+/** 决定和活动槽分别保留由宿主签发的来源、时间和选项，改写一份决定不能变更已提交的意见。 */
+export function recordSubmission(slot, path, record) {
+  slot.decisionRef = { path };
+  const { userMessageRef, decision, submittedAt, decisionSource } = record;
+  slot.submission = { userMessageRef, decision, submittedAt, decisionSource };
+  return slot;
 }
 
 /** 当决定文件和登记项都存在时复核其路径与所有关联身份。 */
@@ -217,7 +232,13 @@ export function currentDecision(binding, slot) {
   const file = readReferenced(binding.repo, slot.decisionRef, '阶段 5 用户决定', 1024 * 1024);
   let record;
   try { record = JSON.parse(file.bytes); } catch { throw new WorkflowError('阶段 5 用户决定格式无效'); }
+  const { userMessageRef, decision, submittedAt, decisionSource } = record;
+  if ((slot.submission || isTargetReview(binding)) &&
+    !isDeepStrictEqual(slot.submission, { userMessageRef, decision, submittedAt, decisionSource })) {
+    throw new WorkflowError('阶段 5 用户决定与工坊实际提交记录不一致');
+  }
   if (record.schemaVersion !== '1.0' || record.slotKey !== slot.slotKey || record.generation !== slot.generation
+    || !isDeepStrictEqual(record.obligations, slot.obligations)
     || record.closeVersion !== slot.closeVersion || record.grayboxMode !== slot.grayboxMode
     || record.moduleChangeKey !== binding.moduleChangeKey
     || record.workItemId !== binding.workItemId || record.stage !== binding.stage || record.kind !== binding.kind

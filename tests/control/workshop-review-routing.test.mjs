@@ -19,6 +19,8 @@ import { continuationInstruction } from '../../skills/app-workflow-control/scrip
 import { allowWorkshopEditorHandoff } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 import { createFixture, frozenReview, put, putJson, readWork, projectGrillingFixture } from './controller-fixture.mjs';
 import { loadingAlphaFixture, syntheticDesignPng } from './visual-image-fixture.mjs';
+import { prepareModuleReviewV4, prepareReviewV2 } from './stage5-review-fixture.mjs';
+import { assessChange, loadWork, reviseModule } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 
 /** 审阅令牌全部写入当前测试项目，避免与已运行插件共享状态。 */
 async function fixture(t, type, stack) {
@@ -477,8 +479,7 @@ test('游戏和 App 的首卡都不能单独发起配色续作', async (t) => {
 
 test('Figma 原生交接可引用结构证据整组送审', async (t) => {
   const { repo, workPath } = await fixture(t, 'PAGE');
-  const work = await readWork(repo, workPath);
-  await putJson(repo, workPath, { ...work, globalState: 'PROPOSAL', visual: { ...work.visual, stage: 'V2' } });
+  const work = await prepareReviewV2(repo, workPath);
   const structure = await put(repo, 'proposal/figma-handoff.md', '组件与原生布局交接');
   const manifestPath = 'proposal/handoff.json';
   const manifest = { schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V2', kind: 'native-handoff',
@@ -499,29 +500,33 @@ test('V1 可直接接续 V4，运行退回后跨验证轮次按原批次重新�
   const node = 'scene-production/V4/' + kind;
   const source = { node: 'scene-production/V1/module-plan', intent: 'advance' };
   assert.equal(canAdvance(source, node, true, work, repo, work), false);
-  work.moduleStage = 'V4';
-  work.globalState = 'VALIDATING';
-  assert.equal(canAdvance(source, node, true, work, repo, work), true);
-  /** 模拟 V3 复验后重新冻结证据，保留原模块身份和审阅号。 */
-  async function show(version) {
-    for (const key of ['evidenceRef', 'moduleRunRef', 'productionGroupsRef']) {
-      work[key] = await frozenReview(repo, await putJson(repo, version + '/' + key + '.json', { workItemId: work.workItemId, version }));
-    }
-    await putJson(repo, workPath, work);
+  const handwritten = { ...work, moduleStage: 'V4', globalState: 'VALIDATING' };
+  assert.equal(canAdvance(source, node, true, handwritten, repo, work), false);
+  /** 每次送审都使用控制器在本轮 V3 冻结的材料，保留原模块身份和审阅号。 */
+  async function show(current) {
     await putJson(repo, args.manifestPath, { schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V4', kind,
       reviewId: 'acceptance', title: '模块体验', mode: 'all', items: [{ id: 'actual', title: '实际运行入口' }],
-      evidenceRef: work.evidenceRef, productionGroupsRef: work.productionGroupsRef });
+      evidenceRef: current.evidenceRef, productionGroupsRef: current.productionGroupsRef });
     return callStage5ReviewTool(repo, 'show_stage5_review', args);
   }
-  const first = await show('first');
+  const initial = await prepareModuleReviewV4(repo, workPath);
+  assert.equal(canAdvance(source, node, true, loadWork(repo, workPath), repo, work), true);
+  const first = await show(initial);
   const submitted = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: first.token,
     decision: 'REJECTED', feedback: '调整提交后的响应' });
   const wrapped = await attachWorkshopContinuation('submit_stage5_review', {}, { structuredContent: submitted });
   const { workItemPath, requestId } = wrapped.structuredContent.workshopContinuation;
   const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId, claimId: randomUUID() });
   assert.equal(claim.intent, 'revise');
-  work.evidenceRoot += '-revision-2';
-  const revision = await show('second');
+  const change = { scope: 'implementation', groupIds: ['main'], reason: '调整提交后的响应' };
+  const spec = await putJson(repo, 'revision.json', change);
+  const binding = { repo, workItem: workPath, spec };
+  const { basisVersion } = assessChange(binding).metadata.impact;
+  await putJson(repo, spec, { ...change, assessment: { basisVersion, noDisplayReason: '仅调整提交逻辑，保留业务输出。' } });
+  await reviseModule(binding);
+  const current = await prepareModuleReviewV4(repo, workPath);
+  assert.notEqual(current.evidenceRoot, initial.evidenceRoot);
+  const revision = await show(current);
   const previous = { workItemPath, requestId, claimId: claim.claimId };
   const response = await attachWorkshopContinuationReceipt(repo, 'show_stage5_review', args, previous,
     { _meta: { ui: STAGE5_REVIEW_UI }, structuredContent: revision });

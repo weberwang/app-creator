@@ -1,3 +1,4 @@
+import { planFacts, groupFacts } from './production-integrity.mjs';
 import { currentModuleStage } from './module-production.mjs';
 import { sharedDefinitionIds } from './module-shared-data.mjs';
 import { atomicWriteJson, fileIdentityKey, readJson, WorkflowError } from './io.mjs';
@@ -19,8 +20,8 @@ export async function archiveModuleVisual(repo, work, to, fileReference) {
   const root = stage === 'V2' && work.visual?.targetProgressRef ? targetDirectory(work) : work.evidenceRoot;
   (work.reviewStageRoots ??= {})[stage] = root;
   const path = work.evidenceRoot + '/archive-' + stage + '-' + (work.revision + 1) + '.json';
-  const archive = { visualStage: stage, workItemId: work.workItemId, revision: work.revision,
-    modulePlanDecisionRef: work.modulePlanDecisionRef, productionGroupsRef: work.productionGroupsRef };
+  const archive = { evidenceRoot: work.evidenceRoot, visualStage: stage, workItemId: work.workItemId, revision: work.revision,
+    moduleIncrementRef: work.moduleIncrementRef, modulePlanDecisionRef: work.modulePlanDecisionRef, productionGroupsRef: work.productionGroupsRef };
   // 三维设计走独立清单，需和生产分组一起冻结，防止进入实施后换成另一套有效决定。
   if (to === 'V3' && work.visual?.designRoute === 'world-3d') {
     archive.moduleDesignRef = work.visual.moduleDesignRef;
@@ -29,6 +30,11 @@ export async function archiveModuleVisual(repo, work, to, fileReference) {
   if (to === 'V3' && work.visual?.levelAssemblyRequired) {
     Object.assign(archive, { levelAssemblyRef: work.visual.levelAssemblyRef,
       levelAssemblyWorkItemId: work.workItemId, levelAssemblyObjectId: work.visual.objectId });
+  }
+  // 语义范围与原阶段一起归档，更新路径内的正文不会覆盖已确认的对象和消费关系。
+  if (!isDesignProposal(work)) {
+    if (stage === 'V1') archive.productionFacts = planFacts(repo, work);
+    if (stage === 'V2') archive.productionFacts = groupFacts(repo, work, readJson(repo, work.productionGroupsRef.path));
   }
   await atomicWriteJson(repo, path, archive);
   if (to === 'V3' && work.visual) {
@@ -69,13 +75,13 @@ export async function freezeModulePlan(repo, work, fileReference) {
 }
 
 /** 进入 V4 前固定实际验收文件，防止整体验收重用被改写的命令输出。 */
-export async function freezeModuleRuntime(repo, work, files, fileReference) {
+export async function freezeModuleRuntime(repo, work, files, fileReference, experience) {
   if (currentModuleStage(work) !== 'V3') return;
   const path = `${work.evidenceRoot}/module-runtime-r${work.revision + 1}.json`;
   const manifest = readJson(repo, work.evidenceRef.path, 'V3 证据清单');
   const evidence = [work.evidenceRef.path, ...manifest.items.filter((item) => item.status === 'PASS').map((item) => item.path)];
   await atomicWriteJson(repo, path, {
-    schemaVersion: '1.0', workItemId: work.workItemId,
+    schemaVersion: '1.0', workItemId: work.workItemId, experience,
     planRef: work.moduleIncrementRef ?? work.modulePlanDecisionRef, designRef: work.productionGroupsRef,
     // 以真实验收绑定首版实体编号，避免后续普通功能调整悄然改变已经发布的共享契约。
     sharedDefinitions: sharedDefinitionIds(repo, work),
@@ -90,6 +96,11 @@ export function assertModuleRuntime(repo, work, { historical = false } = {}) {
   if (currentModuleStage(work) !== 'V4') return;
   const ref = work.moduleRunRef;
   const frozen = readJson(repo, productionIdentity(repo, ref, 'V3 模块运行冻结记录'), 'V3 模块运行冻结记录');
+  const handoff = work.transitionHistory?.findLast(row => row.from?.endsWith('/V3') && row.to?.endsWith('/V4'));
+  if (!handoff || ref.path !== work.evidenceRoot + '/module-runtime-r' + handoff.revision + '.json'
+    || (work.visual && work.visual.moduleRuntimeRef?.path !== ref.path)) {
+    throw new WorkflowError('V3 运行冻结记录不属于本工作项最近一次验收交接');
+  }
   if (frozen?.schemaVersion !== '1.0' || frozen.workItemId !== work.workItemId
     || !samePlanRef(repo, frozen.planRef, work.moduleIncrementRef ?? work.modulePlanDecisionRef)
     || !samePlanRef(repo, frozen.designRef, work.productionGroupsRef)
@@ -98,6 +109,13 @@ export function assertModuleRuntime(repo, work, { historical = false } = {}) {
   }
   if (!Array.isArray(frozen.evidence) || !frozen.evidence.some((item) => item?.path === work.evidenceRef?.path)) {
     throw new WorkflowError('V3 冻结记录缺少当前证据清单');
+  }
+  // 本轮原始观测与机器报告不可在送审时换成另外一份，即使所填会话相同。
+  const current = readJson(repo, work.evidenceRef.path, 'V3 当前证据清单');
+  for (const item of current.items ?? []) {
+    if (item.status === 'PASS' && !frozen.evidence.some(ref => ref.path === item.path)) {
+      throw new WorkflowError('V3 证据清单新增未冻结的验收材料 ' + item.path);
+    }
   }
   for (const item of frozen.evidence) productionIdentity(repo, item, 'V3 验收材料');
   assertFunctionSnapshotFiles(repo, work, frozen.files, { historical, label: 'V3 模块验收证据' });

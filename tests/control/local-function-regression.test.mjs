@@ -8,7 +8,7 @@ import { prepareWorkRecords, recordWorkResult } from '../../skills/app-workflow-
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { approvePlan, prepareImplementation, moduleDecision } from './module-phase-fixture.mjs';
 import { fixtureRestoration } from './target-fixture.mjs';
-import { createFixture, put, putJson, readWork, frozenReview, prepareFormalVisualFixture, bindImplementation, submitPassingUnits, bindEvidence } from './controller-fixture.mjs';
+import { createFixture, put, putJson, readWork, writeRuntimeFixture, prepareFormalVisualFixture, bindImplementation, submitPassingUnits, bindEvidence } from './controller-fixture.mjs';
 
 /** 通过正式基础工程和 V2 门禁，建立等待 V3 执行的隔离模块。 */
 async function prepareRegression(t) {
@@ -102,7 +102,7 @@ test('修改 V3 实现后通过返修重新登记执行，沿用已冻结的模�
   assert.equal(execution.status, 0, execution.stderr);
   const outputFile = await put(repo, `${work.evidenceRoot}/regression.log`, execution.stdout);
   // 新一轮证据由记录器归档到当前目录，旧报告仍保留原样。
-  const evidence = await Promise.all(previousManifest.items.filter(item => item.category !== 'runtime-capture').map(async ({ category }) => ({
+  const evidence = await Promise.all(previousManifest.items.filter(item => !['runtime-capture', 'module-observations', 'module-runtime'].includes(item.category)).map(async ({ category }) => ({
     category, path: await put(repo, `${work.evidenceRoot}/validated-${category}.txt`, '本轮回归证据'),
   })));
   const runtime = await readWork(repo, previousManifest.items.find(item => item.category === 'module-runtime').path);
@@ -113,9 +113,9 @@ test('修改 V3 实现后通过返修重新登记执行，沿用已冻结的模�
   assert.notEqual(restoration.visualRestoration.runtimeImageRef.path, runtime.visualRestoration.runtimeImageRef.path);
   Object.assign(runtime, restoration);
   evidence.push(...capture.map(({ category, path }) => ({ category, path })));
-  runtime.observations[0].outputRef = await frozenReview(repo, evidence[0].path);
-  await putJson(repo, evidence.find(item => item.category === 'module-runtime').path, runtime);
-  const reportPath = await putJson(repo, 'docs/v3-repair-report.json', { files: ['lib/sample.dart'], commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile }], evidence });
+  evidence.push(...await writeRuntimeFixture(repo, work, { ...runtime, entryRef: { path: 'lib/sample.dart' } }));
+  const reportPath = await putJson(repo, work.evidenceRoot + '/v3-repair-report.json', {
+    files: ['lib/sample.dart'], commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile }], evidence });
   await recordWorkResult({ repo, workItem: workPath, unitId: 'regression', reportPath });
   await completeUnit({ repo, workItem: workPath, resultPath: pack.executionUnits[0].resultPath });
   work = await readWork(repo, workPath);
@@ -151,7 +151,7 @@ test('V3 按冻结方案拒绝遗漏验收命令，单元记录仍须绑定本�
   await completeUnit({ repo, workItem: workPath, resultPath: path });
 });
 
-test('沿原路径补充 V1 依赖后复查现有基线，推进仍需生产分组', async (t) => {
+test('沿原路径新增 V1 依赖须重新评估，恢复冻结范围后仍需生产分组', async (t) => {
   const fixture = await createFixture({ id: 'fixed-module-plan', type: 'PAGE' });
   const { repo, workPath } = fixture;
   t.after(() => rm(repo, { recursive: true, force: true }));
@@ -160,6 +160,11 @@ test('沿原路径补充 V1 依赖后复查现有基线，推进仍需生产分�
   const work = await readWork(repo, workPath);
   const plan = await readWork(repo, work.visual.modulePlanRef.path);
   plan.dependencies.push('新的功能依赖');
+  await putJson(repo, work.visual.modulePlanRef.path, plan);
+  await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V3' }), /V1.*dependencies.*重新评估/);
+  assert.throws(() => assertFunctionBaseline(repo, loadWork(repo, workPath)), /V1.*dependencies.*重新评估/);
+  // 仅退回刚加入的依赖，原审批和基线路径应继续有效。
+  plan.dependencies.pop();
   await putJson(repo, work.visual.modulePlanRef.path, plan);
   await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V3' }), /V2 生产分组/);
   assert.doesNotThrow(() => assertFunctionBaseline(repo, loadWork(repo, workPath)));

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { WorkflowError } from './io.mjs';
 import { consumesReview, currentDecision, currentSlot, readReferenced, registeredSlot,
-  reviewSlotWrite, slotKey } from './stage5-review-records.mjs';
+  recordSubmission, reviewSlotWrite, slotKey } from './stage5-review-records.mjs';
 import { commitReviewWrites } from './workshop-review-transaction.mjs';
 
 /** 清单之外的工程输入、生产范围和轮次都参与比较，不跨工作项换代沿用。 */
@@ -146,7 +146,7 @@ function verifiedApproval(state, prior, api) {
     || prior.reviewKind !== binding.kind || prior.reviewId !== binding.reviewId || prior.reviewStage !== binding.stage
     || !isDeepStrictEqual(prior.manifestRef, candidate.manifestRef) || prior.displayedImagePath !== binding.displayedImagePath) return;
   const old = previousApproval(state, candidate);
-  if (!old) return;
+  if (!old || !isDeepStrictEqual(old.obligations, binding.obligations)) return;
   const replacements = new Map();
   for (const parent of candidate.parents) {
     const current = renewedParent(binding.repo, parent, api);
@@ -187,7 +187,7 @@ export async function inheritManifest(state, api, signal) {
   const record = { ...old, generation: slot.generation, manifestRef,
     inheritedFrom: prior.inheritanceCandidate.decisionRef, decompositionDecisionRef: binding.decompositionDecisionRef };
   const path = `${binding.evidenceRoot}/stage5-card-reviews/${slot.slotKey}-${randomUUID()}.json`;
-  slot.decisionRef = { path };
+  recordSubmission(slot, path, record);
   const writes = [{ path, value: record }, write];
   if (update) writes.unshift(update);
   return commitReviewWrites(binding.repo, [{ writes }], () => {

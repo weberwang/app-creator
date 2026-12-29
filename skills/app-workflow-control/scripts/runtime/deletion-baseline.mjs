@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
-import { assertOwnedPath, pathMatch } from './validation.mjs';
+import { assertOwnedPath, loadProfile, pathMatch } from './validation.mjs';
 
 /** 读取路径状态；不存在与悬空链接必须区分。 */
 function statOrNull(path) {
@@ -29,23 +29,24 @@ function isLocalAgentsPath(relativePath) {
 }
 
 /** 遍历声明范围的现存普通文件，记录稳定的内容和文件身份。 */
-function snapshotFiles(repo, patterns) {
+function snapshotFiles(repo, patterns, ignore = () => false) {
   const files = new Map();
   const visit = (relative) => {
     // 在读取元数据前剪枝，避免本地技能变动污染删除基线。
-    if (isLocalAgentsPath(relative)) return;
+    if (isLocalAgentsPath(relative) || ignore(relative)) return;
     const absolute = relative ? resolve(repo, ...relative.split('/')) : resolve(repo);
     const before = statOrNull(absolute);
     if (!before || before.isSymbolicLink()) return;
     if (before.isDirectory()) {
       for (const name of readdirSync(absolute)) visit(relative ? `${relative}/${name}` : name);
     } else if (before.isFile() && patterns.some((pattern) => pathMatch(relative, pattern))) {
-      // 基线才读取内容；删除后只需检查文件身份，避免逐项重复读取大资源。
+      // 不复制工程内容。仅用文件系统事实发现实施期间的变化，不据此判断制作质量或审批有效性。
       const after = statOrNull(absolute);
       if (!after || before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size || before.mtimeMs !== after.mtimeMs) {
         throw new WorkflowError(`冻结删除基线时文件发生变化：${relative}`, 'CONCURRENT_MODIFICATION');
       }
-      files.set(relative, { path: relative, dev: String(after.dev), ino: String(after.ino), links: after.nlink });
+      files.set(relative, { path: relative, dev: String(after.dev), ino: String(after.ino), links: after.nlink,
+        size: after.size, modified: after.mtimeMs, changed: after.ctimeMs });
     }
   };
   for (const pattern of patterns) {
@@ -57,6 +58,38 @@ function snapshotFiles(repo, patterns) {
     visit(root);
   }
   return [...files.values()].sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** 由栈配置推导本轮工程目录，即使计划只声明其中一个文件，也要发现旁边漏报的实际变更。 */
+export function engineeringInventory(repo, work, pack) {
+  const declared = pack.executionUnits.flatMap(unit => unit.paths);
+  // 单元声明只提供附加路径，不能靠省略另一个源目录来缩小检查范围。只在顶层展开文件通配符。
+  const roots = loadProfile(repo, work.stack).runtimeRoots.flatMap(root =>
+    root.includes('*') && !root.includes('/') ? readdirSync(repo).filter(name => pathMatch(name, root)) : [root]);
+  const patterns = [...new Set([...roots, ...declared.filter(path => !roots.some(root => pathMatch(path, root)))])];
+  const ignored = ['.git', '.workflow-control', 'node_modules', work.evidenceRoot];
+  const files = snapshotFiles(repo, patterns, path => path && ignored.some(root => pathMatch(path, root)));
+  return Object.fromEntries(files.map(row => [row.path, [row.dev, row.ino, row.size, row.modified, row.changed]]));
+}
+
+/** 批次全部结束后统一核对，避免把并行单元尚未登记的文件当成遗漏。只读历史不与后续版本的工程目录比较。 */
+export function assertReportedChanges(repo, work, pack, state, results) {
+  const before = state.engineeringInventory;
+  if (!before || typeof before !== 'object' || Array.isArray(before)) throw new WorkflowError('缺少实施前工程范围，无法核对实际交付');
+  const after = engineeringInventory(repo, work, pack);
+  // Windows 原生根目录的大小写可能不同于单元填写的路径，按文件系统语义比较。
+  const key = path => process.platform === 'win32' ? path.toLowerCase() : path;
+  const delivered = new Set(results.flatMap(result => result.files).map(key));
+  const deleted = new Set(results.flatMap(result => result.deletedFiles ?? []).map(key));
+  const missing = [];
+  for (const path of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (!Object.hasOwn(after, path)) {
+      if (!deleted.has(key(path))) missing.push('删除 ' + path);
+    } else if (!delivered.has(key(path)) && (!Object.hasOwn(before, path) || after[path].some((value, index) => value !== before[path][index]))) {
+      missing.push('新增或修改 ' + path);
+    }
+  }
+  if (missing.length) throw new WorkflowError('工程存在未登记交付，请评估影响并补齐实施范围：' + missing.join('、'), 'UNREPORTED_DELIVERY');
 }
 
 /** 仅在批次首次激活时冻结，禁止根据后来的文件重算既有单元基线。 */

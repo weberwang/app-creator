@@ -1,13 +1,14 @@
 import { readWorkshopHistory, recordWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
 import { bindReviewQuality } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-quality.mjs';
 import assert from 'node:assert/strict';
+import { prepareReviewV2 } from './stage5-review-fixture.mjs';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { callStage5ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
 import { freezeReviewContent } from '../../skills/app-workflow-control/scripts/runtime/workshop-history-content.mjs';
-import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
+import { createFixture, frozenReview, put, putJson } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 /** 直接返回测试归档收到的字节，以便逐项校验媒体内容。 */
@@ -210,10 +211,7 @@ test('V2 仅冻结持有令牌的当轮预览，锁内读取不重入，来源�
     else process.env.STAGE5_REVIEW_TOKENS_DIR = saved;
     await rm(repo, { recursive: true, force: true });
   });
-  const work = await readWork(repo, workPath);
-  work.globalState = 'PROPOSAL';
-  work.visual.stage = 'V2';
-  await putJson(repo, workPath, work);
+  const work = await prepareReviewV2(repo, workPath);
   const png = syntheticDesignPng('首次', 56, 56);
   const model = modelBytes();
   const wave = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex');

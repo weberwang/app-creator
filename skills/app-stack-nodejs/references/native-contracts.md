@@ -6,6 +6,8 @@
 
 ## 视觉目标与运行还原
 
+正式模块按[本批范围](../../app-workflow-control/references/version-visual-gate.md#判定本批范围)核对对象和依赖。V3 按[原始运行观察与报告](../../app-workflow-control/references/version-visual-gate.md#module-observations)独立登记 `module-observations`，从真实调用入口核对各组的请求、结果与耗时，无状态组也须采样。V4 用本轮入口和未验证项交用户验收。
+
 纯服务、逻辑或仅扩展已验收关卡数据的任务说明无新增显示的依据。用接口、配置和实际消费结果验证。若联动生成二维设计稿，显示宿主在 [V2.1](../../app-domain-toolkit/references/reference-domain-visual-sequence.md#正式二维显示) 将主稿与必要差异稿整卡交用户确认后再拆解。不能以服务报告替代设计稿确认、组合预览或运行证据。
 
 ## 能力索引
