@@ -73,7 +73,7 @@ test('位图字体拒绝变体缺字、空帧、越界、文件替换及描述�
   }
   const bound = bind();
   await writeFile(join(repo, row.atlasRef.path), 'replaced');
-  await assert.rejects(measure(bound), /内容已变化/);
+  await assert.rejects(measure(bound), /审阅图片必须是 PNG/);
 });
 
 test('字图按实际 PNG 与基线落位，拒绝错误文案、动态内容和漏绑语言变体', async t => {
@@ -135,7 +135,7 @@ test('原生描边和阴影按字形向外扩张，越出容器时拒绝静默�
   await assert.rejects(measure(bind([])), /文字效果/);
 });
 
-test('文字资源不能从拆解绕过清单，来源、许可和字图摘要在装配时复查', async t => {
+test('文字资源不能从拆解绕过清单，来源、许可和字图路径在装配时复查', async t => {
   const { text, row, bind, measure, repo } = await fixture(t, 'image');
   assert.throws(() => bind([]), /缺失/);
   assert.throws(() => bind([row, row]), /重复/);
@@ -145,6 +145,6 @@ test('文字资源不能从拆解绕过清单，来源、许可和字图摘要�
   row.sourceRef = await saveTargetBytes(repo, 'source.txt', Buffer.from('source'));
   row.licenseRef = await saveTargetBytes(repo, 'license.txt', Buffer.from('license'));
   const bound = bind();
-  await writeFile(join(repo, row.licenseRef.path), 'changed');
-  await assert.rejects(measure(bound), /许可.*变化/);
+  await writeFile(join(repo, row.licenseRef.path), '');
+  await assert.rejects(measure(bound), /许可.*空/);
 });

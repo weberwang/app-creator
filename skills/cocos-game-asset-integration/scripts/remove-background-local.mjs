@@ -10,7 +10,6 @@ export const {
   LOCAL_BACKGROUND_REMOVAL_TOOL,
   LOCAL_BACKGROUND_REMOVAL_TOOL_VERSION,
   BackgroundRemovalError,
-  sha256Bytes,
   parseBackgroundColor,
   parseColorTolerance,
   removeConnectedBackground,

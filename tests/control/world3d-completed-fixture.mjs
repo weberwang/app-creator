@@ -93,7 +93,7 @@ export function attachWorldModuleDesign(fixture, work, { suffix = '' } = {}) {
   work.visual.displayPlanReviewRef = fixture.write(`reviews/display-plan${suffix}.json`, {
     schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
     stage: 'V2', purpose: 'display-plan', decision: 'APPROVED',
-    userMessageRef: 'test-only://display-plan', targetRef: displayPlan.path, targetSha256: displayPlan.sha256,
+    userMessageRef: 'test-only://display-plan', targetRef: displayPlan.path,
   });
   const designEntries = plan.entries.filter((entry) => ['state', 'step', 'transition', 'progress'].includes(entry.kind));
   const entries = targets.map((targetRef, index) => ({

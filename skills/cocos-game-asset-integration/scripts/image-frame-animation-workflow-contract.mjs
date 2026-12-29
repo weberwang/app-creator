@@ -73,7 +73,7 @@ export function validateImageFrameAnimationWorkflowContract(value, options = {})
   return [...new Set(errors)];
 }
 
-/** 比较来源与报告中的文件路径；摘要只作为可选说明保留。 */
+/** 比较来源与报告中的文件路径。 */
 function sameFileIdentity(actual, expected) {
   return isObject(actual) && isObject(expected)
     && actual.file === expected.file;

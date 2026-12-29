@@ -70,7 +70,7 @@ export function productionAnalysis(repo, work, phase, exploration) {
   if (instructions.length || Object.keys(analysis).length) return { ...analysis, instruction: instructions.join(' ') };
 }
 
-/** 将用户看到的集合与清单摘要绑定。归档读取也核对引用，但不重写已签署的说明。 */
+/** 将用户看到的集合与清单路径关联。归档读取也核对引用，但不重写已签署的说明。 */
 export function reviewCollections(repo, work, manifest, first, live) {
   const categories = manifest.completeCategories;
   if (!work.gameProjectRef && categories !== undefined && (!work.productionScopeRef || manifest.stage !== 'V4'

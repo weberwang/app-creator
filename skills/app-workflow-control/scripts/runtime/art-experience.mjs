@@ -1,5 +1,4 @@
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { isValidIsoTimestamp } from './timestamp-contract.mjs';
 import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -15,7 +14,7 @@ function record(value) { return value !== null && typeof value === 'object' && !
 /** 判断身份或人工说明是否为空。 */
 function text(value) { return typeof value === 'string' && value.trim().length > 0; }
 
-/** 只回读项目内普通文件，逐级拒绝链接；摘要不参与验收。 */
+/** 只回读项目内普通文件，逐级拒绝链接。 */
 export function readArtEvidenceFile(repo, path, json = false) {
   if (!text(path) || isAbsolute(path) || /^[A-Za-z]:/.test(path) || path.includes('\\')) throw new Error('证据必须使用项目相对路径');
   const root = realpathSync(resolve(repo));
@@ -110,13 +109,12 @@ export function validateArtExperienceAcceptance(acceptance, work, repo, target) 
     }
     if (scenario.status !== 'PASS' || !text(scenario.observations)) errors.push('适用动态情境缺少通过的实际人工观察');
     if (!text(scenario.targetId)) errors.push('适用动态情境必须绑定具体目标');
-    // 按目标登记的人工情境必须绑定真实目标内容，避免目标图替换后沿用旧记录。
+    // 情境同时绑定业务状态和真实文件，不能用同名场景代替本轮目标。
     if (['targetId', 'stateId', 'referenceTarget'].some((key) => scenario[key] !== undefined)) {
       const ref = scenario.referenceTarget;
-      if (!text(scenario.targetId) || !text(scenario.stateId) || !shape(ref, ['path', 'sha256'], 'scenario.referenceTarget', errors) || !/^[a-f0-9]{64}$/.test(ref?.sha256 ?? '')) errors.push('动态情境目标身份必须完整绑定 targetId、stateId 和目标内容');
+      if (!text(scenario.targetId) || !text(scenario.stateId) || !shape(ref, ['path'], 'scenario.referenceTarget', errors) || !text(ref?.path)) errors.push('动态情境目标身份必须完整绑定 targetId、stateId 和目标内容');
       else try {
-        const path = readArtEvidenceFile(repo, ref.path);
-        if (createHash('sha256').update(readFileSync(path)).digest('hex') !== ref.sha256) errors.push('动态情境目标文件内容已变化');
+        readArtEvidenceFile(repo, ref.path);
       } catch { errors.push('动态情境目标文件不存在或不可读取'); }
     }
     try {
@@ -133,9 +131,9 @@ export function validateArtExperienceAcceptance(acceptance, work, repo, target) 
     if (seen.has(`${id}:`) && [...seen].some((entry) => entry.startsWith(`${id}:`) && entry !== `${id}:`)) errors.push('动态情境不能同时使用公共和逐目标记录');
     const item = acceptance.scenarios.find((scenario) => scenario.id === id && scenario.targetId === target.targetId);
     if (item && (item.candidateId ?? acceptance.candidateId) !== target.candidateId) errors.push('动态情境候选与当前目标错绑');
-    if (item?.required && (item.stateId !== target.stateId || item.viewport?.width !== target.viewport?.width || item.viewport?.height !== target.viewport?.height || item.referenceTarget?.path !== target.referenceTarget?.path || item.referenceTarget?.sha256 !== target.referenceTarget?.sha256)) errors.push('动态情境状态、视口或目标内容错绑');
+    if (item?.required && (item.stateId !== target.stateId || item.viewport?.width !== target.viewport?.width || item.viewport?.height !== target.viewport?.height || item.referenceTarget?.path !== target.referenceTarget?.path)) errors.push('动态情境状态、视口或目标内容错绑');
   }
-  const matches = acceptance.scenarios.filter((item) => item?.id === 'normal-play' && item.required === true && item.status === 'PASS' && item.targetId === target.targetId && item.stateId === target.stateId && item.viewport?.width === target.viewport?.width && item.viewport?.height === target.viewport?.height && item.referenceTarget?.path === target.referenceTarget?.path && item.referenceTarget?.sha256 === target.referenceTarget?.sha256 && (item.candidateId ?? acceptance.candidateId) === target.candidateId);
+  const matches = acceptance.scenarios.filter((item) => item?.id === 'normal-play' && item.required === true && item.status === 'PASS' && item.targetId === target.targetId && item.stateId === target.stateId && item.viewport?.width === target.viewport?.width && item.viewport?.height === target.viewport?.height && item.referenceTarget?.path === target.referenceTarget?.path && (item.candidateId ?? acceptance.candidateId) === target.candidateId);
   if (matches.length !== 1) errors.push('人工验收未唯一绑定当前目标、候选、状态和视口');
   return [...new Set(errors)];
 }

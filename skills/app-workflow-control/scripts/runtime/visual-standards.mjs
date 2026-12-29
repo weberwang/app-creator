@@ -160,12 +160,12 @@ function* approvals(repo, work, path) {
     const folder = root + '/stage5-card-reviews';
     if (!existsSync(repoPath(repo, folder).absolute)) continue;
     for (const name of readdirSync(repoPath(repo, folder).absolute)) {
-      if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
+      if (!/^[A-Za-z0-9_-]+\.json$/u.test(name) || /-[a-f0-9-]{36}\.json$/u.test(name)) continue;
       const slot = readJson(repo, folder + '/' + name, '视觉审阅槽');
       if (!slot.decisionRef || !['4', 'V2'].includes(slot.reviewStage) || slot.decompositionDecisionRef
         || root !== reviewStageRoot(work, slot.reviewStage)) continue;
       const binding = bindingFor(repo, path, work, slot.manifestRef, { stage: slot.reviewStage, kind: slot.reviewKind, reviewId: slot.reviewId });
-      if (slotKey(binding) + '.json' !== name || binding.moduleChangeHash !== slot.moduleChangeHash) continue;
+      if (slotKey(binding) + '.json' !== name || binding.moduleChangeKey !== slot.moduleChangeKey) continue;
       // 这里只读可能产出规范的图稿，布局等其他卡的依赖由各自审阅链校验。
       if (!['global-style-sketches', 'global-art-boards', 'global-visual-baseline', 'global-character-design',
         'loading-design', 'module-art-design', 'formal-design', 'asset-review'].includes(binding.kind)) continue;
@@ -244,7 +244,7 @@ function applies(row, record, decisionRef, work, context) {
   const refs = context.artReferences ?? [];
   if (row.scope === 'similar') return (record.kind === UI_STANDARDS && row.category === 'ui')
     || [context.category, ...(context.categories ?? []), ...refs.map(ref => ref.category)].includes(row.category);
-  if (refs.some(ref => ref.assetId === row.itemId && ref.decisionRef?.sha256 === decisionRef.sha256 && ref.imageRef?.sha256 === row.imageRef?.sha256)) return true;
+  if (refs.some(ref => ref.assetId === row.itemId && ref.decisionRef?.path === decisionRef.path && ref.imageRef?.path === row.imageRef?.path)) return true;
   return own && record.kind === context.kind && record.reviewId === context.reviewId
     && [context.itemId, ...(context.itemIds ?? [])].includes(row.itemId);
 }

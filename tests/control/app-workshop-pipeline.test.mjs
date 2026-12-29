@@ -169,7 +169,7 @@ test('阶段 5 概览保留当前待审的 V2 帧动画', async (t) => {
   const frames = [];
   for (const index of [0, 1]) {
     const path = await put(repo, `overview/frame-${index}.png`, encodePngRgba(8, 8, randomBytes(8 * 8 * 4)));
-    frames.push({ file: path, sha256: `sha256:${(await frozenReview(repo, path)).sha256}` });
+    frames.push({ file: path });
   }
   const source = await putJson(repo, 'overview/source.json', { schema: 'frame-atlas-source/1', name: 'walk', fps: 12, loop: true,
     canvas: { width: 8, height: 8 }, anchor: { x: 4, y: 7 }, frames });
@@ -278,7 +278,7 @@ test('游戏多目标场景按阶段预览关联资源并跳过失效和损坏�
   const asset = await put(repo, 'preview/scene-asset.png', syntheticDesignPng('asset', 32, 32));
   const assetReview = await putJson(repo, 'preview/scene-assets.json', {
     workItemId: work.workItemId, objectId: work.visual.objectId, assets: [
-      { assetId: 'enemy', assetType: 'image', output: asset, outputSha256: (await frozenReview(repo, asset)).sha256 },
+      { assetId: 'enemy', assetType: 'image', output: asset },
     ],
   });
   work.visual.targets = [
@@ -295,13 +295,13 @@ test('游戏多目标场景按阶段预览关联资源并跳过失效和损坏�
   assert.deepEqual(production.records.map(({ path }) => path), [assetReview]);
   assert.ok(production.summaries.some(({ items }) => items?.includes('已登记 1 项素材')));
   await put(repo, asset, syntheticDesignPng('modified', 32, 32));
-  assert.deepEqual((await read('V2')).outputs.map(({path}) => path), [first]);
+  assert.deepEqual((await read('V2')).outputs.map(({path}) => path), [first, asset]);
 
-  // 即使摘要匹配，也不能展示仅有 PNG 文件头、实际无法解码的文件。
+  // 即使路径匹配，也不能展示仅有 PNG 文件头、实际无法解码的文件。
   await put(repo, asset, Buffer.from('89504e470d0a1a0a', 'hex'));
   const malformed = await putJson(repo, 'preview/scene-assets-malformed.json', {
     workItemId: work.workItemId, objectId: work.visual.objectId,
-    assets: [{ assetId: 'enemy', assetType: 'image', output: asset, outputSha256: (await frozenReview(repo, asset)).sha256 }],
+    assets: [{ assetId: 'enemy', assetType: 'image', output: asset }],
   });
   work.visual.targets[0].assetReviewRef = await frozenReview(repo, malformed);
   await putJson(repo, workPath, work);
@@ -351,12 +351,12 @@ test('视觉阶段缩略图去重，保留拆解摘要及已冻结的 V4 运行�
   assert.equal(v2.unavailableCount, 0);
   assert.ok(v2.outputs.every(({ imageData }) => imageData?.length < 400 * 1024));
   assert.equal((await stat(join(repo, images[0].path))).size, source.length);
-  // 无效摘要的深层 JSON 不能中断同一清单的其他合法预览。
-  const badRef = JSON.stringify({ targetRef: { path: 'preview/invalid.png', sha256: 'deep-tree' } })
+  // 无效路径的深层 JSON 不能中断同一清单的其他合法预览。
+  const badRef = JSON.stringify({ targetRef: { path: 'preview/invalid.png', metadata: 'deep-tree' } })
     .replace('"deep-tree"', `${'['.repeat(15000)}0${']'.repeat(15000)}`);
-  const invalidDigest = await put(repo, 'preview/invalid-digest.json',
+  const invalidReference = await put(repo, 'preview/invalid-reference.json',
     `{"workItemId":"${work.workItemId}","entries":[${badRef},${JSON.stringify({ targetRef: images[0] })}]}`);
-  work.visual.moduleDesignRef = await frozenReview(repo, invalidDigest);
+  work.visual.moduleDesignRef = await frozenReview(repo, invalidReference);
   await putJson(repo, workPath, work);
   const partial = await read('V2');
   assert.deepEqual(partial.outputs.map(({ path }) => path), [images[0].path]);
@@ -531,6 +531,9 @@ test('同时确认两类清理后只移出预览中的文件，并在项目内�
   assert.equal((await readWork(repo, workPath)).revision, work.revision);
   assert.equal(await readFile(join(repo, newFile), 'utf8'), '新建');
   await put(repo, draft, '本轮草稿');
+  // 预览后编辑过的文件须先重新登记，避免自动清理误移走用户的新稿。
+  const cleanup = `${evidence}/stage-reset-cleanup.json`;
+  await putJson(repo, cleanup, await readWork(repo, cleanup));
   const current = await resetTool(repo, 'preview', inputs);
   const reset = await resetTool(repo, 'apply', { token: current.token });
   assert.deepEqual(new Set(reset.removed), new Set([draft, newFile]));
@@ -560,7 +563,7 @@ test('阶段输出只展示登记的 Markdown，并跳过失效、越界和其�
     schemaVersion: '1.0', stage: 'V2', purpose: 'target', decision: 'APPROVED',
     workItemId: work.workItemId, objectId: work.visual.objectId,
     userMessageRef: 'test-only://confirmed-design',
-    targetRef: imageRef.path, targetSha256: imageRef.sha256, referenceTarget: imageRef,
+    targetRef: imageRef.path, referenceTarget: imageRef,
     approvedTargetRefs: [imageRef, await frozenReview(repo, linked), { path: 'linked-project/other.md' }],
   });
   const unrelated = await putJson(repo, 'visual/unrelated-review.json', {
@@ -620,10 +623,8 @@ test('同一个游戏项目推进后，阶段一仍可预览已冻结的立项�
   const overview = () => callAppWorkshopTool('read_app_workshop', { projectPath: repo, workItemPath: workPath });
   assert.equal((await overview()).stages[0].status, 'completed');
   await put(repo, concept, '改变运输路线');
-  const stale = await overview();
-  assert.equal(stale.stages[0].status, 'stale');
-  assert.deepEqual(stale.current.completedStageIds, []);
-  assert.match(stale.warnings.join(''), /重新确认/);
+  assert.equal((await overview()).stages[0].status, 'completed');
+  assert.ok((await preview(repo, 'commercial-initiation', workPath)).outputs.some(entry => entry.html?.includes('改变运输路线')));
   await put(repo, concept, '城市运送构想。\n');
   assert.equal((await overview()).stages[0].status, 'completed');
   await put(repo, stageRecord, '{}');
@@ -664,7 +665,7 @@ test('基础工程和整体验收只在对应的阶段节点展示登记产物',
   assert.ok(!final.outputs.some(({ path }) => path === template));
 });
 
-test('第四阶段优先展示冻结的全局视觉选稿，并核对确认、摘要和失效记录', async (t) => {
+test('第四阶段优先展示冻结的全局视觉选稿，并核对确认、路径和失效记录', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'FOUNDATION', id: 'global-design-preview' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   const work = await readWork(repo, workPath);
@@ -674,7 +675,7 @@ test('第四阶段优先展示冻结的全局视觉选稿，并核对确认、�
   const reviewPath = await putJson(repo, 'design/selection.json', {
     schemaVersion: '1.0', objectId: 'direction', workItemId: 'visual-design-source', stage: 'BASELINE', purpose: 'visual-baseline',
     candidateId: 'chosen', decision: 'APPROVED', userMessageRef: 'test://choice',
-    targetRef: chosen.path, targetSha256: chosen.sha256,
+    targetRef: chosen.path,
   });
   const baselinePath = await putJson(repo, 'design/baseline.json', {
     schemaVersion: '1.0', baselineId: 'direction', projectId: work.projectId, stack: work.stack,
@@ -705,10 +706,10 @@ test('第四阶段优先展示冻结的全局视觉选稿，并核对确认、�
   work.invalidatedRefs = [];
   await putJson(repo, workPath, work);
   await put(repo, chosenPath, syntheticDesignPng('changed', 32, 32));
-  assert.ok(!(await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ kind }) => kind === 'image'));
+  assert.ok((await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ kind }) => kind === 'image'));
 });
 
-test('第四阶段预览待审代表稿并在文件变化或阶段重置后隐藏', async (t) => {
+test('第四阶段预览同路径代表稿，状态变化或阶段重置后隐藏', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'FOUNDATION', id: 'pending-stage4-preview' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   const work = await readWork(repo, workPath);
@@ -735,7 +736,7 @@ test('第四阶段预览待审代表稿并在文件变化或阶段重置后隐�
   assert.ok(!(await preview(repo, 'scene-production', workPath)).outputs.some(({ path }) => path === imagePath));
 
   await put(repo, imagePath, syntheticDesignPng('changed', 32, 32));
-  assert.ok(!(await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ path }) => path === imagePath));
+  assert.ok((await preview(repo, 'foundation-engineering', workPath)).outputs.some(({ path }) => path === imagePath));
   await put(repo, imagePath, syntheticDesignPng('candidate', 32, 32));
   const candidate = JSON.parse(await readFile(join(repo, candidatePath), 'utf8'));
   await putJson(repo, candidatePath, { ...candidate, status: 'APPROVED' });
@@ -787,13 +788,13 @@ test('第四阶段按需分页读取已确认历史稿，过滤重复、当前�
   const another = await put(repo, 'design/two.png', syntheticDesignPng('two', 32, 32));
   const unconfirmed = await put(repo, 'design/unconfirmed.png', syntheticDesignPng('pending', 32, 32));
 
-  /** 每个基线绑定真实目标摘要及用户确认，修改决定后可检测历史过滤。 */
+  /** 每个基线绑定真实目标路径及用户确认，修改决定后可检测历史过滤。 */
   async function baseline(id, imagePath, decision = 'APPROVED') {
     const target = await frozenReview(repo, imagePath);
     const reviewPath = await putJson(repo, `design/${id}-review.json`, {
       schemaVersion: '1.0', objectId: id, stage: 'BASELINE', purpose: 'visual-baseline',
       candidateId: 'selected', decision, userMessageRef: 'test://choice',
-      targetRef: target.path, targetSha256: target.sha256,
+      targetRef: target.path,
     });
     const baselinePath = await putJson(repo, `design/${id}-baseline.json`, {
       schemaVersion: '1.0', baselineId: id, projectId: work.projectId, stack: work.stack,
@@ -838,7 +839,7 @@ test('第四阶段按需分页读取已确认历史稿，过滤重复、当前�
   await putJson(repo, workPath, { ...work, globalVisualBaselineRef: first });
   assert.deepEqual(history(1).outputs.map(({ path }) => path), [another]);
   await put(repo, another, syntheticDesignPng('changed', 32, 32));
-  assert.deepEqual(history(1).designHistory, { page: 1, total: 0 });
+  assert.deepEqual(history(1).designHistory, { page: 1, total: 1 });
 });
 
 test('Figma 组合方向只展示有有效确认的组合稿', async (t) => {
@@ -849,7 +850,7 @@ test('Figma 组合方向只展示有有效确认的组合稿', async (t) => {
   const image = await frozenReview(repo, imagePath);
   const reviewPath = await putJson(repo, 'design/review.json', {
     objectId: 'figma-direction', stage: 'BASELINE', purpose: 'visual-baseline', candidateId: 'combined',
-    decision: 'APPROVED', userMessageRef: 'test://choice', targetRef: image.path, targetSha256: image.sha256,
+    decision: 'APPROVED', userMessageRef: 'test://choice', targetRef: image.path,
   });
   const baseline = {
     schemaVersion: '1.0', baselineId: 'figma-direction', projectId: work.projectId, stack: work.stack,

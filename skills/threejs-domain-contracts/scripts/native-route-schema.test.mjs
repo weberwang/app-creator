@@ -87,7 +87,7 @@ test("运行消费证据可选且生成图片冻结合同仍在", () => {
     assert.deepEqual(runtimeEvidence.required, ["observed_method", "observed_delivery_kind", "render_contract", "status", "evidence"]);
     for (const field of digestFields) {
       assert.equal(runtimeEvidence.required.includes(field), false);
-      assert.deepEqual(runtimeEvidence.properties[field], { description: "仅作为可选摘要记录，不参与验收或放行。" });
+      assert.equal(Object.hasOwn(runtimeEvidence.properties, field), false);
     }
   }
   const runtimeEvidence = schemas[0].$defs.nativeRuntimeEvidence;

@@ -98,8 +98,6 @@ export function normalizeStateAnalysis(value = {}) {
     status: value.status ?? value.analysis_status ?? "",
     phase: value.phase ?? value.analysis_phase ?? "",
     evidence: value.evidence ?? value.analysis_evidence ?? "",
-    evidence_sha256: value.evidence_sha256 ?? value.evidenceSha256 ?? "",
-    reference_target_sha256: value.reference_target_sha256 ?? value.referenceTargetSha256 ?? "",
     analysis_id: value.analysis_id ?? value.analysisId ?? "",
     completed_at: value.completed_at ?? value.completedAt ?? "",
     states: states.map((state) => ({

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { validateUiLayoutPlan } from '../../../unity-development-workflow/scripts/layout-plan-validation.mjs';
 import { readVerifiedUiLayoutMeasurement, verifyUiLayoutMeasurement } from '../../../unity-domain-contracts/scripts/runtime/ui-layout-evidence.mjs';
@@ -16,14 +15,14 @@ function requireCurrentPath(repo, work, path, label) {
   return key;
 }
 
-/** 读取冻结文件的实际字节，解析与摘要使用同一内容。 */
+/** 读取本项目中的实际文件，拒绝空文件。 */
 function readFrozenJson(repo, work, reference, label) {
-  const { path, sha256 } = reference ?? {};
-  if (!path || !/^[a-f0-9]{64}$/.test(sha256 ?? '')) throw new WorkflowError(`${label} 缺少路径或摘要`);
+  const { path } = reference ?? {};
+  if (!path) throw new WorkflowError(`${label} 缺少路径`);
   requireCurrentPath(repo, work, path, label);
   const file = requireFile(repo, path, label);
   const bytes = readFileSync(repoPath(repo, file, label).absolute);
-  if (createHash('sha256').update(bytes).digest('hex') !== sha256) throw new WorkflowError(`${label} 内容与冻结摘要不符`);
+  if (!bytes.length) throw new WorkflowError(`${label} 为空`);
   return JSON.parse(bytes.toString('utf8'));
 }
 
@@ -82,7 +81,7 @@ export function validateUnityTextStage(repo, work, target, stage, native, eviden
     || plan.displayLayerId !== native.displayLayer?.displayLayerId) {
     throw new WorkflowError('Unity LAYOUT 布局计划与当前场景、状态、界面系统或显示层错绑');
   }
-  const split = readFrozenJson(repo, work, { path: plan.splitPlanRef?.path, sha256: plan.splitPlanSha256 }, 'Unity 设计拆解来源');
+  const split = readFrozenJson(repo, work, { path: plan.splitPlanRef?.path }, 'Unity 设计拆解来源');
   if (split.sourceImage?.path !== target.referenceTarget.path) throw new WorkflowError('Unity 设计拆解未绑定 V2 确认目标');
   const visibleText = plan.nodes.filter((node) => node.renderKind === 'TEXT' && node.expectedActive !== false);
   requireTextCoverage(plan, split, visibleText);
@@ -102,7 +101,7 @@ export function validateUnityTextStage(repo, work, target, stage, native, eviden
     throw new WorkflowError('Unity UI Toolkit ASSETS 文字试装需要实际布局组件报告');
   }
   verifyCapturedImages(repo, plan, restoration.report);
-  const options = { taskId: work.workItemId, layoutPlanSha256: ref.sha256, textOnly: restoration.report.textOnly === true };
+  const options = { taskId: work.workItemId, textOnly: restoration.report.textOnly === true };
   if (stage === 'ASSETS') {
     readVerifiedUiLayoutMeasurement(repo, work, {
       candidateId: target.candidateId, uiLayoutMeasurementRef: { path: restoration.ref.path },
@@ -127,7 +126,7 @@ export function validateUnityTextStage(repo, work, target, stage, native, eviden
     throw new WorkflowError(`Unity V3 文字节点 ${nodes} 的布局测量须与当前目标的 runtime-layout 证据指向同次运行文件`);
   }
   const finalReport = readVerifiedUiLayoutMeasurement(repo, work, evidence, plan, {
-    taskId: work.workItemId, layoutPlanSha256: ref.sha256,
+    taskId: work.workItemId,
     textOnly: native.responsiveContract.uiSystem === 'World Space Canvas',
   });
   // V3 必须重新读取正式组合，不能沿用 ASSETS 的试装批次或复制文件。

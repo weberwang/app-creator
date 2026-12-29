@@ -28,13 +28,13 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 所有图形界面遵循[基线确认规则](stage4-style-review.md#选稿与基线确认)。在专项卡完成 UI 三选一，根据已签选择和原图单独制作并确认[公共 UI 规范](global-ui-standards.md)，与适用的提前角色决定齐备后再提交完整合成稿。用户确认合成稿后方可冻结基线。纯三维世界的空间依据不能代替界面确认。确无 UI 时在专项写 `uiOmittedReason`，省略 UI 比选和规范卡。
 
-图片、Figma 和三维世界基线都须用 `visualResearchRef: {path,sha256}` 绑定[调研清单](../templates/visual-research.json)。`projectId` 和 `stack` 与当前基线相同，`productResearch` 提供 `market`、`competitor`、`audience` 的来源和结论，`artReferences` 逐项记录来源、设计观察及当前适用依据。每项来源提供公开 `url` 或冻结的 `fileRef: {path,sha256}`。控制器在绑定基线的阶段迁移和基础视觉冻结清单校验时核对这些材料。当前项目和技术栈下仍适用的冻结清单可以直接复用。仅部分来源适用时，将这些来源纳入本次清单并说明适用依据。执行者负责核对公开链接内容和实际适用性。
+图片、Figma 和三维世界基线都须用 `visualResearchRef: {path}` 绑定[调研清单](../templates/visual-research.json)。`projectId` 和 `stack` 与当前基线相同，`productResearch` 提供 `market`、`competitor`、`audience` 的来源和结论，`artReferences` 逐项记录来源、设计观察及当前适用依据。每项来源提供公开 `url` 或冻结的 `fileRef: {path}`。控制器在绑定基线的阶段迁移和基础视觉冻结清单校验时核对这些材料。当前项目和技术栈下仍适用的冻结清单可以直接复用。仅部分来源适用时，将这些来源纳入本次清单并说明适用依据。执行者负责核对公开链接内容和实际适用性。
 
-已冻结的基线若缺少 `visualResearchRef`，可在同目录补充 `<基线文件名>.research-supplement.json`，例如 `goods-sorting-b.json` 对应 `goods-sorting-b.research-supplement.json`。补充记录使用 `schemaVersion: "1.0"`，以 `baselineRef: {path,sha256}` 绑定原基线，以 `visualResearchRef: {path,sha256}` 绑定调研清单，原基线保持冻结。控制器校验两条文件身份，并将补充记录、调研清单及其本地 `fileRef` 来源纳入只读输入写保护。调研清单如声明 `basisRef: {path,sha256}`，其规范化路径和摘要须与当前基线一致。基线自身已声明 `visualResearchRef` 时，以该引用为准。
+已冻结的基线若缺少 `visualResearchRef`，可在同目录补充 `<基线文件名>.research-supplement.json`，例如 `goods-sorting-b.json` 对应 `goods-sorting-b.research-supplement.json`。补充记录使用 `schemaVersion: "1.0"`，以 `baselineRef: {path}` 绑定原基线，以 `visualResearchRef: {path}` 绑定调研清单，原基线保持冻结。控制器校验两条文件身份，并将补充记录、调研清单及其本地 `fileRef` 来源纳入只读输入写保护。调研清单如声明 `basisRef: {path}`，其规范化路径须与当前基线一致。基线自身已声明 `visualResearchRef` 时，以该引用为准。
 
 仅设计的 Figma 提案在选稿前用 `visual.visualResearchRef` 绑定同样的调研清单，也可以沿用已绑定的有效全局基线。提案尚未绑定基线时，控制器仍会校验调研清单所声明的 `basisRef` 的文件身份。进入 V2 及执行受保护的 Figma 写入前都要核对调研。
 
-从零游戏和有正式显示界面的标准基础工程先取得视觉确认，再冻结阶段 4 实施计划。其 `foundationVisualRef: {path,sha256}` 指向 JSON，字段为 `schemaVersion: "1.0"`、`projectId`、`stack`、`foundationWorkItemPath`、完整画面批准决定 `baselineDecisionRef: {path,sha256}` 及 `baselines`。各基线记录 `{route,ref:{path,sha256}}`。路线取 `image`、`figma-app` 或 `world-3d`，直接 Figma 条目保留已获授权的 `designSource`。各路线使用既有基线合同，记录用户对代表稿及全局方向的确认，并将清单的准确路径与摘要纳入基础工程的 `systemCoverage.modules[].designRefs`。正式模块绑定同一个 `foundationVisualRef` 和当前路线对应的 `globalVisualBaselineRef`。纯服务端和无显示对象的设备无需视觉确认。
+从零游戏和有正式显示界面的标准基础工程先取得视觉确认，再冻结阶段 4 实施计划。其 `foundationVisualRef: {path}` 指向 JSON，字段为 `schemaVersion: "1.0"`、`projectId`、`stack`、`foundationWorkItemPath`、完整画面批准决定 `baselineDecisionRef: {path}` 及 `baselines`。各基线记录 `{route,ref:{path}}`。路线取 `image`、`figma-app` 或 `world-3d`，直接 Figma 条目保留已获授权的 `designSource`。各路线使用既有基线合同，记录用户对代表稿及全局方向的确认，并将清单的准确路径纳入基础工程的 `systemCoverage.modules[].designRefs`。正式模块绑定同一个 `foundationVisualRef` 和当前路线对应的 `globalVisualBaselineRef`。纯服务端和无显示对象的设备无需视觉确认。
 
 全局视觉确定后，阶段 4 继续按[加载显示任务拆解与交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析实际场景，分别确认场景内等待层和跳转加载进度页的设计稿。等待层默认透明，结合实际宿主审阅。跳转稿展示含独立背景的完整画面，确认后默认用全局全屏组件分层适配，保留全屏输入隔离。实施包的适用模块通过 `designRefs` 关联稿件和确认依据，再实现服务及对应视图。全局方向确认不代替具体稿件确认。后续模块接入已有组件，只对变化部分重审。
 
@@ -78,17 +78,17 @@ Flutter、Expo 默认使用 `figma-app` 路线。复用已确认方向与适用�
 
 控制器核对状态图的连通性，并拦截状态说明、转换触发条件、审阅标题和草图中常见的工程故障表述。执行者仍须核对语义和实际可达性，不能用改名绕过。若产品明确设计了玩家恢复操作，在对应的 V1 条目、审阅项或 V2 草图上填写 `recoveryRequirement`，逐字引用包含该故障和恢复操作的需求句子，例如「存档损坏时，玩家可选择备份恢复进度」。控制器从当前阶段 2 的 GDD 核对原文，独立增量任务从本轮计划的 `systemCoverage.requirementsRef` 核对。正常加载、战败重试和业务重连无需填写。
 
-`visual.modulePlanRef` 指向带摘要的方案 JSON，记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、非空 `purpose`（模块目的）、`dependencies`（无外部依赖时为空数组）和 `entries`。显示层还登记 `hostId`。每项填写 `kind`、`id`、`description`、`acceptance`、`requirementId` 和在 V3 运行的 `command`。
+`visual.modulePlanRef` 指向方案 JSON，记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、非空 `purpose`（模块目的）、`dependencies`（无外部依赖时为空数组）和 `entries`。显示层还登记 `hostId`。每项填写 `kind`、`id`、`description`、`acceptance`、`requirementId` 和在 V3 运行的 `command`。
 
-按[V1 数据实体审阅](../../app-creator-workflow/references/module-entity-review.md)交用户审阅 `dataLayer.records`。一张模块审阅卡片按标签展示全部实体，用户分别提交属性新增、修改、删除。有修改时返回详细设计，调整受影响的方案并在原卡片刷新。没有待处理请求时，用户点击「统一确认」，插件在同一次操作中确认当前实体并封存，随后通知当前对话继续。有实体登记时，冻结前的 `entityReview` 须绑定 `schemaVersion: "1.0"`、`workItemId` 与 `objectId`，并保存 `confirmations` 和 `requests`。确认项用 `key`、`sha256`、`decisionRef` 绑定数据实体、当前定义和真实用户决定。`finalizationDecisionRef`、`finalizedAt` 和 `finalizationDataSha256` 分别记录最终确认、时间和所审阅数据范围的摘要，供 V1 推进检查。
+按[V1 数据实体审阅](../../app-creator-workflow/references/module-entity-review.md)交用户审阅 `dataLayer.records`。一张模块审阅卡片按标签展示全部实体，用户分别提交属性新增、修改、删除。有修改时返回详细设计，调整受影响的方案并在原卡片刷新。没有待处理请求时，用户点击「统一确认」，插件在同一次操作中确认当前实体并封存，随后通知当前对话继续。有实体登记时，冻结前的 `entityReview` 须绑定 `schemaVersion: "1.0"`、`workItemId` 与 `objectId`，并保存 `confirmations` 和 `requests`。确认项用 `key`、`decisionRef` 绑定数据实体、当前定义和真实用户决定。`finalizationDecisionRef`、`finalizedAt` 分别记录最终确认和时间，供 V1 推进检查。
 
-方案顶层包含 `dataLayer`。按 [V1 数据层建模判断](../../app-creator-workflow/references/workflow.md#module-data-layer)选择数据承载方式，确需独立定义时才登记到 `records`。按 [D13 模块实体定义完整性](../../app-creator-workflow/references/module-entity-review.md#module-entity-completeness)核对唯一 `id`、`meaning`（业务含义）、`identity`（对象识别方式）、`owner`（唯一权威所有者）、`fields` 和指向现有 `entries` 的 `verification: {kind,id}`。按实际契约可补充 `source`（来源）、`access`（读写入口）、`persistence`（持久化方式和位置）或 `lifecycle`（初始化、恢复和清理）。使用共享实体时按[阶段 4 引用格式](foundation-data.md#阶段-5-模块引用)登记 ID 和冻结摘要。
+方案顶层包含 `dataLayer`。按 [V1 数据层建模判断](../../app-creator-workflow/references/workflow.md#module-data-layer)选择数据承载方式，确需独立定义时才登记到 `records`。按 [D13 模块实体定义完整性](../../app-creator-workflow/references/module-entity-review.md#module-entity-completeness)核对唯一 `id`、`meaning`（业务含义）、`identity`（对象识别方式）、`owner`（唯一权威所有者）、`fields` 和指向现有 `entries` 的 `verification: {kind,id}`。按实际契约可补充 `source`（来源）、`access`（读写入口）、`persistence`（持久化方式和位置）或 `lifecycle`（初始化、恢复和清理）。使用共享实体时按[阶段 4 引用格式](foundation-data.md#阶段-5-模块引用)登记 ID 和当前记录。
 
 `fields` 是非空数组。每项包含唯一 `id`、`type` 和 `meaning`。有实际业务规则时补充 `constraints` 和 `update`，说明取值及缺省含义、来源或写入时机。有需要追踪的独立影响时填写 `impacts`，每项记录 `{kind,id,effect}`。`kind` 与 `id` 指向已有 `entries`，或以 `kind: "dependency"` 和已登记的依赖 ID 关联消费者。`effect` 写明可观察的结果。改变业务结果的字段需要对应的验收，已有验收可复用。
 
 本轮没有需登记或保留的本地定义时，按 [D16 模块空清单判定](../../app-creator-workflow/references/module-entity-review.md#empty-module-records)保留 `dataLayer.records` 空数组并填写 `noDataReason`，实际使用的全局实体仍需引用。以阶段 3 全局架构为依据核对本模块数据边界，先查已有规格、代码和决定。影响本批行为、范围或实现的未决取舍按[决策拷问](../../grilling/SKILL.md)向用户提出选项、推荐与影响，并记入 `rules.openQuestions`。未得到用户回答不能把取舍视为已定，独立工作可继续。决定明确后更新数据合同和相关验收。
 
-V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/references/module-entity-review.md#entity-review-finalization)核对当前回执和封存后的文件摘要。已有审阅记录时，清空本地实体不能跳过最终确认。
+V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/references/module-entity-review.md#entity-review-finalization)核对当前回执和封存后的文件状态。已有审阅记录时，清空本地实体不能跳过最终确认。
 
 `kind` 包括 `element`、`function`、`state`、`step`、`transition`、`progress`。属于当前模块的 UI、精灵、地块、二维背景与反馈等设计要素逐项用 `element` 登记，常驻或静态要素可独立于流程登记。`function` 登记 `trigger`、`resolution` 与 `design`，`transition` 登记 `fromStateId`、`toStateId` 和 `trigger`。每条流程登记实际适用的状态转换和进度，独立模式可以分别定义起点。生产总范围内本对象本批的状态、步骤和转换沿用原有 ID。
 
@@ -116,7 +116,7 @@ V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/ref
 
 对照完整稿和 V1 的业务路径，按宿主、职责、使用范围、结构和变化条件分组。公共框架、操作区、内容、HUD、游戏世界、独立资源和逻辑分开维护，稳定标识贯穿生产、实现与返修。新页面可复用现有设计系统，共用部件只拆解一次。按[拆图粒度](visual-target.md#asset-layering)核对哪些局部要独立复用或运行时调整。状态数量不决定出图数量。按依赖安排独立工作，不逐组审批。
 
-分组文件可从[两步表单示例](../templates/production-groups.json)开始，按[分组结构](../schemas/production-groups.schema.json)填写并替换示例摘要。游戏世界单列 `world`，声明常驻 HUD 时另列 `hud`。独立挂载到 HUD 的模块必须有 `hud` 组，界面按需登记 `ui`。纯界面复用宿主世界。二维底稿供 `visual-target --step assets --groups` 读取。`visual-stage --to V3 --groups` 只接受 V2.5 返回的正式路径，绑定 `productionGroupsRef`。所有文件引用使用项目相对路径与实际内容的 SHA-256。
+分组文件可从[两步表单示例](../templates/production-groups.json)开始，按[分组结构](../schemas/production-groups.schema.json)填写并替换示例路径。游戏世界单列 `world`，声明常驻 HUD 时另列 `hud`。独立挂载到 HUD 的模块必须有 `hud` 组，界面按需登记 `ui`。纯界面复用宿主世界。二维底稿供 `visual-target --step assets --groups` 读取。`visual-stage --to V3 --groups` 只接受 V2.5 返回的正式路径，绑定 `productionGroupsRef`。所有文件引用使用项目相对路径。
 
 | 字段 | 填写要求 |
 | --- | --- |
@@ -124,7 +124,7 @@ V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/ref
 | `groups` | 每组有唯一 `id`、`name`、`kind`、`stateIds`、`dependsOn`、`sourceRef`。类型选 `ui`、`hud`、`world`、`asset`、`logic`、`data` 或 `service`。依赖用组标识，不可循环。`ui`、`hud`、`world` 组须关联至少一个状态 |
 | `layout`、`variants` | 按需在组内记录布局及 `[{stateId,difference}]`。局部差异写明触发、变动部件、输入限制、反馈与恢复。无变化的节点不重复声明 |
 | `states` | `[{stateId,groupIds}]`，逐状态列出实际使用的组，与各组 `stateIds` 对照。无状态模块可用空数组 |
-| `productionEvidence` | `[{category,path,sha256}]`，按技术栈的 `evidenceRequirements.assetImport` 提供实际导入记录。每份 JSON 记录 `workItemId`、`stack`、`category`、`groupIds` 和 `outputs:[{path,sha256}]`。无素材的原生实现说明 `noAssetsReason` |
+| `productionEvidence` | `[{category,path}]`，按技术栈的 `evidenceRequirements.assetImport` 提供实际导入记录。每份 JSON 记录 `workItemId`、`stack`、`category`、`groupIds` 和 `outputs:[{path}]`。无素材的原生实现说明 `noAssetsReason` |
 
 例如填写和提交共用 `shell` 与 `editor`。两组都列出 `edit`、`saving`，两条状态都引用相同组。只在 `editor.variants` 记录提交中禁用输入、显示进度、失败后恢复表单的差异。完成后替换为 `result` 内容，保留 `shell`。边界数据、重排和显隐由组内规则决定。
 
@@ -143,8 +143,7 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
   "art": [
     { "target": "遮罩底色", "kind": "solid", "color": "#15223ACC" },
     { "target": "宝箱图标", "kind": "asset", "assetRef": {
-      "path": "assets/chest.png",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      "path": "assets/chest.png"
     } }
   ]
 }
@@ -176,7 +175,7 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 
 - `event` 在本模块内唯一。`trigger` 写实际触发条件，`targets` 引用该功能 `design.impacts` 中已登记的 `kind:id`。每个 `state`、`step`、`transition`、`progress` 结果至少覆盖一次，同一结果可区分成功和拒绝。
 - `new` 列出 `checks`，普通单次事件可填空数组。按实际风险选择 `rapid` 高频、`chain` 连锁、`reject` 拒绝、`interrupt` 打断、`overlap` 并发遮挡、`restore` 恢复。
-- `reuse` 写出 `reason` 和 `source`，可补充本地 `checks`。本模块用 `{"event":"pickup.accepted"}` 直接指向另一条新增事件。跨模块在 `source` 增加 `workItemPath` 和 `groupsRef`，后者沿用宿主或已声明依赖的 `productionGroupsRef` 路径与 SHA-256。核对同项目、技术栈和唯一来源事件，不接受链式转引。
+- `reuse` 写出 `reason` 和 `source`，可补充本地 `checks`。本模块用 `{"event":"pickup.accepted"}` 直接指向另一条新增事件。跨模块在 `source` 增加 `workItemPath` 和 `groupsRef`，后者沿用宿主或已声明依赖的 `productionGroupsRef` 路径。核对同项目、技术栈和唯一来源事件，不接受链式转引。
 - `none` 用 `reason` 说明为何无需额外反馈。例如纯静态图例一直展示物品名称，没有操作或结算。不能用“默认”“不需要”等占位。复用与免做均不新增生产事件。
 
 游戏每条结果还须填 `notice`。它描述是否产生独立提示，与反馈制作方式 `mode` 分开。复用不得改变提示去向。按[生命周期要求](game-project-stages.md#game-overlay-lifecycle)验证实际显示服务。
@@ -247,13 +246,13 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 
 每个控件在下述同一份组观察中回读全部 `visibleText`、图标、`stateFeedback`、读屏和布局。按[控件与跨页联测](monetization-placements.md)和[实际运行观察](placement-observations.md)补 `controls`、`placementRuns`。V4 用户确认信息简洁、无歧义并检查适用的观看或支付条件、读屏、主操作和误触，机器检查不代替人工验收。
 
-**V3 实现与验证。** 正式二维补交[实测几何和运行画面](visual-target.md#运行还原与终审)。复用冻结组完成正式宿主装配和业务实现。按实施包的 `requirementId` 和 `command` 执行工程验证。逐个核对状态和转换，覆盖消费者、异常和恢复。保留当前栈规定的工程、显示证据和实际输出。`module-runtime` 类别的 PASS 项绑定 JSON，填写 `workItemId`、`stack`、`productionGroupsRef` 和 `observations`。每项含 `groupId`、适用的 `stateId`、`consumer`、`action`、`result`、`outputRef:{path,sha256}`，覆盖状态与组的每个实际组合，以及无状态组。每个组合只记录一次，输出须引用当前 `evidenceRoot` 内另一项 PASS 的实际输出文件，不能引用报告自身。命令失败时修复、复验，停在受阻的实际范围，不能自动填入人工通过。
+**V3 实现与验证。** 正式二维补交[实测几何和运行画面](visual-target.md#运行还原与终审)。复用冻结组完成正式宿主装配和业务实现。按实施包的 `requirementId` 和 `command` 执行工程验证。逐个核对状态和转换，覆盖消费者、异常和恢复。保留当前栈规定的工程、显示证据和实际输出。`module-runtime` 类别的 PASS 项绑定 JSON，填写 `workItemId`、`stack`、`productionGroupsRef` 和 `observations`。每项含 `groupId`、适用的 `stateId`、`consumer`、`action`、`result`、`outputRef:{path}`，覆盖状态与组的每个实际组合，以及无状态组。每个组合只记录一次，输出须引用当前 `evidenceRoot` 内另一项 PASS 的实际输出文件，不能引用报告自身。命令失败时修复、复验，停在受阻的实际范围，不能自动填入人工通过。
 
 <a id="editor-sources"></a>
 
 **编辑器来源。** 按[编辑器优先](../../app-domain-toolkit/references/editor-display-authoring.md#编辑器优先)装配。Unity、Cocos Creator、Roblox 在每个 `ui`、`hud` 组的每条状态观察中填写非空 `editorSources` 数组。每项对应一个实际消费的正式源，沿用本行独立输出保留原生回读依据。
 
-- `sourceRef` 使用正式文件的项目相对路径和本次保存后的 SHA-256。Unity 使用场景、Prefab 或 UXML，Creator 使用 Scene 或 Prefab，Roblox 使用正式 Place 快照。业务脚本不能替代正式源。
+- `sourceRef` 使用正式文件的项目相对路径。Unity 使用场景、Prefab 或 UXML，Creator 使用 Scene 或 Prefab，Roblox 使用正式 Place 快照。业务脚本不能替代正式源。
 - `savedNodes` 列出退出运行后重开源文件读到的节点路径。`runtimeOrigins` 逐项填写实际消费的节点或实例在该源中的稳定 `path`。控件还要填写 `controlId`，覆盖本组本状态的全部 `controls[].id`。列表为空时回读固定容器，有条目时另核对条目模板。只记录空宿主不能证明弹窗内部已保存。
 - 例如暂停弹窗来自 `Pause.prefab`，编辑器回读 `["Pause/Title","Pause/Resume","Pause/Settings"]`。当前状态仅显示标题和继续按钮，运行来源填 `[{"path":"Pause/Title","controlId":"title"},{"path":"Pause/Resume","controlId":"resume"}]`。从实例回溯到的节点缺失时，修正正式源和消费路径，重新保存并采集。机器核对文件身份和记录一致性，不能替代编辑器实测与人工视觉验收。
 

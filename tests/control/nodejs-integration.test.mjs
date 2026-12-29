@@ -1,7 +1,6 @@
 /** 验证 Node.js 服务端最终集成冻结真实模块范围及独立行为输出。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -13,7 +12,7 @@ function fixture(t) {
   const repo = mkdtempSync(join(tmpdir(), 'nodejs-integration-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const put = (path, value) => { const file = join(repo, path); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
-  const identity = (path) => ({ path, sha256: createHash('sha256').update(readFileSync(join(repo, path))).digest('hex') });
+  const identity = (path) => ({ path });
   const project = { projectId: 'project', stack: 'nodejs' };
   const objects = ['account', 'orders'].map((name) => {
     const file = `src/${name}/service.mjs`;
@@ -59,21 +58,21 @@ test('服务端最终集成可验证已完成模块及其全部交付，不需�
   assert.throws(() => validateFinalIntegration(f.repo, f.work, f.inspect), /覆盖与预先冻结的范围不一致/);
 });
 
-test('不允许替换来源模块、实施包、清单或源码', (t) => {
+test('按路径读取当前源码，拒绝缺项或错误来源身份', (t) => {
   const f = fixture(t);
   f.put('src/account/service.mjs', '变更后的内容');
-  assert.throws(() => validateIntegrationScope(f.repo, f.work, { inspectSource: f.inspect }), /交付文件内容已变化/);
+  assert.doesNotThrow(() => validateIntegrationScope(f.repo, f.work, { inspectSource: f.inspect }));
   const f2 = fixture(t); f2.put('src/account/new.mjs', '新文件');
   assert.throws(() => validateIntegrationScope(f2.repo, f2.work, { inspectSource: f2.inspect }), /未覆盖实施包的全部实际文件/);
   const f3 = fixture(t); f3.put('records/account-pack.json', {});
-  assert.throws(() => validateIntegrationScope(f3.repo, f3.work, { inspectSource: f3.inspect }), /implementationPackageRef内容已变化/);
+  assert.throws(() => validateIntegrationScope(f3.repo, f3.work, { inspectSource: f3.inspect }), /来源实施包身份/);
   const f4 = fixture(t); f4.put('records/account-manifest.json', {});
-  assert.throws(() => validateIntegrationScope(f4.repo, f4.work, { inspectSource: f4.inspect }), /evidenceRef内容已变化/);
+  assert.throws(() => validateIntegrationScope(f4.repo, f4.work, { inspectSource: f4.inspect }), /来源证据清单身份/);
   const f5 = fixture(t); const source = JSON.parse(readFileSync(join(f5.repo, 'records/account-work.json'), 'utf8')); source.globalState = 'PASSED'; f5.put('records/account-work.json', source); f5.scope.objects[0].workItemRef = f5.identity('records/account-work.json'); f5.put('final/scope.json', f5.scope); f5.work.integrationScopeRef = f5.identity('final/scope.json');
   assert.throws(() => validateIntegrationScope(f5.repo, f5.work, { inspectSource: f5.inspect }), /已完成的无视觉 MODULE/);
 });
 
-test('交付文件可以为空，但仍必须冻结和校验其实际摘要', (t) => {
+test('交付文件可以为空，仍须核对交付路径', (t) => {
   const f = fixture(t);
   f.put('src/account/empty.txt', '');
   f.scope.objects[0].deliverableRefs.push(f.identity('src/account/empty.txt'));
@@ -81,7 +80,7 @@ test('交付文件可以为空，但仍必须冻结和校验其实际摘要', (t
   f.result.objects = structuredClone(f.scope.objects); f.save();
   assert.doesNotThrow(() => validateFinalIntegration(f.repo, f.work, f.inspect));
   f.put('src/account/empty.txt', '文件内容不再为空');
-  assert.throws(() => validateIntegrationScope(f.repo, f.work, { inspectSource: f.inspect }), /交付文件内容已变化/);
+  assert.doesNotThrow(() => validateIntegrationScope(f.repo, f.work, { inspectSource: f.inspect }));
 });
 
 test('范围不能遗漏文件，结果不能换绑已冻结的文件或借控制记录自证', (t) => {
@@ -96,13 +95,13 @@ test('范围不能遗漏文件，结果不能换绑已冻结的文件或借控�
   assert.throws(() => validateFinalIntegration(f4.repo, f4.work, f4.inspect), /原始输出不能使用控制记录/);
 });
 
-test('最终行为必须包含成功命令及不可篡改的独立原始输出', (t) => {
+test('最终行为必须包含成功命令及非空的独立原始输出', (t) => {
   const f = fixture(t); f.actual.exitCode = 1; f.save();
   assert.throws(() => validateFinalIntegration(f.repo, f.work, f.inspect), /零退出码/);
   f.actual.exitCode = 0; f.actual.command = ''; f.save();
   assert.throws(() => validateFinalIntegration(f.repo, f.work, f.inspect), /真实命令/);
-  f.actual.command = 'node --test'; f.save(); f.put('final/output.log', '输出被修改');
-  assert.throws(() => validateFinalIntegration(f.repo, f.work, f.inspect), /原始输出内容已变化/);
+  f.actual.command = 'node --test'; f.save(); f.put('final/output.log', '');
+  assert.throws(() => validateFinalIntegration(f.repo, f.work, f.inspect), /原始输出.*空/);
   const f2 = fixture(t); f2.put('outside.log', '其他工作项日志'); f2.actual.outputRef = f2.identity('outside.log'); f2.save();
   assert.throws(() => validateFinalIntegration(f2.repo, f2.work, f2.inspect), /当前工作项的 evidenceRoot/);
 });

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import test from 'node:test';
 import { freezeTarget } from './target-fixture.mjs';
 import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
@@ -231,10 +232,10 @@ test('正式页面从 V1 集合进入 V2，V3 拒绝缺失的观察，V4 沿原�
     groups: [orders, items], states: [{ stateId: 'ready', groupIds: ['confirm'] }], noAssetsReason: '原生列表',
   };
   const groups = await putJson(repo, 'production.json', input);
+  // 同路径更新订单样本不用重写分组，缺失样本仍应在进入视觉目标校验前拦截。
+  await rm(join(repo, snapshot));
+  await assert.rejects(advanceVisual({ ...binding, to: 'V3', groups }), /confirm 的配置样本不存在/);
   await putJson(repo, snapshot, { lines: [{ lineId: 'b' }] });
-  await assert.rejects(advanceVisual({ ...binding, to: 'V3', groups }), /变化/);
-  items.dynamic.samples = [await frozenReview(repo, snapshot)];
-  await putJson(repo, groups, input);
   const v3 = await advanceVisual({ ...binding, to: 'V3', groups: await freezeTarget(binding, groups) });
   assert.match(v3.next.join(' '), /itemCounts.*inputTargets/);
   const ready = await runEngineeringStage(context, 'V3');

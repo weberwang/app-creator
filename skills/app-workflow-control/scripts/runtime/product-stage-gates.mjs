@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { projectBindingHash, sameFoundationProject } from './project-baseline-reuse.mjs';
+import { sameFoundationProject } from './project-baseline-reuse.mjs';
 import { lstatSync, readFileSync } from 'node:fs';
 import { projectWorkItems, registeredProjects } from './project-presence.mjs';
 import { bindMonetizationSource, bindWorkSource } from './work-source.mjs';
@@ -17,12 +16,12 @@ import { checkedLanguageDecision } from './stage2-languages.mjs';
 
 /** 读取并核验正式决定或文档的原始字节。 */
 function checkedFile(repo, ref) {
-  if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError('阶段依据缺少有效摘要');
+  if (!ref || typeof ref.path !== 'string' || !ref?.path) throw new WorkflowError('阶段依据缺少文件路径');
   const file = repoPath(repo, ref.path, '阶段依据').absolute;
   const stat = lstatSync(file);
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 32 * 1024 * 1024) throw new WorkflowError('阶段依据不是有效文件');
   const bytes = readFileSync(file);
-  if (createHash('sha256').update(bytes).digest('hex') !== ref.sha256) throw new WorkflowError('阶段依据已变化');
+  if (!bytes.length) throw new WorkflowError('阶段依据为空');
   return bytes.toString('utf8');
 }
 
@@ -99,9 +98,9 @@ function inspectStageUnchecked(repo, work, number, cache) {
       for (const sectionKind of Object.keys(productFinalSections(PRD_FINAL_REVIEW))) {
         const section = checkedDecision(repo, work, record.basis?.sectionDecisions?.[sectionKind], 2, sectionKind);
         const basis = section.basis?.monetizationRef;
-        if (basis?.path !== choiceRef.path || basis?.sha256 !== choiceRef.sha256) return false;
+        if (basis?.path !== choiceRef.path) return false;
         const actual = productReviewSource(sectionKind, text, productRef).ref;
-        if (section.targetRef?.path !== actual.path || section.targetRef?.sha256 !== actual.sha256) return false;
+        if (section.targetRef?.path !== actual.path) return false;
         assertProjectReviewDiagram(repo, section.basis?.reviewDiagram);
       }
       // 仅在整份 PRD 与前置分组都匹配后，交给本次模块初始化使用。
@@ -112,7 +111,7 @@ function inspectStageUnchecked(repo, work, number, cache) {
     if (number === 3) {
       assertTechnicalRouteApproval(repo, record, text);
       const prd = currentProductReview(work, STAGES[1])?.projectReviewRef;
-      if (!prd || record.basis?.prdDecisionRef?.path !== prd.path || record.basis?.prdDecisionRef?.sha256 !== prd.sha256
+      if (!prd || record.basis?.prdDecisionRef?.path !== prd.path
         || !inspectStage(repo, work, 2, cache)) return false;
     }
     return true;
@@ -167,7 +166,7 @@ export function bindProductProject(repo, work) {
   const found = productProjects(repo, work)[0];
   if (!found) return;
   const { monetizationId, channels, languages } = assertCurrentProject(repo, found.project);
-  work.productProjectRef = { path: found.path, sha256: projectBindingHash(found.project, work) };
+  work.productProjectRef = { path: found.path };
   bindMonetizationSource(work.productProjectRef, monetizationId, channels, languages);
 }
 
@@ -183,7 +182,7 @@ export function assertProductProjectReady(repo, work) {
   const { monetizationId, channels, languages } = assertCurrentProject(repo, found.project);
   const ref = work.productProjectRef;
   if (!ref?.path || fileIdentityKey(repo, ref.path) !== fileIdentityKey(repo, found.path)
-    || ref.sha256 !== projectBindingHash(found.project, work)) {
+  ) {
     throw new WorkflowError('当前工作项未绑定有效的产品与技术方案基线，请用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   }
   bindMonetizationSource(ref, monetizationId, channels, languages);

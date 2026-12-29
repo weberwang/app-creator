@@ -9,7 +9,7 @@ import { readImageFrameSource } from "./image-frame-source.mjs";
 import { createImageAtlasTools } from "../../../../app-domain-toolkit/scripts/animation/images-to-atlas.mjs";
 
 export const IMAGE_ATLAS_SCHEMA = "threejs-image-atlas/1";
-const { VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, sha256Bytes, writeAtlasOutputs, createThreeJSAtlasContract } = core;
+const { VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, writeAtlasOutputs, createThreeJSAtlasContract } = core;
 const { imagesToAtlas } = createImageAtlasTools({ core, readImageFrameSource, schema: IMAGE_ATLAS_SCHEMA, contractMethod: "createThreeJSAtlasContract", contractKey: "threejs", toolName: "threejs-images-to-atlas", temporaryPrefix: "threejs-image-atlas-", includeRuntimeBinding: true });
 export { imagesToAtlas };
 

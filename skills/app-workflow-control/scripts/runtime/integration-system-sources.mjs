@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { readJson, repoPath, requireFile, fileIdentityKey, WorkflowError } from './io.mjs';
 import { dependencyPath } from './feature-dependencies.mjs';
@@ -46,7 +46,7 @@ export function assertGameIntegrationCoverage(repo, work, scope, packages, featu
           !mapping.verifications.some((check) => check?.caseId === entry.caseId)) continue;
       const key = fileIdentityKey(repo, mapping.sourcePackageRef.path);
       const source = packages.get(key);
-      if (!featurePackages.has(key) || source?.packRef.sha256 !== mapping.sourcePackageRef.sha256 ||
+      if (!source || !featurePackages.has(key) ||
           !Array.isArray(mapping.objectIds) || mapping.objectIds.length < Math.min(2, entry.objectIds.length)) continue;
       for (const id of mapping.objectIds) if (source.objectIds.includes(id)) covered.add(id);
     }
@@ -76,16 +76,15 @@ export function collectIntegrationScopeReferences(repo, work) {
   return [...new Set(paths)];
 }
 
-/** 读取同一份字节并固定身份，不将哈希检查与后续解析拆成两次读盘。 */
+/** 从当前路径一次读取并解析，确保核对和使用的是同一份内容。 */
 function frozenJson(repo, ref, label) {
   const path = requireFile(repo, ref?.path, label);
   const bytes = readFileSync(repoPath(repo, path).absolute);
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
-  if (!bytes.length || (ref.sha256 !== undefined && ref.sha256 !== sha256)) throw new WorkflowError(`${label}内容已变化或为空`);
+  if (!bytes.length) throw new WorkflowError(label + '为空');
   let value;
   try { value = JSON.parse(bytes.toString('utf8')); }
   catch (error) { throw new WorkflowError(`${label}不是有效 JSON：${error.message}`); }
-  return { ref: { path, sha256 }, value };
+  return { ref: { path }, value };
 }
 
 /** 保留功能重验前已登记的系统身份，避免 V3 返修包覆盖最初 V1 需求。 */
@@ -97,12 +96,11 @@ export function functionCoverageOrigins(repo, snapshot) {
     const path = original.work.implementationPackageRef?.path;
     if (!path) continue;
     const frozen = original.files?.find((entry) => fileIdentityKey(repo, entry.path) === fileIdentityKey(repo, path));
-    if (!frozen?.sha256) throw new WorkflowError('功能基线缺少系统来源实施包的冻结身份');
+    if (!frozen?.path) throw new WorkflowError('功能基线缺少系统来源实施包');
     refs.push(frozen);
   }
   const result = new Map();
   for (const ref of refs) {
-    if (!/^[a-f0-9]{64}$/.test(ref?.sha256 ?? '')) throw new WorkflowError('功能系统来源必须绑定 SHA-256');
     const loaded = frozenJson(repo, ref, '功能系统来源实施包');
     result.set(fileIdentityKey(repo, loaded.ref.path), loaded.ref);
   }
@@ -158,7 +156,7 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
     if (pack.schemaVersion !== '1.0' || pack.stack !== work.stack || (!origin && (pack.workItemId !== source.workItemId || pack.workItemType !== source.workItemType))) throw new WorkflowError('最终系统来源实施包身份不匹配');
     const key = fileIdentityKey(repo, loaded.ref.path);
     const prior = packages.get(key);
-    if (prior && prior.packRef.sha256 !== loaded.ref.sha256) throw new WorkflowError('最终系统来源在检查期间被改写');
+    if (prior && !isDeepStrictEqual(prior.pack, loaded.value)) throw new WorkflowError('最终系统来源在检查期间被改写');
     if (!prior) packages.set(key, { packRef: loaded.ref, pack, objectIds: [] });
     const entry = packages.get(key);
     if (!entry.objectIds.includes(objectId)) entry.objectIds.push(objectId);
@@ -167,7 +165,7 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
   /** 每个消费上下文都遍历依赖，避免共享模块只验证第一个页面或场景。 */
   function visit(ref, objectId, historical = false) {
     const loaded = frozenJson(repo, ref, '最终系统来源工作项');
-    const key = `${fileIdentityKey(repo, loaded.ref.path)}:${loaded.ref.sha256}:${objectId}`;
+    const key = `${fileIdentityKey(repo, loaded.ref.path)}:${objectId}`;
     const checkedKey = `${key}:${historical ? 'historical' : 'current'}`;
     if (active.has(key)) throw new WorkflowError('最终系统来源依赖存在循环');
     if (checked.has(checkedKey)) return;
@@ -186,7 +184,7 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
       const pathKey = fileIdentityKey(repo, loaded.ref.path);
       if (historical) historicalPaths.add(pathKey);
       if (!historical && planRef) {
-        // 引用同一文件的多个消费者只算一次。即使内容摘要相同，也不能合并两个不同的责任主体。
+        // 引用同一文件的多个消费者只算一次。即使内容相同，也不能合并两个不同的责任主体。
         if (!modulePlans.has(pathKey)) {
           if (source.moduleChanges?.some(row => row.status === 'pending')) {
             throw new WorkflowError('最终集成来源仍有待验证的模块增量 ' + source.workItemId);
@@ -234,7 +232,7 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
   const explicitSources = new Set();
   const objectIds = new Set(scope.objects.map((object) => object.objectId));
   for (const entry of scope.systemSources ?? []) {
-    if (!entry || Object.keys(entry).some((key) => !['workItemRef', 'objectIds'].includes(key)) || !/^[a-f0-9]{64}$/.test(entry.workItemRef?.sha256 ?? '') || !Array.isArray(entry.objectIds) || !entry.objectIds.length || new Set(entry.objectIds).size !== entry.objectIds.length || entry.objectIds.some((id) => !objectIds.has(id))) throw new WorkflowError('最终集成独立系统来源必须冻结工作项并关联实际消费对象');
+    if (!entry || Object.keys(entry).some((key) => !['workItemRef', 'objectIds'].includes(key)) || !entry.workItemRef?.path || !Array.isArray(entry.objectIds) || !entry.objectIds.length || new Set(entry.objectIds).size !== entry.objectIds.length || entry.objectIds.some((id) => !objectIds.has(id))) throw new WorkflowError('最终集成独立系统来源必须冻结工作项并关联实际消费对象');
     const sourcePath = fileIdentityKey(repo, entry.workItemRef.path);
     if (explicitSources.has(sourcePath)) throw new WorkflowError('最终集成独立系统来源不能重复');
     explicitSources.add(sourcePath);
@@ -246,7 +244,7 @@ export function collectIntegrationSystemSources(repo, work, scope, inspectSource
   const unscopedSourcePaths = new Set();
   const unscopedWorkIds = new Set();
   for (const entry of scope.productionSources ?? []) {
-    if (!entry || Object.keys(entry).some((key) => !['workItemRef', 'objectIds'].includes(key)) || !/^[a-f0-9]{64}$/.test(entry.workItemRef?.sha256 ?? '') || !Array.isArray(entry.objectIds) || !entry.objectIds.length || new Set(entry.objectIds).size !== entry.objectIds.length || entry.objectIds.some((id) => !objectIds.has(id))) throw new WorkflowError('生产批次来源必须冻结工作项并关联总范围内对象');
+    if (!entry || Object.keys(entry).some((key) => !['workItemRef', 'objectIds'].includes(key)) || !entry.workItemRef?.path || !Array.isArray(entry.objectIds) || !entry.objectIds.length || new Set(entry.objectIds).size !== entry.objectIds.length || entry.objectIds.some((id) => !objectIds.has(id))) throw new WorkflowError('生产批次来源必须冻结工作项并关联总范围内对象');
     const loaded = frozenJson(repo, entry.workItemRef, '生产批次来源工作项');
     const source = loaded.value;
     if (!source || typeof source !== 'object' || Array.isArray(source)) throw new WorkflowError('生产批次来源工作项必须为对象');

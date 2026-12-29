@@ -322,7 +322,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 7. 对 `$app-3d-texturing` 交付物独立检查 UV 密度/重叠/Padding、Bake 射线与接缝、PBR 通道/颜色空间/法线方向、URP Shader/Importer/Material 映射、Mip/Streaming、纹理内存和授权证据。
 8. 研发期 3D 验收使用 Unity Editor 覆盖中性光、掠射光、正反面、近远景、LOD 切换、动画变形与目标场景光照；批准平台实机转台、设备性能和稳定性只在 G2 `PASS` 后的 G3 执行。
 9. 文本先按[完整还原标准](../../unity-development-workflow/references/visual-decomposition-routes.md#完整还原的判断标准)核对四维能力和原生/图片/待验证结论，不以 Schema、组件存在或构建通过代替实际证据；再按 [UniText 与 JSON 国际化](../../unity-development-workflow/references/text-and-localization.md)检查插件安装证据、正式配置加载、键与参数覆盖、启动语言及切换；检查所有受影响的文案消费者无语言分支翻译。对所选语言按实际路线验证：原生核对字体回退、字形、基线和容器，图片核对真实资源及 JSON 键/语言/状态映射、内容与边界；均检查已声明的单行/换行及变化更新，任何语言都不得截断。按[游戏内文案指导](../../unity-development-workflow/references/game-copy.md)使用实际必要翻译中占用空间最长的文本与合理边界输入检查换行、容器适配和截断；验证可见内容与真实数据/显示条件一致，并保留必要条件和后果。场景证据只覆盖自身常驻 HUD；modal、popup、drawer、toast 必须使用独立 DISPLAY_LAYER 候选与打开→交互→关闭→恢复轨迹，宿主场景截图不能替代。
-10. G2 为每个批准模块生成唯一 `modules.acceptance-complete` PASS 报告，并为每个批准平台生成唯一 `platforms.adaptation-complete` PASS 报告。G3 只能在该 G2 结果有效时，为每个平台冻结候选主制品并执行“平台设备档位 × 全部批准场景”笛卡尔积；每个用例绑定所属平台制品哈希。没有完整模块、平台、设备矩阵或真机证据时使用 `NOT_RUN` 或 `BLOCKED`，不得报告通过。
+10. G2 为每个批准模块生成唯一 `modules.acceptance-complete` PASS 报告，并为每个批准平台生成唯一 `platforms.adaptation-complete` PASS 报告。G3 只能在该 G2 结果有效时，为每个平台冻结候选主制品并执行“平台设备档位 × 全部批准场景”笛卡尔积；每个用例绑定所属平台制品路径。没有完整模块、平台、设备矩阵或真机证据时使用 `NOT_RUN` 或 `BLOCKED`，不得报告通过。
 
 开发者自测可作为输入，不能替代独立 QA 批准。
 
@@ -549,7 +549,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-3d-modeling--交付"></a>
 #### 交付
 
-交付实际可用的版本化源、运行时模型、资源级 Prefab、来源记录、许可、拓扑与法线报告、实际 UV 位置与报告、按需的高低模/烘焙交接、导入设置、LOD/Collider 指标、Unity 技术证据和用户显示确认状态。选择 Blender 时交付版本化 `.blend` 与模型配方；生成 API 记录实际提供的输入、版本、参数和输出。以实际模型满足用户要求为验收依据；目标内普通实现修复不重复确认未受影响决定，目标或布局依据变化时更新受影响合同。中间模型不因此一律要求计算 SHA，公共冻结目标与确认引用仍按控制器合同核对内容摘要。模型必须使用与资产类型匹配的登记分支，禁止为通过契约伪填 TextureImporter/Sprite 等图片字段。
+交付实际可用的版本化源、运行时模型、资源级 Prefab、来源记录、许可、拓扑与法线报告、实际 UV 位置与报告、按需的高低模/烘焙交接、导入设置、LOD/Collider 指标、Unity 技术证据和用户显示确认状态。选择 Blender 时交付版本化 `.blend` 与模型配方；生成 API 记录实际提供的输入、版本、参数和输出。以实际模型满足用户要求为验收依据；目标内普通实现修复不重复确认未受影响决定，目标或布局依据变化时更新受影响合同。中间模型不因此一律要求计算 SHA，公共冻结目标与确认引用按控制器合同核对实际路径与归属。模型必须使用与资产类型匹配的登记分支，禁止为通过契约伪填 TextureImporter/Sprite 等图片字段。
 <!-- native-source:unity-game-3d-modeling:end -->
 
 
@@ -616,7 +616,7 @@ Unity 工程必须将窗口失焦加入暂停原因；窗口、应用和系统�
 <a id="mode-unity-game-3d-texturing--交付"></a>
 #### 交付
 
-交付实际来源的可编辑文件及依赖、按需烘焙中间图、独立主通道、URP 打包图、Material、TextureImporter 记录、实际模型/UV 来源及槽位/LOD 映射、配方、许可、技术结果与用户视觉确认状态。本地 Blender 路线交付版本化纹理 `.blend` 和可编辑节点/蒙版/绘制图。Meshy 重贴图保留服务实际提供的源和生成记录。验收以实际贴图及材质满足用户要求为准；目标内普通实现修复不重复确认未受影响决定，目标或布局依据变化时更新受影响合同。中间贴图不因此一律要求计算 SHA，公共冻结目标与确认引用仍按控制器合同核对内容摘要。缺所选路线必要能力、Unity 环境或证据时逐项记录 `BLOCKED`，不得推断 `PASS`；模型调整后的返修按[交接与变更范围](../../unity-game-3d-texturing/references/model-texture-handoff.md)执行。
+交付实际来源的可编辑文件及依赖、按需烘焙中间图、独立主通道、URP 打包图、Material、TextureImporter 记录、实际模型/UV 来源及槽位/LOD 映射、配方、许可、技术结果与用户视觉确认状态。本地 Blender 路线交付版本化纹理 `.blend` 和可编辑节点/蒙版/绘制图。Meshy 重贴图保留服务实际提供的源和生成记录。验收以实际贴图及材质满足用户要求为准；目标内普通实现修复不重复确认未受影响决定，目标或布局依据变化时更新受影响合同。中间贴图不因此一律要求计算 SHA，公共冻结目标与确认引用按控制器合同核对实际路径与归属。缺所选路线必要能力、Unity 环境或证据时逐项记录 `BLOCKED`，不得推断 `PASS`；模型调整后的返修按[交接与变更范围](../../unity-game-3d-texturing/references/model-texture-handoff.md)执行。
 <!-- native-source:unity-game-3d-texturing:end -->
 
 
@@ -704,7 +704,7 @@ V1–V4 是场景与资源生产阶段；A0-A6 只表示动作风险。F2 记录
 3. 每个批次至少记录：`taskId`、`skinId`、`batchId`、从 1 开始且不重复的 `ordinal`、唯一 `assetIds`、`dependsOnBatchIds`、`inputVersion` 与实际输入位置、`outputVersion` 与实际输出位置、`owner`、`singleWriter`、`status`、创建/开工/更新时间、验证/审核/用户决定证据、失败与阻塞原因、`recoveryPoint`、`unityVersion`、`spineEditorVersion`、`spineRuntimeVersion`、`exportFormat`、`supersedes` 和 `supersededBy`。
 4. 每个 V2 `assetId` 必须在且只能在一个当前有效批次中出现；建批时校验集合与 V2 地图完全相等，禁止遗漏、重复、空批次或依赖循环。失败批次仍保留原资产归属，修订时建立新 `batchId` 并记录 supersedes 关系。
 5. 状态只能按 `PLANNED → READY → IN_PROGRESS → PRODUCED → REVIEWED → INTEGRATED → VALIDATED` 推进；异常进入 `FAILED` 或 `BLOCKED`，不得写 `PASS` 或伪造完成。建批、开工、每次产物生成、审核、Unity 集成和验证完成后立即向 `events` 追加事件，事件记录时间、执行者、状态、实际输入/输出位置和证据路径；禁止覆盖旧事件、旧证据或用聊天记录补写历史。
-6. 恢复批次前读取实际输入/输出、依赖批次状态、Spine/Unity 导出版本和单写者，判断是否满足已确认要求；实际资源错误或依赖未完成时修复对应批次，不仅凭版本变化自动作废无关批次；公共冻结目标和确认引用仍按控制器合同核对内容摘要，受影响时按范围重新验证，不得凭对话记忆续做。
+6. 恢复批次前读取实际输入/输出、依赖批次状态、Spine/Unity 导出版本和单写者，判断是否满足已确认要求；实际资源错误或依赖未完成时修复对应批次，不仅凭版本变化自动作废无关批次；公共冻结目标和确认引用仍按控制器合同核对实际路径与归属，受影响时按范围重新验证，不得凭对话记忆续做。
 7. 全部批次达到 `VALIDATED`、整批映射无遗漏且 V3 集成完成后，仍必须做一次整角色全量回归：完整 `assetId → skinId → slotName → attachmentName → atlasRegion` 映射、Atlas/材质/PMA/Draw Call/纹理内存、全部动画与 Attachment Timeline、默认/新 Skin、多实例隔离、极端姿势、Clipping 和遮挡。只有全量回归实际 `PASS`，才可写整体 `COMPLETE`；任何失败或阻塞都保留台账并回到对应批次。
 
 <a id="mode-unity-game-spine-reskin--v3-spine-源工程与-unity-接入"></a>
@@ -828,7 +828,7 @@ Unity 原生 2D 骨骼角色交给 [`$app-character-rigging`](#mode-unity-game-2
 - 生成后及透明处理、尺寸归一化后，核对独立源素材的主体、轮廓、颜色、完整性、有效内容边界及透明/不透明区域是否满足任务；已有确认 V2 的部件生产与返修还须对照该图，并记录证据与缺陷。文件存在、尺寸正确、有 Alpha、成功导入只证明工程事实，不能据此宣告资源合格；例如目标不透明内板被生成为透明开口，即使 PNG 技术检查通过也属于生产失败。缺陷交回相应生产环节修复，不能靠缩放、移动节点或提高容差掩盖。此检查遵守[源素材与运行截图边界](../../unity-development-workflow/references/art-quality-contract.md#追溯与检查边界)，不代替人工阶段验收。
 - 生成式透明位图如果先产出不透明单一纯色背景 PNG，使用公共 `app-asset-workflow/scripts/remove-background-local.mjs` 从画布边缘执行纯色去背景，调用方式见[素材技术处理](../../app-asset-workflow/references/technical-processing.md)；显式记录背景色、容差、源/输出位置、删除像素和深浅底预览，只有 `PASS` 输出才能进入 Unity 导入。工具自行生成的 SHA 不参与验收。该脚本不得用于参考图抠取，也不适合复杂背景、毛发、玻璃、发光或半透明边缘。
 - 文字按[完整还原标准](../../unity-development-workflow/references/visual-decomposition-routes.md#完整还原的判断标准)核对字形、效果、排版及语言/内容变化：已验证完整还原则原生，已确认不能还原则直接图片，尚未核实则待验证，不凭生图外观或效果名称定性；始终保持 JSON 与统一绑定。填充按[视觉显著性](../../unity-development-workflow/references/visual-decomposition-routes.md#完整拆解与视觉显著性)判断，填充、边框与非文字表面先复用符合目标的素材，再独立制作。仅单一均匀的纯色基础填充可程序绘制，文字装饰效果也须消费实际素材。拆开来源仍由原组件统一管理交互、布局、本地化和动态状态，不静默简化已确认效果。
-- 非文字静态特色外观优先交付独立图片、模型、材质或 VFX，文字效果无法原生还原时直接采用图片路线，固定文案按 JSON 生成语言/状态变体，动态内容保持可组合或可更新；运行时可控制文字排版、动态数据、布局、进度和绑定素材的粒子/Shader，程序绘制美术仅限纯色基础填充，实际 renderer 必须保留 V2 要求的外观与状态。`REUSE` 记录实际源路径、Unity GUID、许可、Importer、消费节点和相关验证证据，除身份外还须按[路线判定](../../unity-development-workflow/references/visual-decomposition-routes.md)核对实际轮廓、比例和材质，主题或风格相似不足以证明合格。目标内普通实现修复无需重复确认未受影响的决定；目标或布局依据变化时更新受影响合同，冻结目标及人工确认引用按公共控制器核对内容身份与摘要，摘要不证明用户身份。
+- 非文字静态特色外观优先交付独立图片、模型、材质或 VFX，文字效果无法原生还原时直接采用图片路线，固定文案按 JSON 生成语言/状态变体，动态内容保持可组合或可更新；运行时可控制文字排版、动态数据、布局、进度和绑定素材的粒子/Shader，程序绘制美术仅限纯色基础填充，实际 renderer 必须保留 V2 要求的外观与状态。`REUSE` 记录实际源路径、Unity GUID、许可、Importer、消费节点和相关验证证据，除身份外还须按[路线判定](../../unity-development-workflow/references/visual-decomposition-routes.md)核对实际轮廓、比例和材质，主题或风格相似不足以证明合格。目标内普通实现修复无需重复确认未受影响的决定；目标或布局依据变化时更新受影响合同，冻结目标及人工确认引用按公共控制器核对项目路径与工作项归属。
 - 普通 UI/2D 位图默认以目标最大显示尺寸的 `sourceScale=1` 规划源像素密度，像素美术或已批准平台预算可明确覆盖；九宫格资源不按最大显示尺寸制大图，而是按紧凑小图源尺寸生产并以 1 倍切片（`Image.pixelsPerUnitMultiplier = 1` / `sliceScale = 1`）拉伸放大，禁止生产大图再缩小。它不是浏览器 DPR；运行时缩放必须读取 CanvasScaler、PanelSettings、Camera、Screen、动态分辨率和 Importer 的真实配置。SpriteAtlas、压缩、MipMap、Read/Write、色彩空间和 Addressables 仍由 Unity 平台预算决定。
 - 文本保持统一 JSON 文案配置，默认先评估 UniText，最终按完整还原能力确定原生、图片或待验证，语言按项目选择覆盖；逐语言声明 `single-line` 或 `wrap`，按实际路线验证内容、排版、容器与更新：原生检查真实字体与字形，图片检查资源及语言/状态映射，不把原生字体属性套到 Image；禁止截断，不以 TMP 专项报告替代 UniText 证据。
 - 独立 DISPLAY_LAYER 在宿主上下文中验证打开、交互、关闭和焦点/输入/底层状态恢复；其失败或延期不回写为宿主场景未完成。

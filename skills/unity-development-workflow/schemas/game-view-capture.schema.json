@@ -74,12 +74,6 @@
             }
           ]
         },
-        "sha256": {
-          "anyOf": [
-            { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-            { "type": "null" }
-          ]
-        },
         "width": {
           "type": "integer",
           "minimum": 1
@@ -166,10 +160,9 @@
     "layoutMeasurement": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["path", "sha256", "runId", "frameCount"],
+      "required": ["path", "runId", "frameCount"],
       "properties": {
         "path": { "$ref": "./common.schema.json#/$defs/projectRelativePath" },
-        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "runId": { "type": "string", "minLength": 1 },
         "frameCount": { "type": "integer", "minimum": 0 }
       }
@@ -259,23 +252,16 @@
             { "$ref": "#/$defs/layoutMeasurement" },
             { "type": "null" }
           ]
-        },
-        "layoutRequestSha256": {
-          "anyOf": [
-            { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-            { "type": "null" }
-          ]
         }
       },
       "allOf": [
         {
           "if": { "properties": { "layoutMeasurement": { "type": "object" } }, "required": ["layoutMeasurement"] },
           "then": {
-            "required": ["layoutRequestSha256", "screenshot"],
+            "required": ["screenshot"],
             "properties": {
               "status": { "const": "PASS" },
-              "layoutRequestSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-              "screenshot": { "required": ["sha256"], "properties": { "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" } } }
+              "screenshot": { "required": ["path"] }
             }
           }
         },

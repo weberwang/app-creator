@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { creatorResourcePathForFile, isCreatorResourcePath } from './creator-resource-location.mjs';
@@ -34,16 +33,16 @@ function substantive(value) {
 
 /** 只对具体加载需求放行，不能以新增的一行加载代码、输出路径或计划本身作为业务依据。 */
 function checkBasis(root, group, refs) {
-  const { path, sha256, quote } = group.basis ?? {};
-  if (!substantive(quote) || !/^[a-f0-9]{64}$/u.test(sha256) || !/\.(md|txt|json|ya?ml)$/iu.test(path)
+  const { path, quote } = group.basis ?? {};
+  if (!substantive(quote) || !/\.(md|txt|json|ya?ml)$/iu.test(path)
     || path === PLAN_PATH || /^(?:assets|library|temp|build)\//iu.test(path)) throw new Error('缺少需求或架构原文依据 basis');
-  if (refs && !refs.some(ref => ref?.path === path && ref.sha256 === sha256)) throw new Error('依据未绑定本模块冻结需求或设计 ' + path);
+  if (refs && !refs.some(ref => ref?.path === path)) throw new Error('依据未绑定本模块冻结需求或设计 ' + path);
   const file = projectFile(root, path);
   const stat = lstatSync(file);
   if (!stat.isFile() || stat.size > 16 * 1024 * 1024) throw new Error('需求依据不是可读文档');
   const bytes = readFileSync(file);
-  if (createHash('sha256').update(bytes).digest('hex') !== sha256 || !bytes.toString('utf8').includes(quote)) {
-    throw new Error('需求依据摘要变化或原文不符 ' + path);
+  if (!bytes.toString('utf8').includes(quote)) {
+    throw new Error('需求依据原文不符 ' + path);
   }
 }
 
@@ -104,7 +103,6 @@ export function readResourcePlan(root, { refs, scope } = {}) {
     if (!existsSync(file)) return plan;
     if (!lstatSync(file).isFile() || lstatSync(file).size > 4 * 1024 * 1024) throw new Error('资源决策清单文件无效或过大');
     const bytes = readFileSync(file);
-    plan.sha256 = createHash('sha256').update(bytes).digest('hex');
     const data = JSON.parse(bytes);
     if (data.schemaVersion !== '1.0' || !Array.isArray(data.groups)) throw new Error('动态决策须声明 schemaVersion 1.0 和 groups');
     const ids = new Set();

@@ -26,7 +26,7 @@ function activeRows(work, working) {
 function archiveReader(repo) {
   const cache = new Map();
   return ref => {
-    const key = JSON.stringify([ref.path, ref.sha256]);
+    const key = ref.path;
     if (!cache.has(key)) cache.set(key, readJson(repo, productionIdentity(repo, ref, 'V0 变更来源')));
     return cache.get(key);
   };
@@ -35,14 +35,14 @@ function archiveReader(repo) {
 /** 对照本轮之前最近一次正式方案，方案结构重编期间也保留既有分析供工作版参考。 */
 function previousPlans(repo, work, read) {
   const current = work.moduleIncrementRef ?? work.visual?.modulePlanRef ?? work.modulePlanRef;
-  const known = new Set([current?.sha256]);
+  const known = new Set([current?.path]);
   const plans = [];
   for (const event of [...(work.transitionHistory ?? [])].reverse()) {
     if (!event.moduleChangeRef) continue;
     const before = read(event.moduleChangeRef).work;
     const ref = before.moduleIncrementRef ?? before.visual?.modulePlanRef ?? before.modulePlanRef;
-    if (!ref || known.has(ref.sha256) || (!before.moduleIncrementRef && !before.modulePlanDecisionRef)) continue;
-    known.add(ref.sha256);
+    if (!ref || known.has(ref.path) || (!before.moduleIncrementRef && !before.modulePlanDecisionRef)) continue;
+    known.add(ref.path);
     const plan = readJson(repo, productionIdentity(repo, ref, 'V0 上批方案'));
     if (before.workItemId !== work.workItemId || plan.workItemId !== work.workItemId) throw new WorkflowError('V0 上批方案来源不一致');
     plans.push(plan);
@@ -59,10 +59,10 @@ function affectedIds(row, functions, removed) {
   return matching.length ? matching : functions.size === 1 ? [...functions.keys()] : [];
 }
 
-/** 使用业务称呼，文件路径和摘要只保留在原始影响评估中。 */
+/** 使用业务称呼，文件路径只保留在原始影响评估中。 */
 function displayNames(values) {
   return [...new Set(values.filter(value => typeof value === 'string' && value.trim()
-    && !/(?:[a-z]:[\\/]|(?:[.\w-]+[\\/])+|[\da-f]{64})/iu.test(value)))];
+    && !/(?:[a-z]:[\\/]|(?:[.\w-]+[\\/])+)/iu.test(value)))];
 }
 
 /** 只展示已登记的消费者、字段与获益条件，不把控制器路径或自动建议当作业务规则。 */
@@ -249,5 +249,5 @@ export function projectAnalysis(repo, work, plan, { working = false, sources, lo
     qualityStale: Boolean(current.productionAnalysisQuality && (peers.length || !structural || structural.revision !== active.at(-1)?.revision
       || !before && structural.kind !== 'new-module'
       || isDeepStrictEqual(current.productionAnalysisQuality, before?.productionAnalysisQuality))) };
-  return { plan: projected, delta, facts: [...functions.keys()].map(id => facts(current, id)) };
+  return { plan: projected, delta };
 }

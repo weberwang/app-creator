@@ -19,7 +19,7 @@
 7. 执行自动化及目标交付环境实际运行，提交不同来源的结果。静态稿、流程图、文档、推演、模拟脚本、单元或自动化测试、视频、局部演示、孤立样本和异环境原型只能辅助验证。
 8. 核对九项覆盖指标。核心玩法实现、必要功能可操作、核心路径、关键状态、必要区域可达、跨系统联动、关键组合、失败与恢复、完整循环均按适用项逐项 100% 检查。空分母由上游结构判定并显示原因，禁止手填不适用。
 9. 对照缺口直接回 V1 制作，补齐遗漏的实际功能或接线，不能靠增加说明、变更统计或删减验收项提高完成度。
-10. 对全部受影响的行为、数据、边界、组合和正常连续循环重测，更新证据与摘要，再运行清单检查。有效实现原地保留。
+10. 对全部受影响的行为、数据、边界、组合和正常连续循环重测，更新证据及相关引用，再运行清单检查。有效实现原地保留。
 11. 通过后用原 [V1 方案卡](stage5-review-cards.md)提交完整方案与试玩，入口为工坊 `stage5_review` 的 `module-plan`。保留模块图、方案和适用的生产总范围附件。
 12. 等待用户实际试玩、提出修改意见。手感、乐趣、视觉、节奏、舒适度等主观评价只由用户决定。
 13. 依据反馈原地返修，复验全部受影响内容，沿用原 `reviewId` 更新材料。更换实际方案、操作、判定、联动、空间、运行版本或证据后重新送审。
@@ -67,7 +67,7 @@ app-workflow graybox-checklist --repo <项目根> --work-item <工作项> --mani
 
 控制器合并同一总范围内已登记的协作玩法方案，按模块保留独立验收编号。缺口由 `metadata.graybox.repair` 列出补制或联动复验任务、缺失检查项和须回归的循环。先修复功能并联调，再由原测试负责人复验。
 
-首次命令持锁写入 V1 证据目录中的范围快照，输出 `metadata.graybox`。尚无实测时状态为 BLOCKED，按清单继续制作。带 manifest 时只诊断，缺失返回阻断和修复指引。每次按原件重算 `scopeSha256`。同一轮可新增要求，禁止删功能、降核心属性、合并无关项、删用例或缩短路径。实质性范围缩减必须重新取得上游决定并按变更流程另开对应批次。版本与审阅号改名不构成授权。
+首次命令持锁写入 V1 证据目录中的范围快照，输出 `metadata.graybox`。尚无实测时状态为 BLOCKED，按清单继续制作。带 manifest 时只诊断，缺失返回阻断和修复指引。按实际范围读取 `scopeVersion`。同一轮可新增要求，禁止删功能、降核心属性、合并无关项、删用例或缩短路径。实质性范围缩减必须重新取得上游决定并按变更流程另开对应批次。版本与审阅号改名不构成授权。
 
 单条清单输出示意如下。实际输出还有所有 `targets` 及原始 `caseId`、操作路径、核验结果、缺口和各项分母。
 
@@ -84,7 +84,7 @@ app-workflow graybox-checklist --repo <项目根> --work-item <工作项> --mani
 
 ## 实测与证据
 
-模块清单顶层写 `graybox`。生产批次另写顶层 `productionBatchId` 并在首项附当前 `productionScopeRef`。引用均为项目相对路径及真实小写 SHA-256。二维空间合同把 `spatialSpecRef/layoutRef`、三维把 `spatialSpecRef/blockoutRef` 原样放进 graybox，未绑定时省略。不能用整份美术合同代替。
+模块清单顶层写 `graybox`。生产批次另写顶层 `productionBatchId` 并在首项附当前 `productionScopeRef`。引用均为项目相对路径。二维空间合同把 `spatialSpecRef/layoutRef`、三维把 `spatialSpecRef/blockoutRef` 原样放进 graybox，未绑定时省略。不能用整份美术合同代替。
 
 ```json
 {
@@ -93,16 +93,16 @@ app-workflow graybox-checklist --repo <项目根> --work-item <工作项> --mani
     "reason":"核对投入是否影响下一轮决策", "risks":"占位音效尚不能确定节奏",
     "focus":["能否看懂数量变化", "遇到不足能否顺利恢复"],
     "implementation":"已接通实际操作、判定与进度，图标和音效使用占位",
-    "runRef":{"path":"本轮V1目录/run.json","sha256":"实际摘要"}
+    "runRef":{"path":"本轮V1目录/run.json"}
   }
 }
 ```
 
 [运行记录 Schema](../schemas/graybox-run.schema.json) 也定义轨迹和自动化报告。三个文件都由适配器按实际观察生成，不能手写通过记录。保留工程内正常玩家入口 `entryRef`，用本轮 V1 目录内独立的 `sampleRef` 保存同字节的可运行交付物或可加载入口副本，保留完整项目依赖与可编辑源。其余证据也在该目录。工程启动文件不能只是一份报告、脚本模拟器、素材或临时演示。
 
-- 运行记录使用 `schemaVersion: "2.0"`、`executionMode: "runtime"`、`status: "PASS"`。绑定 `projectId/workItemId/stack/modulePlanRef`、适用的 `productionBatchId`、`version/scopeSha256`、`entry/controls` 和 `entryRef/sampleRef/logRef/automationRef`。有本批 V0 新增玩法时还须精确填入实选 `gameplayIds`。无实选时省略。
-- `logRef` 为目标运行环境的原始结构化轨迹，写 `environment: "delivery"`、`version/scopeSha256/sampleSha256` 及 `sessions`。每段有唯一 `sessionId`、`entry` 和 `events`。完整验收仅计算 `normal` 正常入口，`debug` 仅辅助。每步记录 `functionId/kind/input/from/to/judgment/feedback`，状态标识包含进度，前后连续。用 `observations` 逐项回传清单目标 `id`、实际结果 `actual` 和 `status`。用 `action` 观察对应 function，`obstacle` 后在 `recover` 观察对应 retry。最后实际进入 `result` 和 `next`。不得拼接不同会话、轮次或只列场景文件。
-- `automationRef` 为独立自动化结果，同样绑定 `version/scopeSha256/sampleSha256`，记录实际 `command`、`cases` 中每个原始 `caseId` 对应的 `id/status/output`。测试不能填充实际操作和实现分子。缺失、换版、失败时补齐后重验。
+- 运行记录使用 `schemaVersion: "2.0"`、`executionMode: "runtime"`、`status: "PASS"`。绑定 `projectId/workItemId/stack/modulePlanRef`、适用的 `productionBatchId`、`version/scopeVersion`、`entry/controls` 和 `entryRef/sampleRef/logRef/automationRef`。有本批 V0 新增玩法时还须精确填入实选 `gameplayIds`。无实选时省略。
+- `logRef` 为目标运行环境的原始结构化轨迹，写 `environment: "delivery"`、`version/scopeVersion/samplePath` 及 `sessions`。每段有唯一 `sessionId`、`entry` 和 `events`。完整验收仅计算 `normal` 正常入口，`debug` 仅辅助。每步记录 `functionId/kind/input/from/to/judgment/feedback`，状态标识包含进度，前后连续。用 `observations` 逐项回传清单目标 `id`、实际结果 `actual` 和 `status`。用 `action` 观察对应 function，`obstacle` 后在 `recover` 观察对应 retry。最后实际进入 `result` 和 `next`。不得拼接不同会话、轮次或只列场景文件。
+- `automationRef` 为独立自动化结果，同样绑定 `version/scopeVersion/samplePath`，记录实际 `command`、`cases` 中每个原始 `caseId` 对应的 `id/status/output`。测试不能填充实际操作和实现分子。缺失、换版、失败时补齐后重验。
 
 ## 申请跳过
 

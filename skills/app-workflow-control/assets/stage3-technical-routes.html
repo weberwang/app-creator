@@ -57,8 +57,8 @@
     if (!Array.isArray(routes) || !routes.length || !Array.isArray(choices) || choices.length !== routes.length
       || !Number.isSafeInteger(value.routeDraftVersion) || value.routeDraftVersion < 0
       || !Array.isArray(value.routeSyncRequired) || !Array.isArray(value.retainedRouteIds) || !Array.isArray(value.reconfirmRouteIds)
-      || !text(value.technicalRoutesRef?.path) || !/^[a-f0-9]{64}$/.test(value.technicalRoutesRef?.sha256 ?? '')
-      || value.routePreviewRef?.path !== value.reviewRef.path || !/^[a-f0-9]{64}$/.test(value.routePreviewRef?.sha256 ?? '')) return false;
+      || !text(value.technicalRoutesRef?.path)
+      || value.routePreviewRef?.path !== value.reviewRef.path) return false;
     const ids = new Set();
     return routes.every((goal) => {
       if (!text(goal?.id) || ids.has(goal.id) || !text(goal.title) || !text(goal.description)
@@ -353,9 +353,7 @@
       matches(value) {
         return session && sameChoices(selections(), value.selectionDetails)
           && session.value.routeDraftVersion === value.routeDraftVersion
-          && session.value.routePreviewRef.sha256 === value.routePreviewRef?.sha256
           && session.value.technicalRoutesRef.path === value.technicalRoutesRef?.path
-          && session.value.technicalRoutesRef.sha256 === value.technicalRoutesRef?.sha256
           && JSON.stringify(session.value.technicalRoutes) === JSON.stringify(value.technicalRoutes);
       },
     };

@@ -4,6 +4,14 @@
 
 ## 读取变更影响
 
+修改工作流记录前先按[记录联动规则](../../app-creator-workflow/references/change-impact.md#record-sync)盘点。已有工作项可用 `assess-change` 的 `paths` 指明原文件。普通路径预览的 `metadata.impact.recordReferences` 逐项返回引用文件 `path`、字段位置 `field`（JSON Pointer）及被引用路径 `sourcePath`。例如规则被实施包引用、实施包又被工作项引用时，两处都列出。命中只表示需要核对，不代表可直接改写。
+
+预览只覆盖本次读取的工作项、实施包、生产分组和集成范围等结构化记录。即使结果为空，也要检索自定义路径、跨栈交接、正文链接、抄录的规则值及代码中的实际读取点。同步后按盘点结果逐处验证，必要时再运行 `status` 和 `check`。
+
+普通规则只按固定路径引用，见[系统与模块覆盖](../../app-creator-workflow/references/system-module-coverage.md#接入现有机器合同)。先读源文件最新正文。仅同步文档时，给 `assess-change` 传 `{"reason":"同步重试规则说明","paths":["docs/retry.md"]}`。返回 `metadata.impact.documentsOnly` 表示输入全是已登记的日常文档。按 `documents`、`modules[].paths`、`verifications` 和 `relatedWorkItems` 核对实际依赖，补查未登记的使用方。代理直接原地同步有关文件，纯文档修改到此结束，不执行 `revise-module`。没有实施包时直接从项目检索引用，不为维护文档创建计划。
+
+例如用户将重试次数从 3 改为 5，同时改实际采用该值的配置、重试逻辑、说明和边界测试。已经从配置读取次数的调用方只需复验。影响行为时将实际工程路径和差异按下节登记，沿用已有确认和项目绑定。只读预览不会代写源码或签发验收结果。
+
 新增、修改、撤回需求，删除工作项，重置、退回审阅，或发现实现偏差时，先列出改前、改后、原决定、实际消费者及可复用证据。区分审阅决定、输入有效性、工程进度和验收证据。上游暂未确认时，保留独立进度，暂停使用待核实的输入。禁止把历史通过当作本版验收。
 
 `assess-change` 的 `metadata.impact.impactPlan` 按对象列出处理动作、依据和下一步。阶段 5 以外也可提交 `paths` 和 `changes` 做只读归属分析，返回 `assess-only`，实际修改仍走所属阶段入口。`revise-module` 在锁内重算并归档依据，`status`、`check` 及模块卡从当前待处理差异重建计划。影响计划不能替代审批或授权。
@@ -50,7 +58,7 @@
 
 确有冲突时，在现有影响评估中合并列明原决定、拟改差异和受影响的使用方。按归属定位阶段 1 项目目标、阶段 2 产品承诺、阶段 3 架构与模块职责或阶段 4 共享数据与全局视觉。一次整理本批已知差异，只提交实质改变的审阅项，沿[联动复核](review-reuse.md)处理依赖，不从阶段 1 顺序重走。范围不清时只澄清影响判断的分歧，继续独立工作。
 
-实施前把本批需求与来源写入现有任务范围，用 `systemCoverage.requirementsRef` 绑定本批材料，保留原需求编号和适用的原始依据。不要为保持文档同步而覆盖已签署的 GDD、PRD、架构图、原型或阶段 4 回读。冻结依据缺失或摘要失配时先核实和恢复原件，不用模块说明代替批准或绕过原始来源校验。
+实施前把本批需求与来源写入现有任务范围，用 `systemCoverage.requirementsRef` 绑定本批材料，保留原需求编号和适用的原始依据。不要为保持文档同步而覆盖已签署的 GDD、PRD、架构图、原型或阶段 4 回读。冻结依据缺失或引用错绑时先核实和恢复原件，不用模块说明代替批准或绕过原始来源校验。
 
 ### 一次登记本批差异
 
@@ -84,7 +92,7 @@
 ~~~
 
 1. 读 `metadata.impact.route` 的 `level`、`phase`、`action`、`upstream` 和逐项 `rows`。每条有独立 id，object 取稳定对象名，后续修订从上次 after 接续。共享实体变化须提供 `entityId` 和非空 `consumers`，核对自动发现的同栈引用，并用 `relatedWorkItemPaths` 补齐动态或跨栈引用。可选字段作为增补记录，不改阶段 4 已签署的实体原件。若涉及定义冲突，按 `global-data` 处理。
-2. `merge` 留当前进度，`revise` 按原有组局部返修，`return` 一次回到本模块最早受影响环节。按下文补齐 assessment 的摘要、联动与显示判断，执行 `revise-module`。无分组时可省略 decisions。使用 changes 时省略 scope。已按聊天决定回退的，先读状态，再登记剩余差异，避免重复回退。没有新增或修改显示物体、原稿仍适用且显示六项全部仅复验时，可在本轮 V2 简报使用 `mode: "reuse"` 和 `scope: "local"`，说明 reason。控制器复核本轮归档、原稿与决定，不能借此换图。
+2. `merge` 留当前进度，`revise` 按原有组局部返修，`return` 一次回到本模块最早受影响环节。按下文补齐 assessment 的预览依据、联动与显示判断，执行 `revise-module`。无分组时可省略 decisions。使用 changes 时省略 scope。已按聊天决定回退的，先读状态，再登记剩余差异，避免重复回退。没有新增或修改显示物体、原稿仍适用且显示六项全部仅复验时，可在本轮 V2 简报使用 `mode: "reuse"` 和 `scope: "local"`，说明 reason。控制器复核本轮归档、原稿与决定，不能借此换图。
 3. `review-upstream` 只读列出冲突，不能写入。合并复核相关决定，独立差异可拆开继续。`content-delta` 沿用内容路径。`continue` 直接续做。`new-batch` 自动在原工作项归档上轮并开启本批，保留无关审批。
 4. 尚未生效的提议可以用 `withdraw` 撤回，提供新 id、相同 object、反向的 before 和 after、来源及复验范围。退修不等于批准。审阅卡先列本轮差异，完整材料仍可查看。V1 冻结本轮方案。通过本批真实工程核验或适用的人工验收后，才把 pending 变为 effective。同对象旧版标记 superseded，撤回项标记 rejected。
 
@@ -107,11 +115,11 @@
 
 每份计划只创建一个独立 `MODULE`，只填新增路径，允许同批附带 `shared-new`。新实体按[共享实体定义和引用](foundation-data.md)在新模块 V1 交付，真实验收后其他模块才可使用。新增显示对象仍通过 `init` 绑定宿主和生产批次，原模块已有文件、组、交互和入口单独评估。涉及明确产品决定时可附带 `product` 同步行，未决冲突另行核对。
 
-核对 `assess-change` 的 `new-module` 路由。填入 `assessment.basisSha256` 及实际显示和联动判断后执行 `revise-module`，从返回的 `metadata.workItemPath` 继续新模块 V1。原工作项即使已归档也保留原状。若仅复验某个消费者，填 `verify` 并说明其输出为何不变，在此停止追踪。填 `modify` 后若新增下游，重算并补齐判断。关联项仍在自身工作项中修改或复验，不自动签署。
+核对 `assess-change` 的 `new-module` 路由。填入 `assessment.basisVersion` 及实际显示和联动判断后执行 `revise-module`，从返回的 `metadata.workItemPath` 继续新模块 V1。原工作项即使已归档也保留原状。若仅复验某个消费者，填 `verify` 并说明其输出为何不变，在此停止追踪。填 `modify` 后若新增下游，重算并补齐判断。关联项仍在自身工作项中修改或复验，不自动签署。
 
 ### 查看当前有效文档
 
-执行 `current-requirements --repo . --work-item <当前模块路径>` 只读获取[四份当前版文档](current-requirements.md)。交付时加 `--write`，按正文摘要保存同一版本，保留原始批准材料。阶段 4 普通业务文件更名或移除按[基础文件接管](foundation-evolution.md)事前声明。
+执行 `current-requirements --repo . --work-item <当前模块路径>` 只读获取[四份当前版文档](current-requirements.md)。交付时加 `--write`，在固定路径更新当前版，保留原始批准材料。阶段 4 普通业务文件更名或移除按[基础文件接管](foundation-evolution.md)事前声明。
 
 ## 日常任务与工程计划
 
@@ -132,14 +140,14 @@
 以下示例使用[生产分组模板](../templates/production-groups.json)。AI 在一份修改文件中完成两步。不需要用户逐个判断组、状态或显示项。
 
 1. 写明 `reason`、`scope` 和直接修改的 `groupIds`，例如 `{"reason":"地址校验失败时增加一行说明","scope":"production","groupIds":["address"]}`。直接组也可由 `paths` 匹配当前正式源。新增或修改显示物体、调整布局、尺寸、位置、适配、生产结构或资源用 `production` 回 V2。即使布局不变，新增对象或仅换字、换色也须将 `appearance` 列入 `adjust`，先出设计稿并确认。仅修复原定实现用 `implementation` 回 V3。实质业务变化通过 RETURN 回 V1，增删组通过 RETURN 重做 V2。
-2. 执行 `assess-change`，从 `metadata.impact` 读取影响候选、状态及 `basisSha256`。按组和工作项填写判断后执行 `revise-module`。若选定同步修改后影响范围扩大，先用同一文件重算并补齐新增结论。文件、依赖、工作项或修改目标已变化时，同样先重算。
+2. 执行 `assess-change`，从 `metadata.impact` 读取影响候选、状态及 `basisVersion`。按组和工作项填写判断后执行 `revise-module`。若选定同步修改后影响范围扩大，先用同一文件重算并补齐新增结论。文件、依赖、工作项或修改目标已变化时，同样先重算。
 
 ~~~sh
 node .agents/skills/app-workflow-control/scripts/workflow-control.mjs assess-change --repo . --work-item .workflow-control/work-items/checkout.json --spec changes/address.json
 node .agents/skills/app-workflow-control/scripts/workflow-control.mjs revise-module --repo . --work-item .workflow-control/work-items/checkout.json --spec changes/address.json
 ~~~
 
-项目从其他位置加载技能时按[命令速查](task-details.md#控制器命令速查)替换路径。第二步的文件示意如下，摘要须使用预览返回的真实值。
+项目从其他位置加载技能时按[命令速查](task-details.md#控制器命令速查)替换路径。第二步的文件示意如下，依据须使用预览返回的真实值。
 
 ~~~json
 {
@@ -147,7 +155,7 @@ node .agents/skills/app-workflow-control/scripts/workflow-control.mjs revise-mod
   "scope": "production",
   "groupIds": ["address"],
   "assessment": {
-    "basisSha256": "填入最新预览摘要",
+    "basisVersion": "填入最新预览返回值",
     "decisions": [
       {"groupIds": ["shell"], "action": "verify", "reason": "外框高度固定，表单在可滚动区域内增高，复验底栏与键盘避让"}
     ],
@@ -166,11 +174,11 @@ node .agents/skills/app-workflow-control/scripts/workflow-control.mjs revise-mod
 - `directGroupIds` 来自直接目标。其余候选在 `assessment.decisions` 中各出现一次。需要同步修改选 `modify`，保持原样并验证选 `verify`，仅同屏、同场景且能证明独立的组可选 `keep`，同依据的组可以合写。无关联组可省略该数组。
 - 自动查找下游消费者、直接依赖、同屏显示组、共用源文件、场景、目标和反馈功能。V2 的 UI、HUD 和世界组可声明 `layoutPeers` 表示跨状态或双向布局关联，不影响生产顺序。已知的新约束用顶层 `relatedGroupIds` 补充。预览中的 `stateIds` 反映直接改动和联动传播所及的状态，单纯复验父级不会使所有使用父级的步骤进入返工。
 - `DISPLAY_LAYER` 同时核对宿主与同宿主的其他显示层。预览还追踪同对象、显式生产依赖、功能来源、复用关系和共享源。可用顶层 `relatedWorkItemPaths` 补充同项目的工作项，包括跨栈来源。对每个候选在 `assessment.relatedWorkItems` 写入 `workItemPath`、`action` 和 `reason`。无关联工作项可省略该数组。需联动的其他工作项在各自范围评估、实施和验证，当前修订不会自动改写它们。后台字段变化导致客户端重排时，标明需同步修改的显示工作项，由客户端处理布局，后台无需生产界面。
-- 工作项仅因同宿主而关联且有冻结依据时可选 `keep`。实际消费、显式依赖、共用源或布局关联不能这样排除。`keep` 与 `verify` 均不授予写权限，只停止当前路径，独立路径命中时仍需处理。选择 `modify` 或调整判断后，用最新预览摘要补齐新发现的使用方。
+- 工作项仅因同宿主而关联且有冻结依据时可选 `keep`。实际消费、显式依赖、共用源或布局关联不能这样排除。`keep` 与 `verify` 均不授予写权限，只停止当前路径，独立路径命中时仍需处理。选择 `modify` 或调整判断后，用最新预览返回值补齐新发现的使用方。
 - 同步改动若影响新的使用方，继续向下游查证。仅使用公共父级或共用资源不意味着需要重新布局。若修改改变了共享约束，就扩展至实际受影响的所有步骤、关卡或场景。
 
 ## 写入与复验
 
-控制器在工作项锁内重新核对依据和覆盖范围，缺项或过期时保留原工作项。成功后将原工作项、预览和结论归档，当前 `moduleRevision` 绑定归档与原生产清单。V2 仅允许更新直接和同步修改的组，共用文件或上一轮 V3 已更新的源可同步刷新摘要。V3 计划可以继承冻结的显示判断，复验组的独立源不可划入可写路径。再次提交运行验证时，控制器还会比对保留源文件与修改前的实际内容。对超出评估的新依赖，先更新受影响范围并按[返工规则](../../app-creator-workflow/references/decision-n.md)重新规划。
+控制器在工作项锁内重新核对依据和覆盖范围，缺项或过期时保留原工作项。成功后将原工作项、预览和结论归档，当前 `moduleRevision` 绑定归档与原生产清单。V2 仅允许更新直接和同步修改的组，共用文件或上一轮 V3 已更新的源可同步更新引用。V3 计划可以继承冻结的显示判断，复验组的独立源不可划入可写路径。再次提交运行验证时，控制器还会沿保留路径核对文件是否存在。对超出评估的新依赖，先更新受影响范围并按[返工规则](../../app-creator-workflow/references/decision-n.md)重新规划。
 
 沿用 V1 和未改变部分的有效证据，核对受影响的消费者、状态转换、异常恢复与跨场景组合。工坊在 V2 至 V4 显示本轮修改影响。同稿返修保留原稿与决定，复验全部受影响的下游。新增或修改设计意图时先出稿。二维回到 [V2.1 整批确认](visual-target.md#v21-设计稿人工确认)，获批后再拆解。原稿和有效决定均未变化时直接复用。V4 按现有入口集中验收，人工显示结果由用户确认。

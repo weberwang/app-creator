@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { readReference, WorkflowError } from './io.mjs';
-import { historyDetail, historyDigest, historyRows, historyScope, readReviewQuality, writeReviewQuality } from './workshop-history-store.mjs';
+import { historyDetail, historyRows, historyScope, readReviewQuality, writeReviewQuality } from './workshop-history-store.mjs';
 import { normalizeQuality, normalizeWorkshopQuality } from './workshop-scoring.mjs';
 
 /** 仅覆盖设计图片审阅。预设图集、布局说明、正式资源和运行验收沿用原评分流程。 */
@@ -75,11 +75,11 @@ function changedPairs(before, after, quality, ids) {
 }
 
 /** 文件编码和元数据可变化，只有解码后像素或尺寸有差异才接收。不对视觉效果作判断。 */
-async function pixelIdentity(bytes) {
+async function decodedPixels(bytes) {
   const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
   const { data, info } = await sharp(bytes, { limitInputPixels: 33554432, failOn: 'error' })
     .toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  return [info.width, info.height, historyDigest(data)].join(':');
+  return { width: info.width, height: info.height, data };
 }
 
 /** 评分先于换槽校验。新图必须重新采集人工维度，不能继承旧图的手填分。 */
@@ -108,7 +108,7 @@ export async function checkDraftSubmission(repo, workItemPath, manifest, { gener
   const row = rows.find(entry => entry.current && entry.kind === manifest.kind && entry.batchId === manifest.reviewId);
   const job = row?.status === 'PENDING' && row.draftRequest;
   if (!job && !key) return;
-  if (generation && row?.revision === historyDigest(generation)) {
+  if (generation && row?.revision === generation) {
     if (!key && !grading) return;
     throw new WorkflowError('自动改稿不得同稿复评，请提交新图');
   }
@@ -117,25 +117,33 @@ export async function checkDraftSubmission(repo, workItemPath, manifest, { gener
   if (!previous) throw new WorkflowError('自动改稿缺少原评分');
   if (!master) scoreDraft(previous, job, grading);
   const items = manifest.items.filter(item => item.image);
-  const next = items.map(item => ({ itemId: item.id, title: item.title, id: item.image.sha256 }));
-  const pairs = changedPairs(images(scope, row), next, previous, job.ids);
-  // 一次请求内不能把第一轮的旧图轮换回来刷分，只追溯该请求已完成的有限轮次。
+  const before = images(scope, row);
+  const originals = [];
   let ancestor = row;
-  for (let remaining = job.round - 1; remaining > 0; remaining--) {
+  for (let remaining = job.round; remaining > 0; remaining--) {
+    if (!ancestor) throw new WorkflowError('缺少自动改稿的历史图');
+    for (const asset of images(scope, ancestor)) originals.push({ owner: ancestor, asset });
     ancestor = rows.find(entry => entry.id === ancestor.draftRound?.sourceId && entry.family === row.family);
-    if (!ancestor || images(scope, ancestor).some(asset => pairs.some(pair => pair.after === asset.id))) {
-      throw new WorkflowError('未更新选中图，不能重复使用本次改稿的历史图');
-    }
   }
-  for (const pair of pairs) {
-    const ref = items.find(item => item.id === pair.itemId).image;
-    const file = readReference(repo, ref, new Set(), 64 * 1024 * 1024);
-    const { dataUrl } = historyDetail(scope, row, pair.before);
-    if (!file || await pixelIdentity(file.bytes) === await pixelIdentity(Buffer.from(dataUrl.split(',')[1], 'base64'))) {
-      throw new WorkflowError('设计图未更新或无法核验，请提交像素有变化的新稿');
+  const next = [];
+  for (const item of items) {
+    const file = readReference(repo, item.image, new Set(), 64 * 1024 * 1024);
+    if (!file) throw new WorkflowError('设计图未更新或无法核验，请提交像素有变化的新稿');
+    const image = await decodedPixels(file.bytes);
+    let id = item.image.path;
+    // 只在本次自动改稿内逐张比较像素，避免将同一张图重新编码后冒充新稿。
+    for (const { owner, asset } of originals) {
+      const { dataUrl } = historyDetail(scope, owner, asset.id);
+      const original = await decodedPixels(Buffer.from(dataUrl.split(',')[1], 'base64'));
+      if (image.width !== original.width || image.height !== original.height || !image.data.equals(original.data)) continue;
+      if (owner !== row) throw new WorkflowError('未更新选中图，不能重复使用本次改稿的历史图');
+      id = asset.id;
+      break;
     }
+    next.push({ itemId: item.id, title: item.title, id });
   }
-  return { sourceId: row.id, input: grading };
+  const changes = changedPairs(before, next, previous, job.ids);
+  return { sourceId: row.id, input: grading, changedIds: changes.map(pair => pair.itemId) };
 }
 
 /** 仅比较本轮用户选择的对象，缺一项就不能把剩余对象的均分当作整体提升。 */
@@ -145,21 +153,22 @@ function mean(quality, ids) {
 }
 
 /** 在归档索引锁内一并提交新版、复评分和下一轮资格。改进资格不能沿用到新批次。 */
-export async function commitDraft(scope, previous, row, { sourceId, input }) {
+export async function commitDraft(scope, previous, row, { sourceId, input, changedIds }) {
   const job = previous?.draftRequest;
   if (!job || sourceId !== previous.id || job.qualityKey !== previous.qualityRef || job.round > maxRounds) {
     throw new WorkflowError('改稿来源已变化，请刷新工坊');
   }
   const prior = readReviewQuality(scope, previous);
   const quality = scoreDraft(prior, job, input);
-  changedPairs(images(scope, previous), images(scope, row), prior, job.ids);
+  const pairs = changedPairs(images(scope, previous), images(scope, row), prior, job.ids)
+    .filter(pair => changedIds.includes(pair.itemId));
   const { round, target, ids } = job;
   const remaining = quality.items.filter(item => ids.includes(item.id) && item.score !== null && item.score < target);
   const current = mean(quality, ids);
   const status = current === null ? 'human' : !remaining.length ? 'target' : round >= maxRounds ? 'limit'
     : current <= mean(prior, ids) || remaining.some(item => item.score < item.previousScore) ? 'stalled' : 'continue';
   await writeReviewQuality(scope, row, quality);
-  row.draftRound = { sourceId, ids, round, target, status, changes: input.draftChanges.trim() };
+  row.draftRound = { sourceId, pairs, ids, round, target, status, changes: input.draftChanges.trim() };
   if (status === 'continue') row.draftRequest = request(row, remaining.map(item => item.id), target, round + 1);
   delete previous.draftRequest;
 }
@@ -168,11 +177,10 @@ export async function commitDraft(scope, previous, row, { sourceId, input }) {
 export function draftView(scope, rows, row, quality) {
   const result = { maxRounds, ...(row.draftRequest && { pendingKey: row.draftRequest.key }) };
   if (!row.draftRound) return result;
-  const { sourceId, ids, round, target, status, changes } = row.draftRound;
+  const { sourceId, pairs, ids, round, target, status, changes } = row.draftRound;
   const source = rows.find(entry => entry.id === sourceId && entry.family === row.family);
   const prior = readReviewQuality(scope, source);
   if (!prior) return result;
-  const pairs = changedPairs(images(scope, source), images(scope, row), prior, ids);
   const currentScore = mean(quality, ids);
   // 人工补齐分数后更新卡片，仍然需要用户再次发起才会继续生成。
   const displayStatus = status === 'human' && currentScore !== null

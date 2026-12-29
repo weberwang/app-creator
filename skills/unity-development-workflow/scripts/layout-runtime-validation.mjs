@@ -784,7 +784,6 @@ export function validateUiLayoutRuntime(plan, report, options = {}) {
       errors.push("运行报告 candidateId 与指定候选不一致。");
     }
     if (options.taskId !== undefined && report.taskId !== options.taskId) errors.push("运行报告 taskId 未绑定当前工作项。");
-    if (options.layoutPlanSha256 !== undefined && report.layoutPlanSha256 !== options.layoutPlanSha256) errors.push("运行报告 layoutPlanSha256 未绑定当前 V3 冻结布局计划。");
     const scenePath = typeof options.scenePath === "string" && options.scenePath.trim() ? options.scenePath : plan.scenePath;
     if (scenePath && report.scenePath !== scenePath) errors.push("运行报告 scenePath 与计划或指定场景不一致。");
     if (typeof options.scenePath === "string" && options.scenePath.trim() && plan.scenePath && options.scenePath !== plan.scenePath) {

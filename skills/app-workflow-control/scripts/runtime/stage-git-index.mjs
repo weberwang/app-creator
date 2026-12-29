@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { closeSync, copyFileSync, existsSync, lstatSync, mkdtempSync, openSync, realpathSync, renameSync, rmSync, unlinkSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { WorkflowError } from './io.mjs';
 
 /** 仅在指定项目的工作区执行 Git。清除可能重定向仓库、索引或路径匹配方式的父进程参数。 */
@@ -50,11 +50,50 @@ export function stageGitBranch(repo) {
   return branch;
 }
 
-/** 不隐式进入父仓库或未结束的合并流程，避免把其他操作当作本次交付。 */
-function repository(repo, git) {
+/** 读写私有索引前确认仓库根，绝不在上级仓库中留下本项目的数据。 */
+function gitDirectory(repo, git) {
   const root = git(['rev-parse', '--show-toplevel']).trimEnd();
   if (relative(realpathSync(repo), realpathSync(root))) throw new WorkflowError('项目根目录与 Git 仓库不一致');
-  const dir = git(['rev-parse', '--absolute-git-dir']).trimEnd();
+  return git(['rev-parse', '--absolute-git-dir']).trimEnd();
+}
+
+/** 在 Git 私有目录留存本轮交付的小型索引。工作项只记录随机目录名，重试仍可复核。 */
+export function freezeStageIndex(repo, paths) {
+  const git = gitClient(repo);
+  const dir = mkdtempSync(join(gitDirectory(repo, git), 'workshop-delivery-'));
+  try {
+    const isolated = gitClient(repo, join(dir, 'index'));
+    isolated(['read-tree', '--empty']);
+    // 仅借用跟踪关系，重新从工作区读取内容。已跟踪的文件即使后来被忽略也按 Git 规则保留。
+    const tracked = queryPaths(git, ['ls-files', '--stage', '-z'], paths);
+    if (tracked.length) isolated(['update-index', '-z', '--index-info'], tracked.join('\0') + '\0');
+    const ignored = new Set(queryPaths(git, ['ls-files', '--others', '--ignored', '--exclude-standard', '-z'], paths));
+    const included = paths.filter(path => !ignored.has(path));
+    if (included.length) isolated(['add', '--pathspec-from-file=-', '--pathspec-file-nul'], included.join('\0') + '\0');
+    return basename(dir);
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 2 });
+    throw error;
+  }
+}
+
+/** 让 Git 比较实际待提交条目和验收索引，避免文件时间戳、换行转换或其他路径的提交干扰判断。 */
+function verifyStageIndex(repo, dir, name, candidate, paths) {
+  if (typeof name !== 'string' || !/^workshop-delivery-[a-zA-Z0-9]{6}$/.test(name)) throw new WorkflowError('Git 交付索引名称无效');
+  const folder = join(dir, name);
+  const index = join(folder, 'index');
+  if (!lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() || !lstatSync(index, { throwIfNoEntry: false })?.isFile()) {
+    throw new WorkflowError('本次验收的 Git 交付索引缺失');
+  }
+  const tree = gitClient(repo, index)(['write-tree']).trim();
+  if (queryPaths(candidate, ['diff', '--cached', '--no-renames', '--name-only', '-z', tree], paths).length) {
+    throw new WorkflowError('交付内容与验证时不一致，未提交后续改动');
+  }
+}
+
+/** 不隐式进入父仓库或未结束的合并流程，避免把其他操作当作本次交付。 */
+function repository(repo, git) {
+  const dir = gitDirectory(repo, git);
   const branch = stageGitBranch(repo);
   for (const marker of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'REBASE_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_START']) {
     if (existsSync(join(dir, marker))) throw new WorkflowError('Git 正在执行其他操作，请先处理 ' + marker);
@@ -94,7 +133,7 @@ function prepareIndex(repo, git, staged, paths, index, lock) {
 }
 
 /** 用独立索引从 HEAD 构造本次提交。Git 拒绝提交时直接丢弃副本，原索引及工作文件均不回滚。 */
-export function commitStageFiles(repo, paths, message, verify) {
+export function commitStageFiles(repo, paths, message, verify, deliveryIndex) {
   const git = gitClient(repo);
   const { dir, branch } = repository(repo, git);
   const index = join(dir, 'index');
@@ -105,13 +144,18 @@ export function commitStageFiles(repo, paths, message, verify) {
   try {
     const { selected, ignored } = changedPaths(git, paths);
     const result = { status: 'unchanged', count: 0, ...(ignored.length && { ignored }) };
-    if (!selected.length) return result;
+    if (!selected.length) {
+      // 被改回 HEAD 的文件也可能不同于验收版本，不能仅凭工作区干净就报告重试成功。
+      if (deliveryIndex) verifyStageIndex(repo, dir, deliveryIndex, git, paths);
+      return result;
+    }
     const head = git(['rev-parse', '--revs-only', 'HEAD']).trim();
     temporary = mkdtempSync(join(dir, 'workshop-stage-'));
     const staged = join(temporary, 'index');
     const isolated = gitClient(repo, staged);
     isolated(['read-tree', head || '--empty']);
     isolated(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], selected.join('\0') + '\0');
+    if (deliveryIndex) verifyStageIndex(repo, dir, deliveryIndex, isolated, paths);
     const changed = isolated(['diff', '--cached', '--no-renames', '--name-only', '-z']).split('\0').filter(Boolean);
     if (!changed.length) return result;
     const allowed = new Set(selected);

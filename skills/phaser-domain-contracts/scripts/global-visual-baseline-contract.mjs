@@ -20,17 +20,6 @@ export const GLOBAL_VISUAL_BASELINE_DOCUMENT = 'docs/visual-baseline.md';
 export const MIN_GLOBAL_VISUAL_BASELINE_CANDIDATES = 1;
 
 const IMAGE_PATH = /\.(?:png|jpe?g)$/i;
-const OPTIONAL_SNAPSHOT_FIELDS = new Set([
-  'sha256', 'conditionsFingerprint', 'briefSha256', 'outputSha256', 'decisionSha256',
-  'documentSha256', 'styleFingerprint', 'conditions_fingerprint', 'brief_sha256',
-  'output_sha256', 'decision_sha256', 'document_sha256', 'style_fingerprint',
-  'targetSha256', 'target_sha256', 'candidateSha256', 'candidate_sha256', 'candidate_sha',
-  'baselineHash', 'baseline_hash', 'baselineSha256', 'baseline_sha256', 'contentHash', 'content_hash',
-  'artifactHash', 'artifact_hash', 'dependencyHash', 'dependency_hash', 'diffFingerprint', 'diff_fingerprint', 'diffSha256', 'diff_sha256',
-  'evidenceSha256', 'evidence_sha256', 'visualManifestSha256', 'visual_manifest_sha256',
-  'referenceSha256', 'reference_sha256', 'annotationSha256', 'annotation_sha256', 'metadataSha256', 'metadata_sha256',
-  'receiptSha256', 'receipt_sha256', 'proposalSha256', 'proposal_sha256', 'entry_sha256', 'ledger_sha256',
-]);
 
 const ROOT_FIELDS = Object.freeze([
   'schemaVersion', 'workItemId', 'selectionId', 'brief', 'generationBatchId',
@@ -70,10 +59,10 @@ function isNonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-/** 摘要是可选追踪元数据，不允许它们成为严格对象形状的必填验收条件。 */
+/** 自报元数据不能作为基线依据，确认绑定以工作项和实际文件为准。 */
 function isOptionalSnapshotField(field) {
   const normalized = String(field).replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
-  return OPTIONAL_SNAPSHOT_FIELDS.has(field)
+  return field === 'baselineId' || field === 'baseline_id'
     || /(^|[_-])(sha(?:1|256)?|hash|checksum|fingerprint|digest|diff_identity)([_-]|$)/.test(normalized);
 }
 

@@ -1,3 +1,5 @@
+import { recordKey } from './reference-keys.mjs';
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { STAGES, VISUAL_STAGES } from './constants.mjs';
 import { cameraHistorySelection } from './workshop-history-content.mjs';
@@ -5,12 +7,12 @@ import { commitDraft } from './workshop-draft-improvement.mjs';
 import { currentReviewDecisionSource } from './workshop-review-decision.mjs';
 import { historyPage, historySources, locateHistory } from './workshop-history-index.mjs';
 import { WorkflowError, readJson, withInspectionPaths } from './io.mjs';
-import { historyScope, historyIndexPath, historyRows, indexRows, historyDigest, changeHistory, freezeHistory, historyDetail, HISTORY_STATES,
+import { historyScope, historyIndexPath, historyRows, indexRows, changeHistory, freezeHistory, historyDetail, HISTORY_STATES,
   readReviewQuality, rememberHistoryOwner, writeReviewQuality } from './workshop-history-store.mjs';
 
 const READ = 'read_workshop_history';
 const visualStages = ['V0', ...VISUAL_STAGES];
-const key = { type: 'string', pattern: '^[a-f0-9]{64}$' };
+const key = { type: 'string', pattern: '^[A-Za-z0-9_-]+$' };
 
 /** 历史界面只接受项目定位、列表过滤或不透明标识，不提供提交、重置和任意文件读取能力。 */
 export const historyTool = {
@@ -40,7 +42,7 @@ function sameCameraSettings({ camera, selectionDetails }, selectedId) {
   });
 }
 
-/** 只剔除用户答案再比对首稿摘要，正文、候选或附件变化后不能重用原评分。 */
+/** 选择结果单独归档，只有展示内容和候选图一致才沿用评分。 */
 function sameChoiceMaterial(scope, row) {
   const { record: { content, assets } } = historyDetail(scope, row);
   if (!content) return false;
@@ -52,7 +54,14 @@ function sameChoiceMaterial(scope, row) {
     if (!content.choiceAnswers?.length) return false;
     delete material.choiceAnswers;
   }
-  return historyDigest({ id: row.id, content: material, assets }) === row.initialBody;
+  const initial = { ...row, body: row.initialBody };
+  const { record: prior } = historyDetail(scope, initial);
+  if (!isDeepStrictEqual(material, prior.content) || assets.length !== prior.assets?.length) return false;
+  return assets.every(({ id, ...asset }, index) => {
+    const { id: original, ...previous } = prior.assets[index];
+    return isDeepStrictEqual(asset, previous)
+      && historyDetail(scope, row, id).dataUrl === historyDetail(scope, initial, original).dataUrl;
+  });
 }
 
 /** 各业务入口在原工作项锁内调用。首次快照永久保留，重复查询同一轮不产生新审阅。 */
@@ -62,8 +71,8 @@ export async function recordWorkshopHistory(repo, input) {
   const scope = historyScope(repo, workItemPath);
   const { work } = scope;
   const stageId = input.stageId ?? work.stageId;
-  const family = historyDigest([scope.key, scope.workItemPath, work.workItemId, stageId, visualStage, kind, batchId]);
-  const revision = historyDigest(version);
+  const family = recordKey(scope.workItemPath, work.workItemId, stageId, visualStage, kind, batchId);
+  const revision = version;
   const camera = kind === 'game-camera';
   let id;
   const decision = input.decision ?? snapshot.decision ?? 'PENDING';
@@ -75,7 +84,7 @@ export async function recordWorkshopHistory(repo, input) {
     // 相同内容在重置或换稿后再次送审也是新一轮，不能覆盖上一次的决定。
     const latest = rows.find((item) => item.family === family);
     let row = latest?.current && latest.revision === revision ? latest : undefined;
-    id = row?.id ?? historyDigest([family, revision, latest?.id]);
+    id = row?.id ?? randomUUID();
     const at = new Date().toISOString();
     const feedback = input.feedback ?? snapshot.feedback;
     const selectedId = input.selectedId ?? snapshot.selectedId;
@@ -84,13 +93,15 @@ export async function recordWorkshopHistory(repo, input) {
     const decisionSource = input.decisionSource ?? snapshot.decisionSource;
     // 继承沿用原签署渠道，另记本次来源，不在历史摘要中公开决定文件路径。
     const source = decision === 'APPROVED' && snapshot.inheritedFrom ? { approvalSource: 'inherited' } : {};
-    // 事件只写入脱敏参数，签名仍须区分提交时的全部参数和附加视角。
+    // 按事件的业务字段直接判断幂等性，避免记录敏感参数。
     const details = { feedback, selectedId, decisionSource, ...source,
       changes: camera ? cameraHistorySelection(changes, { asEvent: true }) : changes };
-    const signature = historyDigest([decision, feedback, selectedId, changes]);
+    /** 同一事件的重复投递只保留首份。 */
+    const sameDecision = prior => prior.decision === decision && prior.feedback === feedback && prior.selectedId === selectedId
+      && isDeepStrictEqual(prior.events.at(-1)?.changes, details.changes && JSON.parse(JSON.stringify(details.changes)));
     if (row) {
       // 纯展示不能将已退回、已封存或重置的记录倒退成待办。
-      if (row.signature === signature || row.status === 'RESET' || row.status === 'SUPERSEDED'
+      if (sameDecision(row) || row.status === 'RESET' || row.status === 'SUPERSEDED'
         || (input.viewOnly && row.events.length)) return false;
       // 初次快照可能只有推荐预选。保留首稿摘要，详情改用同轮实际所见的确认稿和用户选择。
       const answered = decision === 'APPROVED' && snapshot.choiceAnswers?.length;
@@ -121,7 +132,7 @@ export async function recordWorkshopHistory(repo, input) {
         createdAt: at, current: true, events: [] };
       // 仅从服务端刚核验的同稿、同一选择继承分数，不跨过退回或换稿查找更早的高分。
       if (source.approvalSource && input.inheritedVersion && latest?.decision === 'APPROVED'
-        && latest.revision === historyDigest(input.inheritedVersion) && latest.signature === signature) {
+        && latest.revision === input.inheritedVersion && sameDecision(latest)) {
         const prior = readReviewQuality(scope, latest);
         if (prior) await writeReviewQuality(scope, row, prior);
       }
@@ -131,7 +142,7 @@ export async function recordWorkshopHistory(repo, input) {
     }
     append(row, decision, at, details);
     if (decision !== 'PENDING') delete row.draftRequest;
-    Object.assign(row, { decision, decisionSource, feedback, selectedId, signature, ...source });
+    Object.assign(row, { decision, decisionSource, feedback, selectedId, ...source });
     return true;
   });
   return id;
@@ -169,8 +180,8 @@ function sameReview(item, stage, row) {
 
 /** 回退须对应仍生效的真实决定，不能沿用历史列表为缺档记录生成的只读标识。 */
 export function decisionHistory(rows, row) {
-  // 项目卡和通用卡直接按送审代次归档。专项卡的版本来自各自的方案摘要，匹配不唯一时不推断。
-  const revision = row.recheckSource || row.manifestRef ? historyDigest(row.reviewVersion) : undefined;
+  // 项目卡和通用卡直接按送审代次归档。专项卡有各自的业务轮次，匹配不唯一时不推断。
+  const revision = row.recheckSource || row.manifestRef ? row.reviewVersion : undefined;
   const matches = rows.filter((item) => item.current && item.status === row.decision && item.decision === row.decision
     && sameReview(item, row.phaseId, row) && (!revision || item.revision === revision));
   if (matches.length === 1) return matches[0];
@@ -192,9 +203,9 @@ function matchHistory(scope, stage, records, rows) {
   return records.map((record) => {
     const match = rows.find((item) => item.current && sameReview(item, stage, record));
     const current = match?.quality && match.qualityBody === match.body && !record.sourceChanged
-      && (record.reviewVersion == null || match.revision === historyDigest(record.reviewVersion));
+      && (record.reviewVersion == null || match.revision === record.reviewVersion);
     return { ...record, ...(current && { quality: match.quality }),
-      historyId: match?.id ?? historyDigest([scope.key, path, stage, record.id, record.decision, record.reviewPath]) };
+      historyId: match?.id ?? recordKey(scope.key, path, stage, record.id, record.decision, record.reviewPath) };
   });
 }
 
@@ -248,8 +259,8 @@ export async function readWorkshopHistory(args) {
     || (status !== undefined && !HISTORY_STATES.includes(status)) || (stageId !== undefined && !STAGES.includes(stageId))
     || (workItemId !== undefined && (typeof workItemId !== 'string' || !workItemId.trim()))
     || (visualStage !== undefined && !visualStages.includes(visualStage))
-    || (recordId !== undefined && (typeof recordId !== 'string' || !/^[a-f0-9]{64}$/.test(recordId)))
-    || (assetId !== undefined && (!recordId || typeof assetId !== 'string' || !/^[a-f0-9]{64}$/.test(assetId)))) {
+    || (recordId !== undefined && (typeof recordId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(recordId)))
+    || (assetId !== undefined && (!recordId || typeof assetId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(assetId)))) {
     throw new WorkflowError('历史查询参数无效');
   }
   const scope = historyScope(projectPath, workItemPath);

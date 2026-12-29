@@ -12,7 +12,7 @@ export function resolveOutputMetadata(asset = {}) {
   const outputFile = asset.output_file ?? asset.outputFile ?? output.file ?? output.path ?? asset.runtime_output_file ?? asset.runtimeOutputFile
     ?? (Array.isArray(asset.runtime_outputs) ? asset.runtime_outputs[0] : undefined)
     ?? (Array.isArray(asset.runtimeOutputs) ? asset.runtimeOutputs[0] : undefined);
-  return { mime_type: asset.mime_type ?? asset.mimeType ?? output.mime_type ?? output.mimeType, width: asset.width ?? output.width, height: asset.height ?? output.height, alpha: asset.alpha ?? output.alpha, sha256: asset.sha256 ?? asset.output_sha256 ?? output.sha256 ?? output.file_sha256, file: outputFile ?? asset.source_file };
+  return { mime_type: asset.mime_type ?? asset.mimeType ?? output.mime_type ?? output.mimeType, width: asset.width ?? output.width, height: asset.height ?? output.height, alpha: asset.alpha ?? output.alpha, file: outputFile ?? asset.source_file };
 }
 
 /** 判断交付类型是否为通用位图；图像生成 的 PNG/JPEG 收紧由专用模块负责。 */

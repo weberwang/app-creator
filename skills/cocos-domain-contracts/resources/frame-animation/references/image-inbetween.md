@@ -56,10 +56,10 @@
 | 字段 | 含义 |
 | --- | --- |
 | `index/game_time_ms/kind` | 游戏帧位、毫秒与 endpoint/keyframe/inbetween 类型；不是视频来源时间戳 |
-| `source_image` | 实际生成原图的 file；SHA 可选，保留其实际输出尺寸 |
-| `image` | 最终固定画布图片的 file；SHA 可选，打包使用此图 |
-| `generation_record` | 实际生成记录 JSON 的 file，SHA 可省略，包含非空 prompt、reference_images 与 output_image；输出绑定 source_image，真实参考包含父图 |
-| `parents` | 实际用于生成的父图快照 `{index,file,sha256?}`；SHA 可选，中间帧必须两个父索引且位于两侧，依赖无环 |
+| `source_image` | 实际生成原图的 file；保留其实际输出尺寸 |
+| `image` | 最终固定画布图片的 file；打包使用此图 |
+| `generation_record` | 实际生成记录 JSON 的 file，包含非空 prompt、reference_images 与 output_image；输出绑定 source_image，真实参考包含父图 |
+| `parents` | 实际用于生成的父图快照 `{index,file}`；中间帧必须两个父索引且位于两侧，依赖无环 |
 | `repairs`（有修正时） | `{before,after,record}` 的顺序链，各项绑定实际 file，SHA 可选；从 source_image 连到 image，record 记录问题、方法和前后身份 |
 
 尾端点引用首帧；阶段关键帧可引用至多两张已制作图。生成记录可附实际返回的工具信息；未返回的模型、版本、种子或记录 ID 标记未提供，不捏造。若提供图像 SHA，它只能辅助核对文件身份，不能证明生成器遵循提示词，也不能替代人工确认。
@@ -90,8 +90,8 @@ node <skill-dir>/scripts/images-to-atlas.mjs `
   "work_item_id": "work-item-animation",
   "candidate_version": "candidate-animation-v1",
   "settings": { "fps": 6, "width": 128, "height": 128, "remove_background": false, "anchor": { "x": 384, "y": 767 } },
-  "source_manifest": { "file": "evidence/animation.image-source.json", "sha256": "sha256:<实际摘要>" },
-  "quality_report": { "file": "evidence/animation.image-atlas.json", "sha256": "sha256:<实际摘要>" },  "spritesheet": { "file": "assets/animations/animation.png", "sha256": "sha256:<实际摘要>" }
+  "source_manifest": { "file": "evidence/animation.image-source.json" },
+  "quality_report": { "file": "evidence/animation.image-atlas.json" },  "spritesheet": { "file": "assets/animations/animation.png" }
 }
 ```
 

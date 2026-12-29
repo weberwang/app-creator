@@ -4,7 +4,6 @@ import { dirname, resolve } from "node:path";
 import { deriveAutomaticLayoutFacts } from "../../cocos-game-asset-integration/scripts/layout_annotation_contract.mjs";
 import { buildLayoutNodesDocument } from "../../cocos-game-asset-integration/scripts/layout_review_bundle.mjs";
 import { deriveLayoutExecutionPlans } from "../../cocos-game-ui-layout/scripts/widget-layout.mjs";
-import { computeLayoutAnnotationConfirmationSha256 } from "./layout_annotation_confirmation.mjs";
 
 /** 所有结构测试共用显式注入表；正式 file gate 必须设置 forceLayoutSourceFiles。 */
 export const layoutSourceDocuments = new Map();
@@ -56,7 +55,6 @@ export function registerFixtureV2Layout(contract, nodes) {
     stateId,
     decompositionConfirmationId,
     layoutDecisionId,
-    targetSha256: target.target_sha256 ?? target.targetSha256,
   });
 
   const nodesFile = `evidence/v2/layout-nodes-fixture-${++fixtureSequence}.json`;
@@ -67,7 +65,6 @@ export function registerFixtureV2Layout(contract, nodes) {
   annotation.layout_node_ids = document.layout_nodes.map((node) => node.layout_node_id);
   confirmation.layout_nodes_file = nodesFile;
   if (Object.hasOwn(confirmation, "confirmation_sha256")) {
-    confirmation.confirmation_sha256 = computeLayoutAnnotationConfirmationSha256(confirmation);
   }
   layoutSourceDocuments.set(nodesFile, document);
   return nodesFile;
@@ -107,9 +104,8 @@ export function writeFixtureV2Layout(projectRoot, contract, nodes) {
   annotation.layout_nodes_sha256 = sha256;
   decomposition.layout_annotation_confirmation.layout_nodes_sha256 = sha256;
   if (Object.hasOwn(decomposition.layout_annotation_confirmation, "confirmation_sha256")) {
-    decomposition.layout_annotation_confirmation.confirmation_sha256 = computeLayoutAnnotationConfirmationSha256(decomposition.layout_annotation_confirmation);
   }
-  return { file: nodesFile, sha256, document };
+  return { file: nodesFile, document };
 }
 
 /** 为被测克隆合同分配独立布局源，防止节点变更串到原测试合同。 */
@@ -125,7 +121,6 @@ export function isolateFixtureV2Layout(contract) {
   const document = structuredClone(previous);
   layoutSourceDocuments.set(nodesFile, document);
   if (Object.hasOwn(decomposition.layout_annotation_confirmation, "confirmation_sha256")) {
-    decomposition.layout_annotation_confirmation.confirmation_sha256 = computeLayoutAnnotationConfirmationSha256(decomposition.layout_annotation_confirmation);
   }
   return document.layout_nodes;
 }

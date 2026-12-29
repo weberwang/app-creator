@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -171,17 +170,15 @@ export function validateWebTextStage(repo, manifest, layoutReviewRef, { candidat
   const review = readJson(repo, layoutReviewRef?.path, 'LAYOUT 文字布局确认');
   const reference = review.layoutSpecRef;
   if (!reference && !current.size && !requireFormalTarget) return;
-  if (!reference?.path || !/^[a-f0-9]{64}$/.test(reference.sha256 ?? '')) throw new WorkflowError('LAYOUT 文字布局确认须用 layoutSpecRef 冻结目标清单');
+  if (!reference?.path) throw new WorkflowError('LAYOUT 文字布局确认须用 layoutSpecRef 冻结目标清单');
   const path = requireFile(repo, reference.path, 'LAYOUT 文字目标清单');
   const bytes = readFileSync(repoPath(repo, path).absolute);
-  if (createHash('sha256').update(bytes).digest('hex') !== reference.sha256) throw new WorkflowError('LAYOUT 文字目标清单摘要已变化');
   const frozen = JSON.parse(bytes.toString('utf8'));
   const upstream = textTargets(frozen);
   if (!upstream.size && !current.size && !requireFormalTarget) return;
   const target = frozen.reference_target;
   const conditions = frozen.scene_reconstruction_contract?.target_conditions;
   if (frozen.visualStage !== 'LAYOUT' || frozen.candidateVersion !== candidateId || target?.original_file !== referenceTarget.path
-    || String(target?.target_sha256 ?? '').replace(/^sha256:/, '') !== referenceTarget.sha256
     || conditions?.scene_id !== sceneId || (stateId !== undefined && conditions?.state_id !== stateId)) {
     throw new WorkflowError('LAYOUT 文字目标清单未绑定当前候选、场景、状态和已确认目标');
   }

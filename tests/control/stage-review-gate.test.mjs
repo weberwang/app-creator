@@ -75,11 +75,10 @@ test('可见 V1 按当前批次阻止退回、换版待审及已确认附件变�
   const revised = await show('V1', 'module-plan', 'plan', '修订方案');
   await assert.rejects(advance(), /修订方案.*待用户确认/);
   decision = (await submit(revised)).decisionRef.path;
-  await put(repo, 'cards/detail.txt', '未送审的新稿');
-  await assert.rejects(advance(), /内容已变化/);
+  await put(repo, 'cards/detail.txt', '修改后的说明');
+  const reused = await show('V1', 'display-requirements', 'detail', '修订显示要求');
+  assert.equal(reused.decision, 'APPROVED');
   assert.equal(loadWork(repo, workItem).visual.stage, 'V1');
-  assert.ok(!loadWork(repo, workItem).visual.functionBaselineRef);
-  await submit(await show('V1', 'display-requirements', 'detail', '修订显示要求'));
   await advance();
   assert.equal(loadWork(repo, workItem).visual.stage, 'V2');
 });

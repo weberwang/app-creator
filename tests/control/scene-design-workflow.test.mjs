@@ -20,7 +20,7 @@ import { createFixture, createQualityChecks, frozenReview, prepareFormalVisualFi
 import { confirmModuleDesignFixture } from './module-design-fixture.mjs';
 import { setup as setupReview } from './stage5-review-fixture.mjs';
 
-/** 写出合成空间依据并以真实文件摘要建立关联。 */
+/** 写出合成空间依据并以真实文件路径建立关联。 */
 async function fixture(t) {
   const repo = await mkdtemp(resolve(tmpdir(), 'scene-design-'));
   const initialized = await initializeWork({ repo, args: { id: 'scene-design', stack: 'cocos', type: 'SCENE', 'object-id': 'main-gameplay', objective: '验证默认二维场景空间设计' } });
@@ -267,10 +267,10 @@ test('二维世界使用布局合同并拒绝灰模与灰模运行字段', async
 });
 
 test('二维空间版本、区域和路线错绑不能通过功能门', async (t) => {
-  for (const mutation of ['digest', 'scope', 'route']) {
+  for (const mutation of ['path', 'scope', 'route']) {
     await t.test(mutation, async (st) => {
       const f = await fixture(st);
-      if (mutation === 'digest') f.contract.layoutRef.sha256 = '0'.repeat(64);
+      if (mutation === 'path') f.contract.layoutRef.path = 'missing-layout.json';
       if (mutation === 'scope') f.contract.scopeIds = ['other'];
       if (mutation === 'route') f.contract.designRoute = 'world-3d';
       await f.bind();
@@ -284,7 +284,7 @@ test('显式游戏 UI 不接受世界空间记录，也不增加空间前置', a
   t.after(() => rm(f.repo, { recursive: true, force: true }));
   let work = await readWork(f.repo, f.workPath);
   const invalid = structuredClone(work);
-  invalid.visual.sceneDesignRef = { path: 'x.json', sha256: '0'.repeat(64) };
+  invalid.visual.sceneDesignRef = { path: 'x.json' };
   assert.throws(() => validateWork(invalid), /sceneDesignRef|场景设计|game-ui/i);
   work.globalState = 'REVIEW';
   work.gateStatus.F0 = work.gateStatus.F1 = 'PASS';

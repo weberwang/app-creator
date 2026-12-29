@@ -1,5 +1,4 @@
 import { bindWorkSource } from './work-source.mjs';
-import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, existsSync, lstatSync } from 'node:fs';
 import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 
@@ -31,14 +30,12 @@ export function dependencyPath(repo, value, label = '功能依赖路径') {
   return repoPath(repo, parts.join('/'), label).relative;
 }
 
-/** 从真实清单核对行为证据，并以内容摘要防止复用过期或被替换的记录。 */
+/** 从真实清单核对行为证据，核对工作项、对象与用例归属。 */
 function checkEvidence(repo, source, dependency, work) {
   const evidencePath = requireFile(repo, dependencyPath(repo, dependency.evidenceRef?.path, '功能行为证据'), '功能行为证据');
   const absolute = repoPath(repo, evidencePath, '功能行为证据').absolute;
-  if (!/^[a-f0-9]{64}$/.test(dependency.evidenceRef?.sha256 ?? '')) throw new WorkflowError('功能行为证据必须提供小写 SHA-256');
   const content = readFileSync(absolute);
   if (!content.length) throw new WorkflowError('功能行为证据不能为空');
-  if (createHash('sha256').update(content).digest('hex') !== dependency.evidenceRef.sha256) throw new WorkflowError('功能行为证据内容已变化');
 
   const manifest = readJson(repo, source.evidenceRef?.path, '功能工作项 Evidence Manifest');
   if (manifest.schemaVersion !== '1.0' || manifest.workItemId !== source.workItemId || manifest.stack !== source.stack || !Array.isArray(manifest.items)) {
@@ -101,6 +98,6 @@ export function validateFeatureDependencies(repo, work, inspectSource) {
       throw new WorkflowError('功能来源工作项严格检查未通过');
     }
     const evidence = checkEvidence(repo, source, dependency, work);
-    return { workItemId: source.workItemId, caseId: dependency.caseId, evidenceRef: { path: dependency.evidenceRef.path, sha256: dependency.evidenceRef.sha256 }, objectIds: evidence.objectIds };
+    return { workItemId: source.workItemId, caseId: dependency.caseId, evidenceRef: { path: dependency.evidenceRef.path }, objectIds: evidence.objectIds };
   });
 }

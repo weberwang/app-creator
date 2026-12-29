@@ -235,7 +235,7 @@ Cocos、Phaser、Three.js 按任务选读[服务查重与复用](../../app-domai
 
 按[清理任务拆解与安排时机](../../app-artifact-cleanup/references/project-cleanup.md#清理任务拆解与安排时机)安排适用的盘点、记录／项目内容核对、执行和验证，每项明确清理结果、允许范围及完成条件；涉及移动／删除时补充引用与恢复依据，分工和依赖按协作需要注明。实施收尾只核对本轮变化，集成、候选或用户要求提交时再核对相应去向；已有结果直接复用，不重复全仓检查。
 
-工作流记录按[保留与归档规则](../../app-artifact-cleanup/references/project-cleanup.md#工作流记录保留与归档)追踪当前、并行及仍被复用历史工作项的直接／间接依赖，实际项目内容核对源码、配置、场景资源、测试文档和可再生产物的真实消费者。冻结绑定记录保持原路径，不能以删除、重新生成输出或重算摘要伪造历史；临时内容须替换、移除或说明保留用途。任务状态区分已盘点、已执行、已验证及待定，只有清单不能标为已清理；无候选可如实记录无需变更，不为清理制造删除任务。
+工作流记录按[保留与归档规则](../../app-artifact-cleanup/references/project-cleanup.md#工作流记录保留与归档)追踪当前、并行及仍被复用历史工作项的直接／间接依赖，实际项目内容核对源码、配置、场景资源、测试文档和可再生产物的真实消费者。冻结绑定记录保持原路径，不能以删除、重新生成输出或改写引用伪造历史；临时内容须替换、移除或说明保留用途。任务状态区分已盘点、已执行、已验证及待定，只有清单不能标为已清理；无候选可如实记录无需变更，不为清理制造删除任务。
 
 本地保留、提交选择、发布包选择分别处理，排除提交／发布不授权删除。执行仍以当前有效精确清单、实际授权与无冲突条件为准，核对引用、续接／恢复及受影响工程结果；失败恢复本轮相关改动，不扩大删除范围。沿用现有工作项、控制器与原生工具，不新增自动删除、审批阶段或 schema；任务覆盖由编排者负责，控制器不会自动生成或逐项校验完整清理任务。
 
@@ -248,6 +248,8 @@ Cocos、Phaser、Three.js 按任务选读[服务查重与复用](../../app-domai
 安装器合并目标项目根 `.gitignore`，保留既有规则并确保 `/.agents/` 生效，dry-run 不写文件。忽略规则不会移出已跟踪文件：发现历史跟踪时先核对 `git ls-files -- .agents`；在用户明确要求不跟踪的范围内仅移出该目录的索引并保留本地文件，不删除目录、不重写 Git 历史，也不改其他暂存项。普通安装不自动改 Git 索引；安装来源和版本沿既有说明记录，重新拉取项目后按相同来源安装本地技能。
 
 ## 工作流记录与提交范围
+
+实际项目修改工作流记录时，先按[记录联动规则](change-impact.md#record-sync)列全直接与间接影响位置，再同步相关现行文件并逐项回查。是否纳入 Git 提交单独判断。
 
 Expo 项目额外核对 `.easignore` 的源码上传范围；已有该文件时不能只依赖 `.gitignore` 排除 `.agents/`。CNG 的配置/插件与手工维护的原生工程按本栈正式源规则保留，`.eas/workflows/` 不因点目录命名被当作缓存；构建或 CI 需要的工具通过明确安装步骤提供，不上传本地 `.agents/` 代替依赖安装。
 
@@ -506,7 +508,7 @@ V1 画草图前，对全部可见控件（含只读内容、单状态、纯图�
 
 先以模块目的、已拆解的业务行为和适用的已确认显示需求为依据，逐步追问每个行为读取、生成、修改及传递什么数据、由谁提供和判定、处理后哪些事实发生变化。以阶段 3 已确认的全局架构、实际规格、代码和既有记录核对数据归属。
 
-参考同项目已完成的标准 FOUNDATION 的[全局数据实体清单](../../app-workflow-control/references/foundation-data.md)核对数据归属。按 [D12 模块引用全局实体](../../app-workflow-control/references/foundation-data.md#module-global-data)核对实际消费路径，在 `dataLayer.globalData` 引用基础工程工作项及所用实体的 ID 和逐项冻结摘要。无需使用时省略 `globalData`。模块自己的数据定义在 V1 审阅，共享契约发生实质变化时回阶段 4 按 [D10](../../app-workflow-control/references/foundation-data.md#foundation-data-walkthrough)重新走查。模块没有本地实体定义时，仍可能依赖全局实体，不能据此推断全局清单为空。
+参考同项目已完成的标准 FOUNDATION 的[全局数据实体清单](../../app-workflow-control/references/foundation-data.md)核对数据归属。按 [D12 模块引用全局实体](../../app-workflow-control/references/foundation-data.md#module-global-data)核对实际消费路径，在 `dataLayer.globalData` 引用基础工程工作项及所用实体的 ID 和使用字段。无需使用时省略 `globalData`。模块自己的数据定义在 V1 审阅，共享契约发生实质变化时回阶段 4 按 [D10](../../app-workflow-control/references/foundation-data.md#foundation-data-walkthrough)重新走查。模块没有本地实体定义时，仍可能依赖全局实体，不能据此推断全局清单为空。
 
 <a id="entity-identification"></a>
 

@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { fileIdentityKey, repoPath, requireFile, WorkflowError } from './io.mjs';
 
-/** 读取实际冻结字节，防止阶段推进后替换已确认的风险或模型规格。 */
+/** 从本项目读取当前控制记录，拒绝越界、作废和超限文件。 */
 export function frozenJson(repo, work, ref, label) {
-  if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`${label}必须绑定路径和 SHA-256`);
+  if (!ref || typeof ref.path !== 'string') throw new WorkflowError(`${label}必须绑定路径`);
   const path = requireFile(repo, ref.path, label);
   if (path !== ref.path) throw new WorkflowError(`${label}路径不规范`);
   const key = fileIdentityKey(repo, path);
@@ -12,7 +11,7 @@ export function frozenJson(repo, work, ref, label) {
   const absolute = repoPath(repo, path).absolute;
   if (statSync(absolute).size > 5 * 1024 * 1024) throw new WorkflowError(`${label}过大`);
   const bytes = readFileSync(absolute);
-  if (!bytes.length || createHash('sha256').update(bytes).digest('hex') !== ref.sha256) throw new WorkflowError(`${label}为空或内容已变化`);
+  if (!bytes.length) throw new WorkflowError(`${label}为空`);
   try {
     const value = JSON.parse(bytes.toString('utf8'));
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid object');
@@ -22,9 +21,9 @@ export function frozenJson(repo, work, ref, label) {
   }
 }
 
-/** 仅接受同一项目文件的同一摘要，避免用不同路径的近似内容重绑规格。 */
+/** 仅接受同一项目文件路径，避免用不同路径的近似内容重绑规格。 */
 function sameRef(repo, left, right) {
-  return Boolean(left?.path && right?.path && left.sha256 === right.sha256 && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
+  return Boolean(left?.path && right?.path && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
 }
 
 /** 读取同一场景及候选的冻结 LAYOUT 合同，供模型生产与 HUD 返修使用。 */

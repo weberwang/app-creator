@@ -265,10 +265,9 @@
         "samples": {
           "type": "array", "minItems": 1,
           "items": {
-            "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+            "type": "object", "additionalProperties": false, "required": ["path"],
             "properties": {
-              "path": {"$ref": "#/$defs/dynamicText"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-              "root": {"$ref": "#/$defs/pointer"}
+              "path": {"$ref": "#/$defs/dynamicText"}, "root": {"$ref": "#/$defs/pointer"}
             }
           }
         }
@@ -308,8 +307,8 @@
     },
     "ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
     "ref": {
-      "type": "object", "required": ["path", "sha256"],
-      "properties": {"path": {"$ref": "#/$defs/text"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+      "type": "object", "required": ["path"],
+      "properties": {"path": {"$ref": "#/$defs/text"}}
     }
   }
 }

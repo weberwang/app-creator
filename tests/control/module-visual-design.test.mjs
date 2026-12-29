@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { linkSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -10,7 +9,7 @@ import { checkGroupCoverage, revisionImpact } from '../../skills/app-workflow-co
 import { worldViewFixture } from './world3d-completed-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
-/** 使用实际文件和摘要构建可重复的模块设计检查数据。 */
+/** 使用项目内的实际文件路径构建模块设计检查数据。 */
 function fixture(t) {
   const repo = mkdtempSync(join(tmpdir(), 'module-visual-design-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
@@ -19,7 +18,7 @@ function fixture(t) {
     const target = join(repo, path);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, Buffer.isBuffer(value) || typeof value === 'string' ? value : JSON.stringify(value));
-    return { path, sha256: createHash('sha256').update(readFileSync(target)).digest('hex') };
+    return { path };
   }
   const plan = { rules: { flows: [{ id: 'save-flow' }] }, entries: [
     { kind: 'function', id: 'save' }, { kind: 'state', id: 'ready' },
@@ -81,7 +80,7 @@ test('弹层重试和进度共用主体，附加稿一次交接仍需覆盖各�
   const files = collectWorkReferencePaths(work, f.repo);
   for (const ref of [f.main, f.extra, retry]) assert.ok(files.includes(ref.path));
   f.write(retry.path, '重试图已变化');
-  assert.throws(() => assertModuleVisualDesign(f.repo, work, f.plan), /模块设计目标.*重新冻结/);
+  assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, work, f.plan));
 });
 
 test('Figma 两个状态共享效果图与交接，按节点身份验证差异，无需各建拆解决定', t => {
@@ -135,7 +134,7 @@ test('全局候选原图和改名副本均不能作为玩法主稿或进度稿�
     f.design.baselineRef = f.work.globalVisualBaselineRef = f.write('baseline.json', {
       selectedCandidateId: 'chosen', candidates: [{ candidateId: 'chosen', path: chosen.path },
         { candidateId: 'alternate', path: alternate.path }],
-      selectionReviewRef: f.write('selection.json', { targetRef: chosen.path, targetSha256: chosen.sha256 }),
+      selectionReviewRef: f.write('selection.json', { targetRef: chosen.path }),
     });
     f.confirm();
     assertModuleVisualDesign(f.repo, f.work, f.plan);
@@ -194,11 +193,11 @@ test('拒绝重复或超出方案的状态，并要求每份已确认稿都绑�
   assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /已确认的设计稿未登记/);
 });
 
-test('用户确认必须绑定当前稿件摘要，目标稿也必须是已确认稿', (t) => {
+test('用户确认必须指向当前清单路径，目标稿也必须是已确认稿', (t) => {
   const f = fixture(t);
   f.work.visual.moduleDesignReviewRef = f.write('module-confirm.json', {
     schemaVersion: '1.0', workItemId: 'module', stage: 'V2', decision: 'approved',
-    userMessageRef: 'message-1', subjectRef: { ...f.work.visual.moduleDesignRef, sha256: '0'.repeat(64) },
+    userMessageRef: 'message-1', subjectRef: f.write('other-design.json', f.design),
   });
   assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /缺少绑定当前清单/);
   f.design.entries[0].targetRef = f.write('unapproved.png', '未经确认');
@@ -374,7 +373,9 @@ test('三维场景的非 HUD 二维内容可独立出稿，世界稿仍单独覆
   f.confirm();
   assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
   f.write(spriteStates.path, '改写已确认的合成二维稿');
-  assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /二维内容设计稿.*变化/);
+  assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
+  f.write(spriteStates.path, '');
+  assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /二维内容设计稿.*为空/);
 });
 
 test('纯三维场景必须提供完整机位图片，方向、空间和状态文字不能代替', (t) => {
@@ -408,7 +409,7 @@ test('世界机位稿可单图或多图覆盖全部范围，遗漏当前范围�
   assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
 });
 
-test('三维机位稿核验身份、范围、独立文件与摘要', (t) => {
+test('三维机位稿核验身份、范围、独立文件与图片格式', (t) => {
   const f = worldFixture(t);
   assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
   const views = structuredClone(f.design.worldViews);
@@ -430,8 +431,10 @@ test('三维机位稿核验身份、范围、独立文件与摘要', (t) => {
   assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /设计稿|重复|视图/i);
   f.design.worldViews = structuredClone(views);
   f.confirm();
-  f.write(views[0].designRef.path, '替换后的合成机位稿');
-  assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /变化|摘要|SHA/i);
+  f.write(views[0].designRef.path, syntheticDesignPng('更新的合成机位稿', 64, 36));
+  assert.doesNotThrow(() => assertModuleVisualDesign(f.repo, f.work, f.plan));
+  f.write(views[0].designRef.path, '无效图片');
+  assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /审阅图片必须是 PNG/);
 });
 
 test('同状态同视口的三维机位引用同一个 HUD 目标和来源', (t) => {
@@ -515,7 +518,7 @@ test('三维机位设计稿不能引用空间规格或确认记录的硬链接�
     const path = `control-hardlink-${index}.txt`;
     // 同一文件的硬链接名称也不能作为独立设计稿。
     linkSync(join(f.repo, control.path), join(f.repo, path));
-    f.design.worldViews[0].designRef = { path, sha256: control.sha256 };
+    f.design.worldViews[0].designRef = { path };
     f.confirm();
     assert.throws(() => assertModuleVisualDesign(f.repo, f.work, f.plan), /独立|硬链接|控制|来源/);
   }

@@ -12,7 +12,7 @@ V2 在组内记录结构、生产规格和已接入的实际资源。V3 验证�
 
 ## V2 冻结计划
 
-领域封套 `designReconstructionRef: {path,sha256}` 指向计划 JSON；`figmaDesignRef` 冻结重建节点、原始采集和独立预览，`figmaHandoffRef` 将设计项映射到节点并冻结布局及原生计划。根记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、`candidateId` 与 V2 已确定原效果图 `referenceTarget`；显示层另填宿主和层类型。快照的 `reconstruction` 绑定源图、真实还原授权及执行方式。重建预览不替换源图身份，修改产物后生成新冻结版本并更新受影响引用，保留历史确认。
+领域封套 `designReconstructionRef: {path}` 指向计划 JSON；`figmaDesignRef` 冻结重建节点、原始采集和独立预览，`figmaHandoffRef` 将设计项映射到节点并冻结布局及原生计划。根记录 `schemaVersion: "1.0"`、`workItemId`、`objectId`、`candidateId` 与 V2 已确定原效果图 `referenceTarget`；显示层另填宿主和层类型。快照的 `reconstruction` 绑定源图、真实还原授权及执行方式。重建预览不替换源图身份，修改产物后生成新冻结版本并更新受影响引用，保留历史确认。
 
 - `conditions`：唯一 `id`、真实 `stateId`、逻辑 `viewport:{width,height}`、`language`、`textScale`、`adaptation:{platform,orientation,safeArea:{top,right,bottom,left},keyboard}`。默认主目标；其他具有独立目标的状态或视口使用 `targetRef`，须出现在领域封套 additionalTargets 中，并由其真实的 V2 分组设计依据支持。每个已声明目标都必须进入条件和设计项覆盖，不能只出现在 fidelity 用例中。
 - `elements`：每个可见元素唯一 `id`、`label`、`targetRef`、可核对的 `region:{x,y,width,height,unit:"px",frame?}`、适用 `conditionIds`、真实 `parentId`（根为 null）、`layoutReference`（viewport 或另一设计项）、唯一 `implementationId`。区域可由实际 Figma 节点边界直接导出并经 handoff 映射到节点，无需另画拆解图；预览区域和节点身份均绑定已选目标。
@@ -38,9 +38,9 @@ Figma `LINE` 的本地高度为零、长度在 width，方向由 rotation 表达
 
 ## V2 实际实现与导入
 
-领域封套 `implementationEvidenceRefs` 是每个实现恰好一份的冻结 JSON 引用。每份记录当前 `schemaVersion/workItemId/objectId/candidateId`（显示层另含宿主）、`implementationId`、相同 `designReconstructionRef`、全部真实消费者源码 `sourceRefs:[{path,sha256}]`、`method`（source-inspection／layout-test／runtime-measurement）、原始输出 `executionRef`。
+领域封套 `implementationEvidenceRefs` 是每个实现恰好一份的冻结 JSON 引用。每份记录当前 `schemaVersion/workItemId/objectId/candidateId`（显示层另含宿主）、`implementationId`、相同 `designReconstructionRef`、全部真实消费者源码 `sourceRefs:[{path}]`、`method`（source-inspection／layout-test／runtime-measurement）、原始输出 `executionRef`。
 
-`observations` 必须逐设计项、逐适用条件、逐 requirements 属性记录 `{designItemId,conditionId,property,value}`。实际 value 与冻结要求比对，缺项、错值、重复或无关观测均阻止通过。不能只提交“源码存在”、非空任意文档或自写 PASS；源码变化会使摘要失效，必须重新核验。
+`observations` 必须逐设计项、逐适用条件、逐 requirements 属性记录 `{designItemId,conditionId,property,value}`。实际 value 与冻结要求比对，缺项、错值、重复或无关观测均阻止通过。不能只提交“源码存在”、非空任意文档或自写 PASS；源码沿原路径更新后，复验受影响的实际观测并同步原始输出。
 
 `executionRef` 必须指向可解析的原始观测 JSON，使用[原始观测模板](../templates/design-observations.json)。它包含当前对象身份、`format:"flutter-design-observations-v1"`、`implementationId`、`method`、相同 `designReconstructionRef`、`sourceRefs`、准确 `consumers`，以及 `observations:[{designItemId,conditionId,property,observed,bindings?}]`。observed 须与声明 value 一致，不能把期望与实际混成一个 PASS 字段。
 
@@ -50,7 +50,7 @@ layout-test／runtime-measurement 的原始观测另含 `commandCaptureRef`，�
 
 命令必须可实际复跑，不能填写 `<执行某项检查>`、TODO 或路径占位；失败保留真实非零退出码与输出，不将未执行记录补成通过。结构通过、工程通过、源图确认及运行视觉验收分别报告，不能相互替代。
 
-图片报告另记录 `imported:{assetRef,provenanceRef,importEvidenceRef,production,consumerIds}`。正式资源路径必须等于冻结 outputPath，实际生产参数与消费者须与计划一致；实际来源及导入加载原始输出分别可读且摘要匹配。格式解码、Alpha、有效内容、边缘、切片、加载回读等适用技术检查继续遵循素材和 Flutter 原生规则，不由字段相等代替真实执行。
+图片报告另记录 `imported:{assetRef,provenanceRef,importEvidenceRef,production,consumerIds}`。正式资源路径必须等于冻结 outputPath，实际生产参数与消费者须与计划一致；实际来源及导入加载原始输出分别可读。格式解码、Alpha、有效内容、边缘、切片、加载回读等适用技术检查继续遵循素材和 Flutter 原生规则，不由字段相等代替真实执行。
 
 公共 asset-review 中每项 `assetId` 对应 implementation.id，补齐 `designItemIds`、`consumerIds` 和相同 `implementationEvidenceRef`。原生 componentEvidenceRef 指向该结构化报告，output 对应源码；图片 output 对应正式资源。集合必须完整，不能用一个头像决定关闭其他原生组件。
 

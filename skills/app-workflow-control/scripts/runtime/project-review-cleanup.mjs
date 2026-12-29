@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { repoPath } from './io.mjs';
@@ -54,7 +53,7 @@ function sameFile(before, after) {
     && before.mtimeMs === after.mtimeMs && before.ctimeMs === after.ctimeMs;
 }
 
-/** 将文档中的路径、摘要或消息引用计入保护范围，延迟核对的控制文件与普通文档采用同一规则。 */
+/** 将文档中的路径或消息引用计入保护范围，延迟核对的控制文件与普通文档采用同一规则。 */
 function inspectConsumer(repo, relative, workItemPath, manifests, candidates, referenced, scan) {
   if (++scan.files > MAX_FILES) throw new Error('项目文件数量超过清理预算');
   const absoluteFile = repoPath(repo, relative).absolute;
@@ -129,7 +128,7 @@ function removeChecked(repo, candidates, referenced, removed, deadline = Infinit
     const target = repoPath(repo, candidate.path).absolute;
     const stat = lstatSync(target);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > MAX_FILE_BYTES
-      || createHash('sha256').update(readFileSync(target)).digest('hex') !== candidate.hash) continue;
+      || !candidate.fileState || Object.entries(candidate.fileState).some(([key, value]) => stat[key] !== value)) continue;
     if (performance.now() > deadline) return false;
     unlinkSync(target);
     removed.push(candidate.path);
@@ -179,7 +178,7 @@ export async function pruneSupersededReviews({ repo, currentRef, directoryPaths,
     const current = repoPath(repo, currentRef.path).absolute;
     const saved = lstatSync(current);
     if (!saved.isFile() || saved.size > MAX_FILE_BYTES
-      || createHash('sha256').update(readFileSync(current)).digest('hex') !== currentRef.sha256) return { ...result, status: 'stale' };
+      || saved.nlink !== 1) return { ...result, status: 'stale' };
     const candidates = [];
     for (const directory of new Set(directoryPaths)) {
       const absolute = repoPath(repo, directory).absolute;
@@ -200,11 +199,11 @@ export async function pruneSupersededReviews({ repo, currentRef, directoryPaths,
         try { record = JSON.parse(bytes.toString('utf8')); } catch { continue; }
         if (!matchRecord(record, path)) continue;
         if (candidates.length >= MAX_CANDIDATES) throw new Error('旧审阅数量超过清理预算');
-        const hash = createHash('sha256').update(bytes).digest('hex');
-        // 冻结材料可能只保存决定摘要或用户确认消息，不一定记录路径。
-        const identities = [basename(path), hash, record.userMessageRef]
+        const fileState = { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs };
+        // 正式决定的路径与用户确认编号均用于识别消费关系。
+        const identities = [basename(path), record.userMessageRef]
           .filter((value) => typeof value === 'string' && value.length > 0).map((value) => value.toLowerCase());
-        candidates.push({ path, hash, identities });
+        candidates.push({ path, fileState, identities });
       }
     }
     result.candidates = candidates.length;

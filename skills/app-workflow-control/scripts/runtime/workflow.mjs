@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { repairHistory } from './target-repair.mjs';
 import { currentImpactPlan } from './impact-recheck.mjs';
 import { changeImpactPlan } from './impact-plan.mjs';
@@ -5,6 +6,7 @@ import { productionIdentity } from './production-scope.mjs';
 import { assertLevelRelease } from './level-production.mjs';
 import { needsGraybox } from './game-graybox.mjs';
 import { buildChangeScope } from './change-scope.mjs';
+import { recordReferenceLocations } from './change-peers.mjs';
 import { rateProductionAnalysis } from './production-analysis.mjs';
 import { assertRequirementExploration } from './requirement-exploration.mjs';
 import { assertBoundAnalysis } from './production-analysis.mjs';
@@ -25,8 +27,7 @@ export { response } from './responses.mjs';
 import { initializeWork } from './work-initialization.mjs';
 export { initializeWork };
 export { inspectProductionDependencySource } from './production-dependency-inspector.mjs';
-import { existsSync, readFileSync, unlinkSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { existsSync, unlinkSync } from 'node:fs';
 import { PROTECTED_ACTIONS, TRANSITIONS, VERSION, VISUAL_STAGES } from './constants.mjs';
 import { assertFinalCompletion, assertGates, assertNoOpenGrilling, assertReadyToPass, assertTransitionInputs, bindWorkSource, hasPreciseApproval, loadPackage, requiresProtectedActionApproval, validateEvidence, validateGlobalBaseline, validateUnitResult, verifyFoundation } from './artifacts.mjs';
 import { validateFinalIntegration, validateIntegrationScope } from './final-integration.mjs';
@@ -355,9 +356,9 @@ async function completeUnitLocked({ repo, workItem, resultPath }) {
     if (unit.foundationChanges?.length) {
       const path = work.evidenceRoot + '/foundation-change-' + work.revision + '.json';
       const files = [work.implementationPackageRef.path, unit.resultPath, ...result.commandOutputs.map(output => output.outputFile)];
-      await atomicWriteJson(repo, path, { work, unitId: unit.unitId, files: files.map(file => fileDigest(repo, file)) });
+      await atomicWriteJson(repo, path, { work, unitId: unit.unitId, files: files.map(file => fileReference(repo, file)) });
       (work.transitionHistory ??= []).push({ from: work.globalState, to: work.globalState, revision: work.revision,
-        foundationChangeRef: fileDigest(repo, path) });
+        foundationChangeRef: fileReference(repo, path) });
     }
     await atomicWriteJson(repo, workItem, work);
   } catch (error) {
@@ -424,7 +425,7 @@ async function transitionWorkLocked({ repo, workItem, to, args, automaticVerific
   if (to === 'BLOCKED') return enterBlocked({ repo, workItem, work, from, args });
   if (args?.decision) {
     if (to !== 'PASSED' || currentModuleStage(work) !== 'V4') throw new WorkflowError('定稿决定仅在 V4 进入 PASSED 时有效');
-    work.moduleAcceptanceRef = fileDigest(repo, args.decision);
+    work.moduleAcceptanceRef = fileReference(repo, args.decision);
   }
   assertApplicableTransition(work, to);
   if (from === 'RETURN' || from === 'BLOCKED') resolveReturn(work, from, to, args);
@@ -442,15 +443,15 @@ async function transitionWorkLocked({ repo, workItem, to, args, automaticVerific
     if (to === 'IMPLEMENTING' && !work.globalDataRef) work.globalDataRef = readFoundationData(repo, work, { requireApproved: true }).ref;
     else if (['IMPLEMENTING', 'VALIDATING', 'PASSED', 'COMPLETE'].includes(to)) assertFrozenFoundationData(repo, work);
   }
-  let engineeringInputHash;
+  let engineeringInputs;
   let gitBasis, acceptedPack;
   if (to === 'VALIDATING') {
     const { pack } = inspectExecution(repo, work, { requireComplete: true });
     if (work.gateStatus.F3 !== 'PASS') throw new WorkflowError('进入 VALIDATING 前须由执行者提交 F3=PASS');
     validateEvidence(repo, work, { requireEngineering: true, requireVisual: false });
     if (!pack.executionUnits.length) throw new WorkflowError('实施包没有可验证的执行单元');
-    // F3 提交时冻结实际文件。命令输出只要求非空，单靠路径与退出码无法发现同名替换。
-    if (canVerifyEngineering({ ...work, globalState: to })) engineeringInputHash = engineeringFingerprint(repo, work, pack);
+    // 放行时复核已执行单元、证据类别和文件归属，同路径的业务文件可以持续更新。
+    if (canVerifyEngineering({ ...work, globalState: to })) engineeringInputs = engineeringSources(repo, work, pack);
     if (from === 'IMPLEMENTING') gitBasis = gitDeliveryBasis(repo, workItem, work, pack);
   }
   if (to === 'PASSED') {
@@ -458,15 +459,15 @@ async function transitionWorkLocked({ repo, workItem, to, args, automaticVerific
     const { pack } = inspectExecution(repo, work, { requireComplete: true });
     if (work.visual?.stage === 'V4') assertFunctionHostResults(repo, work);
     if (work.workItemType === 'FOUNDATION') assertFoundationDesignPack(repo, work, pack);
-    if (!args?.decision && currentModuleStage(work) === 'V4') await prepareIncrementVerification(repo, work, fileDigest);
+    if (!args?.decision && currentModuleStage(work) === 'V4') await prepareIncrementVerification(repo, work, fileReference);
     assertReadyToPass(repo, work);
     validateFinalIntegration(repo, work, inspectFunctionSource);
     // 仅真实工程通过触发。恢复暂停、V3 中间验证和归档不能代替定稿。
     if (from === 'VALIDATING' && (!currentModuleStage(work) || currentModuleStage(work) === 'V4')) acceptedPack = pack;
     if (automaticVerification) {
       const entry = work.transitionHistory?.at(-1);
-      engineeringInputHash = engineeringFingerprint(repo, work, pack);
-      if (entry?.to !== 'VALIDATING' || entry.engineeringInputHash !== engineeringInputHash) {
+      engineeringInputs = engineeringSources(repo, work, pack);
+      if (entry?.to !== 'VALIDATING' || !isDeepStrictEqual(entry.engineeringInputs, engineeringInputs)) {
         throw new WorkflowError('工程验证输入已变化或缺少快照，请重新核对交付文件和命令证据');
       }
     }
@@ -521,9 +522,9 @@ async function transitionWorkLocked({ repo, workItem, to, args, automaticVerific
   work.transitionHistory ??= [];
   work.transitionHistory.push({ from, to, reason: args.reason ?? args['return-resolution'] ?? null, revision: work.revision, ...resumedReview,
     ...gitBasis,
-    ...(engineeringInputHash && { engineeringInputHash }),
+    ...(engineeringInputs && { engineeringInputs }),
     ...(automaticVerification && { operation: 'verify-engineering', verificationSource: 'automatic',
-      evidence: fileDigest(repo, work.evidenceRef.path) }) });
+      evidence: fileReference(repo, work.evidenceRef.path) }) });
   if (to === 'PASSED' && currentModuleStage(work) === 'V4') acceptChanges(work);
   try {
     validateWork(work, { repo });
@@ -612,15 +613,15 @@ export function inspectFunctionSource(repo, source, { historical = false } = {})
 }
 
 /** 冻结工程记录的内容身份，避免后续只凭路径存在复用过期证据。 */
-function fileDigest(repo, path) {
+function fileReference(repo, path) {
   const relative = requireFile(repo, path, '功能基线文件');
-  return { path: relative, sha256: createHash('sha256').update(readFileSync(repoPath(repo, relative).absolute)).digest('hex') };
+  return { path: relative };
 }
 
 /** 自动复验核对从提交到放行期间的工程文件和证据清单，沿用已有的执行单元校验结果。 */
-function engineeringFingerprint(repo, work, pack) {
-  const inputs = [fileDigest(repo, work.evidenceRef.path), ...collectFunctionFiles(repo, work, pack)];
-  return createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
+function engineeringSources(repo, work, pack) {
+  const inputs = [fileReference(repo, work.evidenceRef.path), ...collectFunctionFiles(repo, work, pack)];
+  return inputs;
 }
 
 /** 收集本工作项的真实计划、执行结果、输出及证据文件，供 V1 和工程复验共用。 */
@@ -635,7 +636,7 @@ function collectFunctionFiles(repo, work, pack = inspectExecution(repo, work, { 
     for (const path of result.files ?? []) paths.push(path);
   }
   for (const item of engineering.items) if (item.status === 'PASS') paths.push(item.path);
-  return [...new Set(paths)].map((path) => fileDigest(repo, path));
+  return [...new Set(paths)].map((path) => fileReference(repo, path));
 }
 
 /** 显示层执行结果必须明确记录实际验证的宿主与层类型。 */
@@ -657,7 +658,8 @@ export function assertFunctionBaseline(repo, work, { historical = false } = {}) 
 function assertFunctionBaselineInContext(repo, work, { historical = false } = {}) {
   if (!work.visual || isDesignProposal(work) || work.visual.stage === 'V1') return;
   const ref = work.visual.functionBaselineRef;
-  if (!ref?.path || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '') || fileDigest(repo, ref.path).sha256 !== ref.sha256) throw new WorkflowError('缺少有效功能基线或基线内容已变化');
+  if (!ref?.path) throw new WorkflowError('缺少有效功能基线');
+  requireFile(repo, ref.path, '功能基线');
   const snapshot = readJson(repo, ref.path, '功能基线');
   assertFunctionDesignRoute(work, snapshot);
   if (snapshot.schemaVersion !== VERSION || snapshot.workItemId !== work.workItemId || snapshot.projectId !== work.projectId || snapshot.stack !== work.stack || snapshot.objectId !== work.visual.objectId) throw new WorkflowError('功能基线工作项、项目或对象身份错绑');
@@ -705,7 +707,7 @@ async function advanceVisualLocked({ repo, workItem, to, decision, groups }) {
     // 人工决定和自动冻结共用 V0 入口，不能借增量路径绕过两级分析。
     assertRequirementExploration(repo, work);
     assertStageReviews(repo, work, 'V1');
-    if (decision) work.modulePlanDecisionRef = fileDigest(repo, decision);
+    if (decision) work.modulePlanDecisionRef = fileReference(repo, decision);
     if (!work.modulePlanDecisionRef && needsGraybox(repo, work)) {
       throw new WorkflowError('进入 V2 前须在本批 module-plan 卡确认灰盒试玩体验或明确同意跳过灰盒');
     }
@@ -717,10 +719,10 @@ async function advanceVisualLocked({ repo, workItem, to, decision, groups }) {
     } else assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
     if (work.visual) {
       freezeGameGrilling(repo, work);
-      work.visual.functionBaselineRef = await freezeModulePlan(repo, work, fileDigest);
+      work.visual.functionBaselineRef = await freezeModulePlan(repo, work, fileReference);
     } else modulePlan(repo, work);
   } else if (to === 'V3') {
-    if (groups) work.productionGroupsRef = fileDigest(repo, groups);
+    if (groups) work.productionGroupsRef = fileReference(repo, groups);
     if (work.moduleStage) await bindLevelTemplates(repo, work);
     ({ batches } = readProduction(repo, work, { producing: true }));
   } else if (to === 'V4') {
@@ -729,9 +731,9 @@ async function advanceVisualLocked({ repo, workItem, to, decision, groups }) {
     assertFunctionHostResults(repo, work);
     assertReadyToPass(repo, work);
     if (isWorld3D(work)) await captureWorld3DFileSnapshots(repo, work);
-    await freezeModuleRuntime(repo, work, collectFunctionFiles(repo, work), fileDigest);
+    await freezeModuleRuntime(repo, work, collectFunctionFiles(repo, work), fileReference);
   }
-  const archivePath = await archiveModuleVisual(repo, work, to, fileDigest);
+  const archivePath = await archiveModuleVisual(repo, work, to, fileReference);
   if (work.visual) work.visual.stage = to;
   else work.moduleStage = to;
   if (to !== 'V4') {
@@ -751,13 +753,15 @@ async function advanceVisualLocked({ repo, workItem, to, decision, groups }) {
 }
 
 /** 预览和锁内登记使用同一份分组来源，避免返工过程中漏掉先前的使用方。 */
-function changeGroups(repo, work) {
+function changeGroups(repo, work, records) {
   // 刚退到 V2 时新分组还未交接，仍能从原清单追查受影响的邻组和消费者。
   const previous = work.moduleRevision?.previousGroupsRef;
   const current = work.visual?.stage === 'V2' && work.visual.targetProgressRef
     ? readTargetSteps(repo, work).assets?.result.groupsRef : undefined;
-  return work.productionGroupsRef ? readProduction(repo, work).data
+  const data = work.productionGroupsRef ? readProduction(repo, work).data
     : previous || current ? readTargetJson(repo, previous ?? current, '修改前生产分组') : undefined;
+  if (records && data) records.set((work.productionGroupsRef ?? previous ?? current).path, data);
+  return data;
 }
 
 /** 所有工作项都能在实际修改前预览依赖。读取已有清单，既不写入锁也不推进阶段。 */
@@ -771,9 +775,15 @@ export function assessChange({ repo, workItem, spec }) {
       impact.action === 'retain' ? '沿用原实体与审阅。' : '按字段与消费者在负责模块登记差异，保留无关视觉与全局绑定。',
     ] });
   }
-  const impact = buildChangeScope(repo, workItem, work, plan, changeGroups(repo, work));
+  const records = Array.isArray(plan.paths) && plan.paths.length ? new Map() : undefined;
+  const impact = buildChangeScope(repo, workItem, work, plan, changeGroups(repo, work, records), records);
+  // 预览定位直接和间接引用，保持评估只读。同步动作由代理按实际字段含义和各文件的写入权限执行。
+  if (records) impact.recordReferences = recordReferenceLocations(repo, plan.paths, records);
   impact.impactPlan = changeImpactPlan(repo, work, impact, plan);
-  const next = ['核对关联组、使用方和未登记依赖，区分保留、复验与修改，写清判断依据。'];
+  const next = ['写入前列全受影响的路径和字段，补查未登记的使用方。区分同步修改、仅复验和保留，按依赖更新相关文件后回查。'];
+  if (impact.documentsOnly) {
+    return response({ repo, work, status: 'PASS', metadata: { impact }, next: [impact.impactPlan.next] });
+  }
   if (impact.repairCause) {
     const previous = repairHistory(repo, work).at(-1);
     if (previous?.cause === impact.repairCause) {
@@ -829,7 +839,7 @@ async function createExpansion(repo, workItem, source, preview, impact) {
     await atomicWriteJson(repo, archive, { work, preview, impact, origin });
     work.revision = 1;
     work.transitionHistory = [{ from: 'INTAKE', to: 'INTAKE', revision: 1, reason: impact.reason }];
-    registerChanges(work, preview, fileDigest(repo, archive));
+    registerChanges(work, preview, fileReference(repo, archive));
   }
   const result = await initializeWork({ repo, args, prepare });
   Object.assign(result.metadata, { origin, route: preview.route, impact, impactPlan: preview.impactPlan });
@@ -839,11 +849,10 @@ async function createExpansion(repo, workItem, source, preview, impact) {
 /** 按最早受影响的环节合并登记，一次写入全部差异，绝不在此重置项目或代签确认。 */
 async function applyModuleChanges(repo, workItem, work, plan) {
   // 同一请求在响应丢失后可安全重试。修改任意输入仍须走原评估，不能只按变化编号复用。
-  const requestHash = createHash('sha256').update(JSON.stringify(plan)).digest('hex');
   const last = work.transitionHistory?.findLast(event => event.moduleChangeRef)?.moduleChangeRef;
   if (last && !plan.newModule) {
     const archive = readJson(repo, productionIdentity(repo, last, '本轮增量归档'));
-    if (archive.preview?.requestHash === requestHash) {
+    if (isDeepStrictEqual(archive.preview?.request, plan)) {
       return response({ repo, work, changed: false, status: 'PASS',
         metadata: { route: archive.preview.route, impact: archive.impact, repeated: true } });
     }
@@ -851,7 +860,7 @@ async function applyModuleChanges(repo, workItem, work, plan) {
   const data = changeGroups(repo, work);
   const confirmed = confirmRevisionImpact(repo, workItem, work, plan, data);
   const { preview, impact } = confirmed;
-  preview.requestHash = requestHash;
+  preview.request = plan;
   preview.impactPlan = changeImpactPlan(repo, work, preview, plan);
   const { action, phase, scope } = preview.route;
   const from = work.globalState;
@@ -878,7 +887,7 @@ async function applyModuleChanges(repo, workItem, work, plan) {
   const archive = work.evidenceRoot + '/module-change-' + next.revision + '.json';
   await atomicWriteJson(repo, archive, { work, preview, impact });
   (next.transitionHistory ??= []).push({ from, to: next.globalState, revision: next.revision, reason: plan.reason });
-  registerChanges(next, preview, fileDigest(repo, archive));
+  registerChanges(next, preview, fileReference(repo, archive));
   await commitReturn(repo, workItem, reset || { nextWork: next });
   return response({ repo, work: next, changed: true, status: 'PASS', metadata: { impact, impactPlan: preview.impactPlan, route: preview.route,
     ...(reset && !continuous && { returnState: reset.returnState, invalidatedRefs: reset.invalidatedRefs }) } });

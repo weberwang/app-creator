@@ -1,6 +1,7 @@
-import { fileIdentityKey } from './io.mjs';
+import { readFileSync } from 'node:fs';
+import { fileIdentityKey, repoPath } from './io.mjs';
 import { readReferenced, reviewStageRoot } from './stage5-review-records.mjs';
-import { assertFrozenGrayboxScope, grayboxScope, incomplete, validateGraybox } from './graybox-scope.mjs';
+import { assertFrozenGrayboxScope, incomplete, validateGraybox } from './graybox-scope.mjs';
 import { freezeProductionDependencies } from './production-scope.mjs';
 import { inspectProductionDependencySource } from './production-dependency-inspector.mjs';
 
@@ -141,7 +142,7 @@ export function evaluateGraybox(scope, trace, automation, partial = false) {
   const flow = loops.map(loop => ['正常入口', ...loop.map(id => byId.get(id).name), '结果', '下一轮'].join(' → '));
   const results = targets.map(row => ({ id: row.id, caseId: row.caseId, observed: observationsById.get(row.id),
     runtime: failed.has(row.id) ? '失败' : passed.has(row.id) ? '通过' : '待验证', automation: cases.has(row.caseId) ? '通过' : '待验证' }));
-  return { scopeSha256: scope.scopeSha256, results, checklist, metrics, gaps: [...new Set(gaps)], flow,
+  return { scopeVersion: scope.scopeVersion, results, checklist, metrics, gaps: [...new Set(gaps)], flow,
     links: targets.filter(t => t.metric === 'links' && passed.has(t.id)).map(t => t.description),
     coreCount: counts.core.total, total: features.length, implementedCount: checklist.filter(row => row.implementation === '已实现').length,
     playableCount: actions.size, automation: automation ? '通过 ' + cases.size + ' 个用例' : '待验证' };
@@ -152,24 +153,28 @@ export function verifyGraybox(repo, work, data, checkGameplay, diagnostic = fals
   const run = evidence(repo, work, data.runRef, '运行记录', 1024 * 1024);
   const plan = work.visual?.modulePlanRef ?? work.modulePlanRef;
   if (run?.status !== 'PASS' || run.workItemId !== work.workItemId || run.projectId !== work.projectId || run.stack !== work.stack
-    || run.productionBatchId !== work.productionBatchId || !plan || run.modulePlanRef?.path !== plan.path
-    || run.modulePlanRef.sha256 !== plan.sha256) incomplete('运行记录与工作项、方案、批次不一致或未通过');
+    || run.productionBatchId !== work.productionBatchId || !plan || run.modulePlanRef?.path !== plan.path) {
+    incomplete('运行记录与工作项、方案、批次不一致或未通过');
+  }
   const gameplay = checkGameplay(run.gameplayIds);
   const sample = evidence(repo, work, run.sampleRef, '可玩样本');
-  if (new Set([sample.sha256, run.logRef?.sha256, data.runRef.sha256, plan.sha256]).size !== 4
+  if (new Set([sample.path, run.logRef?.path, data.runRef.path, plan.path]).size !== 4
     || /\.(png|jpe?g|gif|webp|mp4|mov|md|pdf|txt|log|csv|svg|docx?)$/iu.test(sample.path)) {
     incomplete('须分别提供可玩灰盒样本和独立运行输出，不能用截图、视频或方案代替');
   }
   validateGraybox('run', run);
-  const scope = grayboxScope(repo, work);
-  assertFrozenGrayboxScope(repo, work, scope);
-  if (run.scopeSha256 !== scope.scopeSha256 || run.entryRef.sha256 !== sample.sha256 ||
-    new Set([run.automationRef.sha256, sample.sha256, run.logRef.sha256, data.runRef.sha256, plan.sha256]).size !== 5) {
+  const scope = assertFrozenGrayboxScope(repo, work);
+  if (run.scopeVersion !== scope.scopeVersion || run.entryRef.path === sample.path ||
+    new Set([run.automationRef.path, sample.path, run.logRef.path, data.runRef.path, plan.path]).size !== 5) {
     incomplete('范围、入口或证据版本不一致');
   }
   if ((work.visual?.stage ?? work.moduleStage) === 'V1') {
     freezeProductionDependencies(repo, { ...work }, inspectProductionDependencySource);
     const entry = readReferenced(repo, run.entryRef, '灰盒实际工程入口');
+    // 入口与验收样本是不同文件。送审当下直接对照两者，后续仍从已归档的样本回放。
+    if (!readFileSync(repoPath(repo, entry.path).absolute).equals(readFileSync(repoPath(repo, sample.path).absolute))) {
+      incomplete('实际入口与可玩样本内容不一致');
+    }
     if (fileIdentityKey(repo, entry.path).startsWith(fileIdentityKey(repo, reviewStageRoot(work, 'V1')) + '/')) {
       incomplete('请绑定工程中的用户可操作入口');
     }
@@ -178,7 +183,7 @@ export function verifyGraybox(repo, work, data, checkGameplay, diagnostic = fals
   const automation = evidence(repo, work, run.automationRef, '自动化报告', 8 * 1024 * 1024);
   for (const [kind, report] of Object.entries({ trace, automation })) {
     validateGraybox(kind, report);
-    if (report.version !== run.version || report.scopeSha256 !== scope.scopeSha256 || report.sampleSha256 !== sample.sha256) {
+    if (report.version !== run.version || report.scopeVersion !== scope.scopeVersion || report.samplePath !== sample.path) {
       incomplete('实际运行和自动化报告必须绑定同一版本、样本和范围');
     }
   }
@@ -189,6 +194,7 @@ export function verifyGraybox(repo, work, data, checkGameplay, diagnostic = fals
   if (!diagnostic && (!result.playableCount || (!partial && result.gaps.length))) {
     incomplete(result.gaps.slice(0, 12).join('，') || '无玩家操作');
   }
-  return { ...result, version: run.version, entry: run.entry + ' · ' + run.entryRef.path, controls: run.controls,
+  // 诊断报告还需展示范围，复用本次已核验的清单，避免再次读取全部项目文件。
+  return { ...(diagnostic && scope), ...result, version: run.version, entry: run.entry + ' · ' + run.entryRef.path, controls: run.controls,
     gameplay, placeholders: data.implementation, sample: sample.path, log: run.logRef.path };
 }

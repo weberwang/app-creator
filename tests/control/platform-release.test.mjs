@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -126,6 +125,7 @@ test('一键执行绑定卡片缺项，部分失败后只重试失败项，独�
   assert.deepEqual(loaded.request.packagingTasks, ['compression']);
   assert.match(loaded.packagingInstructions, /实际执行/u);
   assert.match(loaded.packagingInstructions, /app-image-optimization.*一次 256 色感知量化.*原格式编码/u);
+  assert.match(loaded.packagingInstructions, /仅在用户明确指定 WebP.*允许.*--format webp/u);
   await assert.rejects(record(retry.requestId, 'completed', { cleanup, compression }), /不在本次执行范围/u);
   const completed = await record(retry.requestId, 'completed', { compression });
   assert.deepEqual(completed.platformRelease.packaging, { ready: true, cleanup: 1, compression: 1 });
@@ -190,12 +190,12 @@ test('正式 APK 上传包检查隐私阻塞、实际调用、隐藏依赖和最
   async function finish(overrides) {
     const evidencePath = 'build.json';
     const sdkPrivacy = { ...common, requestId, sdkIds: ['taptap-login', 'indirect'], signatureChecked: true,
-      autoStartChecked: true, packageSha256: createHash('sha256').update(bytes).digest('hex'), ...overrides };
+      autoStartChecked: true, packagePath: path, ...overrides };
     await writeFile(join(repo, evidencePath), JSON.stringify({ sdkPrivacy }));
     return call('record_platform_release_action', { platformId, requestId, status: 'completed', path, evidencePath });
   }
   await assert.rejects(finish({ sdkIds: ['taptap-login'] }), /清单/);
-  await assert.rejects(finish({ packageSha256: '0'.repeat(64) }), /摘要/);
+  await assert.rejects(finish({ packagePath: 'other.apk' }), /正式上传包路径/);
   await assert.rejects(finish({ autoStartChecked: false }), /自动启动/);
   await finish({});
   await writeFile(join(repo, 'sdk.json'), '{}');

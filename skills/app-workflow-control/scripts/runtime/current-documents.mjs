@@ -13,7 +13,7 @@ import { STAGE2_MONETIZATION_OPTIONS } from './constants.mjs';
 import { effectiveMonetizationScope } from './monetization-assessment.mjs';
 import { currentProductionAnalysis } from './production-analysis.mjs';
 
-/** 读取与摘要核验同一份字节，允许已签署的 Markdown 原稿带 UTF-8 BOM。 */
+/** 从实际路径读取当前正文，允许已签署的 Markdown 原稿带 UTF-8 BOM。 */
 function frozenText(repo, ref, label) {
   return readReferenced(repo, ref, label, 32 * 1024 * 1024).bytes.toString('utf8').replace(/^\uFEFF/u, '');
 }
@@ -25,9 +25,9 @@ function frozenJson(repo, ref, label) {
   catch { throw new WorkflowError(label + '不是有效 JSON'); }
 }
 
-/** 内联立项稿只有内容摘要，项目绑定身份另列，不把二者混为文件引用。 */
+/** 内联立项稿保存正文，项目绑定身份另列，不把二者混为文件引用。 */
 function citation(ref) {
-  return `\`${ref.path ?? '卡片内联正文'}\` · SHA-256 \`${ref.sha256}\``;
+  return ref.path ? '`' + ref.path + '`' : '卡片内联正文';
 }
 
 /** 仅替换唯一匹配的正文条款。短数值、同名条目和示例代码不能用全局字符串替换。 */
@@ -50,7 +50,7 @@ function currentClauses(text, stage, inputs, applied) {
   for (const [i, row] of matches) {
     if (!row) continue;
     lines[i] = lines[i].match(/^\s*(?:[-*+]\s+)?/u)[0] + row.after + (row.status === 'pending' ? '（待验证）' : '');
-    applied.add(row.archiveRef.sha256 + '/' + row.id);
+    applied.add(row.archiveRef.path + '/' + row.id);
   }
   return lines.join(text.includes('\r\n') ? '\r\n' : '\n');
 }
@@ -178,10 +178,10 @@ function details(value, indent = '') {
 }
 
 /** 每个实体按定义方及字段展开，共享实体带上供消费模块核对的版本。 */
-function entity(title, record, sha256) {
+function entity(title, record) {
   const { name, id, ...contract } = record;
   return [`#### ${title} · ${name ?? id}${name ? ' (' + id + ')' : ''}`,
-    sha256 && '实体摘要 `' + sha256 + '`', details(contract)].filter(Boolean).join('\n\n');
+    details(contract)].filter(Boolean).join('\n\n');
 }
 
 /** 阶段 3 的数据草案不代表最终契约，字段和空清单理由均取自阶段 4。 */
@@ -191,7 +191,7 @@ function foundationData(repo, foundation, inputs) {
   const plan = frozenJson(repo, ref, '阶段 4 全局数据清单');
   const records = currentFoundationEntities(repo, foundation.path, plan, inputs);
   return ['原件 ' + citation(ref), !records.length && plan.dataLayer.noDataReason, '### 已核对的数据流', details(plan.checkedFlows),
-    ...records.map(({ record, sha256 }) => entity('全局实体', record, sha256))].filter(Boolean).join('\n\n');
+    ...records.map(({ record }) => entity('全局实体', record))].filter(Boolean).join('\n\n');
 }
 
 /** 仅投影用户选定的方向，组合稿、三维方向文档与图片任务书分别保留各自的来源。 */
@@ -277,7 +277,7 @@ function moduleSections(repo, input, product) {
   const sections = { [product]: [], architecture: [], dataDictionary: [], design: [] };
   const data = sections.dataDictionary;
   const shared = !summary.pending && effective.some(row => row.kind === 'shared-new') ? publishedModuleEntities(repo, source) : [];
-  for (const { record, sha256 } of shared) data.push(entity('模块共享实体', record, sha256));
+  for (const { record } of shared) data.push(entity('模块共享实体', record));
   if (!plan) return sections;
   const purpose = plan.purpose ?? source.objective;
   // 新完整方案尚未冻结时，已被本轮条款精确取代的旧目标不再和现行规则并列。
@@ -323,17 +323,17 @@ function moduleSections(repo, input, product) {
 /** 区分真实工程验证和人工验收，未交付条款只列复验要求，不生成验收引用。 */
 function effectiveRule(repo, row, applied, receipts) {
   const ref = row.acceptanceRef;
-  if (ref && !receipts.has(ref.sha256)) {
+  if (ref && !receipts.has(ref.path)) {
     const receipt = frozenJson(repo, ref, '模块增量验收');
-    receipts.set(ref.sha256, receipt.kind === 'module-verification' ? '工程验证' : 'V4 人工验收');
+    receipts.set(ref.path, receipt.kind === 'module-verification' ? '工程验证' : 'V4 人工验收');
   }
   const status = row.status === 'effective' ? '已交付' : row.failure ? '验证未通过' : '待验证';
   return [`#### ${row.object} · ${row.id}（${row.kind} · ${status}）`,
-    !applied.has(row.archiveRef.sha256 + '/' + row.id) && '**当前规则**　' + row.after,
+    !applied.has(row.archiveRef.path + '/' + row.id) && '**当前规则**　' + row.after,
     row.failure && '- 未通过原因　' + row.failure, '- 来源　' + row.source + ' · ' + row.reason,
     row.entityId && '- 关联实体　' + row.entityId, row.consumers.length && '- 消费者　' + row.consumers.join('、'),
     '- 验证　' + row.verification.join('、'), '- 修订 ' + row.revision + '　' + citation(row.archiveRef),
-    ref && '- ' + receipts.get(ref.sha256) + '　' + citation(ref)].filter(Boolean).join('\n');
+    ref && '- ' + receipts.get(ref.path) + '　' + citation(ref)].filter(Boolean).join('\n');
 }
 
 /** 输出独立可读的四份文档，同一对象的业务决定和工程接入在各自文档中交叉标明。 */
@@ -362,7 +362,7 @@ export function currentDocuments(repo, work, baseline, inputs, documents, { work
   const output = {};
   for (const [key, title] of Object.entries(titles)) {
     const lines = [(working ? '# 工作版 · ' : '# 交付版 · ') + title, `项目 \`${work.projectId}\` · 技术栈 \`${work.stack}\``,
-      projectRef ? `项目来源 \`${projectRef.path}\` · 批准版本 \`${projectRef.sha256}\`` : '未登记项目基线，仅汇总已知范围。',
+      projectRef ? '项目来源 ' + projectRef.path : '未登记项目基线，仅汇总已知范围。',
       foundation && '基础工程 `' + foundation.path + '`',
       working && '待验证或验证未通过的内容仅供本轮开发使用。交付以已验证版本为准。',
       ...originals[key], '## 阶段 5 · 模块与批次'];

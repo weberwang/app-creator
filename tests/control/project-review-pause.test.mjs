@@ -68,17 +68,18 @@ test('非游戏项目在等待期间确认，反复原路恢复保留审阅轮�
   assert.notEqual(p.round(), initial);
 });
 
-test('暂停期间改稿使原确认失效，同一状态的阶段重置也不能复活批准', async (t) => {
+test('暂停期间改稿沿用原确认，同一状态的阶段重置也不能复活批准', async (t) => {
   const p = await project(t);
   const conceptPath = await put(p.repo, 'concept.md', '初稿');
   const approval = await p.approve(await p.show({ conceptPath }));
   await p.pause();
   await put(p.repo, conceptPath, '修订稿');
   await p.resume();
-  await assert.rejects(p.advance(approval), /当前轮次/);
   const revised = await p.show({ conceptPath });
-  assert.equal(revised.decision, 'PENDING');
-  const latest = await p.approve(revised);
+  assert.equal(revised.decision, 'APPROVED');
+  assert.equal(revised.conceptText, '修订稿');
+  assert.deepEqual(revised.decisionRef, approval.decisionRef);
+  const latest = approval;
   const previousRound = p.round();
   await p.pause();
   const preview = await previewWorkshopReset(p.repo, { ...p.scope, targetStage: p.work().stageId, reason: '重新审阅同一阶段' });

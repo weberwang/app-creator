@@ -3,7 +3,7 @@ import { readProductionAnalysis } from './production-analysis.mjs';
 import { requirementExploration } from './requirement-exploration.mjs';
 import { v0ReviewRecord } from './v0-review.mjs';
 import { realpathSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { recordKey } from './reference-keys.mjs';
 import { currentRequirements } from './current-requirements.mjs';
 import { loadWork } from './workflow.mjs';
 import { verifyFoundation } from './artifacts.mjs';
@@ -100,7 +100,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     || (view === 'deletion' && !moduleOverview) || (focusPath && !moduleOverview && !pagedWork)
     || (selectedMode !== undefined && (!platformId || !['debug', 'release'].includes(selectedMode)))
     || (ownerPath && (platformId || !STAGES.slice(5, 8).includes(stageId))) || (platformId && stageId !== 'release')
-    || (view === 'attachment' ? !/^[a-f0-9]{64}$/.test(attachmentId ?? '') : attachmentId !== undefined)) {
+    || (view === 'attachment' ? !/^[A-Za-z0-9_-]+$/.test(attachmentId ?? '') : attachmentId !== undefined)) {
     throw new WorkflowError('阶段分页或目标范围无效');
   }
   // 先按轻量目录选中工作项，再核对其项目历史，避免在分页前读取其他项目的审阅材料。
@@ -250,14 +250,14 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     return { stageId, ...identity, outputs, reviews: [], unavailableCount };
   }
 
-  /** 只从冻结清单读取小型 JSON，复用统一的项目边界、摘要和失效检查。 */
+  /** 只从冻结清单读取小型 JSON，复用统一的项目边界、路径和失效检查。 */
   function frozenManifest(ref, invalidated, work, limit = MAX_TEXT) {
-    if (!ref || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '') || readCount++ >= MAX_OUTPUTS * 3) return null;
+    if (!ref?.path || readCount++ >= MAX_OUTPUTS * 3) return null;
     const file = readReference(root, ref, invalidated);
     return file ? manifestFor(file, work, undefined, limit) : null;
   }
 
-  /** 图片预览遵守统一摘要、文件类型和消息大小限制。 */
+  /** 图片预览遵守统一路径、文件类型和消息大小限制。 */
   function addFoundationImage(ref, title, invalidated) {
     if (collectingHistory || phased) {
       const key = fileIdentityKey(root, ref.path);
@@ -282,16 +282,15 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     outputs.push({ title, path: file.path, kind: 'image', category: 'stage4-design', imageData: `data:${IMAGE_TYPES[extension]};base64,${file.bytes.toString('base64')}` });
   }
 
-  /** 用同一生成记录关联待审代表稿和通过摘要核验的方向说明。 */
+  /** 用同一生成记录关联待审代表稿和通过路径核验的方向说明。 */
   function addPendingFoundationDesign(work, invalidated, workItemPath) {
     const candidate = frozenManifest(work.foundationDesignPreviewRef, invalidated, work);
     if (!candidate || candidate.schemaVersion !== '1.0' || candidate.workItemId !== work.workItemId
       || candidate.stage !== 'foundation-engineering' || candidate.purpose !== 'representative-visual-direction'
-      || candidate.status !== 'PENDING_USER_REVIEW' || !candidate.imageRef?.path
-      || !/^[a-f0-9]{64}$/.test(candidate.imageRef.sha256 ?? '')) return;
+      || candidate.status !== 'PENDING_USER_REVIEW' || !candidate.imageRef?.path) return;
     if (candidate.workItemPath && candidate.workItemPath !== workItemPath) return;
     addFoundationImage(candidate.imageRef, '全局视觉代表稿（待人工确认）', invalidated);
-    if (/^[a-f0-9]{64}$/.test(candidate.directionRef?.sha256 ?? '')) return candidate.directionRef;
+    if (candidate.directionRef?.path) return candidate.directionRef;
   }
 
   /** 从视觉基线与用户决定的同一冻结版本取得已选择的图片。 */
@@ -309,11 +308,11 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     if (review?.decision !== 'APPROVED' || review.stage !== 'BASELINE' || review.purpose !== 'visual-baseline'
       || review.candidateId !== baseline.selectedCandidateId || review.objectId !== baseline.baselineId
       || typeof review.userMessageRef !== 'string' || !review.userMessageRef.trim()
-      || typeof review.targetRef !== 'string' || !/^[a-f0-9]{64}$/.test(review.targetSha256 ?? '')) return;
+      || typeof review.targetRef !== 'string') return;
     try {
       if (fileIdentityKey(root, review.targetRef) !== fileIdentityKey(root, selected[0].path)) return;
     } catch { return; }
-    addFoundationImage({ path: review.targetRef, sha256: review.targetSha256 }, '全局视觉设计稿（已确认）', invalidated);
+    addFoundationImage({ path: review.targetRef }, '全局视觉设计稿（已确认）', invalidated);
   }
 
   /** 第四阶段的基础工程可能通过冻结清单引用不同路线的全局基线。 */
@@ -332,8 +331,8 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   /** 匹配前不读取大文件，单项请求只返回选中的输出。 */
   function deferOutput(ref, title, kind, category) {
     const path = typeof ref === 'string' ? ref : ref.path;
-    const id = createHash('sha256').update(JSON.stringify([stageId, current.projectId, ownerPath || selected?.path || current.path,
-      visualStage, path, ref.sha256, kind])).digest('hex');
+    const id = recordKey(stageId, current.projectId, ownerPath || selected?.path || current.path,
+      visualStage, path, kind);
     if (deferred.has(id)) return true;
     deferred.add(id);
     if (attachmentId === id) {
@@ -360,13 +359,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
       if (invalidated.has(key) || deferOutput(ref, title, image ? 'image' : media ? 'media' : 'markdown')) return null;
     }
     if (visualStage) {
-      if (typeof ref === 'object' && ref.sha256 !== undefined
-        && (typeof ref.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256))) {
-        unavailableCount += 1;
-        return null;
-      }
-      // 只对同一路径与摘要的重复引用去重，不同摘要仍需核验。
-      const attempt = JSON.stringify([path, typeof ref === 'object' ? ref.sha256 : undefined]);
+      const attempt = path;
       if (attemptedRefs.has(attempt)) return null;
       attemptedRefs.add(attempt);
     }
@@ -378,7 +371,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     if (!file) { unavailableCount += 1; return null; }
     // 清单是结构化输入，允许比正文预览更大的文件，但仍限制解析和传输范围。
     if (media) {
-      // readReference 已完成项目边界、失效清单与摘要核验，复用原字节检查音视频容器。
+      // readReference 已完成项目边界、失效清单与路径核验，复用原字节检查音视频容器。
       const { mimeType } = readV4Media(root, ref, () => file);
       if (4 * Math.ceil(file.bytes.length / 3) > MAX_TOTAL) throw new WorkflowError('音视频超过工坊单条预览限制');
       outputs.push({ title, path: file.path, kind: 'media', dataUrl: 'data:' + mimeType + ';base64,' + file.bytes.toString('base64') });
@@ -457,8 +450,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     ]) {
       const ref = manifest[name];
       if (!ref) continue;
-      const target = name === 'targetRef' && typeof ref === 'string' && manifest.targetSha256
-        ? { path: ref, sha256: manifest.targetSha256 } : ref;
+      const target = name === 'targetRef' && typeof ref === 'string' ? { path: ref } : ref;
       add(target, title, invalidated, work);
     }
     if (phased && evidence && Array.isArray(manifest.cases)) {
@@ -467,7 +459,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
       if (cases.length) addSummary({ title: '验收范围', text: '共 ' + manifest.cases.length + ' 项',
         items: cases.map(row => [row.caseId, ...(Array.isArray(row.objectIds) ? row.objectIds : [])].join(' · ').slice(0, 480)) });
       for (const row of cases) {
-        if (row.evidenceRef?.sha256) add(row.evidenceRef, '验收证据 · ' + row.caseId, invalidated, work, undefined, true);
+        if (row.evidenceRef?.path) add(row.evidenceRef, '验收证据 · ' + row.caseId, invalidated, work, undefined, true);
       }
     }
     for (const item of Array.isArray(manifest.items) ? manifest.items.slice(0, MAX_OUTPUTS * 3) : []) {
@@ -488,22 +480,22 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
       if (target) add(target, '已确认目标', invalidated, work);
     }
     if (visualStage === 'V2') for (const group of Array.isArray(manifest.groups) ? manifest.groups.slice(0, MAX_OUTPUTS) : []) {
-      if (group?.sourceRef?.sha256) add(group.sourceRef, group.name || group.id || '组件组', invalidated, work);
+      if (group?.sourceRef?.path) add(group.sourceRef, group.name || group.id || '组件组', invalidated, work);
     }
     if (visualStage === 'V2') for (const asset of Array.isArray(manifest.assets) ? manifest.assets.slice(0, MAX_OUTPUTS) : []) {
       if (asset?.assetType === 'image' && typeof asset.output === 'string') {
-        const ref = { path: asset.output, ...(asset.outputSha256 && { sha256: asset.outputSha256 }) };
+        const ref = { path: asset.output };
         add(ref, asset.assetId || '正式资源', invalidated, work);
       }
     }
     if (['V3', 'V4'].includes(visualStage)) for (const evidence of Array.isArray(manifest.evidence) ? manifest.evidence.slice(0, MAX_OUTPUTS * 3) : []) {
-      // 冻结运行记录的证据必须绑定摘要，不能将裸路径作为已确认材料。
-      if (typeof evidence?.sha256 === 'string' && /^[a-f0-9]{64}$/.test(evidence.sha256)) {
+      // 冻结运行记录的证据须来自清单登记的文件引用。
+      if (typeof evidence?.path === 'string') {
         add(evidence, '运行证据', invalidated, work);
       }
     }
     if (['V3', 'V4'].includes(visualStage) && work.stack === 'flutter'
-      && typeof manifest.comparisonRef?.sha256 === 'string' && /^[a-f0-9]{64}$/.test(manifest.comparisonRef.sha256)) {
+      && typeof manifest.comparisonRef?.path === 'string') {
       // 记录可能先作为其他证据出现；显示去重后仍需重新核验内容并展开截图。
       const comparison = add(manifest.comparisonRef, '运行对照记录', invalidated, work)
         || frozenManifest(manifest.comparisonRef, invalidated, work, MAX_VISUAL_MANIFEST);
@@ -516,9 +508,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
       for (const item of Array.isArray(comparison.cases) ? comparison.cases.slice(0, MAX_OUTPUTS) : []) {
         const runtime = item?.runtimeRef;
         const target = item?.targetRef;
-        if (typeof runtime?.path !== 'string' || !IMAGE_TYPES[extname(runtime.path).toLowerCase()] || typeof target?.path !== 'string'
-          || typeof runtime.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(runtime.sha256)
-          || typeof target.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(target.sha256)) continue;
+        if (typeof runtime?.path !== 'string' || !IMAGE_TYPES[extname(runtime.path).toLowerCase()] || typeof target?.path !== 'string') continue;
         try {
           if (fileIdentityKey(root, runtime.path) === fileIdentityKey(root, target.path)) continue;
         } catch { continue; }
@@ -596,7 +586,7 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
     let page = Math.max(1, Math.min(designHistoryPage, historyDesigns.length));
     while (historyDesigns.length) {
       const chosen = historyDesigns[page - 1];
-      // 读取时再次核验摘要，避免分页扫描后源文件变化。
+      // 读取时再次检查文件路径，防止分页扫描后路径失效。
       const file = readReference(root, chosen.ref, chosen.invalidated);
       const extension = file && extname(file.path).toLowerCase();
       if (file && IMAGE_TYPES[extension] && matchesImage(extension, file.bytes) && file.bytes.length <= MAX_IMAGE) {

@@ -2,24 +2,23 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "同一交付环境的灰盒运行记录、操作轨迹与自动化结果",
   "type": "object", "additionalProperties": false,
-  "required": ["schemaVersion", "projectId", "workItemId", "stack", "modulePlanRef", "scopeSha256", "version", "executionMode", "status", "entry", "controls", "entryRef", "sampleRef", "logRef", "automationRef"],
+  "required": ["schemaVersion", "projectId", "workItemId", "stack", "modulePlanRef", "scopeVersion", "version", "executionMode", "status", "entry", "controls", "entryRef", "sampleRef", "logRef", "automationRef"],
   "properties": {
     "schemaVersion": {"const": "2.0"},
     "projectId": {"$ref": "#/$defs/text"}, "workItemId": {"$ref": "#/$defs/text"},
     "productionBatchId": {"$ref": "#/$defs/text"}, "stack": {"$ref": "#/$defs/text"},
     "gameplayIds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
-    "version": {"$ref": "#/$defs/text"}, "scopeSha256": {"$ref": "#/$defs/hash"},
+    "version": {"$ref": "#/$defs/text"}, "scopeVersion": {"$ref": "#/$defs/text"},
     "executionMode": {"const": "runtime"}, "status": {"const": "PASS"},
     "entry": {"$ref": "#/$defs/text"}, "controls": {"$ref": "#/$defs/text"},
     "modulePlanRef": {"$ref": "#/$defs/ref"}, "entryRef": {"$ref": "#/$defs/ref"},
     "sampleRef": {"$ref": "#/$defs/ref"}, "logRef": {"$ref": "#/$defs/ref"}, "automationRef": {"$ref": "#/$defs/ref"}
   },
   "$defs": {
-    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "text": {"type": "string", "pattern": "\\S", "maxLength": 2000},
     "ref": {
-      "type": "object", "required": ["path", "sha256"], "additionalProperties": false,
-      "properties": {"path": {"$ref": "#/$defs/text"}, "sha256": {"$ref": "#/$defs/hash"}}
+      "type": "object", "required": ["path"], "additionalProperties": false,
+      "properties": {"path": {"$ref": "#/$defs/text"}}
     },
     "scope": {
       "type": "object", "additionalProperties": false,
@@ -51,10 +50,10 @@
       }
     },
     "trace": {
-      "type": "object", "required": ["version", "scopeSha256", "sampleSha256", "environment", "sessions"],
+      "type": "object", "required": ["version", "scopeVersion", "samplePath", "environment", "sessions"],
       "additionalProperties": false,
       "properties": {
-        "version": {"$ref": "#/$defs/text"}, "scopeSha256": {"$ref": "#/$defs/hash"}, "sampleSha256": {"$ref": "#/$defs/hash"},
+        "version": {"$ref": "#/$defs/text"}, "scopeVersion": {"$ref": "#/$defs/text"}, "samplePath": {"$ref": "#/$defs/text"},
         "environment": {"const": "delivery"},
         "sessions": {"type": "array", "minItems": 1, "items": {
           "type": "object", "additionalProperties": false, "required": ["sessionId", "entry", "events"],
@@ -81,9 +80,9 @@
     },
     "automation": {
       "type": "object", "additionalProperties": false,
-      "required": ["version", "scopeSha256", "sampleSha256", "command", "cases"],
+      "required": ["version", "scopeVersion", "samplePath", "command", "cases"],
       "properties": {
-        "version": {"$ref": "#/$defs/text"}, "scopeSha256": {"$ref": "#/$defs/hash"}, "sampleSha256": {"$ref": "#/$defs/hash"},
+        "version": {"$ref": "#/$defs/text"}, "scopeVersion": {"$ref": "#/$defs/text"}, "samplePath": {"$ref": "#/$defs/text"},
         "command": {"$ref": "#/$defs/text"},
         "cases": {"type": "array", "minItems": 1, "items": {
           "type": "object", "additionalProperties": false, "required": ["id", "status", "output"],

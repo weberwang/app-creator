@@ -8,31 +8,22 @@
   "properties": {
     "confirmation_schema": {"const": "visual-decomposition-confirmation/1.0"},
     "confirmation_id": {"type": "string", "minLength": 1},
-    "confirmation_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "status": {"const": "accepted"},
     "confirmation_mode": {"const": "manual"},
     "proposal_id": {"type": "string", "minLength": 1},
-    "proposal_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "proposal_file": {"type": "string", "minLength": 1},
     "annotation_file": {"type": "string", "pattern": "\\.(?:png)$"},
-    "annotation_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "annotation_mime": {"const": "image/png"},
     "annotation_width": {"type": "integer", "minimum": 1},
     "annotation_height": {"type": "integer", "minimum": 1},
     "annotation_schema": {"const": "effect-image-annotation/png/1"},
     "annotation_layout": {"const": "image-plus-right-panel"},
-    "annotation_metadata_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-    "annotation_identity_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "decision_record_file": {"type": "string", "minLength": 1},
-    "decision_record_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "user_decision_receipt_file": {"type": "string", "minLength": 1},
-    "user_decision_receipt_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-    "target_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "scene_id": {"type": "string", "minLength": 1},
     "state_id": {"type": "string", "minLength": 1},
     "annotation_number": {"type": "integer", "minimum": 1},
     "region_id": {"type": "string", "minLength": 1},
-    "region_definition_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "production_origin": {"type": ["string", "null"]},
     "production_method": {"type": "string", "minLength": 1},
     "delivery_kind": {"type": "string", "minLength": 1},
@@ -42,14 +33,11 @@
     "asset_requirement_ids": {"$ref": "#/$defs/uniqueStrings"},
     "asset_ids": {"$ref": "#/$defs/uniqueStrings"},
     "user_original_text": {"type": "string", "minLength": 1},
-    "user_message_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "accepted_at": {"type": "string", "format": "date-time"},
     "work_item_id": {"type": "string", "minLength": 1},
-    "candidate_version": {"type": "string", "minLength": 1},
-    "candidate_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}
+    "candidate_version": {"type": "string", "minLength": 1}
   },
   "$defs": {
-    "sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "uniqueStrings": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
   }
 }

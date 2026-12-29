@@ -1,5 +1,5 @@
 import { prepareFrame, compileAtlas, readAtlasFrame, validateAtlasManifest, validateFrameSources, validateProject } from '/core.mjs';
-import { decodePng, digest, download, encodePng, jsonBlob, zipFiles } from '/web/io.mjs';
+import { decodePng, download, encodePng, jsonBlob, zipFiles } from '/web/io.mjs';
 
 /** 保存当前工程、像素和播放状态。 */
 const state = { project: null, images: new Map(), index: 0, playing: false, elapsed: 0, last: 0, undo: [], read: null, readIndex: 0, readPlaying: false, readElapsed: 0 };
@@ -33,7 +33,7 @@ function remember() {
 /** 将来源文件解码并记录来源散列。 */
 async function loadSource(blob) {
   const bytes = await blob.arrayBuffer();
-  return { image: await decodePng(new Blob([bytes], { type: 'image/png' })), hash: await digest(bytes) };
+  return { image: await decodePng(new Blob([bytes], { type: 'image/png' })) };
 }
 
 /** 初始化临时 PNG 工程并按自然文件名顺序排列。 */
@@ -43,9 +43,9 @@ async function importImages(files) {
   if (!ordered.length) return;
   const images = new Map(); const frames = [];
   for (const [index, file] of ordered.entries()) {
-    const { image, hash } = await loadSource(file); const id = `frame-${index}`;
+    const { image } = await loadSource(file); const id = `frame-${index}`;
     images.set(id, image.data);
-    frames.push({ id, source: file.name, sourceSha256: hash, width: image.width, height: image.height, durationMs: 1000 / 12, offset: { x: 0, y: 0 } });
+    frames.push({ id, source: file.name, width: image.width, height: image.height, durationMs: 1000 / 12, offset: { x: 0, y: 0 } });
   }
   if (version !== loadingVersion) return;
   const width = Math.max(...frames.map(frame => frame.width)); const height = Math.max(...frames.map(frame => frame.height));
@@ -72,7 +72,7 @@ async function loadWorkflow() {
   state.project = validateProject(workflow.project); state.images = images; refresh();
 }
 
-/** 通过帧 ID 和 SHA-256 验证工程对应的原始图片。 */
+/** 通过帧 ID 和来源路径 验证工程对应的原始图片。 */
 async function openProject(file) {
   if (!state.project) throw new Error('请先导入对应的 PNG，或从工作流启动');
   const project = validateProject(JSON.parse(await file.text()));
@@ -80,7 +80,7 @@ async function openProject(file) {
   if (project.origin || original.origin) {
     /** 工作流来源和公共播放设置在重排时保持绑定。 */
     const locked = ({ name, canvas, anchor, fps, loop, origin }) => JSON.stringify([
-      name, canvas.width, canvas.height, anchor.x, anchor.y, fps, loop, origin?.reportSha256, origin?.sheetSha256, origin?.sourceSha256,
+      name, canvas.width, canvas.height, anchor.x, anchor.y, fps, loop, origin?.report, origin?.sheet, origin?.source,
     ]);
     if (locked(project) !== locked(original)) throw new Error('工作流来源或已确认时间轴不匹配');
   }
@@ -249,7 +249,6 @@ async function readFiles(files) {
   for (const page of manifest.pages) {
     const file = files.find(item => item.name === page.file);
     if (!file) throw new Error(`缺少图集：${page.file}`);
-    if (page.sha256 && page.sha256 !== await digest(await file.arrayBuffer())) throw new Error(`图集摘要不匹配：${page.file}`);
     const image = await decodePng(file);
     if (image.width !== page.width || image.height !== page.height) throw new Error(`图集尺寸不匹配：${page.file}`);
     pages.push(image);

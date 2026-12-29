@@ -1,6 +1,6 @@
 # ESP32 页面和显示层领域证据
 
-统一控制器继续负责 V1–V4 的状态、功能证据、视觉目标、用户确认及资源评审；本文只说明 ESP32 的 V2–V4 单目标补充。`PAGE` 表示设备上的一个界面；`DISPLAY_LAYER` 表示挂载在具体页面上的弹层。V2 有屏模块先制作完整代表稿，再推理布局、按组生产和组合预览。V3 复验实际固件与界面，V4 集中对照审阅。真机动作仍需独立授权。所有路径使用项目相对 POSIX 路径，`{ "path": "文件", "sha256": "小写 SHA-256" }` 简记为 **ref**；引用的文件必须是非空真实文件，摘要按其实际字节计算。以下示例中的 `REF` 是说明占位符，必须替换为真实 ref，不能当成通过证据。
+统一控制器继续负责 V1–V4 的状态、功能证据、视觉目标、用户确认及资源评审；本文只说明 ESP32 的 V2–V4 单目标补充。`PAGE` 表示设备上的一个界面；`DISPLAY_LAYER` 表示挂载在具体页面上的弹层。V2 有屏模块先制作完整代表稿，再推理布局、按组生产和组合预览。V3 复验实际固件与界面，V4 集中对照审阅。真机动作仍需独立授权。所有路径使用项目相对 POSIX 路径，`{ "path": "文件" }` 简记为 **ref**；引用的文件必须是非空真实文件，摘要按其实际字节计算。以下示例中的 `REF` 是说明占位符，必须替换为真实 ref，不能当成通过证据。
 
 历史阶段和复用来源引用的设备配置、布局、资源及其产物、源码快照、原始日志均使用版本化不可变工件；后续制作不得覆盖旧版本。实际工程源仍保存在其正式路径，证据快照不取代正式源，也不新建第二套布局真源或状态机。
 
@@ -109,7 +109,7 @@ V2 以生产组和导入事实绑定当前资源清单、实际字节及预算�
 
 构建身份必须绑定与当前上下文相同的设备、布局、源码快照和资源清单；记录应基于实际编译的源码。`binaryRef` 是实际固件或主机执行产物，`buildLogRef` 是实际构建记录。源码版本非空，所引用文件及摘要必须有效。关联身份仅防止材料错绑，不能证明某个产物确已运行。
 
-三项运行文件分别记录实际运行、关键交互和性能/资源检查的原始结果。有文字时再按[文字还原规则](../../app-ui-layout/references/relative-layout.md)绑定 `textReadbackRef`，用实际 GUI 框架回读当前文字控件及材质属性。记录 `source: "esp32-native"`、当前 `buildIdentityRef`、`runEvidenceRef` 和 `entries`。每条 entry 用 `targetPath`、`targetSha256`、`stateId`、`nodeId` 绑定当前设计节点，`runtimeNodeId` 绑定实际文字控件，逐目标属性记录回读值和 `propertySources` 中的 `componentType`、`propertyPath`。涉及单位换算时根据实际读数换算成目标的单位及结构。缺少目标、回读、来源或属性不符时保持未完成。`environment` 只能为 `host-simulator` 或 `device`；前者不能作为硬件驱动、显示、触控或峰值资源结果。真实设备情形还须设置 `deviceTarget` 为当前工作项 `action.target`，并设置 `approvalUserMessageRef` 与 `action.approval.userMessageRef` 一致；工作项须包含 `device` 动作及控制器已有精确批准。实际操作之前仍需执行控制器的 `check-action`，满足 F0/F1/F2/F4、动作、阶段及目标要求；事后有日志或在 JSON 中写批准不能代替授权。
+三项运行文件分别记录实际运行、关键交互和性能/资源检查的原始结果。有文字时再按[文字还原规则](../../app-ui-layout/references/relative-layout.md)绑定 `textReadbackRef`，用实际 GUI 框架回读当前文字控件及材质属性。记录 `source: "esp32-native"`、当前 `buildIdentityRef`、`runEvidenceRef` 和 `entries`。每条 entry 用 `targetPath`、`stateId`、`nodeId` 绑定当前设计节点，`runtimeNodeId` 绑定实际文字控件，逐目标属性记录回读值和 `propertySources` 中的 `componentType`、`propertyPath`。涉及单位换算时根据实际读数换算成目标的单位及结构。缺少目标、回读、来源或属性不符时保持未完成。`environment` 只能为 `host-simulator` 或 `device`；前者不能作为硬件驱动、显示、触控或峰值资源结果。真实设备情形还须设置 `deviceTarget` 为当前工作项 `action.target`，并设置 `approvalUserMessageRef` 与 `action.approval.userMessageRef` 一致；工作项须包含 `device` 动作及控制器已有精确批准。实际操作之前仍需执行控制器的 `check-action`，满足 F0/F1/F2/F4、动作、阶段及目标要求；事后有日志或在 JSON 中写批准不能代替授权。
 
 V4 绑定真实体验入口和本轮运行上下文。显示层还须明确宿主、层级、关闭和恢复行为。真机运行仍需单独授权。
 

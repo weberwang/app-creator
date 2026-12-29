@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { repoPath, withInspectionPaths, WorkflowError } from './io.mjs';
 import { inspectProductionDependencyHistory } from './workflow.mjs';
 
@@ -18,11 +17,11 @@ export function withProductionDependencyInspection(run) {
 export function inspectProductionDependencySource(repo, source, sourcePath) {
   return withProductionDependencyInspection(() => {
     const absolute = repoPath(repo, sourcePath, '生产依赖来源').absolute;
-    const key = realpathSync.native(absolute) + ':' + createHash('sha256').update(readFileSync(absolute)).digest('hex');
+    const key = realpathSync.native(absolute);
     if (activeInspection.visiting.has(key)) throw new WorkflowError('生产依赖来源检查存在循环');
     const prior = activeInspection.checked.get(key);
     if (prior) {
-      // 另一张卡可能持有不同版本的来源对象，命中磁盘摘要后仍要核对传入内容。
+      // 另一张卡可能持有不同版本的来源对象，定位磁盘文件后仍要核对传入内容。
       if (prior.source !== JSON.stringify(source)) throw new WorkflowError('生产依赖来源在检查期间变化或尚未完成');
       return prior.result;
     }

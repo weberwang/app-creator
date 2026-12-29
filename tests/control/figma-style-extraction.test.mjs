@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -13,7 +12,7 @@ import { validateFigmaNativeFacts } from '../../skills/app-workflow-control/scri
 
 /** 构造独立源节点；先有 Figma 属性，再通过生产提取器生成原生要求。 */
 function fixture() {
-  const sourceTargetRef = { path: 'art/selected.png', sha256: 'a'.repeat(64) };
+  const sourceTargetRef = { path: 'art/selected.png' };
   const nodes = [
     { id: '1:1', name: '页面', type: 'FRAME', parentId: null, x: 0, y: 0, width: 390, height: 844, layoutMode: 'VERTICAL', properties: {} },
     { id: '1:2', name: '触控容器', type: 'FRAME', parentId: '1:1', x: 16, y: 20, width: 200, height: 48, layoutMode: 'VERTICAL', properties: {} },
@@ -27,9 +26,9 @@ function fixture() {
       font: { family: 'Noto Sans', platformFamily: 'Noto Sans', available: true, size: 24, weight: 500, lineHeight: { unit: 'PIXELS', value: 30 }, letterSpacing: { unit: 'PERCENT', value: 10 } },
       fills: [{ type: 'SOLID', color: { r: 0.2, g: 0.3, b: 0.4, a: 1 } }], opacity: 0.75, properties: {} },
   ];
-  const snapshot = { nodes, assets: [{ id: 'illustration', role: 'illustration', nodeIds: ['1:3'], sourceRef: { path: 'art/illustration.png', sha256: 'c'.repeat(64) } }], stateId: 'default', viewport: { width: 390, height: 844 }, language: 'zh-CN', textScale: 1, reconstruction: { sourceTargetRef } };
+  const snapshot = { nodes, assets: [{ id: 'illustration', role: 'illustration', nodeIds: ['1:3'], sourceRef: { path: 'art/illustration.png' } }], stateId: 'default', viewport: { width: 390, height: 844 }, language: 'zh-CN', textScale: 1, reconstruction: { sourceTargetRef } };
   const request = { workItemId: 'wi', objectId: 'home', candidateId: 'a', referenceTarget: sourceTargetRef,
-    figmaDesignRef: { path: 'snapshot.json', sha256: 'b'.repeat(64) }, conditionId: 'phone', stateRule: '可输入',
+    figmaDesignRef: { path: 'snapshot.json' }, conditionId: 'phone', stateRule: '可输入',
     adaptation: { platform: 'android', orientation: 'portrait', safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 'hidden' },
     mappings: [{ designItemId: 'input', nodeId: '1:3', textNodeId: '1:4', touchNodeId: '1:2', implementationId: 'input-impl', label: '输入框', widget: 'TextField', kind: 'native', designReason: '输入控件的可访问实现', consumers: [{ id: 'input', sourcePath: 'lib/input.dart', symbol: 'Input' }] }] };
   const { plan, mappings } = extractFlutterPlan(snapshot, request);
@@ -250,13 +249,13 @@ test('触控区域必须真实包含视觉节点；零尺寸路径按节点定�
   assert.throws(() => validateFigmaNodeProperties({ id: '3:9', name: '问题图标路径', type: 'VECTOR', width: 0, height: 20 }), /3:9.*问题图标路径.*width/);
 });
 
-test('本地提取命令核验冻结摘要且拒绝覆盖现有计划', (t) => {
+test('本地提取命令核验设计输入且拒绝覆盖现有计划', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'figma-extract-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const f = fixture(); const input = join(dir, 'snapshot.json'); const requestPath = join(dir, 'request.json');
   const output = join(dir, 'plan.json'); const mappings = join(dir, 'mappings.json');
   const bytes = Buffer.from(JSON.stringify(f.snapshot)); writeFileSync(input, bytes);
-  f.request.figmaDesignRef = { path: input, sha256: createHash('sha256').update(bytes).digest('hex') };
+  f.request.figmaDesignRef = { path: input };
   writeFileSync(requestPath, JSON.stringify(f.request));
   const script = resolve('skills/flutter-domain-contracts/scripts/extract-figma-plan.mjs');
   const run = () => spawnSync(process.execPath, [script, input, requestPath, output, mappings], { encoding: 'utf8', windowsHide: true });

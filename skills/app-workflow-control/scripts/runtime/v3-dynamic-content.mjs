@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { WorkflowError } from './io.mjs';
-import { HASH, readReferenced } from './stage5-review-records.mjs';
+import { readReferenced } from './stage5-review-records.mjs';
 
 /** 不接受实例额外指定素材或坐标，实例必须从同一份配置装配。 */
 function fields(value, allowed, label) {
@@ -75,9 +75,8 @@ function validateDynamic(id, dynamic, production = false) {
   if (production && dynamic.samples === undefined) return;
   if (!Array.isArray(dynamic.samples) || !dynamic.samples.length) throw new WorkflowError(id + ' 至少需要 1 份配置样本');
   for (const sample of dynamic.samples) {
-    fields(sample, ['path', 'sha256', 'root'], '配置样本');
+    fields(sample, ['path', 'root'], '配置样本');
     required(sample.path, '配置样本路径');
-    if (typeof sample.sha256 !== 'string' || !HASH.test(sample.sha256)) throw new WorkflowError('配置样本缺少 SHA-256');
     if (sample.root !== undefined) pointer(sample.root, '样本根路径');
   }
 }
@@ -118,7 +117,7 @@ function checkSamples(repo, { id, dynamic }, cache) {
   let changed = false;
   let populated = false;
   for (const sample of dynamic.samples) {
-    const key = JSON.stringify([sample.path, sample.sha256]);
+    const key = sample.path;
     if (!files.has(key)) {
       const { bytes } = readReferenced(repo, sample, id + ' 的配置样本', 8 * 1024 * 1024);
       // 多个容器可共用一个样本包，限制整卡实际加载量，避免小清单引用大量大文件。

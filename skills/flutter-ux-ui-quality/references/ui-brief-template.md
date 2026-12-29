@@ -95,7 +95,7 @@
 - Design system:
 - High-fidelity confirmation required: Yes / No
 - Frozen page high-fidelity mockup path when required: `.codex-workflow/visuals/pages/<page-name>/frozen-<slug>.png`
-- Mockup candidate ID / SHA-256 / confirmation time:
+- Mockup candidate ID / path / confirmation time:
 - High-fidelity approval notes:
 - Mockup required: Yes / No
 - Mockup reason:
@@ -104,7 +104,7 @@
 - Independent Code Sketch Review verdict and semantic contract: page design decision
 - Asset manifest required: Yes / No
 - Asset manifest path:
-- Production Flutter sketch, relationship tests and screenshot hashes: page design decision
+- Production Flutter sketch, relationship tests and screenshot paths: page design decision
 - Color tokens:
 - Typography:
 - Spacing:

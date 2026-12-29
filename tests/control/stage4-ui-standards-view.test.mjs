@@ -14,7 +14,7 @@ function boards() {
 /** 插入带标签的文本，确认标题、特征和修改影响均不被解释成 HTML。 */
 function standards() {
   return sample({ stage: '4', kind: 'global-ui-standards', mode: 'all', reviewVersion: 'current',
-    uiReference: { id: 'ui-b', title: '<img onerror=bad>', image: { path: 'art/selected.png', sha256: 'd'.repeat(64) },
+    uiReference: { id: 'ui-b', title: '<img onerror=bad>', image: { path: 'art/selected.png' },
       features: { colors: '<b>松绿</b>', shape: '弧线', material: '木刻', edges: '圆角', lighting: '侧光',
         icons: '剪影', typography: '粗标题', decoration: '山纹', depth: '薄浮雕' }, impact: '<em>影响商店和背包</em>' },
     items: [

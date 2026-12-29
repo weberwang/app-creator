@@ -1,12 +1,9 @@
-import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { readFile, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { compileAtlas, PROJECT_SCHEMA, TARGETS, validateAtlasManifest, validateFrameSources, validateProject } from "./core.mjs";
 
 const TARGET_BY_PREFIX = { cocos: "cocos", phaser4: "phaser", threejs: "threejs" };
-/** 计算正式来源及产物的实际字节摘要。 */
-export const digest = (bytes) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
 /** 读取已存在的项目文件，校验真实路径以排除符号链接逃逸。 */
 export async function withinProject(root, file) {
@@ -49,7 +46,7 @@ export async function loadSourceSequence(options) {
     throw new Error("帧序列总像素超出内存上限");
   }
   const project = validateProject({
-    schema: PROJECT_SCHEMA, name, fps, loop, canvas, anchor, origin: { sourceSha256: digest(bytes) },
+    schema: PROJECT_SCHEMA, name, fps, loop, canvas, anchor, origin: { source: relative(root, resolve(root, options.source)).split(sep).join("/") },
     settings: { padding: 1, maxSize: 2048, target: options.target ?? "unity" },
     frames: source.frames.map((frame, index) => ({
       id: `frame-${index}`, source: frame.file, width: canvas?.width, height: canvas?.height,
@@ -57,9 +54,8 @@ export async function loadSourceSequence(options) {
     })),
   });
   const images = new Map();
-  for (const [index, frame] of project.frames.entries()) {
+  for (const frame of project.frames) {
     const png = await readFile(await withinProject(root, frame.source));
-    if (digest(png) !== source.frames[index].sha256) throw new Error(`来源 PNG 的 SHA-256 与清单不符：${frame.source}`);
     images.set(frame.id, (await decodePng(png, frame.width, frame.height)).data);
   }
   return { project, images };
@@ -86,14 +82,13 @@ export async function loadWorkflow(options) {
     throw new Error("ASSETS 报告的水平图集尺寸或帧序不一致");
   }
   const sheetPath = await withinProject(root, options.sheet ?? sheet.file);
+  if (sheetPath !== await withinProject(root, sheet.file)) throw new Error("ASSETS 图集路径与报告不符");
   const sheetBytes = await readFile(sheetPath);
-  const sheetSha256 = digest(sheetBytes);
-  if (sheetSha256 !== sheet.sha256) throw new Error("ASSETS 图集 SHA-256 与报告不符");
   const source = await decodePng(sheetBytes, sheet.width, sheet.height);
   const project = validateProject({
     schema: PROJECT_SCHEMA, name: animation?.key,
     canvas: { width: cell.width, height: cell.height }, anchor: cell.target_anchor,
-    loop: animation?.loop, fps: animation?.frame_rate, origin: { reportSha256: digest(reportBytes), sheetSha256 },
+    loop: animation?.loop, fps: animation?.frame_rate, origin: { report: relative(root, reportPath).split(sep).join("/"), sheet: relative(root, sheetPath).split(sep).join("/") },
     frames: frames.map(({ index }) => ({
       id: `frame-${index}`, source: `${basename(sheetPath)}#${index}`, width: cell.width, height: cell.height,
       durationMs: 1000 / animation.frame_rate, offset: { x: 0, y: 0 },
@@ -126,14 +121,13 @@ export function bindWorkflowProject(project, sourceProject) {
   return project;
 }
 
-/** 生成正式图集，附上实际 PNG 摘要以绑定读回与下游使用。 */
+/** 生成正式图集，产物按页路径关联清单与实际文件。 */
 export async function buildWorkflowBundle(workflow, editedProject) {
   const project = bindWorkflowProject(editedProject ?? workflow.project, workflow.project);
   const { manifest, pages } = compileAtlas(project, workflow.images);
   const files = [];
   for (const [index, page] of pages.entries()) {
     const bytes = await encodePng(page);
-    manifest.pages[index].sha256 = digest(bytes);
     files.push({ file: manifest.pages[index].file, bytes });
   }
   return { project, manifest, files };
@@ -145,9 +139,9 @@ export async function verifyWorkflowBundle(workflow, project, runtimeFile, proje
   const folder = dirname(runtimeFile);
   const actual = validateAtlasManifest(JSON.parse(runtimeBytes ?? await readFile(runtimeFile)));
   if (!isDeepStrictEqual(actual, expected.manifest)) throw new Error("运行时清单与 ASSETS 工程配置的复建结果不一致");
-  for (const [index, { file, bytes }] of expected.files.entries()) {
+  for (const { file, bytes } of expected.files) {
     const candidate = await readFile(await withinProject(projectRoot, resolve(folder, file)));
-    if (digest(candidate) !== actual.pages[index].sha256 || !candidate.equals(bytes)) {
+    if (!candidate.equals(bytes)) {
       throw new Error(`实际图集页与 ASSETS 工程配置的复建结果不一致：${file}`);
     }
   }

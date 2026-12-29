@@ -34,10 +34,9 @@ async function fixture(t, approach) {
   const record = { schemaVersion: '1.0', workItemId: work.workItemId, status: 'CLOSED', userMessageRef: 'chat://choice', decisions: [decision] };
   /** 通过公共状态迁移执行门禁。 */
   const advance = () => transitionWork({ repo: context.repo, workItem: context.workPath, to: 'REVIEW', args: {} });
-  /** 开放记录允许编辑，关闭后冻结用户决定和方案之间的绑定。 */
-  const save = async ({ freeze = record.status === 'CLOSED' } = {}) => {
-    const path = await putJson(context.repo, work.grillingRef.path, record);
-    work.grillingRef = freeze ? await frozenReview(context.repo, path) : { path };
+  /** 每次只改登记文件，状态和实际用户选择由推进时核对。 */
+  const save = async () => {
+    await putJson(context.repo, work.grillingRef.path, record);
     await putJson(context.repo, context.workPath, work);
   };
   return { ...context, work, decision, record, proposalPath, referencePath, advance, save };
@@ -54,8 +53,7 @@ for (const approach of ['research', 'manual']) {
     await f.save();
     await assert.rejects(f.advance(), /模块设计未决项/);
     f.record.status = 'CLOSED';
-    await f.save({ freeze: false });
-    await assert.rejects(f.advance(), /冻结 grillingRef/);
+    await f.save();
     delete f.decision.kind;
     await f.save();
     await assert.rejects(f.advance(), /明确登记模块设计决策类型/);
@@ -82,22 +80,17 @@ for (const approach of ['research', 'manual']) {
       await f.save();
       await assert.rejects(f.advance(), /缺少参考依据/);
       f.decision.resolution.referenceRefs = refs;
-      await put(f.repo, f.referencePath, '参考内容发生变化');
+      await put(f.repo, f.referencePath, '');
       await f.save();
-      await assert.rejects(f.advance(), /调研参考.*重新冻结/);
-      await put(f.repo, f.referencePath, '参考产品来源和适用观察');
+      await assert.rejects(f.advance(), /参考.*空/);
+      await put(f.repo, f.referencePath, '更新参考产品来源和适用观察');
     }
-    await put(f.repo, f.proposalPath, '方案内容发生变化');
+    await put(f.repo, f.proposalPath, '');
     await f.save();
     const before = await readFile(resolve(f.repo, f.workPath));
-    await assert.rejects(f.advance(), /已确认方案.*重新冻结/);
+    await assert.rejects(f.advance(), /方案.*空/);
     assert.deepEqual(await readFile(resolve(f.repo, f.workPath)), before);
-    const previousRef = f.decision.resolution.proposalRef;
-    f.decision.resolution.proposalRef = await frozenReview(f.repo, f.proposalPath);
-    await putJson(f.repo, f.work.grillingRef.path, f.record);
-    await assert.rejects(f.advance(), /已冻结的模块设计决策.*重新确认/);
-    f.decision.resolution.proposalRef = previousRef;
-    await put(f.repo, f.proposalPath, '方案和适用状态');
+    await put(f.repo, f.proposalPath, '更新方案和适用状态');
     // 用户在同一条消息中选择人工调整并确认最终方案时，两项可绑定同一消息。
     if (approach === 'manual') f.decision.resolution.confirmationUserMessageRef = f.decision.userMessageRef;
     await f.save();

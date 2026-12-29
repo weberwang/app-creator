@@ -1,6 +1,6 @@
 # Unity 领域校验接入
 
-公共流程只读写 [app-workflow-control](../../app-workflow-control/SKILL.md) 的 Work Item。原 Unity schema 和模板保留为专业工具的独立领域输入；其中 `baselineHash/actionLevel/stageReviews` 等字段不添加到公共 Work Item，也不驱动第二套状态迁移。技术档案中“唯一 schema/CLI”的原文仅描述原领域格式，当前公共入口以统一控制器为准。
+公共流程只读写 [app-workflow-control](../../app-workflow-control/SKILL.md) 的 Work Item。原 Unity schema 和模板保留为专业工具的独立领域输入；其中 `baselineId/actionLevel/stageReviews` 等字段不添加到公共 Work Item，也不驱动第二套状态迁移。技术档案中“唯一 schema/CLI”的原文仅描述原领域格式，当前公共入口以统一控制器为准。
 
 ## 原生验证接口
 

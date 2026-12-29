@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkObservedText, prepareGenerationPrompt, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
@@ -14,7 +13,7 @@ function bitmapSize(path, label) {
 }
 
 /** 仅对 V4 正式 AI 位图检查冻结目标、真实发送记录、区域和最终尺寸。 */
-export function validateGeneratedImageReview(repo, record, asset, { candidateId, approvedSources, verifyFile, historicalPromptSha256 }) {
+export function validateGeneratedImageReview(repo, record, asset, { candidateId, approvedSources, verifyFile, historicalPrompt }) {
   const label = `正式生图 ${asset.assetId}`;
   /** 把缺失事实留在本条资产的错误中，便于只返修受影响的素材。 */
   function insist(condition, message) {
@@ -33,14 +32,14 @@ export function validateGeneratedImageReview(repo, record, asset, { candidateId,
   const { x, y, width, height } = region.bounds ?? {};
   insist([x, y, width, height].every(Number.isSafeInteger) && x >= 0 && y >= 0 && width > 0 && height > 0, '部件边界须为有效的原图像素框');
   insist(['reproduce', 'edit'].includes(generationInputs?.mode), '必须声明已确认目标的还原或局部编辑模式');
-  if (historicalPromptSha256 === undefined) {
+  if (historicalPrompt === undefined) {
     const issues = validateGenerationPromptProjection(generationInputs, record.prompt);
     insist(issues.length === 0, issues.join('；'));
   } else {
     // 授权仅替代提示词模板比对，仍核对实际原文、附件角色和正式运行尺寸。
     const { issues } = prepareGenerationPrompt(generationInputs);
     insist(issues.length === 0, issues.join('；'));
-    insist(typeof record.prompt === 'string' && createHash('sha256').update(record.prompt).digest('hex') === historicalPromptSha256,
+    insist(typeof record.prompt === 'string' && record.prompt === historicalPrompt,
       '提示词原文已偏离已批准的真实收据');
   }
   // 历史提示词授权同样不能放行素材上额外烘焙的标题或按钮标签。

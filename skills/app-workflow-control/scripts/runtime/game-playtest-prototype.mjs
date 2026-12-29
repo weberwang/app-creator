@@ -18,7 +18,7 @@ export function gamePlaytestHtml(path, bytes) {
   if (scripts.some(([, , body]) => MODULE_DEPENDENCY.test(body))) {
     throw new WorkflowError('HTML 试玩原型须将模块依赖合并到同一文件');
   }
-  // 允许内联模块和经典脚本，外部脚本的变更无法由这份原型摘要覆盖。
+  // 允许内联模块和经典脚本，外部脚本的变更无法由这份原型文件覆盖。
   const hasInlineLogic = scripts.some(([, attributes, body]) => {
     const type = /\stype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attributes)?.slice(1).find((value) => value !== undefined);
     return body.trim() && (type === undefined || /^(?:module|(?:application|text)\/(?:java|ecma)script)$/i.test(type.trim()));

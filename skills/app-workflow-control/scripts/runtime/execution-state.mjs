@@ -24,7 +24,7 @@ export function validateExecutionState(repo, work, pack, state, { requireComplet
   // 冻结范围的存在与 final 身份双向一致，禁止实施后改标 feature 跳过最终检查。
   if (Boolean(state.integrationScopeRef) !== finalIntegration) throw new WorkflowError('最终集成用途与开始实施时冻结的范围不一致');
   if (finalIntegration) {
-    if (!state.integrationScopeRef || state.integrationScopeRef.path !== work.integrationScopeRef?.path || state.integrationScopeRef.sha256 !== work.integrationScopeRef?.sha256) throw new WorkflowError('最终集成范围与开始实施时冻结的范围不一致');
+    if (!state.integrationScopeRef || state.integrationScopeRef.path !== work.integrationScopeRef?.path) throw new WorkflowError('最终集成范围与开始实施时冻结的范围不一致');
     validateIntegrationScope(repo, work);
   }
   const plan = createExecutionPlanSnapshot(pack, { repo });

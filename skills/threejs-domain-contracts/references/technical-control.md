@@ -4,7 +4,7 @@
 
 
 # 本栈技术控制补充
-三维世界使用独立的嵌套 `responsiveContract.renderSpace=world-3d`，按[世界视口 Schema](./world-viewport-contract.schema.json)和[范例](./world-viewport-example.json)起草。V2 运行证据核对相机投影、NDC 输入、渲染预算与场景归属；二维固定设计合同仅用于 HUD。机器合同不能替代人工视觉或实际设备验收，摘要不参与验收。
+三维世界使用独立的嵌套 `responsiveContract.renderSpace=world-3d`，按[世界视口 Schema](./world-viewport-contract.schema.json)和[范例](./world-viewport-example.json)起草。V2 运行证据核对相机投影、NDC 输入、渲染预算与场景归属；二维固定设计合同仅用于 HUD。机器合同不能替代人工视觉或实际设备验收。
 
 公共工作流和控制器以[当前公共控制协议](../../app-creator-workflow/references/professional-execution.md)为准；本参考只保留本栈技术补充。
 

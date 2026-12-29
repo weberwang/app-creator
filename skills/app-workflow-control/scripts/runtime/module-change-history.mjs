@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { readJson, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
 
 /** 方案决定只绑定业务差异，工程纠偏不能使已批准的方案失效。验收绑定实际交付的全部差异。 */
-export function moduleChangeHash(work, kind) {
+export function moduleChangeKey(work, kind) {
   if (!['module-plan', 'runtime-acceptance'].includes(kind)) return;
   const active = new Map();
   for (const row of work.moduleChanges ?? []) {
@@ -15,8 +14,8 @@ export function moduleChangeHash(work, kind) {
     active.set(row.object, row);
   }
   // 同一对象的新方案通过验收时旧项才失效。仅签署内容和归档身份，状态迁移不改变签名。
-  const keys = [...active.values()].map(row => [row.id, row.archiveRef.sha256]).sort(([a], [b]) => a.localeCompare(b, 'en'));
-  if (keys.length) return createHash('sha256').update(JSON.stringify(keys)).digest('hex');
+  const keys = [...active.values()].map(row => [row.id, row.revision]).sort(([a], [b]) => a.localeCompare(b, 'en'));
+  if (keys.length) return JSON.stringify(keys);
 }
 
 /** 已签署的上一个版本继续生效，直至新的整批验收真正完成。 */
@@ -108,7 +107,7 @@ export function validateModuleChanges(repo, work) {
       }
       if (before?.workItemId !== work.workItemId || before.projectId !== work.projectId || before.stack !== work.stack
         || before.revision + 1 !== revision || !isDeepStrictEqual(before.moduleChanges ?? [], rows)
-        || archive.preview?.basisSha256 !== archive.impact?.assessment?.basisSha256
+        || archive.preview?.basisVersion !== archive.impact?.assessment?.basisVersion
         || !archive.preview?.route?.rows?.length || archive.preview.route.upstream.length) {
         throw new WorkflowError('模块增量归档未绑定当前工作项和原评估');
       }
@@ -121,10 +120,17 @@ export function validateModuleChanges(repo, work) {
       if (decision.kind === 'module-verification') {
         const runtime = readJson(repo, productionIdentity(repo, decision.moduleRunRef, '增量工程运行记录'));
         if (event.to !== 'PASSED' || decision.workItemId !== work.workItemId || decision.projectId !== work.projectId
-          || decision.stack !== work.stack || runtime.workItemId !== work.workItemId
-          || !isDeepStrictEqual(runtime.designRef, decision.productionGroupsRef)
-          || !runtime.evidence?.some(ref => isDeepStrictEqual(ref, decision.evidenceRef))
-          || decision.moduleChangeHash !== moduleChangeHash({ moduleChanges: rows }, 'runtime-acceptance')) {
+          || decision.stack !== work.stack || runtime.workItemId !== work.workItemId) {
+          throw new WorkflowError('增量工程证据与工作项或项目不一致');
+        }
+        // 核验运行记录实际采用的设计和证据路径，附带说明不参与身份判断。
+        if (!runtime.designRef?.path || runtime.designRef.path !== decision.productionGroupsRef?.path) {
+          throw new WorkflowError('增量工程证据与生产分组路径不一致');
+        }
+        if (!decision.evidenceRef?.path || !runtime.evidence?.some(ref => ref.path === decision.evidenceRef.path)) {
+          throw new WorkflowError('增量工程证据与运行清单路径不一致');
+        }
+        if (decision.moduleChangeKey !== moduleChangeKey({ moduleChanges: rows }, 'runtime-acceptance')) {
           throw new WorkflowError('增量工程证据与变更范围不一致');
         }
         promote(rows, accepted);
@@ -132,7 +138,7 @@ export function validateModuleChanges(repo, work) {
       }
       if (event.to !== 'PASSED' || decision.workItemId !== work.workItemId || decision.stage !== 'V4'
         || decision.kind !== 'runtime-acceptance' || decision.decision !== 'APPROVED' || !isReviewDecisionIdentity(decision)
-        || decision.moduleChangeHash !== moduleChangeHash({ moduleChanges: rows }, decision.kind)) {
+        || decision.moduleChangeKey !== moduleChangeKey({ moduleChanges: rows }, decision.kind)) {
         throw new WorkflowError('模块增量没有匹配的 V4 人工验收');
       }
       promote(rows, accepted);

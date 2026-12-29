@@ -115,15 +115,15 @@ export function readTextResource(repo, read, text, box, label) {
     if (!Array.isArray(variants) || variants.length !== cases.length || new Set(variants.map(row => row?.caseId)).size !== cases.length) {
       throw new WorkflowError(label + ' 字图变体必须逐一对应文字用例');
     }
-    const values = new Map([[text.imageRef?.sha256, text.value]]);
+    const values = new Map([[text.imageRef?.path, text.value]]);
     const expected = new Map(cases.map(entry => [entry.id, entry]));
     for (const variant of variants) {
       const entry = expected.get(variant?.caseId);
-      const hash = variant?.imageRef?.sha256;
-      if (!entry || variant.value !== entry.value || (values.has(hash) && values.get(hash) !== entry.value)) {
+      const imagePath = variant?.imageRef?.path;
+      if (!entry || variant.value !== entry.value || (values.has(imagePath) && values.get(imagePath) !== entry.value)) {
         throw new WorkflowError(label + ' 字图变体与用例文案不一致');
       }
-      values.set(hash, entry.value);
+      values.set(imagePath, entry.value);
       imagePlacement(repo, read, text, variant, box, label + ' ' + entry.id);
     }
     return imagePlacement(repo, read, text, text, box, label);

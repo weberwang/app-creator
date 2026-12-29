@@ -1,9 +1,3 @@
-/** 将二进制文件计算为可跨会话比较的 SHA-256。 */
-export async function digest(bytes) {
-  const hash = await crypto.subtle.digest('SHA-256', bytes);
-  return 'sha256:' + Array.from(new Uint8Array(hash), value => value.toString(16).padStart(2, '0')).join('');
-}
-
 /** 解码实际 PNG 字节并保留用于核心处理的 RGBA 像素。 */
 export async function decodePng(blob) {
   const signature = new Uint8Array(await blob.slice(0, 24).arrayBuffer());

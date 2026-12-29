@@ -33,7 +33,7 @@ async function fixture(t, type = 'MODULE') {
   }] };
   const work = await readWork(repo, workPath);
   const target = { planPath: 'approval/combined.json', reviewPath: 'approval/combined-audit.json' };
-  /** 每次换稿都让真实工作项和模块图引用新的摘要。 */
+  /** 每次换稿都让真实工作项和模块图引用当前方案。 */
   async function bind() {
     await putJson(repo, target.planPath, plan);
     const ref = await frozenReview(repo, target.planPath);
@@ -67,10 +67,10 @@ for (const type of ['PAGE', 'MODULE']) {
     const record = await readWork(repo, result.decisionRef.path);
     assert.deepEqual(record.entityReview, result.entityReview);
     assertFinalizedModuleEntityReview({ ...plan, objectId: plan.objectId ?? plan.workItemId, entityReview: result.entityReview });
-    assert.equal(call('read_stage5_review').entityReview.finalizationPlanSha256, ref.sha256);
+    assert.equal(call('read_stage5_review').entityReview.finalizationPlanVersion, card.reviewVersion);
     assert.deepEqual(await frozenReview(repo, target.planPath), ref);
     assert.ok(inspectEntityReview(repo, target).finalizedAt);
-    await assert.rejects(finalizeEntityReview(repo, target, { planSha256: ref.sha256, decisionRef: 'codex-panel:duplicate', confirmAll: true }), /已封存/);
+    await assert.rejects(finalizeEntityReview(repo, target, { reviewVersion: card.reviewVersion, decisionRef: 'codex-panel:duplicate', confirmAll: true }), /已封存/);
     assert.deepEqual(await frozenReview(repo, target.planPath), ref);
     await advanceVisual({ repo, workItem: workPath, to: 'V2', decision: result.decisionRef.path });
     const advanced = await readWork(repo, workPath);
@@ -95,8 +95,8 @@ test('字段反馈能随整卡退回，换稿后必须重新审批，不能复�
   assert.equal(inspectEntityReview(repo, target).finalizedAt, null);
   plan.dataLayer.records[0].fields[0].meaning = '已到账且未冻结的数量';
   await bind();
-  await assert.rejects(approve(card.token), /变化/);
   const revised = await call('show_stage5_review');
+  await assert.rejects(approve(card.token), /变化/);
   assert.equal(revised.decision, 'PENDING');
   assert.ok((await approve(revised.token)).entityReview);
 });
@@ -105,8 +105,8 @@ test('专用卡的实体删除不能借模块整卡批准跳过，撤销请求�
   const { call, repo, target, approve } = await fixture(t);
   const card = await call('show_stage5_review');
   const state = inspectEntityReview(repo, target);
-  const { key, sha256 } = state.entities[0];
-  const input = { planSha256: state.planSha256, key, sha256 };
+  const { key } = state.entities[0];
+  const input = { reviewVersion: state.reviewVersion, key };
   const pending = await recordEntityDecision(repo, target, { ...input, deleteEntity: true }, 'codex-panel:delete');
   await assert.rejects(approve(card.token), /待处理请求/);
   assert.equal(call('read_stage5_review').decision, 'PENDING');
@@ -123,7 +123,7 @@ test('实体附件不能替代 V0 生产分析，绑定同一份方案后才可�
   await putJson(repo, workPath, work);
   const card = await call('show_stage5_review');
   assert.equal(card.items[1].id, 'module-entity:wallet');
-  assert.equal((await approve(card.token)).entityReview.finalizationPlanSha256, ref.sha256);
+  assert.equal((await approve(card.token)).entityReview.finalizationPlanVersion, card.reviewVersion);
 });
 
 test('整卡退回后不得直接移除实体，完成影响确认与回写后可随整卡封存空清单', async t => {
@@ -136,11 +136,11 @@ test('整卡退回后不得直接移除实体，完成影响确认与回写后�
   await assert.rejects(approve((await call('show_stage5_review')).token), /确认影响方案/);
   plan.dataLayer = { records };
   await bind();
-  const { planSha256, entities: [{ key, sha256 }] } = inspectEntityReview(repo, target);
-  const input = { planSha256, key, sha256 };
+  const { reviewVersion, entities: [{ key }] } = inspectEntityReview(repo, target);
+  const input = { reviewVersion, key };
   const pending = await recordEntityDecision(repo, target, { ...input, deleteEntity: true }, 'codex-panel:delete');
   const requestId = pending.state.pendingRequests[0].id;
-  const proposal = await prepareEntityDeletion(repo, target, { planSha256, requestId, impacts: [{
+  const proposal = await prepareEntityDeletion(repo, target, { reviewVersion, requestId, impacts: [{
     id: 'balance', function: '查询余额', design: '读取共享余额', acceptance: '打开时仍能看到余额', takeover: '由账户模块提供',
     entries: [{ kind: 'function', id: 'open' }],
   }] });
@@ -169,7 +169,7 @@ test('整个 V1 重置同步撤回实体决定，重开同一稿件须由用户�
   assert.notEqual(after.entityReview.finalizationDecisionRef, before.entityReview.finalizationDecisionRef);
 });
 
-test('决定文件和槽摘要即使同时更新，也不得替换真实用户绑定的逐项确认', async t => {
+test('决定文件和引用即使同时更新，也不得替换真实用户绑定的逐项确认', async t => {
   const { repo, workPath, target, approve, call } = await fixture(t);
   const result = await approve((await call('show_stage5_review')).token);
   const record = await readWork(repo, result.decisionRef.path);

@@ -142,7 +142,7 @@ function readRepair(repo, work, event) {
       || before.projectId !== work.projectId || before.stack !== work.stack || before.visual?.objectId !== work.visual?.objectId
       || before.revision + 1 !== event.revision || event.revision > work.revision
       || event.repairRef.path !== before.evidenceRoot + '/revision-' + event.revision + '.json'
-      || archive.preview?.basisSha256 !== impact.assessment?.basisSha256) {
+      || archive.preview?.basisVersion !== impact.assessment?.basisVersion) {
     throw new WorkflowError('返修历史未绑定本模块的实际修订');
   }
   return archive;
@@ -190,7 +190,7 @@ function componentContent({ bounds, referenceBounds, visibleBounds, production, 
   return component;
 }
 
-/** 源码可更新摘要，几何可产生新的相邻关系，独立素材可重制。可见内容和状态组合必须保留。 */
+/** 源码可原地更新，几何可产生新的相邻关系，独立素材可重制。可见内容和状态组合必须保留。 */
 function groupContent({ groups, states, gameStyle, overlay }) {
   return { states, gameStyle, overlay, groups: groups.map(({ sourceRef, layoutPeers, compactControls, art, ...group }) => ({
     ...group, source: sourceRef?.path, art: art?.map(({ assetRef, ...item }) => item),

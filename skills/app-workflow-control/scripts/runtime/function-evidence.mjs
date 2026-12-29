@@ -1,9 +1,8 @@
 import { validateEvidence } from './artifacts.mjs';
 import { GAME_STACKS } from './constants.mjs';
 import { loadProfile } from './validation.mjs';
-import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
-import { repoPath, WorkflowError } from './io.mjs';
+import { realpathSync } from 'node:fs';
+import { requireFile, repoPath, WorkflowError } from './io.mjs';
 import { dependencyPath } from './feature-dependencies.mjs';
 
 /** 以操作系统实际解析结果比较依赖文件，保留大小写敏感目录的差异。 */
@@ -13,7 +12,7 @@ export function sameDependencyPath(repo, a, b) {
 
 /** 以实际文件和行为身份判断依赖，不依赖文本拼写。 */
 export function sameFunctionDependency(repo, a, b) {
-  return Boolean(a && b && a.caseId === b.caseId && sameDependencyPath(repo, a.workItemRef?.path, b.workItemRef?.path) && sameDependencyPath(repo, a.evidenceRef?.path, b.evidenceRef?.path) && a.evidenceRef?.sha256 === b.evidenceRef?.sha256);
+  return Boolean(a && b && a.caseId === b.caseId && sameDependencyPath(repo, a.workItemRef?.path, b.workItemRef?.path) && sameDependencyPath(repo, a.evidenceRef?.path, b.evidenceRef?.path));
 }
 
 /** 通过唯一行为标识匹配依赖，数组重排不改变功能范围。 */
@@ -44,6 +43,6 @@ export function unchangedFunctionSource(repo, source, frozen) {
   try {
     if (!frozen || source.implementationPackageRef?.path !== frozen.implementationPackageRef?.path || source.evidenceRef?.path !== frozen.evidenceRef?.path || source.evidenceRoot !== frozen.evidenceRoot || !Array.isArray(frozen.files) || !frozen.files.length) return false;
     assertEngineeringEvidence(repo, source, frozen.engineeringEvidence);
-    return frozen.files.every((item) => createHash('sha256').update(readFileSync(repoPath(repo, item.path).absolute)).digest('hex') === item.sha256);
+    return frozen.files.every(item => requireFile(repo, item.path, '功能来源文件'));
   } catch { return false; }
 }

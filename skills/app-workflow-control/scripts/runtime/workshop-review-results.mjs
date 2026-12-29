@@ -167,7 +167,7 @@ export async function previewWorkshopReviewReset(projectPath, { workItemPath, re
   const input = { workItemPath: repoPath(repo, workItemPath, '工作项路径').relative, reviewId,
     reason: typeof reason === 'string' ? reason.trim() : '', resetAt: new Date().toISOString() };
   if (!input.reason || input.reason.length > 1000) throw new WorkflowError('请填写 1 至 1000 字的重置原因');
-  const { selected, items, hash, locks, impactPlan, affectedReviews, retainedReviews, warnings } = planReviewReset(repo, input);
+  const { selected, items, decisions, locks, impactPlan, affectedReviews, retainedReviews, warnings } = planReviewReset(repo, input);
   const review = { ...displayReview(selected, input.workItemPath), resettable: true };
   delete review.resetReason;
   // 单卡重置仍可预览没有历史快照的旧决定，但不能把它当成开卡时选中的上一轮。
@@ -175,7 +175,7 @@ export async function previewWorkshopReviewReset(projectPath, { workItemPath, re
     const record = decisionHistory(historyRows(historyScope(repo, input.workItemPath)), selected);
     if (record) review.historyId = record.id;
   } catch { /* 历史索引异常时不返回身份，由原重置计划继续核验工作流。 */ }
-  const token = await saveResetPreview({ repo, input, hash, locks, mode: 'review' });
+  const token = await saveResetPreview({ repo, input, decisions, impactPlan, warnings, locks, mode: 'review' });
   const paths = new Set(items.flatMap((item) => item.affected.map((row) => displayReview(row, item.workItemPath).reviewPath)).filter(Boolean));
   return {
     token, review, impactPlan, affectedStages: affectedStages(items), affectedReviews, retainedReviews,
@@ -194,10 +194,11 @@ export async function applyWorkshopReviewReset(projectPath, token, signal, reope
   return withReviewLocks(repo, initial.locks, async () => {
     signal?.throwIfAborted();
     const preview = readResetPreview(repo, token);
-    if (preview.mode !== 'review' || preview.hash !== initial.hash) throw new WorkflowError('审阅重置预览已变化，请重新预览');
+    if (preview.mode !== 'review' || JSON.stringify(preview.input) !== JSON.stringify(initial.input)) throw new WorkflowError('审阅重置预览已变化，请重新预览');
     if (preview.result) return preview.result;
     const plan = planReviewReset(repo, preview.input);
-    if (plan.hash !== preview.hash || JSON.stringify(plan.locks) !== JSON.stringify(initial.locks)) {
+    if (['decisions', 'impactPlan', 'warnings', 'locks'].some(key => JSON.stringify(plan[key]) !== JSON.stringify(preview[key]))
+      || JSON.stringify(plan.locks) !== JSON.stringify(initial.locks)) {
       throw new WorkflowError('审阅决定或下游影响范围已变化，请重新预览');
     }
     signal?.throwIfAborted();

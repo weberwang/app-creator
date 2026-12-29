@@ -1,27 +1,61 @@
-import { createHash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { WORK_ITEM_TYPES } from './constants.mjs';
 import { groupSourcePaths } from './change-groups.mjs';
 import { dependencyPath } from './feature-dependencies.mjs';
-import { inspectGenerationFile } from './generation-files.mjs';
 import { fileIdentityKey, pathMatch, readJson, repoPath, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { projectWorkItems } from './project-presence.mjs';
 import { sameSharedBaseline } from './module-shared-data.mjs';
+import { collectSystemCoverageReferences, currentDocumentSources, isDocumentPath, readCoverageSource } from './system-coverage.mjs';
 
-/** 直接指向工程文件的计划可以先于文件创建。尚未创建与空文件不能共用摘要。 */
+/** 按已读取的工作流记录反查引用链。只给出定位线索，不能据此改写历史或扩大实施范围。 */
+export function recordReferenceLocations(repo, paths, records) {
+  const pending = new Set(paths.map(path => fileIdentityKey(repo, path)));
+  const owners = new Map();
+  const sources = new Map();
+  for (const [path, record] of records) {
+    const owner = fileIdentityKey(repo, path);
+    if (owners.has(owner)) continue;
+    owners.set(owner, repoPath(repo, path).relative);
+    // 只匹配结构化路径，不从说明、审批原文或日志中猜测文件，更不打开字段指向的任意文件。
+    const queue = [{ value: record, field: '', key: '' }];
+    for (const { value, field, key } of queue) {
+      if (value && typeof value === 'object') {
+        for (const [name, child] of Object.entries(value)) {
+          const token = name.replaceAll('~', '~0').replaceAll('/', '~1');
+          queue.push({ value: child, field: field + '/' + token, key: Array.isArray(value) ? key : name });
+        }
+      } else if (typeof value === 'string' && /^(?:paths?|files|outputFile|.*(?:Paths?|Refs?))$/.test(key)) {
+        // 待改路径与记录路径已通过项目边界检查。这里只在内存中比较相对路径，路径别名不重复展开。
+        const normalized = value.replace(/\/{2,}/g, '/');
+        const source = process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+        if (!sources.has(source)) sources.set(source, []);
+        sources.get(source).push({ owner, field, sourcePath: value });
+      }
+    }
+  }
+  const locations = [];
+  // 同一文件可以被多处引用，每个字段都要列出；环形依赖只展开一次。
+  for (const source of pending) {
+    for (const { owner, field, sourcePath } of sources.get(source) ?? []) {
+      locations.push({ path: owners.get(owner), field, sourcePath });
+      pending.add(owner);
+    }
+  }
+  return locations;
+}
+
+/** 直接指向工程文件的计划可以先于文件创建。区分尚未创建的路径与已有的空文件。 */
 export function changeFileIdentity(repo, path) {
   const file = repoPath(repo, path, '待评估文件');
   const stat = lstatSync(file.absolute, { throwIfNoEntry: false });
-  if (!stat) return { path: file.relative, sha256: null };
+  if (!stat) return { path: file.relative, exists: false };
   if (!stat.isFile()) throw new WorkflowError('待评估路径必须指向普通文件 ' + path);
-  if (!stat.size) return { path: file.relative, sha256: createHash('sha256').digest('hex') };
-  // 关卡、场景和素材可能很大，复用分块读取，使用实际字节而非时间戳判断预览是否过期。
-  return inspectGenerationFile(repo, path, { maxBytes: Number.MAX_SAFE_INTEGER });
+  return { path: file.relative, exists: true };
 }
 
 /** 工作项显式依赖的来源，包括当前批次、功能来源和复用的视觉对象。 */
-function dependencies(repo, work) {
+function dependencies(repo, work, records) {
   const refs = [
     ...(work.productionDependencies ?? []).map(item => item.workItemRef?.path),
     ...(work.visual?.functionDependencies ?? []).map(item => dependencyPath(repo, item.workItemRef?.path)),
@@ -29,6 +63,7 @@ function dependencies(repo, work) {
   ];
   if (work.integrationScopeRef?.path) {
     const scope = readJson(repo, productionIdentity(repo, work.integrationScopeRef, '最终集成来源'));
+    records?.set(work.integrationScopeRef.path, scope);
     for (const row of [...scope.objects ?? [], ...scope.systemSources ?? [], ...scope.productionSources ?? []]) {
       refs.push(row.workItemRef?.path);
     }
@@ -37,25 +72,35 @@ function dependencies(repo, work) {
 }
 
 /** 工程计划冻结后可按文件回查实际执行单元和模块，纯预览不预设每个项目都有生产组。 */
-export function engineeringScope(repo, work, keys) {
+export function engineeringScope(repo, work, keys, records) {
   if (!work.implementationPackageRef?.path) return {};
   const pack = readJson(repo, work.implementationPackageRef.path, '影响评估的实施包');
   if (pack.workItemId !== work.workItemId || !Array.isArray(pack.executionUnits)) throw new WorkflowError('影响评估的实施包不属于当前工作项');
+  records?.set(work.implementationPackageRef.path, pack);
   const units = pack.executionUnits.filter(unit => unit.paths.some(path => {
     const pattern = fileIdentityKey(repo, path);
     return [...keys].some(key => pathMatch(key, pattern));
   }));
   const unitIds = new Set(units.map(unit => unit.unitId));
   const modules = pack.systemCoverage?.modules ?? [];
+  const documents = currentDocumentSources(repo, pack.systemCoverage).filter(row => keys.has(fileIdentityKey(repo, row.path)));
+  for (const { path } of documents) readCoverageSource(repo, { path }, '待改规则文档');
   const direct = new Set(modules.filter(row => row.implementationUnitIds.some(id => unitIds.has(id))).map(row => row.moduleId));
+  // 规则通常位于实施单元的写入范围之外，须从需求和设计声明反查实现及下游。
+  for (const document of documents) for (const id of document.moduleIds) direct.add(id);
+  if (documents.length) for (const row of modules) {
+    if (direct.has(row.moduleId)) for (const id of row.implementationUnitIds) unitIds.add(id);
+  }
   const affected = new Set(direct);
   // 系统模块声明顺序不等于依赖顺序。只有依赖到已变化模块的消费者才继续向下传播。
   for (const id of affected) for (const row of modules) if (row.dependsOn.includes(id)) affected.add(row.moduleId);
   const suppliers = new Set(modules.filter(row => affected.has(row.moduleId)).flatMap(row => row.dependsOn));
   return {
+    ...(documents.length && { documents }),
     unitIds: [...unitIds],
     modules: modules.filter(row => affected.has(row.moduleId) || suppliers.has(row.moduleId)).map(row => ({
       moduleId: row.moduleId, relation: direct.has(row.moduleId) ? 'direct' : affected.has(row.moduleId) ? 'consumer' : 'dependency',
+      ...(documents.length && { paths: pack.executionUnits.filter(unit => row.implementationUnitIds.includes(unit.unitId)).flatMap(unit => unit.paths) }),
       verifications: row.verifications,
     })),
     displayUnit: pack.executionUnits.some(unit => ['PAGE', 'DISPLAY_LAYER', 'SCENE'].includes(unit.type)
@@ -74,7 +119,7 @@ function objectLinks(a, b) {
 }
 
 /** 纳入既有路径和冻结生产清单，不把栈的默认根目录当作已消费的每个文件。 */
-function bindSharedSources(repo, node, keys, expansion) {
+function bindSharedSources(repo, node, keys, expansion, records) {
   const { work, links } = node;
   const shared = (work.allowedPaths ?? []).some(file => {
     const pattern = fileIdentityKey(repo, file);
@@ -84,9 +129,27 @@ function bindSharedSources(repo, node, keys, expansion) {
   if (!work.productionGroupsRef?.path || !keys.size) return;
   const groups = readJson(repo, productionIdentity(repo, work.productionGroupsRef, '关联生产分组'));
   if (groups.workItemId !== work.workItemId || !Array.isArray(groups.groups)) throw new WorkflowError('关联生产分组与工作项不一致 ' + node.path);
+  records?.set(work.productionGroupsRef.path, groups);
   node.groupIds = groups.groups.filter(group =>
     groupSourcePaths(group).some(path => keys.has(fileIdentityKey(repo, path)))).map(group => group.id);
   if (node.groupIds.length) links.add('shared-source');
+}
+
+/** 共享文档可能在另一工作项被当作签署依据，须先指出冲突，不能建议覆盖该文件。 */
+function bindSharedDocuments(repo, node, keys, records) {
+  if (!node.work.implementationPackageRef?.path || (!keys.size && !records)) return;
+  const pack = readJson(repo, node.work.implementationPackageRef.path, '关联工作项的实施包');
+  if (pack.workItemId === node.work.workItemId) records?.set(node.work.implementationPackageRef.path, pack);
+  if (!keys.size) return;
+  const matched = new Set(collectSystemCoverageReferences(pack).map(path => fileIdentityKey(repo, path)).filter(key => keys.has(key)));
+  if (!matched.size) return;
+  const documents = currentDocumentSources(repo, pack.systemCoverage).filter(row => matched.delete(fileIdentityKey(repo, row.path)));
+  if (matched.size) node.links.add('frozen-document');
+  if (documents.length) {
+    node.links.add('shared-document');
+    node.documents = documents;
+  }
+  if (pack.workItemId !== node.work.workItemId) throw new WorkflowError('关联实施包与工作项不一致 ' + node.path);
 }
 
 /** 标准目录按项目和技术栈筛选，显式跨栈或非标准路径也要校验项目归属。 */
@@ -107,19 +170,22 @@ function peerCatalog(repo, self, work, inputs, declared) {
 }
 
 /** 按真实路径反向索引。未建立关系的旁支允许独立修复，命中候选再报告其失效引用。 */
-function indexPeers(repo, work, catalog, keys, sources, explicit, route) {
+function indexPeers(repo, work, catalog, keys, sources, explicit, route, records) {
   const consumers = new Map();
+  const documentKeys = new Set([...keys].filter(isDocumentPath));
   for (const [key, node] of catalog) {
+    records?.set(node.path, node.work);
     node.links = new Set(objectLinks(work.visual, node.work.visual));
     if (explicit.has(key)) node.links.add('declared');
     if (sources.has(key)) node.links.add('dependency');
     try {
-      node.inputs = dependencies(repo, node.work).map(path => fileIdentityKey(repo, path));
+      node.inputs = dependencies(repo, node.work, records).map(path => fileIdentityKey(repo, path));
       for (const source of node.inputs) {
         if (!consumers.has(source)) consumers.set(source, new Set());
         consumers.get(source).add(key);
       }
-      bindSharedSources(repo, node, keys, route?.newModule);
+      bindSharedSources(repo, node, keys, route?.newModule, records);
+      bindSharedDocuments(repo, node, documentKeys, records);
     } catch (error) {
       node.inputError = error;
     }
@@ -153,9 +219,9 @@ function expandPeers(self, catalog, consumers, actions, incremental) {
 }
 
 /** 搜索同项目工作项。预览只读依赖，其他工作项仍须各自登记与实施。 */
-export function relatedChanges(repo, workItem, work, keys, declared, actions = new Map(), route) {
+export function relatedChanges(repo, workItem, work, keys, declared, actions = new Map(), route, records) {
   const self = fileIdentityKey(repo, workItem);
-  const inputs = dependencies(repo, work);
+  const inputs = dependencies(repo, work, records);
   const catalog = peerCatalog(repo, self, work, inputs, declared);
   /** 按文件身份去重以排除 Windows 大小写别名。 */
   const identities = paths => new Set(paths.map(path => fileIdentityKey(repo, path)));
@@ -164,16 +230,17 @@ export function relatedChanges(repo, workItem, work, keys, declared, actions = n
     // 显式依赖（含跨栈）仍须核对，旧版项目的同名对象不自动参与本轮。
     if (!sources.has(key) && !explicit.has(key) && !sameSharedBaseline(repo, work, node.work)) catalog.delete(key);
   }
-  const consumers = indexPeers(repo, work, catalog, keys, sources, explicit, route);
+  const consumers = indexPeers(repo, work, catalog, keys, sources, explicit, route, records);
   expandPeers(self, catalog, consumers, actions, Boolean(route && route.action !== 'assess-only'));
   const result = [];
-  for (const { path, work: other, links, groupIds, inputError } of catalog.values()) {
+  for (const { path, work: other, links, groupIds, inputError, documents } of catalog.values()) {
     if (!links.size) continue;
     if (inputError) throw inputError;
     result.push({
       workItemPath: path, workItemId: other.workItemId, workItemType: other.workItemType, stack: other.stack,
       ...(other.visual && { objectId: other.visual.objectId }), relations: [...links], groupIds: groupIds ?? [],
-      sha256: createHash('sha256').update(JSON.stringify(other)).digest('hex'),
+      ...(documents && { documents }),
+      revision: other.revision ?? 0,
     });
   }
   return result.sort((a, b) => a.workItemPath.localeCompare(b.workItemPath, 'en'));

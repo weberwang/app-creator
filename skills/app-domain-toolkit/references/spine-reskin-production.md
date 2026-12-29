@@ -8,11 +8,11 @@
 
 ### 固定流程（cocos、phaser）
 
-`inspect` 读取 Skeleton JSON 与 Atlas，输出版本、Bone、Slot、Skin、Attachment、Mesh、Animation、Page、Region 统计、attachment path 映射和 Mesh 顶点/三角形/UV 稳定哈希。
+`inspect` 读取 Skeleton JSON 与 Atlas，输出版本、Bone、Slot、Skin、Attachment、Mesh、Animation、Page、Region 统计、attachment path 映射和 Mesh 顶点/三角形/UV 结构数据。
 
 ### 固定流程（cocos、phaser）
 
-`init` 建立 schema v3 清单，读取真实源文件，SHA-256 仅作可选追踪。低于目标 Runtime 时只接受外部官方工具生成的候选，使用 `upgrade-check` 比较结构投影；未通过目标 Runtime 解析证据前，任何批次命令都会阻断。
+`init` 建立 schema v3 清单，读取真实源文件。低于目标 Runtime 时只接受外部官方工具生成的候选，使用 `upgrade-check` 比较结构投影；未通过目标 Runtime 解析证据前，任何批次命令都会阻断。
 
 ### 固定流程（cocos、phaser）
 
@@ -24,7 +24,7 @@
 
 ### 固定流程（cocos、phaser）
 
-按 `batch prepare → mark generated → batch review → 停止 → batch accept` 执行。`batch accept` 核对当前批次 revision、实际候选、审阅图和人工确认，不要求提供或比较 SHA/fingerprint；在刚展示且由 `--batch` 明确指定的审阅上下文中，简短“确认”即可通过，也可使用当前批次对应的完整确认句（初始批次“确认第N批”、返工“确认重启版第N批”）。空白、无关或否定文本仍拒绝。回执是 V2 正式资源生产中的局部 `spine_batch_acceptance`，不是全局第二次视觉审批。返工使用 `batch reopen` 增加 revision，只影响当前批。
+按 `batch prepare → mark generated → batch review → 停止 → batch accept` 执行。`batch accept` 核对当前批次 revision、实际候选、审阅图和人工确认；在刚展示且由 `--batch` 明确指定的审阅上下文中，简短“确认”即可通过，也可使用当前批次对应的完整确认句（初始批次“确认第N批”、返工“确认重启版第N批”）。空白、无关或否定文本仍拒绝。回执是 V2 正式资源生产中的局部 `spine_batch_acceptance`，不是全局第二次视觉审批。返工使用 `batch reopen` 增加 revision，只影响当前批。
 
 ### 固定流程（cocos、phaser）
 

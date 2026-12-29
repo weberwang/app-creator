@@ -31,7 +31,7 @@ function attachHud(f, { stateId = 'play', viewport = { width: 1280, height: 720 
   const baselineReview = f.write('hud/baseline-review.json', {
     schemaVersion: '1.0', objectId: 'hud-baseline', stage: 'BASELINE', purpose: 'visual-baseline',
     candidateId: 'a', decision: 'APPROVED', userMessageRef: 'test-only://hud-baseline',
-    targetRef: baselineImage.path, targetSha256: baselineImage.sha256, qualityChecks,
+    targetRef: baselineImage.path, qualityChecks,
   });
   const globalVisualBaselineRef = f.write('hud/baseline.json', {
     schemaVersion: '1.0', baselineId: 'hud-baseline', projectId: work.projectId, stack: work.stack,
@@ -50,7 +50,7 @@ function attachHud(f, { stateId = 'play', viewport = { width: 1280, height: 720 
       targetId: target.targetId, candidateId: target.candidateId,
       stage: name.startsWith('LAYOUT') ? 'LAYOUT' : name, purpose, decision: 'APPROVED',
       userMessageRef: 'test-only://hud-decision', referenceTarget,
-      targetRef: imageRef.path, targetSha256: imageRef.sha256,
+      targetRef: imageRef.path,
     };
     if (name === 'V2') record.qualityChecks = qualityChecks;
     if (name === 'LAYOUTLayout') record.decompositionReviewRef = target.reviews.LAYOUTDecomposition;
@@ -144,7 +144,7 @@ function attachUnityHudDomain(f, work, stage) {
   const native = {
     schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', workItemId: work.workItemId, projectId: work.projectId,
     workItemType: 'SCENE', stageId: 'scene-production', globalState: 'REVIEW', scene: { sceneId: work.visual.objectId, stage, status: 'IN_PROGRESS' },
-    responsiveContract: unityResponsiveContract(), baselineHash: 'sha256:abc', revision: 0, objective: '合成 HUD 合同',
+    responsiveContract: unityResponsiveContract(), baselineId: 'baseline-abc', revision: 0, objective: '合成 HUD 合同',
     moduleIds: ['scene'], allowedPaths: ['Assets/**'], forbiddenPaths: ['Library/**'], allowedActions: ['unity-code-change'],
     actionLevel: 'A3', actionType: 'unity-code-change', gateStatus: { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' },
   };
@@ -152,7 +152,7 @@ function attachUnityHudDomain(f, work, stage) {
   const evidence = {
     schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', evidenceId: 'hud-evidence', workItemId: work.workItemId,
     packageId: 'hud-package', workItemType: 'SCENE', visualStage: stage, contractVersions: { responsiveContract: 'unity-responsive/1.0' },
-    baselineHash: 'sha256:abc', recordedAt: '2026-10-26T00:00:00.000Z', verdict: 'PASS',
+    baselineId: 'baseline-abc', recordedAt: '2026-10-26T00:00:00.000Z', verdict: 'PASS',
     gateResults: Object.fromEntries(['F0', 'F1', 'F2', 'F3', 'F4'].map((gate) => [gate, { status: gate === 'F4' ? 'NOT_RUN' : 'PASS', summary: '合成夹具', evidenceRefs: [] }])),
     unityEvidence: { editorStable: 'PASS', compile: 'PASS', domainReload: 'PASS', console: 'PASS', scenePrefabImporterGuid: 'PASS' }, candidateId: target.candidateId,
   };
@@ -289,11 +289,11 @@ test('HUD 在同一三维宿主上调用真实 Three.js V2 领域合同', (t) =>
   manifest.workItemId = f.work.workItemId;
   manifest.candidateVersion = target.candidateId;
   Object.assign(manifest.reference_target, {
-    original_file: target.referenceTarget.path, target_sha256: `sha256:${target.referenceTarget.sha256}`,
+    original_file: target.referenceTarget.path,
     scene_ids: [target.sceneId], state_ids: [target.stateId],
   });
   Object.assign(manifest.scene_reconstruction_contract.target_conditions, {
-    target_sha256: `sha256:${target.referenceTarget.sha256}`, scene_id: target.sceneId, state_id: target.stateId,
+    scene_id: target.sceneId, state_id: target.stateId,
     viewport: target.viewport, original_pixel_size: target.viewport,
   });
   manifest.scene_reconstruction_contract.layout_decomposition = {};
@@ -318,7 +318,7 @@ test('HUD V3 复验 ASSETS 归档、各目标运行证据与最终用户确认',
   const opts = options(f, { manifest, visualCategories: ['runtime'] });
   assert.doesNotThrow(() => validateWorldHud(f.repo, f.work, 'V3', opts));
   const original = target.assetReviewRef;
-  target.assetReviewRef = { sha256: original.sha256, path: original.path };
+  target.assetReviewRef = { path: original.path };
   assert.doesNotThrow(() => validateWorldHud(f.repo, f.work, 'V3', opts));
   target.assetReviewRef = f.write('hud/other-asset.json', JSON.parse(readFileSync(resolve(f.repo, original.path), 'utf8')));
   assert.throws(() => validateWorldHud(f.repo, f.work, 'V3', opts), /ASSETS/);
@@ -370,7 +370,7 @@ test('首个 ASSETS 的 HUD 返工没有旧模型归档时只接受当前证据�
   assert.equal(world3dModelArchiveEvidenceRoot(f.repo, f.work), f.work.evidenceRoot);
   f.work.evidenceRoot = '.workflow-control/evidence/new-root';
   assert.throws(() => world3dModelArchiveEvidenceRoot(f.repo, f.work), /当前阶段/);
-  f.work.visual.modelBaselineRef = { path: 'hud/missing-archive.json', sha256: '0'.repeat(64) };
+  f.work.visual.modelBaselineRef = { path: 'hud/missing-archive.json' };
   assert.throws(() => world3dModelArchiveEvidenceRoot(f.repo, f.work), /不存在|基线/);
 });
 
@@ -392,7 +392,7 @@ test('3D 样本准备复用 LAYOUT 世界前置，不等待尚未存在的 ASSET
   const noDirection = { ...v4 };
   delete noDirection.directionApprovalRef;
   f.work.visual.domainEvidenceRef = f.write('hud/missing-direction-v4.json', noDirection);
-  assert.throws(() => validateWorld3DProductionBasis(f.repo, f.work), /directionApprovalRef|SHA|路径/);
+  assert.throws(() => validateWorld3DProductionBasis(f.repo, f.work), /directionApprovalRef|路径/);
   const wrongSpec = { ...f.read(f.modelSpecRef), objectId: 'other-scene' };
   f.work.visual.domainEvidenceRef = f.write('hud/wrong-model-v4.json', { ...v4, modelSpecRef: f.write('hud/wrong-model-spec.json', wrongSpec) });
   assert.throws(() => validateWorld3DProductionBasis(f.repo, f.work), /模型规格/);

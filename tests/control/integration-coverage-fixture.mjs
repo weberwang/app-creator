@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
@@ -12,7 +11,7 @@ function put(repo, path, value) {
 
 /** 以实际文件字节建立冻结身份，确保测试能发现记录变化。 */
 export function coverageIdentity(repo, path) {
-  return { path, sha256: createHash('sha256').update(readFileSync(join(repo, path))).digest('hex') };
+  return { path };
 }
 
 /** 创建带真实需求／设计引用的合成实施包，不表示实际项目执行通过。 */

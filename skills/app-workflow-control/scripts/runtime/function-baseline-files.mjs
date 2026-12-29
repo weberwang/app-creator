@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { loadPackage } from './artifacts.mjs';
 import { engineeringEvidence } from './function-evidence.mjs';
 import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -27,14 +25,12 @@ export function assertFunctionSnapshotFiles(repo, source, identities, { historic
     for (const item of engineeringEvidence(repo, source).items) records.add(key(item.path));
   }
   for (const identity of identities) {
-    if (!identity || !/^[a-f0-9]{64}$/.test(identity.sha256 ?? '')) throw new WorkflowError(`${label}冻结文件摘要无效`);
+    if (!identity?.path) throw new WorkflowError(label + '缺少文件路径');
     const pathKey = key(identity.path);
     // 三维灰模与正式场景共用路径时，V1 依据由其真实阶段快照验证。
     if (source.visual?.designRoute === 'world-3d' && !records.has(pathKey) && hasWorld3DFileSnapshot(repo, identity, label, source)) continue;
     // 同时被列为交付和验收输出的文件仍是记录，不能借交付身份跳过校验。
     if (historical && deliveries.has(pathKey) && !records.has(pathKey)) continue;
-    const path = requireFile(repo, identity.path, `${label}文件`);
-    const actual = createHash('sha256').update(readFileSync(repoPath(repo, path).absolute)).digest('hex');
-    if (actual !== identity.sha256) throw new WorkflowError(`${label}已变化：${identity.path}`);
+    requireFile(repo, identity.path, label + '文件');
   }
 }

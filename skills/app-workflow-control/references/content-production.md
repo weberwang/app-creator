@@ -59,7 +59,7 @@ V1 只交接用户已采纳且属于本批的运营规则、依赖与验收条�
 }
 ```
 
-首次模块方案按[专项评分规则](../../app-score-to-target/references/workshop.md#v0-生产分析评分)写入同级 `productionAnalysisQuality`。按上表绑定当前模块方案的路径与 SHA-256，即可查看 V0，无需先送审 V1。草稿修订后重新评分、更新引用并刷新工坊。缺项、重复归属、未知功能或无效评分会阻止已绑定的 V1 方案送审。未评分或分数未达目标不增加审批。V1 确认后保留原稿，增量按下节处理。
+首次模块方案按[专项评分规则](../../app-score-to-target/references/workshop.md#v0-生产分析评分)写入同级 `productionAnalysisQuality`。按上表绑定当前模块方案的路径，即可查看 V0，无需先送审 V1。草稿修订后重新评分、更新引用并刷新工坊。缺项、重复归属、未知功能或无效评分会阻止已绑定的 V1 方案送审。未评分或分数未达目标不增加审批。V1 确认后保留原稿，增量按下节处理。
 
 ### V0 持续更新
 
@@ -90,7 +90,7 @@ V1 只交接用户已采纳且属于本批的运营规则、依赖与验收条�
 
 V1 的 `module-plan` 仅在同一对象已有正式前置 V4，且当前批次的对象、步骤、转移和路径全部由同一依赖覆盖时，允许用文字首项 `content-delta`。顶层写 `productionBatchId`，首项说明变化和回归范围，`artifacts` 包含当前 `productionScopeRef`、`modulePlanRef` 和前置 `moduleAcceptanceRef`。控制器核对原验收和当前方案。新行为不能复用旧标识规避方案审阅。关卡仍用原关卡规则。
 
-V2 新增或修改显示物体必须先出设计稿。只有显示内容未变时才可直接复用原稿。已有界面复用须满足[母稿复用合同](visual-target.md)，核对同一宿主、视觉方向、状态和适配。仅需对象图时用 `stage5_review`，清单填 `stage: "V2"`、`kind: "formal-design"`、`reviewId: "content-design"`、`mode: "all"`。每项写唯一对象编号、标题、`image` 路径与摘要及 `description` 差异说明。列出本次变化对象，保留已确认来源。图集决定不能代替 `visual-target`、实体决定、正式资产或运行验收。新界面先完成必要的母稿审阅。
+V2 新增或修改显示物体必须先出设计稿。只有显示内容未变时才可直接复用原稿。已有界面复用须满足[母稿复用合同](visual-target.md)，核对同一宿主、视觉方向、状态和适配。仅需对象图时用 `stage5_review`，清单填 `stage: "V2"`、`kind: "formal-design"`、`reviewId: "content-design"`、`mode: "all"`。每项写唯一对象编号、标题、`image` 路径及 `description` 差异说明。列出本次变化对象，保留已确认来源。图集决定不能代替 `visual-target`、实体决定、正式资产或运行验收。新界面先完成必要的母稿审阅。
 
 ## 集中送审
 

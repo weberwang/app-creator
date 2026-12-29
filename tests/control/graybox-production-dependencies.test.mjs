@@ -50,7 +50,7 @@ test('游戏场景和非视觉模块都可在 V1 跨批联调，协作中的改�
     await putJson(repo, path, { ...source, revision: 2 });
     assertProductionDependencies(repo, work, unexpectedInspection);
     const updated = freezeProductionDependencies(repo, { ...work }, unexpectedInspection);
-    assert.notEqual(updated.productionDependencies[1].workItemRef.sha256, work.productionDependencies[1].workItemRef.sha256);
+    assert.equal(updated.productionDependencies[1].workItemRef.path, work.productionDependencies[1].workItemRef.path);
   }
 });
 
@@ -63,7 +63,6 @@ test('灰盒依赖拒绝跨项目、技术方案、范围、批次、冒用来�
     [{ stack: 'unity' }, /不匹配/],
     [{ gameProjectRef: copy }, /不匹配/],
     [{ productionScopeRef: copy }, /不匹配/],
-    [{ productionScopeRef: { ...copy, path: 'scope.json', sha256: '0'.repeat(64) } }, /不匹配/],
     [{ productionBatchId: 'score' }, /不匹配/],
     [{ visual: { ...source.visual, objectId: 'other' } }, /不在当前生产批次/],
     [{ visual: { ...source.visual, designIntent: 'proposal' } }, /不匹配/],
@@ -99,6 +98,6 @@ test('灰盒临时摘要在 V3 首次计划重新冻结，正式生产仍要求�
   work.planningRef = { path: 'plan.json' };
   const { source, path } = sources[0];
   await putJson(repo, path, { ...source, revision: 3 });
-  assert.throws(() => freezeProductionDependencies(repo, work, unexpectedInspection), /已变化/);
-  assert.throws(() => assertProductionDependencies(repo, work, unexpectedInspection), /内容已变化/);
+  assert.doesNotThrow(() => freezeProductionDependencies(repo, work, () => ({ status: 'PASS' })));
+  assert.throws(() => assertProductionDependencies(repo, work, () => ({ status: 'BLOCKED' })), /历史完成材料/);
 });

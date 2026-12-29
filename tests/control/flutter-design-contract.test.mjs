@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { validateFlutterDesign, validateFlutterAssetReview } from '../../skills/app-workflow-control/scripts/runtime/flutter-design-contract.mjs';
 import { attachFlutterDesignFixture, writeRawDesignFixture, writeDesignFixture as write } from './flutter-design-fixture.mjs';
 import { encodePngRgba } from '../../skills/app-asset-workflow/scripts/png-raster.mjs';
-import { createHash } from 'node:crypto';
 import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
 import { validateSingleDomainTarget } from '../../skills/app-workflow-control/scripts/runtime/single-domain-check.mjs';
 import { attachFigmaAppFixture } from './figma-app-fixture.mjs';
@@ -300,7 +299,7 @@ test('Flutter V3 文字必须读取当前运行的组件样式', (t) => {
   output.runId = 'old-run';
   assert.throws(check, /未绑定当前计划、截图及运行条件/);
   output.runId = capture.runId;
-  output.designReconstructionRef = { path: 'old-plan.json', sha256: '0'.repeat(64) };
+  output.designReconstructionRef = { path: 'old-plan.json' };
   assert.throws(check, /未绑定当前计划、截图及运行条件/);
 });
 
@@ -364,7 +363,7 @@ test('合法全原生页面与当前组件复用可通过，源码改变使证�
   const f = fixture(t, 'ASSETS');
   assert.doesNotThrow(() => validateFlutterDesign(f.repo, f.work, 'ASSETS', f.doc));
   const source = f.reports[0].report.sourceRefs[0]; writeFileSync(join(f.repo, source.path), 'changed');
-  assert.throws(() => validateFlutterDesign(f.repo, f.work, 'ASSETS', f.doc), /当前组件源码.*不一致/);
+  assert.throws(() => validateFlutterDesign(f.repo, f.work, 'ASSETS', f.doc), /当前源码缺少声明的组件/);
 });
 
 test('表达式或动态布局可用真实形状的测量输出，无需为验收添加源码常量', (t) => {
@@ -402,7 +401,7 @@ test('合法共享图片覆盖多个消费者，导入来源、真实尺寸与�
     sourceRegion: f.plan.elements[0].region, outputPath: 'shared.png', outputSize: { width: 2, height: 2 }, displaySize: { width: 1, height: 1 }, density: 2,
     background: 'transparent', transparentInsets: { top: 0, right: 0, bottom: 0, left: 0 }, edgePolicy: '保留透明边缘' };
   const bytes = encodePngRgba(2, 2, Buffer.alloc(16)); writeFileSync(join(f.repo, 'shared.png'), bytes);
-  const assetRef = { path: 'shared.png', sha256: createHash('sha256').update(bytes).digest('hex') };
+  const assetRef = { path: 'shared.png' };
   const report = f.reports[0].report;
   report.imported = { assetRef, provenanceRef: write(f.repo, 'provenance.json', { source: 'hand-authored', license: 'test-only' }),
     importEvidenceRef: write(f.repo, 'import-output.txt', '合成正式资源加载输出'), production: structuredClone(implementation.production), consumerIds: implementation.production.consumerIds };
@@ -421,7 +420,7 @@ test('Flutter LAYOUT 和 V3 按消费者检查九宫格真实倍率和最小显�
     background: 'transparent', transparentInsets: { top: 0, right: 0, bottom: 0, left: 0 }, edgePolicy: '保留透明边缘',
     slice: { left: 4, right: 5, top: 3, bottom: 4 }, nineSlice: { minimumSize: { width: 20, height: 16 } } };
   const bytes = encodePngRgba(16, 12, Buffer.alloc(16 * 12 * 4)); writeFileSync(join(f.repo, 'panel.png'), bytes);
-  const assetRef = { path: 'panel.png', sha256: createHash('sha256').update(bytes).digest('hex') };
+  const assetRef = { path: 'panel.png' };
   f.reports[0].report.imported = { assetRef, provenanceRef: write(f.repo, 'provenance.json', { source: 'hand-authored' }),
     importEvidenceRef: write(f.repo, 'load.txt', '合成资源加载输出'), production: structuredClone(implementation.production), consumerIds: implementation.production.consumerIds };
   f.asset.assets[0].assetType = 'image'; f.asset.assets[0].output = 'panel.png';
@@ -494,7 +493,7 @@ test('独立采集且来源完整的运行截图可与目标同字节', (t) => {
   const bytes = encodePngRgba(390, 844, Buffer.alloc(390 * 844 * 4));
   const f = fixture(t, 'V3', bytes);
   const comparison = JSON.parse(readFileSync(join(f.repo, f.doc.comparisonRef.path), 'utf8'));
-  assert.equal(comparison.cases[0].runtimeRef.sha256, f.doc.referenceTarget.sha256);
+  assert.notEqual(comparison.cases[0].runtimeRef.path, f.doc.referenceTarget.path);
   assert.notEqual(comparison.cases[0].runtimeRef.path, f.doc.referenceTarget.path);
   assert.doesNotThrow(() => validateFlutterDesign(f.repo, f.work, 'V3', f.doc));
 });

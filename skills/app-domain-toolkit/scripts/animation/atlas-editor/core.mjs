@@ -53,8 +53,7 @@ export function validateFrameSources(frames, originalFrames, { lockDuration = fa
   requireValue(allowSubset ? frames.length > 0 && frames.length <= sourceById.size : frames.length === sourceById.size, "帧来源数量不匹配");
   for (const frame of frames) {
     const source = sourceById.get(frame.id);
-    requireValue(source && source.source === frame.source && source.width === frame.width && source.height === frame.height
-      && source.sourceSha256 === frame.sourceSha256, `帧来源不匹配：${frame.id}`);
+    requireValue(source && source.source === frame.source && source.width === frame.width && source.height === frame.height, `帧来源不匹配：${frame.id}`);
     requireValue(!lockDuration || source.durationMs === frame.durationMs, `帧时长与原时间轴不一致：${frame.id}`);
     sourceById.delete(frame.id);
   }

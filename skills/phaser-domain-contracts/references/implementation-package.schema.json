@@ -10,7 +10,6 @@
     "packageId": {"type": "string", "minLength": 1},
     "workItemId": {"type": "string", "minLength": 1},
     "baselineVersion": {"type": "string", "minLength": 1},
-    "baselineHash": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "approvedRequirements": {"$ref": "#/$defs/nonEmptyStrings"},
     "approvedArchitecture": {"type": "string", "minLength": 1},
     "fileOwnership": {
@@ -36,7 +35,6 @@
     "visualContractVersion": {"type": "string", "minLength": 1},
     "candidateVersion": {"type": "string", "minLength": 1},
     "visualManifestFile": {"type": "string", "minLength": 1},
-    "visualManifestSha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "visualDecompositionConfirmations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/visualDecompositionConfirmationGroup"}},
     "current_stage": {"enum": ["V1", "V2", "V3", "V4"]},
     "currentStage": {"enum": ["V1", "V2", "V3", "V4"]},
@@ -73,7 +71,7 @@
     "phaserComponentSnapshot": {"description":"一个业务GameObject的同次实测快照，不是目标计划副本。","type":"object","required":["capture_id","scene_id","state_id","candidate_id","batch_id","layout_node_id","coordinate_space","logical_parent_layout_node_id","actual_parent_kind","actual_parent_id","position_reference_id","actual_bounds","reference_bounds","logical_parent_bounds","local_bounds","local_matrix","world_matrix","layout_matrix","active","visible","effective_visible","dimensions","frame","position_writes","size_writes","is_container"],"properties":{"capture_id":{"type":"string","minLength":1},"scene_id":{"type":"string","minLength":1},"state_id":{"type":"string","minLength":1},"candidate_id":{"type":"string","minLength":1},"batch_id":{"type":"string","minLength":1},"layout_node_id":{"type":"string","minLength":1},"coordinate_space":{"type":"string","minLength":1},"logical_parent_layout_node_id":{"type":"string","minLength":1},"actual_parent_kind":{"type":"string","minLength":1},"actual_parent_id":{"type":"string","minLength":1},"position_reference_id":{"type":"string","minLength":1},"actual_bounds":{"$ref":"#/$defs/phaserRuntimeBounds"},"reference_bounds":{"$ref":"#/$defs/phaserRuntimeBounds"},"logical_parent_bounds":{"$ref":"#/$defs/phaserRuntimeBounds"},"local_bounds":{"$ref":"#/$defs/phaserRuntimeBounds"},"local_matrix":{"$ref":"#/$defs/phaserRuntimeAffineMatrix"},"world_matrix":{"$ref":"#/$defs/phaserRuntimeAffineMatrix"},"layout_matrix":{"$ref":"#/$defs/phaserRuntimeAffineMatrix"},"active":{"type":"boolean"},"visible":{"type":"boolean"},"effective_visible":{"type":"boolean"},"dimensions":{"$ref":"#/$defs/phaserRuntimeDimensions"},"frame":{"type":["object","null"]},"position_writes":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"object","required":["driver","writer_id"],"properties":{"driver":{"type":"string","minLength":1},"writer_id":{"type":"string","minLength":1}},"additionalProperties":false}},"size_writes":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"object","required":["driver","writer_id"],"properties":{"driver":{"type":"string","minLength":1},"writer_id":{"type":"string","minLength":1}},"additionalProperties":false}},"is_container":{"type":"boolean"},"container_layout_bounds":{"$ref":"#/$defs/phaserRuntimeBounds"},"container_layout_bounds_space":{"const":"object-local"}},"allOf":[{"then":{"required":["container_layout_bounds","container_layout_bounds_space"]},"if":{"properties":{"is_container":{"const":true}},"required":["is_container"]}}]},
     "nineSliceDecision": {"oneOf":[{"type":"object","required":["mode","reason"],"additionalProperties":false,"properties":{"mode":{"const":"not-applicable"},"reason":{"type":"string","pattern":"\\S"}}},{"type":"object","required":["mode","reason","source_size","borders"],"additionalProperties":false,"properties":{"mode":{"const":"stretch"},"reason":{"type":"string","pattern":"\\S"},"source_size":{"type":"object","required":["width","height"],"additionalProperties":false,"properties":{"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1}}},"borders":{"type":"object","required":["left","right","top","bottom"],"additionalProperties":false,"properties":{"left":{"type":"integer","minimum":0},"right":{"type":"integer","minimum":0},"top":{"type":"integer","minimum":0},"bottom":{"type":"integer","minimum":0}},"anyOf":[{"properties":{"top":{"minimum":1}}},{"properties":{"bottom":{"minimum":1}}}]}}}]},
     "nativeRenderContract": {"type":"object","description":"程序绘制仅允许单一均匀纯色基础填充，复杂外观使用独立素材。","required":["renderer","dimensions","colors","line_width","corner_radius","gradient","opacity","applicable_states","unsupported_features"],"properties":{"renderer":{"type":"string","minLength":1},"dimensions":{"type":"object","required":["width","height"],"properties":{"width":{"type":"number","exclusiveMinimum":0},"height":{"type":"number","exclusiveMinimum":0}},"additionalProperties":false},"colors":{"type":"array","minItems":1,"items":{"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"},"maxItems":1},"line_width":{"const":0},"corner_radius":{"type":"number","minimum":0},"gradient":{"type":"object","required":["type","stops"],"properties":{"type":{"const":"none"},"stops":{"type":"array","maxItems":0}},"additionalProperties":false},"opacity":{"type":"number","minimum":0,"maximum":1},"applicable_states":{"type":"array","minItems":1,"items":{"type":"string","minLength":1}},"unsupported_features":{"type":"array","maxItems":0,"items":{"type":"string","minLength":1}}},"additionalProperties":false},
-    "nativeRuntimeEvidence": {"type":"object","required":["observed_method","observed_delivery_kind","render_contract","status","evidence"],"properties":{"observed_method":{"enum":["phaser-graphics","runtime-program"]},"observed_delivery_kind":{"enum":["runtime-drawing","runtime-program"]},"render_contract":{"$ref":"#/$defs/nativeRenderContract"},"status":{"const":"passed"},"evidence":{"type":"string","minLength":1},"candidate_sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"target_sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"evidence_sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"baseline_sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"diff_fingerprint":{"description":"仅作为可选摘要记录，不参与验收或放行。"}},"additionalProperties":false},
+    "nativeRuntimeEvidence": {"type":"object","required":["observed_method","observed_delivery_kind","render_contract","status","evidence"],"properties":{"observed_method":{"enum":["phaser-graphics","runtime-program"]},"observed_delivery_kind":{"enum":["runtime-drawing","runtime-program"]},"render_contract":{"$ref":"#/$defs/nativeRenderContract"},"status":{"const":"passed"},"evidence":{"type":"string","minLength":1}},"additionalProperties":false},
     "responsiveContractFact": {"oneOf": [{"type": "object", "minProperties": 1}, {"type": "array", "minItems": 1}, {"type": "string", "minLength": 1}, {"type": "number", "exclusiveMinimum": 0}]},
     "responsiveViewportContract": {"type": "object", "required": ["logicalViewportSpace", "designResolutionPolicy", "canvasBackingPolicy", "runtimeDprPolicy", "maxRuntimeDpr", "scaleMode", "cameraViewportPolicy", "cameraZoomPolicy", "cameraOriginPolicy", "inputCoordinatePolicy", "safeAreaPolicy", "resizePolicy", "orientationPolicy", "textResolutionPolicy", "assetResolutionPolicy", "performanceBudget", "representativeViewports", "requiredRuntimeEvidence"], "properties": {"logicalViewportSpace": {"$ref": "#/$defs/responsiveContractFact"}, "designResolutionPolicy": {"$ref": "#/$defs/responsiveContractFact"}, "canvasBackingPolicy": {"$ref": "#/$defs/responsiveContractFact"}, "runtimeDprPolicy": {"$ref": "#/$defs/responsiveContractFact"}, "maxRuntimeDpr": {"$ref": "#/$defs/responsiveContractFact"}, "scaleMode": {"$ref": "#/$defs/responsiveContractFact"}, "cameraViewportPolicy": {"$ref": "#/$defs/responsiveContractFact"}, "cameraZoomPolicy": {"$ref": "#/$defs/responsiveContractFact"}, "cameraOriginPolicy": {"$ref": "#/$defs/responsiveContractFact"}, "inputCoordinatePolicy": {"$ref": "#/$defs/responsiveContractFact"}, "safeAreaPolicy": {"$ref": "#/$defs/responsiveContractFact"}, "resizePolicy": {"$ref": "#/$defs/responsiveContractFact"}, "orientationPolicy": {"$ref": "#/$defs/responsiveContractFact"}, "textResolutionPolicy": {"$ref": "#/$defs/responsiveContractFact"}, "assetResolutionPolicy": {"$ref": "#/$defs/responsiveContractFact"}, "performanceBudget": {"$ref": "#/$defs/responsiveContractFact"}, "representativeViewports": {"$ref": "#/$defs/responsiveContractFact"}, "requiredRuntimeEvidence": {"$ref": "#/$defs/responsiveContractFact"}}, "additionalProperties": false},
     "executionUnit": {
@@ -150,11 +148,7 @@
         "sceneId": {"type": "string", "minLength": 1},
         "displayLayerId": {"type": ["string", "null"], "minLength": 1},
         "hostSceneId": {"type": ["string", "null"], "minLength": 1},
-        "targetSha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-        "candidateSha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-        "diffFingerprint": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-        "evidenceFile": {"type": "string", "minLength": 1},
-        "evidenceSha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}
+        "evidenceFile": {"type": "string", "minLength": 1}
       }
     },
     "strings": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
@@ -201,7 +195,6 @@
          "implementation_plan": {"$ref": "#/$defs/implementationPlan"},
          "reuse_snapshot": {"$ref": "#/$defs/reuseSnapshot"},
          "decomposition_confirmation_id": {"type": "string", "minLength": 1},
-        "decomposition_confirmation_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "asset_id": {"type": "string", "minLength": 1},
         "asset_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
         "state_analysis": {"$ref": "#/$defs/stateAnalysis"},
@@ -364,8 +357,8 @@
       "additionalProperties": true
     },
     "layoutDecomposition": {"type":"object","required":["layout_nodes","layout_annotation","layout_annotation_confirmation"],"properties":{"layout_nodes":{"type":"array","minItems":1,"items":{"type":"object","required":["layout_node_id","parent_layout_node_id","target_bounds"],"properties":{"layout_execution":{"$ref":"#/$defs/layoutExecution"}}}},"layout_annotation":{"$ref":"#/$defs/layoutAnnotation"},"layout_annotation_confirmation":{"$ref":"#/$defs/layoutAnnotationConfirmation"}},"additionalProperties":true},
-    "layoutAnnotation": {"type": "object", "required": ["layout_decision_file","layout_decision_id","layout_annotation_file","layout_annotation_width","layout_annotation_height","layout_annotation_schema","layout_annotation_layout","layout_nodes_file","decomposition_confirmation_id","scene_id","state_id"], "properties": {"layout_decision_file": {"type": "string", "minLength": 1}, "layout_decision_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "layout_decision_id": {"type": "string", "minLength": 1}, "layout_annotation_file": {"type": "string", "minLength": 1}, "layout_annotation_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "layout_annotation_width": {"type": "integer", "minimum": 1}, "layout_annotation_height": {"type": "integer", "minimum": 1}, "layout_annotation_schema": {"const": "layout-annotation/png/1"}, "layout_annotation_layout": {"const": "image-plus-right-panel"}, "layout_annotation_metadata_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "layout_annotation_identity_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "layout_review_file": {"type": "string", "minLength": 1}, "layout_review_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "layout_review_identity_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "layout_nodes_file": {"type": "string", "minLength": 1}, "layout_nodes_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "decomposition_confirmation_id": {"type": "string", "minLength": 1}, "decomposition_confirmation_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "proposal_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "target_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "scene_id": {"type": "string", "minLength": 1}, "state_id": {"type": "string", "minLength": 1}, "layout_node_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}}}, "additionalProperties": true},
-    "layoutAnnotationConfirmation": {"type": "object", "required": ["layout_decision_file","layout_decision_id","confirmation_schema","confirmation_id","status","confirmation_mode","layout_annotation_file","layout_annotation_width","layout_annotation_height","layout_annotation_schema","layout_annotation_layout","layout_nodes_file","decomposition_confirmation_id","scene_id","state_id","user_original_text","decision_record_file","user_decision_receipt_file","accepted_at"], "properties": {"confirmation_schema": {"const": "layout-annotation-confirmation/1.0"}, "confirmation_id": {"type": "string", "minLength": 1}, "confirmation_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "status": {"const": "accepted"}, "confirmation_mode": {"const": "manual"}, "layout_annotation_file": {"type": "string", "minLength": 1}, "layout_annotation_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "layout_annotation_width": {"type": "integer", "minimum": 1}, "layout_annotation_height": {"type": "integer", "minimum": 1}, "layout_annotation_schema": {"const": "layout-annotation/png/1"}, "layout_annotation_layout": {"type": "string", "minLength": 1}, "layout_annotation_metadata_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "layout_annotation_identity_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "layout_review_file": {"type": "string", "minLength": 1}, "layout_review_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "layout_review_identity_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "layout_nodes_file": {"type": "string", "minLength": 1}, "layout_nodes_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "decomposition_confirmation_id": {"type": "string", "minLength": 1}, "decomposition_confirmation_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "proposal_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "target_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "scene_id": {"type": "string", "minLength": 1}, "state_id": {"type": "string", "minLength": 1}, "user_original_text": {"type": "string", "minLength": 1}, "user_message_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "decision_record_file": {"type": "string", "minLength": 1}, "decision_record_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "user_decision_receipt_file": {"type": "string", "minLength": 1}, "user_decision_receipt_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "accepted_at": {"type": "string", "format": "date-time"}}, "additionalProperties": true},
+    "layoutAnnotation": {"type": "object", "required": ["layout_decision_file","layout_decision_id","layout_annotation_file","layout_annotation_width","layout_annotation_height","layout_annotation_schema","layout_annotation_layout","layout_nodes_file","decomposition_confirmation_id","scene_id","state_id"], "properties": {"layout_decision_file": {"type": "string", "minLength": 1}, "layout_decision_id": {"type": "string", "minLength": 1}, "layout_annotation_file": {"type": "string", "minLength": 1}, "layout_annotation_width": {"type": "integer", "minimum": 1}, "layout_annotation_height": {"type": "integer", "minimum": 1}, "layout_annotation_schema": {"const": "layout-annotation/png/1"}, "layout_annotation_layout": {"const": "image-plus-right-panel"}, "layout_review_file": {"type": "string", "minLength": 1}, "layout_nodes_file": {"type": "string", "minLength": 1}, "decomposition_confirmation_id": {"type": "string", "minLength": 1}, "scene_id": {"type": "string", "minLength": 1}, "state_id": {"type": "string", "minLength": 1}, "layout_node_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}}}, "additionalProperties": true},
+    "layoutAnnotationConfirmation": {"type": "object", "required": ["layout_decision_file","layout_decision_id","confirmation_schema","confirmation_id","status","confirmation_mode","layout_annotation_file","layout_annotation_width","layout_annotation_height","layout_annotation_schema","layout_annotation_layout","layout_nodes_file","decomposition_confirmation_id","scene_id","state_id","user_original_text","decision_record_file","user_decision_receipt_file","accepted_at"], "properties": {"confirmation_schema": {"const": "layout-annotation-confirmation/1.0"}, "confirmation_id": {"type": "string", "minLength": 1}, "status": {"const": "accepted"}, "confirmation_mode": {"const": "manual"}, "layout_annotation_file": {"type": "string", "minLength": 1}, "layout_annotation_width": {"type": "integer", "minimum": 1}, "layout_annotation_height": {"type": "integer", "minimum": 1}, "layout_annotation_schema": {"const": "layout-annotation/png/1"}, "layout_annotation_layout": {"type": "string", "minLength": 1}, "layout_review_file": {"type": "string", "minLength": 1}, "layout_nodes_file": {"type": "string", "minLength": 1}, "decomposition_confirmation_id": {"type": "string", "minLength": 1}, "scene_id": {"type": "string", "minLength": 1}, "state_id": {"type": "string", "minLength": 1}, "user_original_text": {"type": "string", "minLength": 1}, "decision_record_file": {"type": "string", "minLength": 1}, "user_decision_receipt_file": {"type": "string", "minLength": 1}, "accepted_at": {"type": "string", "format": "date-time"}}, "additionalProperties": true},
     "sceneTextDecomposition": {
       "type": "object",
       "description": "效果图中的独立文本拆解；has-text 必须逐节点冻结字体/字形事实，not-applicable 必须解释没有可见文本。",
@@ -466,7 +459,7 @@
       "additionalProperties": true
     },
     "textOwnership": {"oneOf": [{"type": "string", "minLength": 1}, {"type": "object", "minProperties": 1}]},
-    "textResource": {"type": "object", "required": ["kind","path"], "properties": {"kind": {"type": "string", "minLength": 1}, "path": {"type": "string", "minLength": 1}, "sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}}, "additionalProperties": true},
+    "textResource": {"type": "object", "required": ["kind","path"], "properties": {"kind": {"type": "string", "minLength": 1}, "path": {"type": "string", "minLength": 1}}, "additionalProperties": true},
     "textRuntimeVerification": {
       "type": "object",
       "required": ["renderer", "actual_bounds", "actual_visible","actual_geometry_unit", "actual_coordinate_space", "actual_test_id", "evidence", "passed"],
@@ -509,7 +502,6 @@
       "not": {"anyOf": [{"required": ["target_measurement"]}, {"required": ["targetMeasurement"]}, {"required": ["candidate_measurement"]}, {"required": ["candidateMeasurement"]}, {"required": ["target_fact"]}, {"required": ["targetFact"]}, {"required": ["candidate_fact"]}, {"required": ["candidateFact"]}]},
       "additionalProperties": true
     },
-    "sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "imageNormalizationRecord": {
       "type": "object",
       "required": ["schema","status","operation","source_file","source_width","source_height","target_width","target_height","output_file","output_width","output_height","preserve_alpha","tool","tool_version","completed_at"],
@@ -518,13 +510,11 @@
         "status": {"const": "passed"},
         "operation": {"enum": ["resize-to-contract", "not-required", "crop-and-resize-to-contract"]},
         "source_file": {"type": "string", "pattern": "\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"},
-        "source_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "source_width": {"type": "integer", "minimum": 1},
         "source_height": {"type": "integer", "minimum": 1},
         "target_width": {"type": "integer", "minimum": 1},
         "target_height": {"type": "integer", "minimum": 1},
         "output_file": {"type": "string", "pattern": "\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"},
-        "output_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "output_width": {"type": "integer", "minimum": 1},
         "output_height": {"type": "integer", "minimum": 1},
         "preserve_alpha": {"type": "boolean"},
@@ -547,7 +537,7 @@
         "status": {"const": "passed"},
         "trigger": {"const": "two-generation-attempts-mismatched"},
         "strategy": {"const": "controlled-crop"},
-        "attempts": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "required": ["attempt_id","generation_record_id","generated_at","file","width","height"], "properties": {"attempt_id": {"type": "string", "minLength": 1}, "generation_record_id": {"type": "string", "minLength": 1}, "generated_at": {"type": "string", "format": "date-time"}, "file": {"type": "string", "minLength": 1, "pattern": "\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"}, "sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}, "additionalProperties": false}},
+        "attempts": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "required": ["attempt_id","generation_record_id","generated_at","file","width","height"], "properties": {"attempt_id": {"type": "string", "minLength": 1}, "generation_record_id": {"type": "string", "minLength": 1}, "generated_at": {"type": "string", "format": "date-time"}, "file": {"type": "string", "minLength": 1, "pattern": "\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}, "additionalProperties": false}},
         "focus": {"type": "object", "required": ["x", "y"], "properties": {"x": {"type": "number", "minimum": 0, "maximum": 1}, "y": {"type": "number", "minimum": 0, "maximum": 1}}, "additionalProperties": true},
         "crop_rect": {"type": "object", "required": ["left", "top", "width", "height"], "properties": {"left": {"type": "integer", "minimum": 0}, "top": {"type": "integer", "minimum": 0}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}, "additionalProperties": true}
       },
@@ -557,15 +547,10 @@
       "type": "array",
       "items": {"type": "object", "minProperties": 1}
     },
-    "referenceTarget": {"type": "object", "required": ["candidate_id","original_file","frozen_at","status","scene_ids","state_ids","origin"], "properties": {"candidate_id": {"type": "string", "minLength": 1}, "original_file": {"type": "string", "minLength": 1}, "target_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "frozen_at": {"type": "string", "format": "date-time"}, "status": {"const": "reference-target-frozen"}, "scene_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}, "state_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}, "origin": {"enum": ["provided", "generated"]}, "generation_record": {"$ref": "#/$defs/globalVisualGenerationRecord"}}, "allOf": [{"if": {"properties": {"origin": {"const": "generated"}}}, "then": {"required": ["generation_record"]}}, {"if": {"properties": {"origin": {"const": "provided"}}}, "then": {"not": {"required": ["generation_record"]}}}], "additionalProperties": false},
+    "referenceTarget": {"type": "object", "required": ["candidate_id","original_file","frozen_at","status","scene_ids","state_ids","origin"], "properties": {"candidate_id": {"type": "string", "minLength": 1}, "original_file": {"type": "string", "minLength": 1}, "frozen_at": {"type": "string", "format": "date-time"}, "status": {"const": "reference-target-frozen"}, "scene_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}, "state_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}, "origin": {"enum": ["provided", "generated"]}, "generation_record": {"$ref": "#/$defs/globalVisualGenerationRecord"}}, "allOf": [{"if": {"properties": {"origin": {"const": "generated"}}}, "then": {"required": ["generation_record"]}}, {"if": {"properties": {"origin": {"const": "provided"}}}, "then": {"not": {"required": ["generation_record"]}}}], "additionalProperties": false},
     "artifactIdentity": {
       "type": "object",
       "properties": {
-        "sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-        "code_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-        "build_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-        "candidate_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-        "diff_fingerprint": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "diff_identity": {"type": "string", "minLength": 1}
       }
     },
@@ -583,15 +568,12 @@
         "origin": {"const": "generated"},
         "visual_baseline_id": {"type": "string", "minLength": 1},
         "visual_baseline_version": {"type": "string", "minLength": 1},
-        "style_fingerprint": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "baseline_document": {"const": "docs/visual-baseline.md"},
         "style_reference_inputs": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/globalStyleReferenceInput"}},
         "global_visual_consistency_prompt": {"type": "string", "minLength": 1},
         "style_drift_policy": {"const": "forbid"},
         "full_prompt": {"type": "string", "minLength": 1},
         "prompt_sent": {"const": true},
-        "target_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-        "output_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "consistency_status": {"const": "passed"},
         "consistency_evidence": {"$ref": "#/$defs/globalConsistencyEvidence"}
       },
@@ -637,9 +619,9 @@
       ],
       "additionalProperties": true
     },
-    "transparentBackgroundProductionRecord":{"type":"object","required":["transparency_strategy","generator","generator_version","edge_profile","edge_evidence","source_background_mode","final_background_mode","raw_source_file","raw_source_has_alpha","source_file","source_has_alpha","parameters","postprocess","transparency_preview"],"properties":{"generator":{"type":"string","minLength":1},"generator_version":{"type":"string","minLength":1},"transparency_strategy":{"enum":["background-removal","direct-alpha","mask-composition"]},"edge_profile":{"$ref":"#/$defs/transparencyEdgeProfile"},"edge_evidence":{"type":"string","minLength":1},"source_background_mode":{"enum":["opaque","transparent"]},"source_background_color":{"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"},"color_separation_verified":{"type":"boolean"},"final_background_mode":{"const":"transparent"},"raw_source_file":{"type":"string","pattern":"\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"},"raw_source_sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"raw_source_has_alpha":{"type":"boolean"},"source_file":{"type":"string","pattern":"\\.[Pp][Nn][Gg]$"},"source_sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"source_has_alpha":{"const":true},"parameters":{"type":"object"},"postprocess":{"type":"array","items":{"type":"string","minLength":1}},"background_removal_max_attempts":{"type":"integer","minimum":1},"background_removal_attempts":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/transparentBackgroundRemovalAttempt"}},"capability":{"$ref":"#/$defs/transparencyGenerationCapability"},"mask_record":{"$ref":"#/$defs/transparencyMaskRecord"},"transparency_preview":{"$ref":"#/$defs/transparencyPreview"}},"allOf":[{"if":{"properties":{"transparency_strategy":{"const":"background-removal"}}},"then":{"required":["source_background_color","color_separation_verified","background_removal_attempts"],"properties":{"source_background_mode":{"const":"opaque"},"edge_profile":{"const":"hard-edge"},"color_separation_verified":{"const":true}},"not":{"anyOf":[{"required":["capability"]},{"required":["mask_record"]}]}}},{"if":{"properties":{"transparency_strategy":{"const":"direct-alpha"}}},"then":{"required":["capability"],"properties":{"source_background_mode":{"const":"transparent"},"raw_source_has_alpha":{"const":true},"raw_source_file":{"pattern":"\\.[Pp][Nn][Gg]$"}},"not":{"anyOf":[{"required":["source_background_color"]},{"required":["background_removal_attempts"]},{"required":["background_removal_max_attempts"]},{"required":["color_separation_verified"]},{"required":["mask_record"]}]}}},{"if":{"properties":{"transparency_strategy":{"const":"mask-composition"}}},"then":{"required":["mask_record"],"not":{"anyOf":[{"required":["source_background_color"]},{"required":["background_removal_attempts"]},{"required":["background_removal_max_attempts"]},{"required":["color_separation_verified"]},{"required":["capability"]}]}}},{"if":{"properties":{"source_background_mode":{"const":"transparent"}}},"then":{"properties":{"raw_source_has_alpha":{"const":true}}}}],"additionalProperties":true},
-    "globalStyleReferenceInput": {"type": "object", "additionalProperties": false, "required": ["path"], "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}}},
-    "globalConsistencyEvidence": {"type": "object", "additionalProperties": false, "required": ["path"], "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}}},
+    "transparentBackgroundProductionRecord":{"type":"object","required":["transparency_strategy","generator","generator_version","edge_profile","edge_evidence","source_background_mode","final_background_mode","raw_source_file","raw_source_has_alpha","source_file","source_has_alpha","parameters","postprocess","transparency_preview"],"properties":{"generator":{"type":"string","minLength":1},"generator_version":{"type":"string","minLength":1},"transparency_strategy":{"enum":["background-removal","direct-alpha","mask-composition"]},"edge_profile":{"$ref":"#/$defs/transparencyEdgeProfile"},"edge_evidence":{"type":"string","minLength":1},"source_background_mode":{"enum":["opaque","transparent"]},"source_background_color":{"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"},"color_separation_verified":{"type":"boolean"},"final_background_mode":{"const":"transparent"},"raw_source_file":{"type":"string","pattern":"\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"},"raw_source_has_alpha":{"type":"boolean"},"source_file":{"type":"string","pattern":"\\.[Pp][Nn][Gg]$"},"source_has_alpha":{"const":true},"parameters":{"type":"object"},"postprocess":{"type":"array","items":{"type":"string","minLength":1}},"background_removal_max_attempts":{"type":"integer","minimum":1},"background_removal_attempts":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/transparentBackgroundRemovalAttempt"}},"capability":{"$ref":"#/$defs/transparencyGenerationCapability"},"mask_record":{"$ref":"#/$defs/transparencyMaskRecord"},"transparency_preview":{"$ref":"#/$defs/transparencyPreview"}},"allOf":[{"if":{"properties":{"transparency_strategy":{"const":"background-removal"}}},"then":{"required":["source_background_color","color_separation_verified","background_removal_attempts"],"properties":{"source_background_mode":{"const":"opaque"},"edge_profile":{"const":"hard-edge"},"color_separation_verified":{"const":true}},"not":{"anyOf":[{"required":["capability"]},{"required":["mask_record"]}]}}},{"if":{"properties":{"transparency_strategy":{"const":"direct-alpha"}}},"then":{"required":["capability"],"properties":{"source_background_mode":{"const":"transparent"},"raw_source_has_alpha":{"const":true},"raw_source_file":{"pattern":"\\.[Pp][Nn][Gg]$"}},"not":{"anyOf":[{"required":["source_background_color"]},{"required":["background_removal_attempts"]},{"required":["background_removal_max_attempts"]},{"required":["color_separation_verified"]},{"required":["mask_record"]}]}}},{"if":{"properties":{"transparency_strategy":{"const":"mask-composition"}}},"then":{"required":["mask_record"],"not":{"anyOf":[{"required":["source_background_color"]},{"required":["background_removal_attempts"]},{"required":["background_removal_max_attempts"]},{"required":["color_separation_verified"]},{"required":["capability"]}]}}},{"if":{"properties":{"source_background_mode":{"const":"transparent"}}},"then":{"properties":{"raw_source_has_alpha":{"const":true}}}}],"additionalProperties":true},
+    "globalStyleReferenceInput": {"type": "object", "additionalProperties": false, "required": ["path"], "properties": {"path": {"type": "string", "minLength": 1}}},
+    "globalConsistencyEvidence": {"type": "object", "additionalProperties": false, "required": ["path"], "properties": {"path": {"type": "string", "minLength": 1}}},
     "v2Artifact": {
       "type": "object",
       "required": ["identity", "evidence"],
@@ -710,7 +692,7 @@
       "additionalProperties": true
     },
     "assemblyAnalysis": {"type": "object", "description": "只描述场景装配方式；原子图片资产与程序视觉均可被结构化装配。", "required": ["strategy", "uses_full_screen_capture", "allows_atomic_image_assets", "evidence"], "properties": {"strategy": {"const": "atomic-scene-composition"}, "uses_full_screen_capture": {"const": false}, "allows_atomic_image_assets": {"const": true}, "evidence": {"$ref": "#/$defs/evidenceValue"}}, "additionalProperties": false},
-    "allNativeJustification": {"type": "object", "description": "仅当全部 coverage region 均为 phaser-native 时使用、并绑定独立分析工件的视觉复核。", "required": ["analysis_method","analysis_id","producer_role","analysis_artifact_file","reviewed_region_ids","conclusion","reason","evidence"], "properties": {"analysis_method": {"const": "independent-visual-analysis"}, "analysis_id": {"type": "string", "minLength": 1}, "producer_role": {"const": "independent-visual-reviewer"}, "target_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "analysis_artifact_file": {"type": "string", "minLength": 1}, "analysis_artifact_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "reviewed_region_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}}, "conclusion": {"const": "all-native-eligible"}, "reason": {"type": "string", "minLength": 1}, "evidence": {"$ref": "#/$defs/evidenceValue"}}, "additionalProperties": false},
+    "allNativeJustification": {"type": "object", "description": "仅当全部 coverage region 均为 phaser-native 时使用、并绑定独立分析工件的视觉复核。", "required": ["analysis_method","analysis_id","producer_role","analysis_artifact_file","reviewed_region_ids","conclusion","reason","evidence"], "properties": {"analysis_method": {"const": "independent-visual-analysis"}, "analysis_id": {"type": "string", "minLength": 1}, "producer_role": {"const": "independent-visual-reviewer"}, "analysis_artifact_file": {"type": "string", "minLength": 1}, "reviewed_region_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}}, "conclusion": {"const": "all-native-eligible"}, "reason": {"type": "string", "minLength": 1}, "evidence": {"$ref": "#/$defs/evidenceValue"}}, "additionalProperties": false},
     "sceneVisualRouteAnalysis": {
       "type": "object",
       "description": "effect-image 每个 coverage region 的视觉来源路线；必须先冻结美术事实，再决定 Phaser 装配方式。",
@@ -735,8 +717,8 @@
           },
           "if": {"properties": {"eligible": {"const": true}}},
           "then": {"properties": {
-            "exact_asset_identity": {"type": "object", "required": ["asset_id", "source_sha256"], "properties": {"asset_id": {"type": "string", "minLength": 1}, "source_sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}}},
-            "evidence": {"type": "object", "required": ["path", "sha256"], "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}}}
+            "exact_asset_identity": {"type": "object", "required": ["asset_id"], "properties": {"asset_id": {"type": "string", "minLength": 1}}},
+            "evidence": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string", "minLength": 1}}}
           }},
           "additionalProperties": true
         },
@@ -756,7 +738,7 @@
       ],
       "additionalProperties": true
     },
-    "combinationPreacceptance": {"type":"object","required":["status","formal_scene_structure","layout_calculation_identity","evidence"],"properties":{"status":{"enum":["passed","PASS"]},"formal_scene_structure":{"type":"string","minLength":1},"layout_calculation_identity":{"type":"string","minLength":1},"evidence":{"$ref":"#/$defs/evidenceValue"},"target_sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"candidate_sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"diff_fingerprint":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"layout_geometry":{"type":"object","properties":{"runtime_capture":{"$ref":"#/$defs/phaserRuntimeCapture"},"component_snapshots":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/phaserComponentSnapshot"}}}}}},
+    "combinationPreacceptance": {"type":"object","required":["status","formal_scene_structure","layout_calculation_identity","evidence"],"properties":{"status":{"enum":["passed","PASS"]},"formal_scene_structure":{"type":"string","minLength":1},"layout_calculation_identity":{"type":"string","minLength":1},"evidence":{"$ref":"#/$defs/evidenceValue"},"layout_geometry":{"type":"object","properties":{"runtime_capture":{"$ref":"#/$defs/phaserRuntimeCapture"},"component_snapshots":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/phaserComponentSnapshot"}}}}}},
     "displayLayerPlanning": {
       "type": "object",
       "required": ["version", "scene_master", "inventory"],
@@ -773,7 +755,6 @@
       "properties": {
         "scene_id": {"type": "string", "minLength": 1},
         "state_id": {"type": "string", "minLength": 1},
-        "target_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "origin": {"enum": ["provided", "generated"]},
         "generation_record": {"$ref": "#/$defs/globalVisualGenerationRecord"},
         "viewport": {"type": "object", "required": ["width", "height"], "properties": {"width": {"type": "number", "exclusiveMinimum": 0}, "height": {"type": "number", "exclusiveMinimum": 0}}},
@@ -789,7 +770,6 @@
         "layer_id": {"type": "string", "minLength": 1},
         "type": {"enum": ["hud", "modal", "popup", "drawer", "toast"]},
         "host_scene_id": {"type": "string", "minLength": 1},
-        "target_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "persistence": {"enum": ["persistent", "transient"]},
         "states": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/displayLayerState"}},
         "in_scene_master": {"type": "boolean"},
@@ -820,12 +800,9 @@
       "required": ["evidence","origin","host_scene_id","viewport","kind","isolated_only"],
       "properties": {
         "evidence": {"type": "string", "minLength": 1},
-        "sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "origin": {"enum": ["provided", "generated"]},
         "generation_record": {"$ref": "#/$defs/globalVisualGenerationRecord"},
         "host_scene_id": {"type": "string", "minLength": 1},
-        "host_target_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-        "layer_target_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "viewport": {"type": "object", "required": ["width", "height"]},
         "kind": {"const": "host-scene-context"},
         "isolated_only": {"const": false}
@@ -890,7 +867,7 @@
         {"type": "string", "minLength": 1},
         {"type": "array", "minItems": 1, "items": {"type": ["string", "object"]}},
         {"type": "object", "required": ["status", "reason"], "properties": {"status": {"enum": ["not-applicable", "na", "n/a"]}, "reason": {"type": "string", "minLength": 1}}},
-        {"type": "object", "not": {"required": ["status"]}, "anyOf": [{"required":["path"]},{"required":["file"]},{"required":["evidence"]},{"required":["evidence_path"]},{"required":["paths"]}], "properties": {"path": {"type": "string", "minLength": 1}, "file": {"type": "string", "minLength": 1}, "evidence": {"type": "string", "minLength": 1}, "evidence_path": {"type": "string", "minLength": 1}, "evidence_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}, "paths": {"type": "array", "minItems": 1}}}
+        {"type": "object", "not": {"required": ["status"]}, "anyOf": [{"required":["path"]},{"required":["file"]},{"required":["evidence"]},{"required":["evidence_path"]},{"required":["paths"]}], "properties": {"path": {"type": "string", "minLength": 1}, "file": {"type": "string", "minLength": 1}, "evidence": {"type": "string", "minLength": 1}, "evidence_path": {"type": "string", "minLength": 1}, "paths": {"type": "array", "minItems": 1}}}
       ]
     },
     "fidelityRegionResult": {
@@ -911,7 +888,7 @@
       "type": "object",
       "required": ["target_identity", "candidate_identity", "scene_id", "state_id", "viewport", "dpr", "locale", "random_seed", "input_trace", "animation_sample", "original_target_size", "original_candidate_size", "normalization_transform", "normalization_equivalence", "normalized_comparison_canvas", "full_viewport_reference", "full_viewport_candidate", "side_by_side_evidence", "overlay_evidence", "difference_evidence", "tolerance_set", "per_region_results", "conclusion"],
       "properties": {
-        "target_identity": {"type": "object", "properties": {"sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}}},
+        "target_identity": {"type": "object", "properties": {}},
         "candidate_identity": {"$ref": "#/$defs/artifactIdentity"},
         "scene_id": {"type": "string", "minLength": 1},
         "state_id": {"type": "string", "minLength": 1},
@@ -977,8 +954,6 @@
         "status": {"const": "complete"},
         "phase": {"const": "before-component-splitting"},
         "evidence": {"type": "string", "minLength": 1},
-        "evidence_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-        "reference_target_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "analysis_id": {"type": "string", "minLength": 1},
         "completed_at": {"type": "string", "format": "date-time"},
         "states": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/stateAnalysisState"}}
@@ -1052,7 +1027,7 @@
       }
     },
     "visualExpectedAsset": {"type":"object","additionalProperties":false,"required":["asset_id","asset_scope","atomic_visual_key","component_id","state_id"],"properties":{
-        "nine_slice": {"$ref": "#/$defs/nineSliceDecision"},"asset_id":{"type":"string","minLength":1},"asset_scope":{"const":"atomic-component"},"atomic_visual_key":{"type":"string","minLength":1},"component_id":{"type":"string","minLength":1},"state_id":{"type":"string","minLength":1},"origin":{"enum":["provided","generated"]},"generation_record":{"$ref":"#/$defs/globalVisualGenerationRecord"},"asset_kind":{"type":"string","minLength":1},"svg_source_file":{"type":"string","minLength":1},"source_file":{"type":"string","minLength":1},"runtime_file":{"type":"string","minLength":1},"mime_type":{"type":"string","pattern":"^[^/\\s]+/[^/\\s]+$"},"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"alpha":{"type":"boolean"},"sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"share_id":{"type":"string","minLength":1},"atlas_slice":{"$ref":"#/$defs/atlasSlice"},"transparency_requirements":{"$ref":"#/$defs/transparencyRequirements"}},"allOf":[{"if":{"required":["origin"],"properties":{"origin":{"const":"provided"}}},"then":{"not":{"required":["generation_record"]}}},{"if":{"required":["origin","alpha"],"properties":{"origin":{"const":"generated"},"alpha":{"const":true}}},"then":{"required":["transparency_requirements"]}}]},
+        "nine_slice": {"$ref": "#/$defs/nineSliceDecision"},"asset_id":{"type":"string","minLength":1},"asset_scope":{"const":"atomic-component"},"atomic_visual_key":{"type":"string","minLength":1},"component_id":{"type":"string","minLength":1},"state_id":{"type":"string","minLength":1},"origin":{"enum":["provided","generated"]},"generation_record":{"$ref":"#/$defs/globalVisualGenerationRecord"},"asset_kind":{"type":"string","minLength":1},"svg_source_file":{"type":"string","minLength":1},"source_file":{"type":"string","minLength":1},"runtime_file":{"type":"string","minLength":1},"mime_type":{"type":"string","pattern":"^[^/\\s]+/[^/\\s]+$"},"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"alpha":{"type":"boolean"},"share_id":{"type":"string","minLength":1},"atlas_slice":{"$ref":"#/$defs/atlasSlice"},"transparency_requirements":{"$ref":"#/$defs/transparencyRequirements"}},"allOf":[{"if":{"required":["origin"],"properties":{"origin":{"const":"provided"}}},"then":{"not":{"required":["generation_record"]}}},{"if":{"required":["origin","alpha"],"properties":{"origin":{"const":"generated"},"alpha":{"const":true}}},"then":{"required":["transparency_requirements"]}}]},
     "imageGenerationExpectedAsset": {"allOf":[{"$ref":"#/$defs/visualExpectedAsset"},{"type":"object","required":["source_file","runtime_file","mime_type","width","height"],"properties":{"mime_type":{"enum":["image/png","image/jpeg"]},"source_file":{"pattern":"\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"},"runtime_file":{"pattern":"\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"},"normalization_record":{"$ref":"#/$defs/imageNormalizationRecord"},"generation_record":{"$ref":"#/$defs/imageGenerationRecord"}},"not":{"required":["atlas_slice"]}},{"if":{"required":["alpha"],"properties":{"alpha":{"const":true}}},"then":{"properties":{"mime_type":{"const":"image/png"},"source_file":{"pattern":"\\.[Pp][Nn][Gg]$"},"runtime_file":{"pattern":"\\.[Pp][Nn][Gg]$"},"generation_record":{"$ref":"#/$defs/transparentBackgroundProductionRecord"}},"required":["transparency_requirements"]}}]},
     "interactionHotspot": {
       "type": "object",
@@ -1138,16 +1113,13 @@
     "reuseSnapshot": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema","source_asset_id","source_file","source_sha256","source_manifest_file","source_manifest_sha256","compatibility_evidence_file","compatibility_evidence_sha256","accepted_at","source_status"],
+      "required": ["schema","source_asset_id","source_file","source_manifest_file","compatibility_evidence_file","accepted_at","source_status"],
       "properties": {
         "schema": {"const": "asset-reuse-snapshot/1.0"},
         "source_asset_id": {"type": "string", "minLength": 1},
         "source_file": {"type": "string", "pattern": "\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"},
         "source_manifest_file": {"type": "string", "minLength": 1},
-        "source_manifest_sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
-        "source_sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
         "compatibility_evidence_file": {"type": "string", "minLength": 1},
-        "compatibility_evidence_sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
         "accepted_at": {"type": "string", "format": "date-time"},
         "source_status": {"const": "accepted"}
       }
@@ -1161,28 +1133,18 @@
         "state_id": {"type": "string", "minLength": 1},
         "ledger_file": {"type": "string", "pattern": "^\\.phaser-workflow/user-resolutions/[^/]+\\.json$"},
         "receipt_id": {"type": "string", "minLength": 1},
-        "receipt_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "confirmation_id": {"type": "string", "minLength": 1},
-        "confirmation_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "proposal_id": {"type": "string", "minLength": 1},
-        "proposal_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "proposal_file": {"type": "string", "minLength": 1},
         "annotation_file": {"type": "string", "pattern": "\\.(?:png)$"},
-        "annotation_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "annotation_width": {"type": "integer", "minimum": 1},
         "annotation_height": {"type": "integer", "minimum": 1},
         "annotation_schema": {"const": "effect-image-annotation/png/1"},
         "annotation_layout": {"const": "image-plus-right-panel"},
-        "annotation_metadata_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-        "annotation_identity_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "decision_record_file": {"type": "string", "minLength": 1},
-        "decision_record_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "user_decision_receipt_file": {"type": "string", "minLength": 1},
-        "user_decision_receipt_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
-        "target_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "work_item_id": {"type": "string", "minLength": 1},
         "candidate_version": {"type": "string", "minLength": 1},
-        "candidate_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "regions": {
           "type": "array",
           "minItems": 1,
@@ -1195,7 +1157,6 @@
               "region_id": {"type": "string", "minLength": 1},
               "scene_id": {"type": "string", "minLength": 1},
               "state_id": {"type": "string", "minLength": 1},
-              "region_definition_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
               "production_origin": {"type": ["string", "null"]},
               "production_method": {"type": "string", "minLength": 1},
               "delivery_kind": {"type": "string", "minLength": 1},
@@ -1204,8 +1165,7 @@
               "state_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
               "asset_requirement_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
               "asset_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
-              "confirmation_id": {"type": "string", "minLength": 1},
-              "confirmation_sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"}
+              "confirmation_id": {"type": "string", "minLength": 1}
             }
           }
         }
@@ -1214,9 +1174,9 @@
     "transparencyEdgeProfile": {"type":"string","enum":["hard-edge","semi-transparent","glow","soft-shadow","hair","glass","mixed"]},
     "transparencyRequirements": {"type":"object","additionalProperties":false,"required":["strategy","edge_profile"],"properties":{"strategy":{"enum":["background-removal","direct-alpha","mask-composition"]},"edge_profile":{"$ref":"#/$defs/transparencyEdgeProfile"}}},
     "transparencyGenerationCapability": {"type":"object","additionalProperties":false,"required":["tool","tool_version","supports_true_alpha","output_format","verified_edge_profiles","evidence"],"properties":{"tool":{"type":"string","minLength":1},"tool_version":{"type":"string","minLength":1},"supports_true_alpha":{"const":true},"output_format":{"const":"png"},"verified_edge_profiles":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/transparencyEdgeProfile"}},"evidence":{"type":"string","minLength":1}}},
-    "transparencyMaskRecord": {"type":"object","additionalProperties":false,"required":["source_file","mask_file","output_file","tool","tool_version","parameters","evidence"],"properties":{"source_file":{"type":"string","pattern":"\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"},"source_sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"mask_file":{"type":"string","pattern":"\\.[Pp][Nn][Gg]$"},"mask_sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"output_file":{"type":"string","pattern":"\\.[Pp][Nn][Gg]$"},"output_sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"tool":{"type":"string","minLength":1},"tool_version":{"type":"string","minLength":1},"parameters":{"type":"object"},"evidence":{"type":"string","minLength":1}}},
-    "transparencyPreview": {"type":"object","additionalProperties":false,"required":["source_file","light","dark","inspection"],"properties":{"candidate_sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"source_file":{"type":"string","pattern":"\\.[Pp][Nn][Gg]$"},"source_sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"light":{"$ref":"#/$defs/transparencyPreviewImage"},"dark":{"allOf":[{"$ref":"#/$defs/transparencyPreviewImage"},{"properties":{"background_color":{"const":"#16202E"}}}]},"inspection":{"$ref":"#/$defs/transparencyPreviewInspection"}},"allOf":[{"properties":{"light":{"properties":{"background_color":{"const":"#F2E9DF"}}}}}]},
-    "transparencyPreviewImage": {"type":"object","additionalProperties":false,"required":["file","background_color"],"properties":{"file":{"type":"string","pattern":"\\.[Pp][Nn][Gg]$"},"sha256":{"description":"仅作为可选摘要记录，不参与验收或放行。"},"background_color":{"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"}}},
+    "transparencyMaskRecord": {"type":"object","additionalProperties":false,"required":["source_file","mask_file","output_file","tool","tool_version","parameters","evidence"],"properties":{"source_file":{"type":"string","pattern":"\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"},"mask_file":{"type":"string","pattern":"\\.[Pp][Nn][Gg]$"},"output_file":{"type":"string","pattern":"\\.[Pp][Nn][Gg]$"},"tool":{"type":"string","minLength":1},"tool_version":{"type":"string","minLength":1},"parameters":{"type":"object"},"evidence":{"type":"string","minLength":1}}},
+    "transparencyPreview": {"type":"object","additionalProperties":false,"required":["source_file","light","dark","inspection"],"properties":{"source_file":{"type":"string","pattern":"\\.[Pp][Nn][Gg]$"},"light":{"$ref":"#/$defs/transparencyPreviewImage"},"dark":{"allOf":[{"$ref":"#/$defs/transparencyPreviewImage"},{"properties":{"background_color":{"const":"#16202E"}}}]},"inspection":{"$ref":"#/$defs/transparencyPreviewInspection"}},"allOf":[{"properties":{"light":{"properties":{"background_color":{"const":"#F2E9DF"}}}}}]},
+    "transparencyPreviewImage": {"type":"object","additionalProperties":false,"required":["file","background_color"],"properties":{"file":{"type":"string","pattern":"\\.[Pp][Nn][Gg]$"},"background_color":{"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"}}},
     "transparencyPreviewInspection": {"type":"object","additionalProperties":false,"required":["status","checks"],"properties":{"status":{"enum":["pending","passed"]},"evidence":{"type":"string"},"checks":{"type":"object","additionalProperties":false,"required":["subject_integrity","background_residue","color_fringe","semi_transparency"],"properties":{"subject_integrity":{"enum":["passed","not-applicable"]},"background_residue":{"enum":["passed","not-applicable"]},"color_fringe":{"enum":["passed","not-applicable"]},"semi_transparency":{"enum":["passed","not-applicable"]}}}},"allOf":[{"if":{"properties":{"status":{"const":"passed"}}},"then":{"required":["evidence"],"properties":{"evidence":{"minLength":1}}}}]}
   }
 }

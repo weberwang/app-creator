@@ -7,11 +7,10 @@ const PRODUCT_TOPICS = ['market', 'competitor', 'audience'];
 const RESEARCH_LABEL = '全局视觉产品调研与美术参考';
 const SUPPLEMENT_LABEL = '全局视觉调研补充';
 
-/** 核对基线引用的实际内容，并在有基线上下文时拒绝绑定到其他路径或版本。 */
+/** 核对基线文件存在性，有基线上下文时拒绝绑定到其他路径。 */
 function assertBaselineBinding(repo, ref, baselineRef, label) {
   const path = productionIdentity(repo, ref, label);
-  if (baselineRef && (ref.sha256 !== baselineRef.sha256
-    || fileIdentityKey(repo, path) !== fileIdentityKey(repo, baselineRef.path))) {
+  if (baselineRef && fileIdentityKey(repo, path) !== fileIdentityKey(repo, baselineRef.path)) {
     throw new WorkflowError(`${label}未绑定当前冻结基线`);
   }
 }

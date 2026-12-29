@@ -6,7 +6,6 @@
  * 填充并清除匹配像素。它不会尝试理解复杂场景、头发、半透明玻璃或发光边缘；
  * 这类素材应改用人工遮罩或专门的前景分割流程。
  */
-import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { isDirectEntry } from "../../app-skill-runtime/direct-entry.mjs";
@@ -48,12 +47,6 @@ function nonEmptyString(value) {
 /** 判断数值是否为有限的非负整数。 */
 function nonNegativeInteger(value) {
   return Number.isInteger(value) && value >= 0;
-}
-
-/** 计算字节的 SHA-256，记录使用带算法前缀的稳定格式。 */
-export function sha256Bytes(bytes) {
-  if (!Buffer.isBuffer(bytes)) throw new BackgroundRemovalError("sha256Bytes 只接受 Buffer");
-  return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 }
 
 /** 把 RGB 数组、对象或十六进制字符串规范为三通道整数。 */
@@ -420,8 +413,6 @@ export async function removeBackgroundLocal(options = {}) {
       schema: LOCAL_BACKGROUND_REMOVAL_SCHEMA,
       tool: LOCAL_BACKGROUND_REMOVAL_TOOL,
       tool_version: LOCAL_BACKGROUND_REMOVAL_TOOL_VERSION,
-      source_sha256: sha256Bytes(sourceBytes),
-      output_sha256: sha256Bytes(outputBytes),
       removed_pixels: processed.removedPixels,
       failures,
       background_color: backgroundColor ? formatBackgroundColor(backgroundColor) : null,
@@ -441,13 +432,11 @@ export async function removeBackgroundLocal(options = {}) {
     tool_version: LOCAL_BACKGROUND_REMOVAL_TOOL_VERSION,
     transparency_strategy: reuseAlpha ? LOCAL_DIRECT_ALPHA_OPERATION : LOCAL_BACKGROUND_REMOVAL_OPERATION,
     source_file: paths.sourceFile,
-    source_sha256: sha256Bytes(sourceBytes),
     source_width: source.width,
     source_height: source.height,
     source_has_alpha: sourceHasAlpha,
     source_has_transparent_pixels: inputAlpha.transparent > 0,
     output_file: paths.outputFile,
-    output_sha256: sha256Bytes(outputBytes),
     output_width: source.width,
     output_height: source.height,
     output_has_alpha: true,

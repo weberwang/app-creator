@@ -60,7 +60,7 @@ export const workshopEditorTools = [
   {
     name: 'rate_workshop_output', title: '补充产出人工评分', description: '只填写当前工作项已登记的待人工评价维度。',
     inputSchema: { type: 'object', additionalProperties: false, required: ['editorId', 'workItemPath', 'key', 'id', 'ratings'],
-      properties: { editorId: ID, workItemPath: { type: 'string' }, key: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+      properties: { editorId: ID, workItemPath: { type: 'string' }, key: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' },
         id: { type: 'string' }, ratings: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'object',
           required: ['index', 'score', 'reason'], additionalProperties: false, properties: {
             index: { type: 'integer', minimum: 0, maximum: 5 }, score: { type: 'number', minimum: 0, maximum: 2 },
@@ -82,7 +82,7 @@ export const workshopEditorTools = [
         editorId: { type: 'string', minLength: 1 }, projectPath: { type: 'string' },
         modelPath: { type: 'string' }, gddPath: { type: 'string' },
         workItemPath: { type: 'string' }, reviewId: { type: 'string', maxLength: 100 },
-        recheckKey: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+        recheckKey: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' },
       },
     },
     _meta: { ui: { visibility: ['app'] } },
@@ -239,12 +239,12 @@ function canHandoffResearch(view, instruction, context, snapshot) {
   const online = context.action === 'stage4-online-reference'
     && instruction === '请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。';
   // 联网只补充本轮推荐的参考，卡片传回的字段不能换掉方案或自定义原文。
-  const fields = ['action', 'projectPath', 'workItemPath', 'proposalPath', 'proposalSha256',
+  const fields = ['action', 'projectPath', 'workItemPath', 'proposalPath',
     'styleId', 'customDirection'];
   return online && context.projectPath === snapshot.projectPath && context.workItemPath === snapshot.workItemPath
     && context.styleId === snapshot.recommendedId
     && context.customDirection === (snapshot.recommendedId === 'custom' ? snapshot.customDirectionDraft : undefined)
-    && context.proposalPath === snapshot.reviewRef?.path && context.proposalSha256 === snapshot.reviewRef?.sha256
+    && context.proposalPath === snapshot.reviewRef?.path
     && Object.entries(context).every(([key, value]) => fields.includes(key) && typeof value === 'string');
 }
 

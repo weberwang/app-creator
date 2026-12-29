@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { TRANSITIONS, VERSION, VISUAL_STAGES, WORK_ITEM_TYPES, WORK_STAGES } from './constants.mjs';
 import { foundationDataPaths } from './foundation-data.mjs';
-import { fileIdentityKey, readJson, repoPath } from './io.mjs';
-import { readReviewSlot, reviewLocation } from './project-review-storage.mjs';
-import { historyDigest } from './workshop-history-store.mjs';
+import { readJson, repoPath } from './io.mjs';
+import { projectReviewKey, readReviewSlot, reviewLocation } from './project-review-storage.mjs';
+import { historyIndexPath, storageKey } from './workshop-history-store.mjs';
 import { outputQualityTargets } from './workshop-output-quality.mjs';
 
 /** 仅发现控制器默认目录下的直接工作项，不进入链接和隐藏文件。 */
@@ -80,7 +79,7 @@ export function workshopStageFiles(repo, selectedPath, warnings = [], directory 
   return files;
 }
 
-/** 文件通知与版本摘要共用同一组受限目标，只追踪活动槽、工作项历史索引和明确绑定的专项审阅。 */
+/** 文件通知与变更通知共用同一组受限目标，只追踪活动槽、工作项历史索引和明确绑定的专项审阅。 */
 export function workshopReviewTargets(repo, files) {
   const targets = new Map();
   /** 审阅材料目录可能存在图片、旧决定和临时文件，只有正式槽位变化才影响版本。 */
@@ -90,7 +89,7 @@ export function workshopReviewTargets(repo, files) {
       const target = repoPath(repo, path, '审阅状态');
       const directories = target.relative.split('/');
       const name = slots ? undefined : directories.pop();
-      const matches = slots ? (file) => /^[a-f0-9]{64}\.json$/.test(file)
+      const matches = slots ? (file) => /^[A-Za-z0-9_-]+\.json$/.test(file) && !/-[a-f0-9-]{36}\.json$/u.test(file)
         : (file) => process.platform === 'win32' ? file.toLowerCase() === name.toLowerCase() : file === name;
       targets.set(path, { ...target, directories, name, matches, rebind });
     } catch { /* 越界、链接或失效路径不参与监听，不能阻塞同项目其他工作项。 */ }
@@ -98,8 +97,8 @@ export function workshopReviewTargets(repo, files) {
   for (const [path, { work }] of files) {
     if (!work) continue;
     // 自定义实体请求等不一定改写工作项，但正常送审、回写和重置都会更新该工作项的历史索引。
-    const dir = `.workflow-control/review-history/${historyDigest(work.projectId)}`;
-    include(`${dir}/indexes/${historyDigest([path, work.workItemId])}.json`);
+    const dir = `.workflow-control/review-history/${storageKey(work.projectId)}`;
+    include(historyIndexPath({ dir, workItemPath: path, work }));
     // 换稿可能改变来源清单，评分记录更新后需重挂监听，来源本身只触发刷新。
     const [output, ...sources] = outputQualityTargets({ repo, dir, workItemPath: path, work });
     include(output, false, true);
@@ -107,7 +106,7 @@ export function workshopReviewTargets(repo, files) {
     if (typeof work.evidenceRoot !== 'string' || !work.evidenceRoot) continue;
     if (work.workItemType === 'PROJECT' || work.workItemType === 'FOUNDATION') {
       let key;
-      try { key = createHash('sha256').update(fileIdentityKey(repo, path)).digest('hex'); }
+      try { key = projectReviewKey(repo, path); }
       catch { continue; } // 正在替换的目录不能影响其他工作项。
       if (work.workItemType === 'PROJECT') {
         include(reviewLocation(`${work.evidenceRoot}/stage1-concept-reviews`, key, 1).path);
@@ -148,38 +147,38 @@ export function workshopReviewTargets(repo, files) {
 
 /** 以文件身份识别原子替换，只取审阅记录元数据，不读取材料正文、历史快照或媒体。 */
 export function workshopStageStamp(repo, files, versions) {
-  const hash = createHash('sha256');
-  // 总览与通知使用相同的摘要算法，每个工作项保留自己的失效范围。
+  const changes = [];
+  // 总览与通知使用相同的文件状态，每个工作项保留自己的失效范围。
   for (const [path, entry] of files) {
     const stamp = itemStamp(repo, new Map([[path, entry]]));
     versions?.set(path, stamp);
-    hash.update(stamp);
+    changes.push(stamp);
   }
-  return hash.digest('hex');
+  return JSON.stringify(changes);
 }
 
 /** 只采集本工作项依赖的文件元数据，不读取图片、日志和历史正文。 */
 function itemStamp(repo, files) {
-  const hash = createHash('sha256');
-  /** 路径参与哈希以区分不同文件的增删，不向客户端公开候选路径。 */
-  function record(path, file) {
-    hash.update(JSON.stringify([path, file?.ino, file?.size, file?.mtimeMs, file?.ctimeMs]));
+  const changes = [];
+  /** 只使用当前文件身份和时间触发刷新，不向客户端公开候选路径。 */
+  function record(file) {
+    changes.push([file?.dev, file?.ino, file?.size, file?.mtimeMs, file?.ctimeMs].join(':'));
   }
-  for (const [path, { file }] of files) record(path, file);
+  for (const { file } of files.values()) record(file);
   for (const target of workshopReviewTargets(repo, files)) {
     try {
       const entry = lstatSync(target.absolute, { throwIfNoEntry: false });
       if (target.name) {
-        if (entry?.isFile()) record(target.relative, entry);
+        if (entry?.isFile()) record(entry);
         continue;
       }
       if (!entry?.isDirectory()) continue;
       // 与阶段 5 结果读取保持相同的单目录上限。忽略旧回执与尚未完成的临时写入。
       for (const name of readdirSync(target.absolute).filter(target.matches).slice(0, 500).sort()) {
         const file = lstatSync(resolve(target.absolute, name), { throwIfNoEntry: false });
-        if (file?.isFile()) record(target.relative + '/' + name, file);
+        if (file?.isFile()) record(file);
       }
-    } catch { /* 目录刚被替换或暂时不可读时，保留其他轮次的摘要。 */ }
+    } catch { /* 目录刚被替换或暂时不可读时，保留其他轮次的状态。 */ }
   }
-  return hash.digest('hex');
+  return changes.join('|');
 }

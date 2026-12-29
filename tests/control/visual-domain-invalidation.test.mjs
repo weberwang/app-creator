@@ -67,7 +67,7 @@ test('实现 RETURN 后新封套不能引用旧还原记录或旧组合对照', 
   assert.throws(() => validateFlutterDesign(f.repo, returned, 'V3', newDoc), /当前组合对照.*RETURN 已作废/);
 });
 
-test('LAYOUT RETURN 作废设计与布局，摘要损坏时不信任封套内部路径', async (t) => {
+test('LAYOUT RETURN 作废设计与布局，路径越界时不信任封套内部路径', async (t) => {
   const f = await fixture(t);
   await transitionWork({ repo: f.repo, workItem: f.workPath, to: 'RETURN', args: { reason: '拆解不完整', 'affected-scope': 'visual:V2' } });
   const returned = await readWork(f.repo, f.workPath);
@@ -78,9 +78,9 @@ test('LAYOUT RETURN 作废设计与布局，摘要损坏时不信任封套内部
   }
   assert.ok(!invalid.has(f.doc.referenceTarget.path));
   const g = await fixture(t);
-  await putJson(g.repo, 'domain-old.json', { comparisonRef: { path: 'untrusted.json', sha256: 'a'.repeat(64) } });
+  await putJson(g.repo, 'domain-old.json', { comparisonRef: { path: '../untrusted.json' } });
   await transitionWork({ repo: g.repo, workItem: g.workPath, to: 'RETURN', args: { reason: '封套损坏', 'affected-scope': 'visual:V2' } });
   const damaged = await readWork(g.repo, g.workPath);
   assert.ok(damaged.invalidatedRefs.some((item) => item.path === 'domain-old.json'));
-  assert.ok(!damaged.invalidatedRefs.some((item) => item.path === 'untrusted.json'));
+  assert.ok(!damaged.invalidatedRefs.some((item) => item.path === '../untrusted.json'));
 });

@@ -20,10 +20,10 @@
 
 | 身份 | 必须绑定 |
 | --- | --- |
-| 上游参考与拆解 | 冻结参考图/`target_sha256`、`scene_id`、`state_id`、拆解确认 ID、实际 proposal 文件；卡片展示及工件关联须使用同一参考图。 |
-| 布局决策 | `layout_decision_file`、`layout_decision_id`；`layout_decision_sha256` 可省略；决策逐元素覆盖 proposal 确认元素，并是重算节点对齐、center_alignment 与实际 safe-area bounds 的唯一来源。 |
-| 标准标注图 | `layout_annotation_file`、`layout_annotation_sha256`、尺寸、metadata SHA 和 `layout_annotation_identity_sha256`。 |
-| 节点快照 | `layout_nodes_file`；卡片关联本批实际节点内容，`layout_nodes_sha256` 可省略。 |
+| 上游参考与拆解 | 冻结参考图路径、`scene_id`、`state_id`、拆解确认 ID、实际 proposal 文件；卡片展示及工件关联须使用同一参考图。 |
+| 布局决策 | `layout_decision_file`、`layout_decision_id`；决策逐元素覆盖 proposal 确认元素，并是重算节点对齐、center_alignment 与实际 safe-area bounds 的唯一来源。 |
+| 标准标注图 | `layout_annotation_file`、尺寸、metadata SHA。 |
+| 节点快照 | `layout_nodes_file`；卡片关联本批实际节点内容。 |
 | 历史 HTML | 仅对已有引用核验 `layout_review_file` 与实际工件的绑定。 |
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#身份绑定与独立确认)。
@@ -33,7 +33,7 @@
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#可复现调用)。
 
 ```text
-node skills/threejs-game-asset-integration/scripts/generate_layout_annotation.mjs docs/visual-assets.json --project-root . --scene-id <scene-id> --state-id <state-id> --output .workflow-control/evidence/<work-item-id>/<layout-version>/layout.png --decomposition-confirmation-id <confirmation-id> --decomposition-confirmation-sha256 sha256:<64-lowercase-hex> --proposal-sha256 sha256:<64-lowercase-hex> --layout-decision-file <decision-source.json> --layout-decision-sha256 sha256:<64-lowercase-hex>
+node skills/threejs-game-asset-integration/scripts/generate_layout_annotation.mjs docs/visual-assets.json --project-root . --scene-id <scene-id> --state-id <state-id> --output .workflow-control/evidence/<work-item-id>/<layout-version>/layout.png --decomposition-confirmation-id <confirmation-id> --layout-decision-file <decision-source.json>
 ```
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-ui-layout-review-artifacts.md#可复现调用)。

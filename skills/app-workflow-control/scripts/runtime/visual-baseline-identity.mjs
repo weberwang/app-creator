@@ -1,22 +1,20 @@
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync, statSync } from 'node:fs';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { selectedFigmaCandidate } from './figma-app-contract.mjs';
 import { world3dFile } from './world3d-contract.mjs';
 
-/** 验证已冻结文件引用，确保后续修改无法沿用原始人工确认。 */
+/** 验证项目内基线文件路径和非空内容。 */
 function verifyIdentity(repo, identity, label) {
-  if (!identity || !/^[a-f0-9]{64}$/.test(identity.sha256 ?? '')) throw new WorkflowError(`${label} 必须绑定路径和 SHA-256`);
+  if (!identity?.path) throw new WorkflowError(`${label} 必须绑定路径`);
   const path = requireFile(repo, identity.path, label);
-  const bytes = readFileSync(repoPath(repo, path, label).absolute);
-  if (!bytes.length || createHash('sha256').update(bytes).digest('hex') !== identity.sha256) throw new WorkflowError(`${label} 内容已变化，必须重新确认`);
+  if (!statSync(repoPath(repo, path, label).absolute).size) throw new WorkflowError(`${label} 为空`);
   return path;
 }
 
-/** 同一轮审阅或生图请求只读取一次各张全局稿，下一轮重新核对文件。 */
+/** 同一轮审阅或生图请求只登记一次各张全局稿，下一轮重新核对文件。 */
 export function createGlobalDraftCheck(repo, work) {
   const paths = new Set();
-  const digests = new Set();
+  const images = new Map();
   let loaded = false;
 
   /** 方向规格可以继续作为三维设计依据，常驻 HUD 则有自己的图片基线。 */
@@ -24,19 +22,20 @@ export function createGlobalDraftCheck(repo, work) {
     const path = verifyIdentity(repo, ref, '全局视觉基线');
     const baseline = readJson(repo, path, '全局视觉基线');
     if (baseline.designRoute === 'world-3d') return;
-    // 未选中的风格草图也不能换名交付。组合方向和直接 Figma 的节点稿一并排除。
+    // 未选中的风格草图也不能直接交付。组合方向和直接 Figma 的节点稿一并排除。
     for (const draft of [...(baseline.candidates ?? []), baseline.combination].filter(Boolean)) {
       const file = requireFile(repo, draft.path, '阶段 4 全局候选稿');
       paths.add(fileIdentityKey(repo, file));
-      digests.add(createHash('sha256').update(readFileSync(repoPath(repo, file).absolute)).digest('hex'));
+      const size = statSync(repoPath(repo, file).absolute).size;
+      if (!images.has(size)) images.set(size, []);
+      images.get(size).push(file);
       if (draft.figmaSnapshotRef) {
         paths.add(fileIdentityKey(repo, draft.figmaSnapshotRef.path));
-        digests.add(draft.figmaSnapshotRef.sha256);
       }
     }
   }
 
-  /** 调用方已核实待审文件摘要，路径识别原稿，摘要识别另存的副本。 */
+  /** 对照当前项目的候选文件路径，避免全局参考稿被直接用作正式稿。 */
   return function matchesGlobalDraft(refs) {
     if (!refs.some((ref) => ref?.path)) return false;
     if (!loaded) {
@@ -45,7 +44,16 @@ export function createGlobalDraftCheck(repo, work) {
       }
       loaded = true;
     }
-    return refs.some((ref) => ref?.path && (paths.has(fileIdentityKey(repo, ref.path)) || digests.has(ref.sha256)));
+    return refs.some((ref) => {
+      if (!ref?.path) return false;
+      if (paths.has(fileIdentityKey(repo, ref.path))) return true;
+      // 只比较本次候选和同大小全局原图的实际字节，防止改名副本绕过独立制图要求。
+      const file = repoPath(repo, ref.path).absolute;
+      const stat = lstatSync(file, { throwIfNoEntry: false });
+      if (!stat?.isFile() || !images.has(stat.size)) return false;
+      const candidate = readFileSync(file);
+      return images.get(stat.size).some(path => candidate.equals(readFileSync(repoPath(repo, path).absolute)));
+    });
   };
 }
 
@@ -67,11 +75,11 @@ export function readFrozenVisualBaseline(repo, ref) {
     // 三维方向确认冻结规格文件，无需伪造候选图片；完整人工语义由路线合同核对。
     world3dFile(repo, record.directionRef, '3D 方向依据');
     world3dFile(repo, review.subjectRef, '3D 基线选择依据');
-    if (repoPath(repo, review.subjectRef.path).relative !== repoPath(repo, record.directionRef.path).relative || review.subjectRef.sha256 !== record.directionRef.sha256) throw new WorkflowError('3D 基线确认未绑定当前方向依据');
+    if (repoPath(repo, review.subjectRef.path).relative !== repoPath(repo, record.directionRef.path).relative) throw new WorkflowError('3D 基线确认未绑定当前方向依据');
     return record;
   }
   const selected = record.designRoute === 'figma-app' ? [selectedFigmaCandidate(record)].filter(Boolean) : Array.isArray(record.candidates) ? record.candidates.filter((candidate) => candidate?.candidateId === record.selectedCandidateId) : [];
   if (selected.length !== 1 || !review.targetRef || repoPath(repo, review.targetRef).relative !== repoPath(repo, selected[0].path).relative) throw new WorkflowError('视觉基线确认图必须绑定已选择的候选');
-  verifyIdentity(repo, { path: review.targetRef, sha256: review.targetSha256 }, '视觉基线已确认候选');
+  verifyIdentity(repo, { path: review.targetRef }, '视觉基线已确认候选');
   return record;
 }

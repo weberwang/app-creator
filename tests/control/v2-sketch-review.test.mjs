@@ -100,11 +100,11 @@ test('V2 拒绝未冻结的来源、错误的状态绑定和隐藏图稿，不�
   const card = await callV2SketchReviewTool(repo, SHOW_V2_SKETCH_REVIEW, { workItemPath, planPath });
   assert.equal(card.decision, 'PENDING');
   const current = await readWork(repo, workItemPath);
-  await putJson(repo, modulePlanRef.path, { ...modulePlan, purpose: '修改冻结后的方案' });
-  assert.throws(() => reopenV2SketchReview(repo, workItemPath), /V1 模块方案.*变化/);
+  await putJson(repo, modulePlanRef.path, { ...modulePlan, objectId: 'other-module' });
+  assert.throws(() => reopenV2SketchReview(repo, workItemPath), /V1 模块方案未绑定/);
   await assert.rejects(callV2SketchReviewTool(repo, 'submit_production_sketch_review', {
     token: card.token, decision: 'REJECTED', feedback: '调整表单布局',
-  }), /V1 模块方案.*变化/);
+  }), /V1 模块方案未绑定/);
   assert.deepEqual(await readWork(repo, workItemPath), current);
 });
 
@@ -157,7 +157,9 @@ test('待机与局部加载共用一稿，可选查看无需先确认，历史�
   variants[0].difference = '点击开始后显示可取消的加载进度';
   await putJson(repo, planPath, plan);
   assert.equal(gate().status, 'PASS');
-  assert.equal((await show()).decision, 'PENDING');
+  const updated = await show();
+  assert.equal(updated.decision, 'APPROVED');
+  assert.deepEqual(updated.sketches[0].variants, variants);
 });
 
 test('V2 卡片登记真实决定，可选草图编辑不阻断生产', { timeout: 90000 }, async (t) => {
@@ -201,7 +203,7 @@ test('V2 卡片登记真实决定，可选草图编辑不阻断生产', { timeou
   assert.equal(first.researchContext.projectPath, repo);
   assert.equal(first.researchContext.workItemPath, workItemPath);
   assert.equal(first.researchContext.planRef.path, planPath);
-  assert.match(first.researchContext.planRef.sha256, /^[a-f0-9]{64}$/);
+  assert.deepEqual(first.researchContext.planRef, { path: planPath });
   assert.equal(first.researchContext.reviewVersion, first.reviewVersion);
   assert.equal(first.decision, 'PENDING');
   assert.equal(gate().status, 'PASS');
@@ -275,7 +277,8 @@ test('V2 卡片登记真实决定，可选草图编辑不阻断生产', { timeou
   await waitForReviewCleanup();
 
   // 可选编辑不会成为默认门禁；换版后原令牌仍不能继续签发决定。
-  await putJson(repo, planPath, { ...plan, designSummary: '再次修改' });
+  const replaced = await putJson(repo, 'fixtures/replacement-plan.json', { ...plan, designSummary: '再次修改' });
+  await callV2SketchReviewTool(repo, SHOW_V2_SKETCH_REVIEW, { workItemPath, planPath: replaced });
   assert.equal(gate().status, 'PASS');
   await assert.rejects(submit(reopened.token, 'APPROVED'), /更新|变化/);
 });

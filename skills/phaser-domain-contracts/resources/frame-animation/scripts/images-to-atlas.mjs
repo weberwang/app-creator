@@ -9,7 +9,7 @@ import { readImageFrameSource } from "./image-frame-source.mjs";
 import { createImageAtlasTools } from "../../../../app-domain-toolkit/scripts/animation/images-to-atlas.mjs";
 
 export const IMAGE_ATLAS_SCHEMA = "phaser4-image-atlas/1";
-const { VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, sha256Bytes, writeAtlasOutputs, createPhaserAtlasContract } = core;
+const { VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, writeAtlasOutputs, createPhaserAtlasContract } = core;
 const { imagesToAtlas } = createImageAtlasTools({ core, readImageFrameSource, schema: IMAGE_ATLAS_SCHEMA, contractMethod: "createPhaserAtlasContract", contractKey: "phaser", toolName: "phaser4-images-to-atlas", temporaryPrefix: "phaser-image-atlas-", includeRuntimeBinding: false });
 export { imagesToAtlas };
 

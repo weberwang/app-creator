@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { WorkflowError } from './io.mjs';
 import { isEntityReviewDecisionRef } from './module-entity-review.mjs';
@@ -78,7 +79,7 @@ export function createEntityDeletionPlan(session, request, input) {
   }
   const noImpactReason = impacts.length ? undefined : text(input.noImpactReason, '无影响原因');
   const sharedEntries = (session.plan.dataLayer?.records ?? []).filter(({ id }) => id !== recordId).map(verificationKey).filter(Boolean);
-  return { version: randomUUID(), planSha256: session.planSha256, impacts,
+  return { version: randomUUID(), reviewVersion: session.reviewVersion, impacts,
     ...(noImpactReason && { noImpactReason }), protectedEntries, sharedEntries };
 }
 
@@ -95,7 +96,12 @@ function cancelledEntryKeys(plan, cancelled) {
 /** 只有原方案与影响计划均未变化时，才接受用户的逐项取消选择。 */
 export function approveEntityDeletionPlan(session, request, input, decisionRef) {
   const plan = request?.deletionPlan;
-  if (!plan || plan.version !== input?.planVersion || plan.planSha256 !== session.planSha256 || plan.approval) {
+  if (!plan || plan.version !== input?.planVersion || plan.reviewVersion !== session.reviewVersion || plan.approval) {
+    throw new WorkflowError('删除影响方案已变化，请重新读取后确认');
+  }
+  // 删除影响只绑定受保护条目及其引用，允许无关的文案更新。
+  const current = createEntityDeletionPlan(session, request, plan);
+  if (!isDeepStrictEqual(current.protectedEntries, plan.protectedEntries) || !isDeepStrictEqual(current.sharedEntries, plan.sharedEntries)) {
     throw new WorkflowError('删除影响方案已变化，请重新读取后确认');
   }
   if (!isEntityReviewDecisionRef(decisionRef)) throw new WorkflowError('缺少用户实际审阅决定');

@@ -70,7 +70,7 @@ export function validateFigmaNativeFacts(repo, work, doc, handoff, approved, pla
     const node = target.snapshot.nodes.find((item) => item.id === mapping.nodeId);
     assert(node, `设计项 ${mapping.designItemId} 缺少实际节点`);
     const touchTarget = extractFigmaTouchTarget(target.snapshot.nodes, node, mapping, assert);
-    const key = `${target.ref.path}:${target.ref.sha256}:${node.id}`;
+    const key = `${target.ref.path}:${node.id}`;
     assert(!used.has(key), '不同设计项不能全部指向同一个无关节点'); used.add(key);
     const element = plan.elements?.find((item) => item.id === mapping.designItemId);
     if (!element) {

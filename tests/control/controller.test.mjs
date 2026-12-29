@@ -1,33 +1,23 @@
 import { moduleDecision, approvePlan, prepareImplementation } from './module-phase-fixture.mjs';
 import assert from 'node:assert/strict';
-import { visualResearchFixture } from './visual-research-fixture.mjs';
-import { createHash } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { advanceVisual, checkProtectedAction, completeUnit, initializeWork, inspect, inspectFunctionSource } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { assertOwnedPath, loadProfile, pathMatch } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
 import { transitionWork, inferReturnState } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { reassessWork } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
-import { WorkflowError } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { validateFeatureDependencies } from '../../skills/app-workflow-control/scripts/runtime/feature-dependencies.mjs';
 import { minimalPng, validManifest } from '../../skills/cocos-game-asset-integration/scripts/visual-manifest-test-fixtures.mjs';
-import { fixtureLayoutDocument } from '../../skills/cocos-domain-contracts/scripts/v2-layout-source-test-fixtures.mjs';
 import { reuseVisualReviews } from '../../skills/app-workflow-control/scripts/runtime/visual-reuse.mjs';
-import { writeSingleDomainFixture } from './single-domain-fixture.mjs';
-import { attachFigmaBaselineFixture } from './figma-app-fixture.mjs';
-import { collectIntegrationSystemSources } from '../../skills/app-workflow-control/scripts/runtime/integration-system-sources.mjs';
-import { coverageMappings } from './integration-coverage-fixture.mjs';
-import { moduleDesignItems } from './module-rules-fixture.mjs';
 
-import { confirmDisplayPlanFixture, createFixture, put, readWork, putJson, createQualityChecks, reviewRecord, putVisualReview, frozenReview, bindImplementation, submitPassingUnits, bindEvidence, runEngineeringStage, readyForRelease, approveRelease, prepareFormalVisualFixture } from './controller-fixture.mjs';
+import { createFixture, put, readWork, putJson, frozenReview, bindImplementation, submitPassingUnits, runEngineeringStage, readyForRelease, approveRelease, prepareFormalVisualFixture } from './controller-fixture.mjs';
 
 const cliPath = resolve('skills/app-workflow-control/scripts/workflow-control.mjs');
 const qualityDimensions = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'];
 
-test('V1 方案完整且基础视觉就绪后进入 V2，方案变更阻断后续推进', async (t) => {
+test('V1 方案完整且基础视觉就绪后进入 V2，原地更新可复用，损坏的方案阻断推进', async (t) => {
   const fixture = await createFixture({ id: 'function-first', type: 'PAGE' });
   t.after(() => rm(fixture.repo, { recursive: true, force: true }));
   let work = await readWork(fixture.repo, fixture.workPath);
@@ -43,7 +33,7 @@ test('V1 方案完整且基础视觉就绪后进入 V2，方案变更阻断后�
   work = await readWork(fixture.repo, fixture.workPath);
   assert.equal(work.visual.stage, 'V2');
   assert.deepEqual(work.globalVisualBaselineRef, prepared.baselineRef);
-  assert.ok(work.visual.functionBaselineRef.sha256);
+  assert.ok(work.visual.functionBaselineRef.path);
   const snapshot = JSON.parse(await readFile(resolve(fixture.repo, work.visual.functionBaselineRef.path), 'utf8'));
   assert.equal(snapshot.mode, 'module-plan');
   assert.equal(inspect({ repo: fixture.repo, workItem: fixture.workPath }).status, 'PASS');
@@ -55,7 +45,10 @@ test('V1 方案完整且基础视觉就绪后进入 V2，方案变更阻断后�
   await putJson(fixture.repo, fixture.workPath, work);
   assert.equal(checkProtectedAction({ repo: fixture.repo, workItem: fixture.workPath, actionId: 'module-design', effect: 'external-write', target: 'figma:file123' }).status, 'PASS');
   assert.throws(() => checkProtectedAction({ repo: fixture.repo, workItem: fixture.workPath, actionId: 'module-design', effect: 'external-write', target: 'figma:other' }), /不匹配/);
-  await put(fixture.repo, prepared.planPath, '被改写的模块方案');
+  const plan = await readWork(fixture.repo, prepared.planPath);
+  await put(fixture.repo, prepared.planPath, JSON.stringify(plan, null, 4));
+  assert.equal(inspect({ repo: fixture.repo, workItem: fixture.workPath }).status, 'PASS');
+  await put(fixture.repo, prepared.planPath, '无效 JSON');
   assert.equal(inspect({ repo: fixture.repo, workItem: fixture.workPath }).status, 'BLOCKED');
   await transitionWork({ repo: fixture.repo, workItem: fixture.workPath, to: 'RETURN', args: { reason: '功能范围发生变化', 'affected-scope': 'function' } });
   const returned = await readWork(fixture.repo, fixture.workPath);
@@ -103,8 +96,8 @@ test('跨对象功能来源必须严格通过并绑定真实行为证据', async
   target.visual.functionDependencies = [{ workItemRef: { path: fixture.workPath }, caseId: 'purchase', evidenceRef: await frozenReview(fixture.repo, casePath) }];
   const verify = () => validateFeatureDependencies(fixture.repo, target, inspectFunctionSource);
   assert.equal(verify()[0].caseId, 'purchase');
-  target.visual.functionDependencies[0].evidenceRef.sha256 = 'f'.repeat(64);
-  assert.throws(verify, /摘要|变化/);
+  target.visual.functionDependencies[0].evidenceRef.path = `${source.evidenceRoot}/missing.json`;
+  assert.throws(verify, /功能行为证据不存在/);
   target.visual.functionDependencies[0].evidenceRef = await frozenReview(fixture.repo, casePath);
   source.globalState = 'RETURN';
   await putJson(fixture.repo, fixture.workPath, source);

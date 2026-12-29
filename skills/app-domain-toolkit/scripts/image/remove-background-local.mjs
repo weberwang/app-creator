@@ -14,7 +14,6 @@ import { assertTransparencyPreviewPathsAvailable, writeTransparencyPreviews } fr
 /** 本工具输出记录的稳定 schema。 */
 import {
   BackgroundRemovalError as SharedBackgroundRemovalError,
-  sha256Bytes as sharedSha256Bytes,
   parseBackgroundColor as sharedParseBackgroundColor,
   removeConnectedBackground as sharedRemoveConnectedBackground,
   countAlphaPixels as sharedCountAlphaPixels,
@@ -24,7 +23,6 @@ import {
 export function createBackgroundRemovalTools({ technologyName } = {}) {
   if (typeof technologyName !== "string" || technologyName.trim() === "") throw new TypeError("technologyName 必须是非空字符串");
   const BackgroundRemovalError = SharedBackgroundRemovalError;
-  const sha256Bytes = sharedSha256Bytes;
   const parseBackgroundColor = sharedParseBackgroundColor;
   const countAlphaPixels = sharedCountAlphaPixels;
   /** Web 栈保留 0..64 的容差门禁，像素遍历本身复用公共实现。 */
@@ -201,7 +199,6 @@ export function createBackgroundRemovalTools({ technologyName } = {}) {
     if (!reuseAlpha && edgeProfile !== "hard-edge") throw new BackgroundRemovalError("颜色阈值去背只接受显式 edge_profile='hard-edge'；复杂或未知边缘需要真实 Alpha、遮罩或重新生产");
     if (!reuseAlpha && colorSeparationVerified !== true) throw new BackgroundRemovalError("颜色阈值去背必须显式确认 color_separation_verified=true");
     if (!reuseAlpha && !requireSolidBackground) throw new BackgroundRemovalError("颜色阈值去背必须启用 require_solid_background=true");
-    const candidateSha256 = options.candidateSha256 ?? options.candidate_sha256;
   
     let sourceBytes;
     try {
@@ -257,7 +254,7 @@ export function createBackgroundRemovalTools({ technologyName } = {}) {
   
     // 合法空帧由整段动画预览呈现，单张主体检查页要求可见前景，不能拿空帧冒充普通资产。
     const transparencyPreview = outputAlpha.foreground > 0
-      ? await writeTransparencyPreviews({ sourceFile: paths.outputFile, previewDirectory, candidateSha256, reservedPaths: [paths.sourceFile, paths.recordFile].filter(Boolean) })
+      ? await writeTransparencyPreviews({ sourceFile: paths.outputFile, previewDirectory, reservedPaths: [paths.sourceFile, paths.recordFile].filter(Boolean) })
       : null;
     const completedAt = new Date().toISOString();
     const backgroundRemovalAttempt = reuseAlpha ? null : {
@@ -272,8 +269,6 @@ export function createBackgroundRemovalTools({ technologyName } = {}) {
         schema: LOCAL_BACKGROUND_REMOVAL_SCHEMA,
         tool: LOCAL_BACKGROUND_REMOVAL_TOOL,
         tool_version: LOCAL_BACKGROUND_REMOVAL_TOOL_VERSION,
-        source_sha256: sha256Bytes(sourceBytes),
-        output_sha256: sha256Bytes(outputBytes),
         removed_pixels: processed.removedPixels,
         failures,
         parameters: {
@@ -296,13 +291,11 @@ export function createBackgroundRemovalTools({ technologyName } = {}) {
       ...(!reuseAlpha ? { tool: LOCAL_BACKGROUND_REMOVAL_TOOL, tool_version: LOCAL_BACKGROUND_REMOVAL_TOOL_VERSION } : {}),
       transparency_strategy: reuseAlpha ? LOCAL_DIRECT_ALPHA_OPERATION : LOCAL_BACKGROUND_REMOVAL_OPERATION,
       source_file: paths.sourceFile,
-      source_sha256: sha256Bytes(sourceBytes),
       source_width: source.width,
       source_height: source.height,
       source_has_alpha: sourceHasAlpha,
       source_has_transparent_pixels: inputAlpha.transparent > 0,
       output_file: paths.outputFile,
-      output_sha256: sha256Bytes(outputBytes),
       output_width: source.width,
       output_height: source.height,
       output_has_alpha: true,
@@ -344,7 +337,7 @@ export function createBackgroundRemovalTools({ technologyName } = {}) {
   /** 运行 CLI；成功和像素验证失败都输出完整记录，参数错误输出稳定错误对象。 */
   async function runRemoveBackgroundCli(args = process.argv.slice(2), output = console) {
     if (args.includes("--help") || args.includes("-h")) {
-      output.log("用法：node remove-background-local.mjs --source input.png --output output.png --background-color '#00aa55' --tolerance 24 --edge-profile hard-edge --color-separation-verified [--record record.json] [--preview-dir previews] [--candidate-sha256 sha256:…]");
+      output.log("用法：node remove-background-local.mjs --source input.png --output output.png --background-color '#00aa55' --tolerance 24 --edge-profile hard-edge --color-separation-verified [--record record.json] [--preview-dir previews]");
       return 0;
     }
     try {
@@ -359,10 +352,8 @@ export function createBackgroundRemovalTools({ technologyName } = {}) {
         reuseExistingAlpha: args.includes("--reuse-alpha"),
         recordFile: readCliValue(args, "--record"),
         previewDirectory: readCliValue(args, "--preview-dir"),
-        candidateSha256: readCliValue(args, "--candidate-sha256"),
       });
       output.log(JSON.stringify(record, null, 2));
-      if (!record.transparency_preview.candidate_sha256) output.warn?.("透明预览未绑定 workflow candidate_sha256；输出可检查，但不能据此声称候选合同完整。");
       return record.status === "PASS" ? 0 : 1;
     } catch (error) {
       output.error(JSON.stringify({ schema: LOCAL_BACKGROUND_REMOVAL_SCHEMA, status: "FAIL", error: error.message }));
@@ -375,5 +366,5 @@ export function createBackgroundRemovalTools({ technologyName } = {}) {
     const exitCode = await runRemoveBackgroundCli();
     if (exitCode !== 0) process.exitCode = exitCode;
   }
-  return { LOCAL_BACKGROUND_REMOVAL_SCHEMA, LOCAL_BACKGROUND_REMOVAL_OPERATION, LOCAL_DIRECT_ALPHA_OPERATION, LOCAL_BACKGROUND_REMOVAL_TOOL, LOCAL_BACKGROUND_REMOVAL_TOOL_VERSION, BackgroundRemovalError, sha256Bytes, parseBackgroundColor, parseColorTolerance, removeConnectedBackground, countAlphaPixels, removeBackgroundLocal, runRemoveBackgroundCli, main };
+  return { LOCAL_BACKGROUND_REMOVAL_SCHEMA, LOCAL_BACKGROUND_REMOVAL_OPERATION, LOCAL_DIRECT_ALPHA_OPERATION, LOCAL_BACKGROUND_REMOVAL_TOOL, LOCAL_BACKGROUND_REMOVAL_TOOL_VERSION, BackgroundRemovalError, parseBackgroundColor, parseColorTolerance, removeConnectedBackground, countAlphaPixels, removeBackgroundLocal, runRemoveBackgroundCli, main };
 }

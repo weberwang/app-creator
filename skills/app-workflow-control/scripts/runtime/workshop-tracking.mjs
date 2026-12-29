@@ -1,4 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { recordKey } from './reference-keys.mjs';
+import { storageKey } from './workshop-history-store.mjs';
+import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { readAppWorkshop } from './app-workshop-state.mjs';
@@ -35,11 +37,6 @@ export const trackingTools = [{
       blocking: { type: 'boolean' }, id: { type: 'string' }, status: { type: 'string', enum: ['open', 'retest', 'resolved'] } } },
 }];
 
-/** 版本同时包含记录身份和内容，避免跨项目、跨工作项误用旧卡片。 */
-function digest(data) {
-  return createHash('sha256').update(JSON.stringify(data)).digest('hex');
-}
-
 /** 不允许客户端以显示名称或项目编号直接指定磁盘位置。 */
 function context(args) {
   if (typeof args.projectPath !== 'string' || !isAbsolute(args.projectPath) || !args.workItemPath) {
@@ -52,7 +49,7 @@ function context(args) {
     throw new WorkflowError('跟踪范围与当前项目不一致');
   }
   const items = dashboard.workItems.filter((entry) => entry.projectId === item.projectId);
-  const dir = `.workflow-control/tracking/${digest(item.projectId)}`;
+  const dir = `.workflow-control/tracking/${storageKey(item.projectId)}`;
   return { repo, item, items, dashboard, dir };
 }
 
@@ -85,7 +82,7 @@ function impact({ dashboard, items }, stageId) {
   const targets = items.filter((item) => STAGES.indexOf(item.stageId) >= start
     || item.completedStageIds?.some((id) => STAGES.indexOf(id) >= start))
     .map(({ id, path, stageId, title, updatedAt }) => ({ id, path, stageId, title, updatedAt }));
-  return { stages, targets, preview: digest([stages, targets]) };
+  return { stages, targets, preview: recordKey(stageId, targets.map(row => [row.path, row.stageId, row.updatedAt])) };
 }
 
 /** 对比副本只收录工坊已校验过的预览，不通过用户输入打开新文件。 */
@@ -125,16 +122,17 @@ async function capture(ctx) {
 /** 基准单独保存，切换不同模块或制作步骤时不会串用图片和意见。 */
 async function compare(ctx, args) {
   const { item, dir, repo } = ctx;
-  const identity = digest([item.projectId, item.path, item.id, item.stageId, item.visualStage]);
+  const identity = storageKey(item.projectId, item.path, item.id, item.stageId, item.visualStage);
   const path = `${dir}/${identity}.json`;
   const current = await capture(ctx);
   const previous = readStored(repo, path, identity, null);
-  const version = digest([identity, previous, current]);
+  const version = recordKey(identity, previous?.revision, item.changeStamp);
   if (args.action === 'compare') return { previous: previous?.snapshot, current, version };
   if (version !== args.version) throw new WorkflowError('对比材料已变化，请重新加载');
   const snapshot = { ...current, savedAt: new Date().toISOString() };
-  await atomicWriteJson(repo, path, { identity, snapshot }, { maxBytes: MAX_BYTES });
-  return { previous: snapshot, current, version: digest([identity, { identity, snapshot }, current]) };
+  const revision = randomUUID();
+  await atomicWriteJson(repo, path, { identity, snapshot, revision }, { maxBytes: MAX_BYTES });
+  return { previous: snapshot, current, version: recordKey(identity, revision, item.changeStamp) };
 }
 
 /** 修复后必须进入待复验，用户复验通过才归档；允许复验失败和重新打开。 */
@@ -169,21 +167,22 @@ export async function callTrackingTool(name, args = {}) {
   if (args.action === 'impact') return impact(ctx, args.stageId);
   if (args.action === 'compare') return compare(ctx, args);
   const path = `${ctx.dir}/records.json`;
-  const identity = digest(ctx.item.projectId);
+  const identity = storageKey(ctx.item.projectId);
   /** 进入写锁之后重新检查工作项，拒绝使用过时的预览。 */
   async function run() {
     const fresh = name === READ ? ctx : context(args);
     if (fresh.dir !== ctx.dir || fresh.repo !== ctx.repo) throw new WorkflowError('项目路径已变化');
     if (args.action === 'baseline') return compare(fresh, args);
     const origin = source(fresh);
-    const { records } = readStored(ctx.repo, path, identity, { records: [] });
+    let { records, revision } = readStored(ctx.repo, path, identity, { records: [] });
     if (!Array.isArray(records)) throw new WorkflowError('跟踪记录异常');
     if (name === SAVE) {
-      if (args.version !== digest([origin, records])) throw new WorkflowError('记录已变化，请重新加载后再提交');
+      if (args.version !== recordKey(identity, origin.workItemPath, origin.revision, revision)) throw new WorkflowError('记录已变化，请重新加载后再提交');
       update(fresh, args, records, origin);
-      await atomicWriteJson(ctx.repo, path, { identity, records }, { maxBytes: MAX_BYTES });
+      revision = randomUUID();
+      await atomicWriteJson(ctx.repo, path, { identity, records, revision }, { maxBytes: MAX_BYTES });
     }
-    return { records, version: digest([origin, records]) };
+    return { records, version: recordKey(identity, origin.workItemPath, origin.revision, revision) };
   }
   return name === SAVE ? withWorkLock(ctx.repo, path, run) : run();
 }

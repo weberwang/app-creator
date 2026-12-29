@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,7 +34,7 @@ test("空主体边界稳定返回零尺寸范围", () => {
   });
 });
 
-test("深浅底预览保留可选候选记录并正确合成半透明像素", async () => {
+test("深浅底预览绑定候选路径并正确合成半透明像素", async () => {
   const directory = await mkdtemp(join(tmpdir(), "transparent-raster-"));
   try {
     const sourceFile = join(directory, "glow.png");
@@ -45,16 +44,12 @@ test("深浅底预览保留可选候选记录并正确合成半透明像素", as
     const record = await writeTransparencyPreviews({
       sourceFile,
       previewDirectory,
-      candidateSha256: "candidate-after-edit",
     });
-    assert.equal(record.candidate_sha256, "candidate-after-edit");
-    assert.match(record.source_sha256, /^sha256:[a-f0-9]{64}$/);
+    assert.equal(record.source_file, sourceFile);
     assert.deepEqual(record, {
-      candidate_sha256: "candidate-after-edit",
       source_file: sourceFile,
-      source_sha256: `sha256:${createHash("sha256").update(sourceBytes).digest("hex")}`,
-      light: { file: join(previewDirectory, "glow.light.png"), sha256: record.light.sha256, background_color: "#F2E9DF" },
-      dark: { file: join(previewDirectory, "glow.dark.png"), sha256: record.dark.sha256, background_color: "#16202E" },
+      light: { file: join(previewDirectory, "glow.light.png"), background_color: "#F2E9DF" },
+      dark: { file: join(previewDirectory, "glow.dark.png"), background_color: "#16202E" },
     });
     const light = decodePngRgba(await readFile(record.light.file));
     const dark = decodePngRgba(await readFile(record.dark.file));
@@ -67,14 +62,14 @@ test("深浅底预览保留可选候选记录并正确合成半透明像素", as
   }
 });
 
-test("候选哈希缺失时显式记录绑定缺口，不伪造候选身份", async () => {
+test("以实际源图路径绑定候选", async () => {
   const directory = await mkdtemp(join(tmpdir(), "transparent-raster-unbound-"));
   try {
     const sourceFile = join(directory, "item.png");
     await writeFile(sourceFile, encodePngRgba(1, 1, Buffer.from([20, 80, 120, 128])));
     const record = await writeTransparencyPreviews({ sourceFile, previewDirectory: join(directory, "previews") });
     assert.equal(Object.hasOwn(record, "candidate_sha256"), false);
-    assert.match(record.source_sha256, /^sha256:[a-f0-9]{64}$/);
+    assert.equal(record.source_file, sourceFile);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

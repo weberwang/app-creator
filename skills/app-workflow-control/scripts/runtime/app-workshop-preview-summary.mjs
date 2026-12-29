@@ -10,7 +10,7 @@ import { feedbackSummary } from './app-workshop-feedback.mjs';
 /** 摘要只投影可供人工复核的字段，限制长文本和清单，避免把运行记录重新铺满预览。 */
 const MAX_TEXT = 240;
 const MAX_ITEMS = 6;
-/** 大型清单仍核对摘要，只为能直接预览的分组生成工坊短文。 */
+/** 大型清单仍核对归属，只为能直接预览的分组生成工坊短文。 */
 export const MAX_VISUAL_MANIFEST = 256 * 1024;
 
 /** 对已登记的短文本做截断，界面按纯文本呈现。 */
@@ -60,7 +60,7 @@ export function workshopLevelPlan(repo, work) {
 /** 界面、操作预期与生产事件共用已登记的 V1 来源，不能跨对象或宿主拼接预期。 */
 function workshopModulePlan(repo, work, source) {
   const ref = work.visual?.modulePlanRef;
-  if (!ref?.sha256) return null;
+  if (!ref?.path) return null;
   try {
     const key = fileIdentityKey(repo, ref.path);
     if (work.invalidatedRefs?.some(row => row?.path && fileIdentityKey(repo, row.path) === key)) return null;
@@ -94,7 +94,7 @@ const DISPLAY_LABELS = { layout: '布局', size: '尺寸', position: '位置', i
 
 /** 同一段文字既在详情以纯文本展示，又要进入复验卡的 Markdown。隐藏文件信息，阻止嵌入链接。 */
 function impactText(value, limit = 80) {
-  if (typeof value !== 'string' || /[\\/]|[a-f0-9]{64}|\.[a-z]\w{0,11}\b/iu.test(value)) return '';
+  if (typeof value !== 'string' || /[\\/]|\.[a-z]\w{0,11}\b/iu.test(value)) return '';
   return brief(value.replace(/[\[\]<>&*_~\x60\p{Cf}]/gu, ''), limit);
 }
 
@@ -164,7 +164,7 @@ export function workshopFeedbackPlan(repo, work, stage, source) {
       return plan && feedbackSummary(stage, plan);
     }
     const ref = work.productionGroupsRef;
-    if (!ref?.sha256) return null;
+    if (!ref?.path) return null;
     const key = fileIdentityKey(repo, ref.path);
     if (work.invalidatedRefs?.some(row => row?.path && fileIdentityKey(repo, row.path) === key)) return null;
     const data = source === undefined ? readReferenced(repo, ref, '反馈方案', MAX_VISUAL_MANIFEST).bytes : source;
@@ -176,14 +176,14 @@ export function workshopFeedbackPlan(repo, work, stage, source) {
     let plan;
     if (manifest.modulePlanRef) {
       const current = work.visual?.modulePlanRef ?? work.modulePlanRef;
-      if (!current?.sha256 || manifest.modulePlanRef.sha256 !== current.sha256
+      if (!current?.path
         || fileIdentityKey(repo, manifest.modulePlanRef.path) !== fileIdentityKey(repo, current.path)) return null;
       // 复用事件没有本层生产行，V2 同样需要当前方案说明复用的触发条件与依据。
       plan = workshopModulePlan(repo, work);
     }
     return feedbackSummary(stage, manifest, plan);
   } catch {
-    // 可选说明损坏不阻断审阅，原清单和必需输入仍由各阶段各自验签。
+    // 可选说明损坏不阻断审阅，原清单和必需输入仍由各阶段各自校验。
     return null;
   }
 }

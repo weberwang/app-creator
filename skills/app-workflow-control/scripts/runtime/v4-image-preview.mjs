@@ -5,9 +5,8 @@ import { imageType, readReferenced } from './stage5-review-records.mjs';
 // 卡片的传输限额与正式文件的读取限额分开，避免为显示图片而覆盖原稿。
 const TRANSFER_LIMIT = 15 * 1024 * 1024;
 const SOURCE_LIMIT = 128 * 1024 * 1024;
-const CACHE_LIMIT = 32 * 1024 * 1024;
 
-/** 总览与提交只需摘要和格式。大文件沿用流式核验，再从同一版本读取签名。 */
+/** 总览和提交只核验实际文件与格式，大文件只需读取文件头。 */
 export function verifyAssetImage(repo, ref, label, read = readReferenced) {
   const file = repoPath(repo, ref?.path, label).absolute;
   const before = lstatSync(file, { bigint: true, throwIfNoEntry: false });
@@ -19,7 +18,7 @@ export function verifyAssetImage(repo, ref, label, read = readReferenced) {
   read(repo, ref, label);
   const fd = openSync(file, 'r');
   try {
-    // 核验后可能发生同名替换或等长写入，不能把新图的格式当作旧摘要的格式。
+    // 读取期间可能发生同名替换或等长写入，不能混用两次读取的结果。
     const header = Buffer.alloc(14);
     const size = readSync(fd, header, 0, header.length, 0);
     const after = fstatSync(fd, { bigint: true });
@@ -33,10 +32,10 @@ export function verifyAssetImage(repo, ref, label, read = readReferenced) {
   }
 }
 
-/** 只读已经核验摘要的正式字节，尺寸解析与预览编码都不再凭路径重开文件。 */
+/** 尺寸解析与预览编码共用本次打开的原件字节。 */
 function formalSource(repo, ref) {
-  const { bytes, sha256 } = readReferenced(repo, ref, '正式图片（最大 128 MiB）', SOURCE_LIMIT);
-  return { bytes, sha256, mimeType: imageType(bytes) };
+  const { bytes } = readReferenced(repo, ref, '正式图片（最大 128 MiB）', SOURCE_LIMIT);
+  return { bytes, mimeType: imageType(bytes) };
 }
 
 /** 部分解码器只识别 APNG 的默认图。动画控制块必须出现在首个图像数据块之前。 */
@@ -60,13 +59,8 @@ async function thumbnail(image) {
   throw new WorkflowError('无法将正式图片预览控制在 15 MiB 以内');
 }
 
-// 送审、历史归档与逐项查看会连续请求相同图像。只缓存成功的尺寸和预览，不留原始大文件。
-const previews = new Map();
-let previewBytes = 0;
-
-/** 每次使用缓存前均由 formalSource 重新检查路径和实际摘要，返修换图后旧预览无法命中。 */
-async function inspectImage({ bytes, sha256, mimeType }) {
-  if (previews.has(sha256)) return previews.get(sha256);
+/** 同一路径允许更新原图，每次预览都解码当前内容。 */
+async function inspectImage({ bytes, mimeType }) {
   const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
   try {
     const image = sharp(bytes, { limitInputPixels: 100_000_000, failOn: 'warning' });
@@ -82,16 +76,6 @@ async function inspectImage({ bytes, sha256, mimeType }) {
       }
       result.preview = await thumbnail(image);
     }
-    // 异步编码期间可能已有并发请求完成，避免重复记账使缓存超限。
-    if (previews.has(sha256)) return previews.get(sha256);
-    const size = result.preview?.length ?? 0;
-    while (previews.size >= 100 || previewBytes + size > CACHE_LIMIT) {
-      const [key, oldest] = previews.entries().next().value;
-      previewBytes -= oldest.preview?.length ?? 0;
-      previews.delete(key);
-    }
-    previews.set(sha256, result);
-    previewBytes += size;
     return result;
   } catch (error) {
     if (error instanceof WorkflowError) throw error;

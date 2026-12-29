@@ -1,8 +1,7 @@
 import { fileIdentityKey, readJson, WorkflowError } from './io.mjs';
 import { assertFrozenFoundationData, assertModuleGlobalData, assertSharedRecord, needsFoundationData } from './foundation-data.mjs';
-import { affectedEntityUse, assertEntityEvolution, assertEntityUse, assertRemovedFieldsUnused, entityDifference } from './entity-difference.mjs';
+import { assertEntityEvolution, assertEntityUse, assertRemovedFieldsUnused } from './entity-difference.mjs';
 import { assertGameProjectBinding } from './game-project.mjs';
-import { moduleReviewEntities } from './module-entity-review.mjs';
 import { assertFrozenModulePlan, assertModuleRuntime } from './module-stages.mjs';
 import { assertProductProjectReady } from './product-stage-gates.mjs';
 import { productionIdentity } from './production-scope.mjs';
@@ -25,7 +24,7 @@ export function sameSharedBaseline(repo, work, source) {
   return work.projectId === source?.projectId && work.stack === source?.stack
     && ['gameProjectRef', 'productProjectRef'].every(key => {
       const left = work[key], right = source[key];
-      return (!left && !right) || Boolean(left?.path && right?.path && left.sha256 && left.sha256 === right.sha256
+  return (!left && !right) || Boolean(left?.path && right?.path
         && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
     });
 }
@@ -68,7 +67,7 @@ export function assertNewSharedIds(repo, work, ids, { creating = false } = {}) {
   }
 }
 
-/** 只从已登记变更的归档回读原定义，不接受消费方自报的旧字段或摘要。 */
+/** 只从已登记变更的归档回读原定义，不接受消费方自报的旧字段或说明。 */
 function previousDefinition(repo, row, id) {
   const { work } = readJson(repo, productionIdentity(repo, row.archiveRef, '共享实体演进归档'));
   const ref = work.moduleIncrementRef ?? work.visual?.modulePlanRef ?? work.modulePlanRef;
@@ -76,8 +75,7 @@ function previousDefinition(repo, row, id) {
   const plan = readJson(repo, productionIdentity(repo, ref, '共享实体演进前方案'));
   const record = plan.dataLayer?.records?.find(item => item.id === id);
   if (!record) return;
-  const { sha256 } = moduleReviewEntities({ ...plan, objectId: plan.objectId ?? work.workItemId }).get('record:' + id);
-  return { record, sha256 };
+  return { record };
 }
 
 /** 所有权来自 shared-new，后续变化只更新这份定义，不让消费方声明第二个来源。 */
@@ -113,12 +111,9 @@ function sharedDefinitions(repo, work, plan, rows, freeze = false) {
     }
     return record;
   });
-  // 纯逻辑模块的合并审阅以工作项 ID 代替显示对象，摘要必须与审阅工具完全相同。
-  const entities = moduleReviewEntities({ ...plan, objectId: plan.objectId ?? work.workItemId });
   const accepted = new Map();
   return records.map((record, index) => {
     const { id } = record;
-    const { sha256 } = entities.get('record:' + id);
     const { status } = rows[index];
     // 只沿用最近一次已交付的实体版本。新定义仍须核对真实差异及登记范围。
     if (status === 'effective') {
@@ -130,24 +125,22 @@ function sharedDefinitions(repo, work, plan, rows, freeze = false) {
         const decision = readJson(repo, productionIdentity(repo, acceptanceRef, '共享实体首次验收'));
         const frozen = readJson(repo, productionIdentity(repo, decision.moduleRunRef, '共享实体首次验收冻结记录'));
         if (frozen.workItemId !== work.workItemId) throw new WorkflowError('共享实体首次验收来源不一致', 'GLOBAL_DATA_REQUIRED');
-        accepted.set(key, new Map((frozen.sharedDefinitions ?? []).map(item => [item.id, item.sha256])));
+        accepted.set(key, new Set((frozen.sharedDefinitions ?? []).map(item => item.id)));
       }
-      const expected = accepted.get(key).get(id);
-      if (expected !== sha256) {
-        const before = pending.length && previousDefinition(repo, pending[0], id);
-        if (!before || before.sha256 !== expected) {
-          throw new WorkflowError(`共享实体 ${id} 与首次验收定义不一致，请按 global-data 复核冲突`, 'GLOBAL_DATA_REQUIRED');
-        }
+      if (!accepted.get(key).has(id)) throw new WorkflowError('共享实体未登记验收 ' + id, 'GLOBAL_DATA_REQUIRED');
+      if (pending.length) {
+        const before = previousDefinition(repo, pending[0], id);
+        if (!before) throw new WorkflowError('缺少共享实体原定义 ' + id, 'GLOBAL_DATA_REQUIRED');
         const diff = assertEntityEvolution(before.record, record, pending);
         if (freeze) assertRemovedFieldsUnused(repo, getWorkSource(work), work, [diff]);
       }
     }
-    return { id, sha256, record };
+    return { id, record };
   });
 }
 
 /** 运行冻结只记录实际声明的共享实体，不能把模块私有记录或消费方的引用纳入发布范围。 */
-export function sharedDefinitionHashes(repo, work) {
+export function sharedDefinitionIds(repo, work) {
   const rows = declarations(work);
   const changes = work.moduleChanges?.some(row => ['global-data', 'shared-add'].includes(row.kind) && row.status === 'pending');
   if (!rows.length && !changes) return;
@@ -155,7 +148,7 @@ export function sharedDefinitionHashes(repo, work) {
   const plan = readJson(repo, productionIdentity(repo, ref, 'V1 共享实体方案'));
   // 删除类变更允许先登记和迁移，冻结前必须重新读取消费方以排除遗漏。
   if (changes && plan.dataLayer?.globalData) assertModuleGlobalData(repo, work, plan, { freeze: true });
-  if (rows.length) return sharedDefinitions(repo, work, plan, rows, true).map(({ id, sha256 }) => ({ id, sha256 }));
+  if (rows.length) return sharedDefinitions(repo, work, plan, rows, true).map(({ id }) => ({ id }));
 }
 
 /** 仅发布已通过本轮验收或增量工程核验的定义。历史复核不递归加载来源的下游依赖。 */
@@ -175,17 +168,7 @@ export function publishedModuleEntities(repo, work) {
   return sharedDefinitions(repo, work, plan, rows);
 }
 
-/** 字段未变化时保留旧绑定。即使提交了合法的字段名，也必须能从原归档找到该摘要。 */
-function unaffectedReference(repo, source, ref, record, historical) {
-  for (const row of evolutions(source, ref.id)) {
-    const prior = previousDefinition(repo, row, ref.id);
-    if (prior?.sha256 !== ref.sha256) continue;
-    const diff = entityDifference(prior.record, record);
-    if (historical || !diff || !affectedEntityUse(diff, ref)) return prior.record;
-  }
-}
-
-/** 同一来源只复核一次，引用只绑定该项的实体摘要，不把相邻实体的变化传播给本模块。 */
+/** 使用方按提供方路径和实体编号读取当前定义，继续检查字段及用途。 */
 export function assertModuleSharedData(repo, work, plan, { historical = false } = {}) {
   const rows = declarations(work);
   const { moduleData, records, globalData } = plan.dataLayer ?? {};
@@ -197,11 +180,11 @@ export function assertModuleSharedData(repo, work, plan, { historical = false } 
   }
   const sources = new Map();
   for (const ref of moduleData) {
-    const { id, workItemPath, sha256 } = ref ?? {};
+    const { id, workItemPath } = ref ?? {};
     if (typeof id !== 'string' || !id || id !== id.trim() || used.has(id)
       || typeof workItemPath !== 'string' || !workItemPath.trim()
-      || Object.keys(ref).some(key => !['workItemPath', 'id', 'sha256', 'fields', 'purpose'].includes(key))) {
-      throw new WorkflowError('V1 模块共享引用须提供来源、唯一实体 ID 和实体摘要', 'GLOBAL_DATA_REQUIRED');
+      || Object.keys(ref).some(key => !['workItemPath', 'id', 'fields', 'purpose'].includes(key))) {
+      throw new WorkflowError('V1 模块共享引用须提供来源工作项路径和唯一实体 ID', 'GLOBAL_DATA_REQUIRED');
     }
     if ((Array.isArray(records) && records.some(record => typeof record?.id === 'string' && record.id.trim() === id))
       || (Array.isArray(globalData?.records) && globalData.records.some(record => record?.id === id))) {
@@ -222,14 +205,10 @@ export function assertModuleSharedData(repo, work, plan, { historical = false } 
       const published = hasPublished ? deliverySource(repo, source) : source;
       sources.set(path, { source: published, entities: new Map(publishedModuleEntities(repo, published).map(entity => [entity.id, entity])) });
     }
-    const { source, entities } = sources.get(path);
+    const { entities } = sources.get(path);
     const expected = entities.get(id);
     if (!expected) throw new WorkflowError(`共享实体 ${id} 尚未通过来源模块 V4 验收或未生效`, 'GLOBAL_DATA_REQUIRED');
-    const version = sha256 === expected.sha256 ? expected.record : unaffectedReference(repo, source, ref, expected.record, historical);
-    if (!version) {
-      throw new WorkflowError(`共享实体 ${id} 与来源模块冻结摘要不一致`, 'GLOBAL_DATA_REQUIRED');
-    }
-    assertEntityUse(ref, version);
+    assertEntityUse(ref, expected.record);
     used.add(id);
   }
   return used;

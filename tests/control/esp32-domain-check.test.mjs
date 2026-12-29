@@ -2,7 +2,6 @@ import { formalIntegrationFixture } from './asset-formal-integration-fixture.mjs
 /** 验证 ESP32 阶段证据的文件身份、设备边界及宿主绑定。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -13,12 +12,12 @@ import { validateFigmaAppStage } from '../../skills/app-workflow-control/scripts
 import { attachFigmaAppFixture, attachFigmaLineFixture } from './figma-app-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
-/** 写入当前测试独占的真实文件并返回摘要引用。 */
+/** 写入当前测试独占的真实文件并返回路径引用。 */
 function write(repo, path, content) {
   const bytes = Buffer.isBuffer(content) ? content : Buffer.from(typeof content === 'string' ? content : JSON.stringify(content));
   mkdirSync(dirname(join(repo, path)), { recursive: true });
   writeFileSync(join(repo, path), bytes);
-  return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { path };
 }
 
 /** 构造完整阶段输入，数据仅是合成夹具，不代表用户验收。 */
@@ -53,7 +52,7 @@ function fixture(t, { stage = 'V3', layer = false } = {}) {
   const build = { schemaVersion: '1.0', sourceRevision: 'fixture-commit', boardProfileRef, layoutSpecRef: doc.layoutSpecRef, layoutSourceRef: doc.layoutSourceRef, assetManifestRef: doc.assetManifestRef, binaryRef: write(repo, 'app.bin', '合成构建产物'), buildLogRef: write(repo, 'build.log', '合成构建输出') };
   const runtime = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: visual.objectId, candidateId: visual.candidateId, boardProfileRef, layoutSpecRef: doc.layoutSpecRef, layoutSourceRef: doc.layoutSourceRef, assetManifestRef: doc.assetManifestRef, buildIdentityRef: write(repo, 'build.json', build), environment: 'host-simulator', runEvidenceRef: evidence, interactionEvidenceRef: evidence, performanceEvidenceRef: evidence, ...host };
   const textReadback = { schemaVersion: '1.0', source: 'esp32-native', runId: 'synthetic-runtime', buildIdentityRef: runtime.buildIdentityRef, runEvidenceRef: evidence,
-    entries: [{ targetPath: doc.layoutSpecRef.path, targetSha256: doc.layoutSpecRef.sha256, nodeId: 'title', runtimeNodeId: 'home.title', ...textAppearance,
+    entries: [{ targetPath: doc.layoutSpecRef.path, nodeId: 'title', runtimeNodeId: 'home.title', ...textAppearance,
       actualContent: '合成文字', visible: true,
       propertySources: Object.fromEntries(['fontFamily', 'fontSize', 'textFill', 'textOpacity', 'actualContent', 'visible'].map((name) => [name, { componentType: 'lv_label', propertyPath: name }])) }] };
   runtime.textReadbackRef = write(repo, 'text-readback.json', textReadback);
@@ -178,9 +177,9 @@ test('ESP32 样式绑定当前目标、状态和字体实际读数', (t) => {
   delete f.textReadback.entries[0].propertySources.fontFamily;
   assert.throws(check, /title.*fontFamily.*回读来源/);
   f.textReadback.entries[0].propertySources.fontFamily = { componentType: 'lv_label', propertyPath: 'font' };
-  f.textReadback.entries[0].targetSha256 = '0'.repeat(64);
+  f.textReadback.entries[0].targetPath = 'other-layout.json';
   assert.throws(check, /title.*实际读数/);
-  f.textReadback.entries[0].targetSha256 = f.doc.layoutSpecRef.sha256;
+  f.textReadback.entries[0].targetPath = f.doc.layoutSpecRef.path;
   f.textReadback.runEvidenceRef = write(f.repo, 'old-run.log', '历史运行');
   assert.throws(check, /绑定当前构建和运行/);
 });
@@ -217,9 +216,7 @@ test('ESP32 运行门验证九宫源帧、倍率与最小显示框', async (t) =
   Object.assign(f.runtime, { layoutSpecRef: f.doc.layoutSpecRef, assetManifestRef: f.doc.assetManifestRef, buildIdentityRef: write(f.repo, 'build-slice.json', f.build) });
   f.textReadback.buildIdentityRef = f.runtime.buildIdentityRef;
   f.textReadback.entries[0].targetPath = f.doc.layoutSpecRef.path;
-  f.textReadback.entries[0].targetSha256 = f.doc.layoutSpecRef.sha256;
   f.v4Text.entries[0].targetPath = f.doc.layoutSpecRef.path;
-  f.v4Text.entries[0].targetSha256 = f.doc.layoutSpecRef.sha256;
   const trialReview = JSON.parse(readFileSync(join(f.repo, f.work.assetReviewRef.path), 'utf8'));
   trialReview.textRestorationRef = write(f.repo, 'v4-text-slice.json', f.v4Text);
   f.work.assetReviewRef = write(f.repo, 'v4-asset-review-slice.json', trialReview);
@@ -227,10 +224,10 @@ test('ESP32 运行门验证九宫源帧、倍率与最小显示框', async (t) =
   const sample = { nodeId: 'title', conditionId: 'minimum', runtimeNodeId: 'screen.panel', sourcePath: imageRef.path, sourceSize: slice.sourceSize, border: slice.border,
     displaySize: slice.minimumSize, scale: 1, transformScaleX: 1, transformScaleY: 1 };
   f.runtime.nineSliceMeasurements = [sample];
-  /** 使用真实文件摘要替身校验设备领域入口，测试不会启动设备。 */
+/** 使用项目内真实文件验证设备领域入口，测试不会启动设备。 */
   const identity = (_repo, ref) => {
     const data = readFileSync(join(f.repo, ref.path));
-    assert.equal(createHash('sha256').update(data).digest('hex'), ref.sha256);
+    assert.ok(data.length);
     return ref.path;
   };
   async function run() {
@@ -273,7 +270,7 @@ test('ESP32 按像素网格包络 Figma 直线，V2 源几何与 LAYOUT 原生�
   f.doc.layoutSpecRef = write(f.repo, 'line/invalid-text-layout.json', f.layout);
   const identity = (_repo, ref) => {
     const bytes = readFileSync(join(f.repo, ref.path));
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), ref.sha256);
+    assert.ok(bytes.length);
     return ref.path;
   };
   await assert.rejects(() => validateEsp32(f.repo, f.work, 'LAYOUT', f.doc, identity), /布局节点 height 无效/);
@@ -295,7 +292,7 @@ test('ESP32 可选 Figma 路线复用已选设计，仍核对实际屏幕与资�
     /** 本地身份替身只验证领域适配，设备操作与视觉通过均未执行。 */
     const identity = (_repo, ref) => {
       const bytes = readFileSync(join(f.repo, ref.path));
-      assert.equal(createHash('sha256').update(bytes).digest('hex'), ref.sha256);
+      assert.ok(bytes.length);
       return ref.path;
     };
     await assert.doesNotReject(() => validateEsp32(f.repo, f.work, 'LAYOUT', f.doc, identity));
@@ -322,8 +319,8 @@ test('ESP32 拒绝错对象、设备尺寸、失效布局源与拆解来源', (t
   f.layout.screen.width = 320; f.layout.nodes[1].parentId = 'title'; f.doc.layoutSpecRef = write(f.repo, 'layout.json', f.layout); f.save();
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'LAYOUT'), /父子关系/);
   f.layout.nodes[1].parentId = 'screen'; f.doc.layoutSpecRef = write(f.repo, 'layout.json', f.layout); f.save();
-  write(f.repo, 'snapshots/ui-before.c', '快照被更改');
-  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'LAYOUT'), /正式布局源快照.*内容/);
+  write(f.repo, 'snapshots/ui-before.c', '');
+  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'LAYOUT'), /正式布局源快照.*空/);
   f.doc.layoutSourceRef = write(f.repo, 'snapshots/ui-before.c', '快照被更改'); f.layout.decompositionRef = write(f.repo, 'unrelated.json', { other: true }); f.doc.layoutSpecRef = write(f.repo, 'layout.json', f.layout); f.save();
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'LAYOUT'), /拆解确认.*当前文件/);
 });
@@ -342,8 +339,8 @@ test('ESP32 资源必须绑定真实文件与预算，允许说明无外部资�
 test('ESP32 V3 缺少运行材料或用户对上下文的确认时不得通过', (t) => {
   const f = fixture(t);
   f.runtime.performanceEvidenceRef = write(f.repo, 'performance.log', '合成资源结果'); f.save();
-  write(f.repo, 'performance.log', '已变更');
-  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /performanceEvidenceRef.*内容/);
+  write(f.repo, 'performance.log', '');
+  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /performanceEvidenceRef.*空/);
   f.runtime.performanceEvidenceRef = write(f.repo, 'performance.log', '已变更'); f.save();
   f.work.visual.reviews.V3 = write(f.repo, 'review-V3.json', { runtimeContextRef: write(f.repo, 'other.json', { other: true }) });
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /V3 用户确认运行上下文.*当前文件/);
@@ -401,15 +398,15 @@ test('ESP32 相对布局限制普通页面及显示层内部定位', (t) => {
   assert.throws(() => validateSingleDomainTarget(layer.repo, layer.work, 'LAYOUT'), /唯一浮层本体/);
 });
 
-test('ESP32 运行证据须绑定当前材料构建身份及未篡改构建产物', (t) => {
+test('ESP32 运行证据须绑定当前材料构建身份及非空构建产物', (t) => {
   const f = fixture(t);
   f.build.sourceRevision = ''; f.runtime.buildIdentityRef = write(f.repo, 'build-invalid.json', f.build); f.save();
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /构建源码版本/);
   f.build.sourceRevision = 'fixture-commit'; f.build.layoutSpecRef = write(f.repo, 'other-layout.json', { other: true }); f.runtime.buildIdentityRef = write(f.repo, 'build-stale.json', f.build); f.save();
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /构建身份 layoutSpecRef.*当前文件/);
   f.build.layoutSpecRef = f.doc.layoutSpecRef; f.runtime.buildIdentityRef = write(f.repo, 'build-valid.json', f.build); f.save();
-  write(f.repo, 'app.bin', '替换后的构建产物');
-  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /构建 binaryRef.*内容/);
+  write(f.repo, 'app.bin', '');
+  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /构建 binaryRef.*空/);
 });
 
 test('仅变更实现时保留旧源码快照和布局确认，历史及当前工作项均可复验', (t) => {
@@ -461,14 +458,14 @@ test('ESP32 正式源与快照应分别存在，布局几何和正式源位置�
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'LAYOUT'), /LAYOUTLayout 确认 layoutSpecRef.*当前文件/);
 });
 
-test('人工确认 schema 允许三个有摘要的 ESP32 文件引用并拒绝缺失摘要', () => {
+test('人工确认 schema 允许三个 ESP32 文件引用并拒绝缺失路径', () => {
   const schema = JSON.parse(readFileSync(new URL('../../skills/app-workflow-control/schemas/human-review.schema.json', import.meta.url), 'utf8'));
   const validate = new Ajv2020({ strict: false }).compile(schema);
-  const ref = { path: 'evidence.json', sha256: 'a'.repeat(64) };
+  const ref = { path: 'evidence.json' };
   const review = { schemaVersion: '1.0', objectId: 'home', stage: 'V3', purpose: 'runtime-acceptance', decision: 'APPROVED', userMessageRef: '用户消息', boardProfileRef: ref, layoutSpecRef: ref, assetManifestRef: ref };
   assert.equal(validate(review), true, JSON.stringify(validate.errors));
   for (const key of ['boardProfileRef', 'layoutSpecRef', 'assetManifestRef']) {
-    assert.equal(validate({ ...review, [key]: { path: 'evidence.json' } }), false, `${key} 必须包含摘要`);
+    assert.equal(validate({ ...review, [key]: {} }), false, `${key} 必须包含路径`);
   }
 });
 

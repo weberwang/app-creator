@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Security.Cryptography;
 using Project.UnityWorkflow.Core;
 using UnityEditor;
 using UnityEngine;
@@ -64,7 +63,7 @@ namespace Project.UnityWorkflow.VisualQA
             {
                 try
                 {
-                    report.layoutPlanSha256 = ReadLayoutPlanHash(request.layoutPlanPath);
+                    report.layoutPlanPath = ReadLayoutPlanPath(request.layoutPlanPath);
                 }
                 catch (Exception exception) when (exception is ArgumentException || exception is IOException || exception is UnauthorizedAccessException || exception is InvalidOperationException)
                 {
@@ -118,8 +117,8 @@ namespace Project.UnityWorkflow.VisualQA
             return report;
         }
 
-        /// <summary>在实际采集时从计划文件计算摘要，避免把旧报告绑定到已经改变的设计。</summary>
-        private static string ReadLayoutPlanHash(string relativePath)
+        /// <summary>在实际采集时核实项目内的计划文件并记录规范路径。</summary>
+        private static string ReadLayoutPlanPath(string relativePath)
         {
             string path = WorkflowPaths.ResolveProjectRelative(relativePath);
             if (!string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase))
@@ -127,10 +126,10 @@ namespace Project.UnityWorkflow.VisualQA
                 throw new ArgumentException("布局计划必须是 JSON 文件。", nameof(relativePath));
             }
             using (var stream = File.OpenRead(path))
-            using (var algorithm = SHA256.Create())
             {
-                return BitConverter.ToString(algorithm.ComputeHash(stream)).Replace("-", string.Empty).ToLowerInvariant();
+                if (stream.Length == 0) throw new IOException("布局计划为空。");
             }
+            return Normalize(relativePath);
         }
 
         /// <summary>验证请求字段、证据路径、唯一节点 ID 和单一坐标体系。</summary>

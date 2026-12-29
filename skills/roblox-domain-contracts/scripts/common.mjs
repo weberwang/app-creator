@@ -1,5 +1,4 @@
 /** Roblox 工程与视觉合同共用的只读路径、文件身份及工具记录校验。 */
-import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
 import { repoPath, WorkflowError } from '../../app-workflow-control/scripts/runtime/io.mjs';
@@ -44,17 +43,16 @@ function rejectLinks(repo, value, label) {
   return target;
 }
 
-/** 按文件实际字节验证非空与摘要；证据引用可额外限定工作项目录。 */
+/** 按文件实际字节验证非空；证据引用可额外限定工作项目录。 */
 export function fileIdentity(repo, ref, label, evidenceRoot) {
   object(ref, label);
-  if (!/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`${label} 缺少小写 SHA-256`);
   const target = rejectLinks(repo, ref.path, label);
   if (evidenceRoot) {
     const root = repoPath(repo, evidenceRoot, 'evidenceRoot').relative;
     if (!pathMatch(target.relative, `${root}/**`)) throw new WorkflowError(`${label} 必须位于当前 evidenceRoot`);
   }
   const bytes = readFileSync(target.absolute);
-  if (!bytes.length || createHash('sha256').update(bytes).digest('hex') !== ref.sha256) throw new WorkflowError(`${label} 为空或 SHA-256 不匹配`);
+  if (!bytes.length) throw new WorkflowError(`${label} 为空`);
   return { ...target, bytes };
 }
 
@@ -80,9 +78,9 @@ export function evidenceJson(repo, path, work, label) {
   return object(doc, label);
 }
 
-/** 只比较已经验证的规范路径及文件摘要，不接受相同哈希的不同文件。 */
+/** 只比较已经验证的规范路径，防止错绑其他文件。 */
 export function sameRef(repo, left, right, label = '文件引用') {
-  if (!left || !right || typeof left.path !== 'string' || typeof right.path !== 'string' || left.sha256 !== right.sha256 ||
+  if (!left || !right || typeof left.path !== 'string' || typeof right.path !== 'string' ||
       repoPath(repo, left.path, label).relative !== repoPath(repo, right.path, label).relative) {
     throw new WorkflowError(`${label} 与当前绑定不一致`);
   }
@@ -259,7 +257,7 @@ export function sourceRefs(repo, work, pack, sources, placeRef, studio) {
       const structured = responseStrings(readback.response.structuredContent);
       if (![...blocks, ...structured].some((value) => normalizeSource(value) === diskSource)) throw new WorkflowError('Luau 磁盘源码与 Studio 编辑态脚本回读不一致');
     }
-    if (file.relative === repoPath(repo, placeRef.path).relative && item.ref.sha256 === placeRef.sha256) placeFound = true;
+    if (file.relative === repoPath(repo, placeRef.path).relative) placeFound = true;
   }
   if (!placeFound) throw new WorkflowError('正式 Place 快照必须属于实施单元的真实源文件');
   return paths;
@@ -315,7 +313,7 @@ export function bindSourceBundle(repo, capture, sources) {
   const used = new Set();
   for (const source of sources) {
     const path = repoPath(repo, source.ref.path, '正式源').relative;
-    const matches = capture.sourceRefs.filter((ref) => ref?.path && repoPath(repo, ref.path, '运行来源').relative === path && ref.sha256 === source.ref.sha256);
+    const matches = capture.sourceRefs.filter((ref) => ref?.path && repoPath(repo, ref.path, '运行来源').relative === path);
     if (matches.length !== 1 || used.has(path)) throw new WorkflowError('运行记录的正式源路径或摘要错绑');
     used.add(path);
   }

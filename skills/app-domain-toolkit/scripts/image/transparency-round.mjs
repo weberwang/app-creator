@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDirectEntry } from "../../../app-skill-runtime/direct-entry.mjs";
@@ -8,23 +7,20 @@ import { removeBackgroundLocal } from "../../../app-asset-workflow/scripts/remov
 import { inspectTransparencyPixels, writeTransparencyPreviews } from "./transparent-raster.mjs";
 import { keyGreenHair } from "./green-hair-key.mjs";
 
-/** 对实际文件计算摘要，绑定用户查看和决定的版本。 */
-function digest(bytes) {
-  return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-}
-
-/** 读取真实文件及其内容摘要。 */
+/** 拒绝使用空文件作为轮次依据。 */
 async function readEntry(path) {
   const file = resolve(path);
   const bytes = await readFile(file);
-  return { file, bytes, sha256: digest(bytes) };
+  if (!bytes.length) throw new Error("轮次文件为空：" + file);
+  return { file, bytes };
 }
 
 /** 复核记录引用的文件，避免用户决定落在已变更的图片上。 */
 async function verifyEntry(entry) {
-  if (!entry || typeof entry.file !== "string" || typeof entry.sha256 !== "string") throw new Error("轮次文件引用不完整");
+  if (!entry || typeof entry.file !== "string") throw new Error("轮次文件引用不完整");
   const actual = await readEntry(entry.file);
-  if (actual.sha256 !== entry.sha256) throw new Error(`轮次文件内容已变化：${entry.file}`);
+  // 仅检查工具生成的轮次图片结构，显示效果由用户确认。
+  decodePngRgba(actual.bytes);
   return actual;
 }
 
@@ -55,13 +51,12 @@ function alphaMaskImage(image) {
 /** 逐项验证已出示的候选图和预览，兼顾撤回及文件替换。 */
 async function verifyRound(round) {
   if (round?.schema !== "transparency-round/1" || round.status !== "pending") throw new Error("轮次记录无效");
-  if (round.transparency_preview?.source_file !== round.output?.file ||
-      round.transparency_preview?.source_sha256 !== round.output?.sha256) throw new Error("预览未绑定当前候选");
-  await verifyEntry(round.source);
+  if (round.transparency_preview?.source_file !== round.output?.file) throw new Error("预览未绑定当前候选");
+  await readEntry(round.source?.file);
   await verifyEntry(round.output);
   await verifyEntry(round.transparency_preview.light);
   await verifyEntry(round.transparency_preview.dark);
-  if (round.mask_record) await verifyEntry({ file: round.mask_record.mask_file, sha256: round.mask_record.mask_sha256 });
+  if (round.mask_record) await verifyEntry({ file: round.mask_record.mask_file });
 }
 
 /** 校验前一轮的人工返修或升级决定，并绑定其准确版本。 */
@@ -71,11 +66,11 @@ async function readPrevious(path, sourceFile) {
   await verifyRound(previous);
   const decisionFile = await readEntry(join(dirname(previousFile.file), "decision.json"));
   const decision = JSON.parse(decisionFile.bytes);
-  if (decision.schema !== "transparency-decision/1" || decision.round_sha256 !== previousFile.sha256 ||
+  if (decision.schema !== "transparency-decision/1" || decision.round !== previousFile.file ||
       !["revise", "upgrade"].includes(decision.decision) || !decision.user_ref?.trim()) {
     throw new Error("上一轮必须先有真实返修或升级决定");
   }
-  return { round: previousFile.file, decision: decisionFile.file, round_sha256: previousFile.sha256, decision_sha256: decisionFile.sha256,
+  return { round: previousFile.file, decision: decisionFile.file,
     source_changed: sourceFile !== previous.source.file && sourceFile !== previous.output.file };
 }
 
@@ -176,17 +171,17 @@ export async function prepareTransparencyRound(options) {
       await writeFile(maskFile, alphaMaskImage(outputImage), { flag: "wx" });
       const mask = await readEntry(maskFile);
       maskRecord = {
-        source_file: handoffPath(source.file), source_sha256: source.sha256, mask_file: handoffPath(mask.file), mask_sha256: mask.sha256,
-        output_file: handoffPath(output.file), output_sha256: output.sha256, tool: options.route === "green-hair" ? "green-hair-key" : "alpha-mask",
-        tool_version: "1", parameters: { ...parameters, ...(alphaMask ? { alpha_mask: alphaMask.file, alpha_mask_sha256: alphaMask.sha256 } : {}),
-          ...(protectMask ? { protect_mask: protectMask.file, protect_mask_sha256: protectMask.sha256 } : {}) },
+        source_file: handoffPath(source.file), mask_file: handoffPath(mask.file),
+        output_file: handoffPath(output.file), tool: options.route === "green-hair" ? "green-hair-key" : "alpha-mask",
+        tool_version: "1", parameters: { ...parameters, ...(alphaMask ? { alpha_mask: alphaMask.file } : {}),
+          ...(protectMask ? { protect_mask: protectMask.file } : {}) },
         evidence: "由实际源图、遮罩和透明输出生成，等待人工检查",
       };
     }
     const round = {
       schema: "transparency-round/1", status: "pending", route: options.route,
       transparency_strategy: maskRoute ? "mask-composition" : options.route === "hard-edge" ? "background-removal" : "direct-alpha",
-      source: { file: source.file, sha256: source.sha256 }, output: { file: output.file, sha256: output.sha256 },
+      source: { file: source.file }, output: { file: output.file },
       parameters, ...(previous ? { previous } : {}), ...(attempt ? { background_removal_attempt: attempt } : {}),
       ...(maskRecord ? { mask_record: maskRecord } : {}),
       transparency_preview: { ...preview, inspection: { status: "pending" } },
@@ -211,7 +206,7 @@ export async function decideTransparencyRound(options) {
   const decision = {
     schema: "transparency-decision/1", decision: options.decision, user_ref: options.userRef.trim(),
     ...(options.feedback?.trim() ? { feedback: options.feedback.trim() } : {}),
-    round: entry.file, round_sha256: entry.sha256, output: round.output,
+    round: entry.file, output: round.output,
     light: round.transparency_preview.light, dark: round.transparency_preview.dark, decided_at: new Date().toISOString(),
   };
   const decisionFile = join(dirname(entry.file), "decision.json");

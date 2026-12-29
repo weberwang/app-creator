@@ -1,9 +1,11 @@
-import { lstatSync, readFileSync } from 'node:fs';
+import { recordKey } from './reference-keys.mjs';
+import { randomUUID } from 'node:crypto';
+import { lstatSync } from 'node:fs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
 import { validateWork } from './validation.mjs';
 import { withWorkLock } from './work-lock.mjs';
-import { historyDigest, historyScope } from './workshop-history-store.mjs';
+import { storageKey, historyScope } from './workshop-history-store.mjs';
 import { normalizeQuality, inputWithRatings, workshopQualityInput } from './workshop-scoring.mjs';
 
 /** 限制同步核验的文件总量，记录只保留本次和上一候选的原始评分输入。 */
@@ -12,9 +14,9 @@ const limits = { count: 64, path: 1024, sources: 64 * 1024 * 1024, record: 1024 
 /** 每个工作项的阶段独立存放，轮次与工坊总览相同，重置后不能沿用旧分。 */
 function outputSlot({ repo, dir, workItemPath, work }) {
   const visualStage = work.visual?.stage ?? work.moduleStage ?? null;
-  const key = historyDigest([fileIdentityKey(repo, workItemPath), work.workItemId, work.stageId, visualStage]);
+  const key = storageKey(fileIdentityKey(repo, workItemPath), work.workItemId, work.stageId, visualStage);
   const round = work.workItemType === 'PROJECT' ? projectReviewRevision(work) : work.evidenceRoot;
-  const binding = historyDigest([work.projectId, work.stack, work.workItemType, key, round]);
+  const binding = recordKey(work.projectId, work.stack, work.workItemType, key, round);
   return { repo, path: `${dir}/outputs/${key}.json`, binding, visualStage };
 }
 
@@ -43,19 +45,17 @@ function sourcePaths(repo, sources) {
   return [...paths].sort();
 }
 
-/** 按实际字节绑定全部输入，逐个核对大小再读取，拒绝目录、链接及项目外文件。 */
+/** 按规范路径登记输入，逐个核对大小，拒绝目录、链接及项目外文件。 */
 function sourceVersion(repo, paths) {
   let total = 0;
-  const digests = [];
   for (const path of paths) {
     const target = repoPath(repo, path, 'qualitySources 源文件').absolute;
     const stat = lstatSync(target, { throwIfNoEntry: false });
     if (!stat?.isFile() || stat.nlink !== 1) throw new WorkflowError(`qualitySources 必须为普通文件：${path}`);
     total += stat.size;
     if (total > limits.sources) throw new WorkflowError('qualitySources 源文件总大小超过 64 MiB');
-    digests.push([path, historyDigest(readFileSync(target))]);
   }
-  return historyDigest(digests);
+  return recordKey(...paths);
 }
 
 /** 历史输入可以参加下轮比较，即使源文件已经更新。损坏或跨轮的记录不能参加比较。 */
@@ -66,8 +66,8 @@ function readRecord({ repo, path, binding }) {
   if (!stat.isFile() || stat.nlink !== 1) throw new WorkflowError('产出评分必须为普通文件');
   if (stat.size > limits.record) return;
   try {
-    const { record, checksum } = readJson(repo, path, '产出评分');
-    if (record?.binding === binding && historyDigest(record) === checksum) return record;
+    const { record } = readJson(repo, path, '产出评分');
+    if (record?.binding === binding && typeof record.qualityKey === 'string') return record;
   } catch { /* 只忽略损坏的评分内容，路径及链接异常仍在写入前拦截。 */ }
 }
 
@@ -78,14 +78,14 @@ function scoredRecord(slot) {
   try {
     const previous = record.previous && normalizeQuality(record.previous);
     const quality = normalizeQuality(record.input, previous);
-    if (historyDigest(quality) === record.qualityDigest) return { ...record, quality };
+    return { ...record, quality };
   } catch { /* 量表变化、无效输入或损坏的记录都不产生展示值。 */ }
 }
 
 /** 快捷操作同时绑定版本和评分，同一稿件补录依据后旧操作也要失效。 */
 function outputQuality(record, quality) {
   return { ...quality, sourceVersion: record.version,
-    qualityKey: historyDigest([record.binding, record.version, record.qualityDigest]) };
+    qualityKey: record.qualityKey };
 }
 
 /** 订阅当前评分和明确登记的来源，版本轮询不加载源文件正文或执行计分。 */
@@ -139,8 +139,8 @@ export async function rateOutputQuality(session, args) {
 /** 复评和人工补分共享同一条原子写入路径，人工补分不会改变比较基线。 */
 async function writeOutput(slot, sources, version, input, previous) {
   const quality = normalizeQuality(input, previous && normalizeQuality(previous));
-  const record = { binding: slot.binding, sources, version, input, previous, qualityDigest: historyDigest(quality) };
-  await atomicWriteJson(slot.repo, slot.path, { record, checksum: historyDigest(record) },
+  const record = { binding: slot.binding, sources, version, input, previous, qualityKey: randomUUID() };
+  await atomicWriteJson(slot.repo, slot.path, { record },
     { maxBytes: limits.record, label: '产出评分' });
   return outputQuality(record, quality);
 }
@@ -159,7 +159,7 @@ export async function saveOutputQuality(root, workItemPath, qualitySources, inpu
     const version = sourceVersion(slot.repo, sources);
     const old = scoredRecord(slot);
     const current = old?.version === version ? outputQuality(old, old.quality) : undefined;
-    // 评分键与本轮来源字节必须同时匹配，换稿或人工补分后旧请求一律失效。
+    // 评分键与本轮来源路径必须同时匹配，换稿或人工补分后旧请求一律失效。
     if (input?.reassessKey !== undefined && input.reassessKey !== current?.qualityKey) {
       throw new WorkflowError('产出或评分已变化，请刷新工坊');
     }

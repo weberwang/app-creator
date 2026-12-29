@@ -579,9 +579,9 @@ test('布局卡片切换审阅材料时保留节点草稿和最新图片', async
   snapshot.items.push(
     { id: 'layout-reference', title: '布局图', hasImage: true },
     { id: 'handoff', title: '交接样本', description: '核对原生结构', hasImage: true,
-      artifacts: [{ path: 'docs/native-layout.json', sha256: 'c'.repeat(64) }] },
+      artifacts: [{ path: 'docs/native-layout.json' }] },
     { id: 'notes', title: '资源说明', description: '查看说明文档', hasImage: false,
-      artifacts: [{ path: 'docs/assets.md', sha256: 'd'.repeat(64), html: '<p>资源说明正文</p>' }] },
+      artifacts: [{ path: 'docs/assets.md', html: '<p>资源说明正文</p>' }] },
   );
   await open(instance, snapshot);
   const first = instance.current();

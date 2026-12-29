@@ -3,7 +3,6 @@ import { approvePlan } from './module-phase-fixture.mjs';
 import { withModuleRules } from './module-rules-fixture.mjs';
 import { reviewTarget, targetBrief, targetStep } from './target-fixture.mjs';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -59,8 +58,10 @@ test('V2 只为冻结生产合同中的直接生图项发起候选，跨状态�
   }));
   const decisions = components.map(({ id }) => ({ id, parentId: null, sizePolicy: 'fixed', clipPolicy: 'none',
     axisAlignment: { horizontal: 'left', vertical: 'top' }, zOrder: 1, responsiveRule: '安全区左上对齐' }));
-  const { tasksRef } = await targetStep(binding, 'layout', { components, decisions });
-  const targetId = 'visual:asset:' + tasksRef.sha256 + ':icon';
+  const { tasksRef, targetProgressRef } = await targetStep(binding, 'layout', { components, decisions });
+  // 组件编号与布局轮次共同标识派发目标，制作任务路径仍须列入请求的来源。
+  const { revision } = await readWork(repo, targetProgressRef.path);
+  const targetId = `visual:asset:${revision}:icon`;
   const { imageGeneration } = await callAppWorkshopTool('read_workshop_images', scope);
   assert.deepEqual(imageGeneration.targets.map(({ id }) => id), [targetId]);
   const result = await callAppWorkshopTool('request_workshop_image', { ...scope, targetId, revision: imageGeneration.revision });
@@ -172,10 +173,18 @@ test('复用、提供资源、帧动画和文字资源沿原有专用合同', as
   assert.doesNotThrow(() => assertFormalImageManifestRoute(repo, work, text, 'ASSETS'));
 });
 
-test('控制器在使用时复核冻结策略摘要', async (t) => {
+test('控制器按原路径读取图片策略，拒绝归属和路径错绑', async (t) => {
   const { repo, work } = await fixture(t, 'svg-to-png');
-  work.imageRoutesRef.sha256 = '0'.repeat(64);
-  assert.throws(() => assertFormalImageManifestRoute(repo, work, manifest('image-generation'), 'ASSETS'), /图片路线/);
+  const { path } = work.imageRoutesRef;
+  const policy = await readWork(repo, path);
+  /** 用符合已选路线的素材隔离策略引用错误。 */
+  const verify = () => assertFormalImageManifestRoute(repo, work, manifest('authored-raster', { svg: true }), 'ASSETS');
+  writeFileSync(join(repo, path), JSON.stringify(policy, null, 4));
+  assert.doesNotThrow(verify);
+  await putJson(repo, path, { ...policy, projectId: 'other-project' });
+  assert.throws(verify, /图片路线记录与项目/);
+  work.imageRoutesRef.path = await putJson(repo, 'other-route.json', policy);
+  assert.throws(verify, /图片路线引用与本项目不一致/);
 });
 
 test('Cocos 场景的 LAYOUT 领域入口拒绝偏离冻结路线的正式单图计划', async (t) => {
@@ -186,7 +195,7 @@ test('Cocos 场景的 LAYOUT 领域入口拒绝偏离冻结路线的正式单图
   const conditions = draft.scene_reconstruction_contract.target_conditions;
   const original = draft.reference_target.original_file;
   const image = minimalPng(conditions.viewport.width, conditions.viewport.height);
-  const referenceTarget = { path: original, sha256: createHash('sha256').update(image).digest('hex') };
+  const referenceTarget = { path: original };
   // 只生成文件身份一致的测试原图；路线冲突应在后续导入或文件检查前报告。
   mkdirSync(dirname(join(repo, original)), { recursive: true });
   writeFileSync(join(repo, original), image);

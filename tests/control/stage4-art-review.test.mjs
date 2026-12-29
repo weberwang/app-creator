@@ -184,7 +184,7 @@ for (const stack of ['phaser', 'flutter']) for (const hasCharacters of [true, fa
     const { repo, workPath, call, images, sketch, boards, baseline, show, submit, page, uiManifest } = await stage4ArtFixture(t, stack);
     await assert.rejects(show(baseline), /artDecisionRef/);
     await assert.rejects(show({ ...sketch, items: [images[0], images[1], { ...images[2], image: images[0].image }] }), /三张独立图片/);
-    await assert.rejects(show({ ...sketch, styleDecisionRef: { ...sketch.styleDecisionRef, sha256: images[0].image.sha256 } }), /全局风格方案/);
+    await assert.rejects(show({ ...sketch, styleDecisionRef: { path: images[0].image.path } }), /全局风格方案|JSON/);
     await assert.rejects(show({ ...sketch, hasCharacters, confirmVisualBaseline: true }), /不得.*合并确认/);
     const selection = await show({ ...sketch, hasCharacters });
     assert.equal(selection.hasCharacters, hasCharacters);
@@ -239,11 +239,11 @@ for (const stack of ['phaser', 'flutter']) for (const hasCharacters of [true, fa
     assert.deepEqual(targets(), []);
     const loadingManifest = { ...loading, baselineDecisionRef: approvedBaseline.decisionRef };
     const loadingCard = await show(loadingManifest);
-    // 整批确认须同时校验上游依据和本批原图，替换 Toast 也会使本次提交失效。
+    // 整批确认须同时校验上游依据和本批原图，任何一张原件缺失都不可批准。
     for (const { image } of [images[0], ...items, ...specification.items, ...final.items, ...loading.items]) {
       const original = await readFile(join(repo, image.path));
-      await put(repo, image.path, syntheticDesignPng('替换原稿', 24, 24));
-      await assert.rejects(submit(loadingCard), /变化/);
+      await put(repo, image.path, '');
+      await assert.rejects(submit(loadingCard), /为空/);
       await put(repo, image.path, original);
     }
     await submit(loadingCard);
@@ -347,8 +347,8 @@ test('无 UI 项目可单独确认专项，核心角色依赖明确的提前用�
   assert.equal(revisedCharacters.decision, 'PENDING');
   assert.notEqual(revisedCharacters.reviewVersion, characterCard.reviewVersion);
   const originalSketch = await readFile(join(repo, updatedPath));
-  await put(repo, updatedPath, syntheticDesignPng('替换后的草图', 24, 24));
-  await assert.rejects(call('submit_stage5_review', { token: revisedCharacters.token, decision: 'APPROVED' }), /变化/);
+  await put(repo, updatedPath, '');
+  await assert.rejects(call('submit_stage5_review', { token: revisedCharacters.token, decision: 'APPROVED' }), /为空/);
   await put(repo, updatedPath, originalSketch);
   const approved = await submit(revisedCharacters);
   const source = requireArtDecision(repo, workPath, work, approved.decisionRef, 'global-character-design');
@@ -372,12 +372,15 @@ test('无 UI 项目可单独确认专项，核心角色依赖明确的提前用�
   assert.deepEqual(new Set(styleReset.affectedReviews.map(({ id }) => id)), new Set(rows
     .filter((row) => ['global-style', 'global-style-sketches', 'global-art-boards', 'global-character-design', 'global-visual-baseline'].includes(row.kind)).map((row) => row.id)));
   assert.equal(styleReset.affectedReviews.length, 5);
-  await save({ ...sketch, hasCharacters: false }, sketchPath);
-  await assert.rejects(call('show_workflow_evidence_review', characterArgs), /变化|已确认|无效/);
+  // 用户改变角色范围时另用清单路径发起新轮次，旧的专项与角色确认不可重用。
+  const replacementPath = 'approval/no-characters.json';
+  await save({ ...sketch, hasCharacters: false }, replacementPath);
+  sketchArgs.manifestPath = replacementPath;
   const noCharacters = await call('show_workflow_evidence_review', sketchArgs);
+  await assert.rejects(call('show_workflow_evidence_review', characterArgs), /变化|已确认|无效|失效/);
   const noCharactersDecision = await call('submit_stage5_review', { token: noCharacters.token,
     decision: 'APPROVED', selectedId: 'sketch-1' });
-  assert.throws(() => assertEngineeringReviews(repo, loadWork(repo, workPath)), /变化|已确认|无效/);
+  assert.throws(() => assertEngineeringReviews(repo, loadWork(repo, workPath)), /变化|已确认|无效|失效/);
   await assert.rejects(show({ ...early, sketchDecisionRef: noCharactersDecision.decisionRef }), /包含角色/);
   await assert.rejects(applyWorkshopReviewReset(repo, styleReset.token), /变化/);
   const next = await previewWorkshopReviewReset(repo, { workItemPath: workPath, reviewId: styleReset.review.id, reason: '重新选择风格' });

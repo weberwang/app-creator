@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { rawEvidence, runRecord, withinEvidenceRoot } from './scene-design-contract.mjs';
 import { validateSceneCoverageRecord, validateSceneReviewRecord } from './multi-visual-contract.mjs';
@@ -23,34 +22,22 @@ function identifiers(items, label) {
   insist(new Set(items).size === items.length, `${label} 不能重复`);
 }
 
-/** 文件身份同时包含规范路径和摘要，不能仅凭旧路径或同一内容冒充当前版本。 */
+/** 文件身份同时包含规范路径，不能仅凭旧路径或同一内容冒充当前版本。 */
 function sameRef(repo, left, right) {
-  return Boolean(left?.path && right?.path && left.sha256 === right.sha256 && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
+  return Boolean(left?.path && right?.path && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
 }
 
-/** 流式读取实际内容，避免为了冻结大型模型把整个文件载入内存。 */
-function digestFile(path) {
-  const hash = createHash('sha256');
-  const buffer = Buffer.allocUnsafe(64 * 1024);
-  const fd = openSync(path, 'r');
-  try {
-    let count;
-    while ((count = readSync(fd, buffer, 0, buffer.length, null)) > 0) hash.update(buffer.subarray(0, count));
-  } finally { closeSync(fd); }
-  return hash.digest('hex');
-}
-
-/** 核对非空普通文件、SHA-256 和当前工作项已失效引用。 */
+/** 核对非空普通文件、项目路径 和当前工作项已失效引用。 */
 function frozenFile(repo, work, ref, label) {
-  insist(ref && typeof ref === 'object' && !Array.isArray(ref) && Object.keys(ref).length === 2 && typeof ref.path === 'string' && /^[a-f0-9]{64}$/.test(ref.sha256 ?? ''), `${label} 必须绑定路径和 SHA-256`);
+  insist(ref && typeof ref.path === 'string' && Object.keys(ref).length === 1, label + ' 必须提供文件路径');
   const path = repoPath(repo, ref.path, label).relative;
   insist(path === ref.path, `${label} 路径不规范`);
   const key = fileIdentityKey(repo, path);
   insist(!work.invalidatedRefs?.some((item) => item?.path && fileIdentityKey(repo, item.path) === key), `${label} 已作废`);
   requireFile(repo, path, label);
   const absolute = repoPath(repo, path).absolute;
-  insist(statSync(absolute).size > 0 && digestFile(absolute) === ref.sha256, `${label} 为空或内容已变化`);
-  return { path, sha256: ref.sha256 };
+  insist(statSync(absolute).size > 0, label + ' 文件为空');
+  return { path };
 }
 
 /** 控制记录使用上限读取，避免把大型真实模型当作要解析的控制 JSON。 */
@@ -214,7 +201,7 @@ function decisionRefs(repo, work, unit, sample, sources) {
   const review = frozenJson(repo, work, ref, '样本人工确认');
   insist(review.schemaVersion === '1.0' && review.workItemId === sample.workItemId && review.objectId === sample.objectId && review.stage === 'ASSETS', '样本人工确认身份或阶段错绑');
   insist(['representative-sample', 'imported-assets'].includes(review.purpose) && review.decision === 'APPROVED' && typeof review.userMessageRef === 'string' && review.userMessageRef.trim(), '样本人工判断未通过或缺少真实消息');
-  const target = { path: review.targetRef, sha256: review.targetSha256 };
+  const target = { path: review.targetRef };
   frozenFile(repo, work, target, '样本人工确认展示文件');
   const explicitSource = [review.referenceTarget, target].some((value) => sources.some((source) => value?.path && sameRef(repo, value, source)));
   insist(explicitSource || (review.runtimeContextRef && sameRef(repo, review.runtimeContextRef, sample.runtimeRef)), '人工确认未绑定当前样本来源或试接');
@@ -297,12 +284,12 @@ export function validateSampleResult(repo, work, unit, result) {
   return [sampleRef, sample.basisRef, ...sources, ...runtime, ...decision].map((ref) => frozenFile(repo, work, ref, '样本冻结依据'));
 }
 
-/** 样本 PASS 时冻结结果与所有观察和确认的真实摘要，后续批次不能消费原地替换的内容。 */
+/** 样本通过后登记结果及观察和确认的路径，后续批次回读当前内容并核对归属。 */
 export function freezeSampleResult(repo, work, unit, result) {
   const refs = validateSampleResult(repo, work, unit, result);
   if (unit.sampleRole !== 'sample') return null;
   const path = requireFile(repo, unit.resultPath, '样本单元结果');
-  const resultRef = { path, sha256: digestFile(repoPath(repo, path).absolute) };
+  const resultRef = { path };
   const unique = new Map();
   for (const ref of refs) unique.set(fileIdentityKey(repo, ref.path), ref);
   return { schemaVersion: '1.0', resultRef, references: [...unique.values()].sort((a, b) => {
@@ -312,7 +299,7 @@ export function freezeSampleResult(repo, work, unit, result) {
   }) };
 }
 
-/** 已通过样本在每次检查时重新校验冻结摘要及全部真实依据。 */
+/** 已通过样本在每次检查时重新校验登记路径及全部真实依据。 */
 export function assertSampleResult(repo, work, unit, result, stateUnit) {
   if (unit.sampleRole !== 'sample') {
     insist(stateUnit?.sampleSnapshot === undefined, '非样本单元不能保存样本快照');

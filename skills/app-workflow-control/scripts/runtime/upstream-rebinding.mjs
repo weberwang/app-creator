@@ -61,9 +61,8 @@ export async function rebindUpstream({ repo, workItem, reason, ...sources }) {
     const next = plan.nextWork;
     for (const key of ['productionBatchId', 'productionDependencies', 'foundationVisualRef', 'foundationStyleReviewRoot',
       'gameGrillingRef', 'integrationScopeRef', 'integrationEvidenceRef', 'reviewStageRoots']) delete next[key];
-    // 原依赖保留路径，重做计划时重新复核并冻结各批次，不能沿用旧依赖摘要。
+    // 原依赖保留路径，重做计划时重新复核并冻结各批次，不能沿用旧依赖引用。
     if (sources.scopePath === undefined) {
-      for (const dependency of candidate.productionDependencies ?? []) delete dependency.workItemRef.sha256;
     }
     const current = bindings(candidate);
     Object.assign(next, current);

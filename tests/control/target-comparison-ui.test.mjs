@@ -45,11 +45,11 @@ test('V4 对照只投影核对和返修的展示字段，不带出原始证据',
   const data = comparison();
   const expected = structuredClone(data.fidelity);
   data.fidelity.checks[0].source = { path: 'private.json' };
-  data.fidelity.repairs[0].evidenceRef = { sha256: 'a'.repeat(64) };
+  data.fidelity.repairs[0].evidenceRef = { path: 'private-evidence.json' };
   data.fidelity.history = 'private';
   const projected = comparisonPanel(data);
   assert.deepEqual(projected.fidelity, expected);
-  assert.doesNotMatch(JSON.stringify(projected), /private|sha256/);
+  assert.doesNotMatch(JSON.stringify(projected), /private/);
 });
 
 test('V4 偏差按状态定位三图，保留有效零值和人工核对提示，返修记录始终按文本展示', async () => {
@@ -114,7 +114,7 @@ test('V4 按需切换差异态，三栏同尺度定位并阻止旧稿迟到事�
   data.localPreviews = [{ stateId: 'pause', viewport: { width: 200, height: 100 }, views,
     components: [{ ...data.components[0], bounds: { x: 100, y: 20, width: 40, height: 20 } }] }];
   const card = review(data, 'old');
-  assert.doesNotMatch(JSON.stringify(card.comparison), /private|sha256/);
+  assert.doesNotMatch(JSON.stringify(card.comparison), /private/);
   await open(ui, card);
   const get = ui.getNode;
   const state = get('comparison-state');

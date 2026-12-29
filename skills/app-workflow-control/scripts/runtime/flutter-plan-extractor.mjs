@@ -17,10 +17,10 @@ function measured(value) {
 export function extractFlutterPlan(snapshot, request) {
   const target = request.referenceTarget;
   insist(snapshot && Array.isArray(snapshot.nodes) && snapshot.nodes.length > 0, '缺少实际节点');
-  insist(target?.path && /^[a-f0-9]{64}$/.test(target.sha256 ?? ''), '缺少已确认效果图与摘要');
+  insist(target?.path, '缺少已确认效果图');
   insist(isDeepStrictEqual(snapshot.reconstruction?.sourceTargetRef, target), '节点未绑定已确认的源效果图');
   for (const key of ['workItemId', 'objectId', 'candidateId']) insist(typeof request[key] === 'string' && request[key].trim(), `缺少 ${key}`);
-  insist(request.figmaDesignRef?.path && /^[a-f0-9]{64}$/.test(request.figmaDesignRef.sha256 ?? ''), '缺少冻结节点身份');
+  insist(request.figmaDesignRef?.path, '缺少冻结节点身份');
   insist(Array.isArray(request.mappings) && request.mappings.length > 0, '缺少节点与原生消费者映射');
   const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
   insist(nodes.size === snapshot.nodes.length, '节点身份重复');
@@ -86,7 +86,7 @@ export function extractFlutterPlan(snapshot, request) {
       states: measured({ ids: [snapshot.stateId], rules: { [snapshot.stateId]: request.stateRule } }),
     };
     const sourceAssets = (snapshot.assets ?? []).filter((asset) => Array.isArray(asset.nodeIds) && asset.nodeIds.some((id) => under(id, node.id)));
-    for (const image of node.imageFills ?? []) insist(sourceAssets.some((asset) => asset.id === image.assetId && asset.sourceRef?.path && /^[a-f0-9]{64}$/.test(asset.sourceRef.sha256 ?? '')), `设计项 ${mapping.designItemId} 缺少图片填充的真实素材来源`);
+    for (const image of node.imageFills ?? []) insist(sourceAssets.some((asset) => asset.id === image.assetId && asset.sourceRef?.path), `设计项 ${mapping.designItemId} 缺少图片填充的真实素材来源`);
     if (['image', 'shared-image'].includes(mapping.kind)) insist(sourceAssets.length > 0, `设计项 ${mapping.designItemId} 缺少可追溯的独立图片素材`);
     plan.elements.push({ id: mapping.designItemId, label: mapping.label, targetRef: target,
       region: figmaNodeBounds(snapshot.nodes, node),

@@ -8,10 +8,10 @@ export function verifyUnityTrialCapture(repo, work, target, screenshot, layoutRe
   if (fileIdentityKey(repo, gameViewCaptureRef.path) !== fileIdentityKey(repo, `${screenshot.path}.json`)
     || !matchesVisualAcceptance(capture, { schemaVersion: '1.0', status: 'PASS', captureScope: 'EDITOR_GAME_VIEW_END_OF_FRAME',
       taskId: work.workItemId, candidateId: target.candidateId, scenePath: layoutReport.scenePath })
-    || !matchesVisualAcceptance(capture.screenshot, { path: screenshot.path, sha256: screenshot.sha256,
+    || !matchesVisualAcceptance(capture.screenshot, { path: screenshot.path,
       sizeBytes: screenshotBytes.length, frameCount: layoutReport.frameCount })
     || !Number.isInteger(layoutReport.frameCount) || layoutReport.frameCount < 0
-    || !matchesVisualAcceptance(capture.layoutMeasurement, { path: layoutRef.path, sha256: layoutRef.sha256,
+    || !matchesVisualAcceptance(capture.layoutMeasurement, { path: layoutRef.path,
       runId: layoutReport.runId, frameCount: layoutReport.frameCount })) {
     throw new WorkflowError('Unity 确认截图与原生布局未绑定同一帧和采集报告');
   }

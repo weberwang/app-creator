@@ -64,10 +64,9 @@
     "fileRef": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["path", "sha256"],
+      "required": ["path"],
       "properties": {
-        "path": { "$ref": "#/$defs/text" },
-        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+        "path": { "$ref": "#/$defs/text" }
       }
     },
     "workflowBinding": {

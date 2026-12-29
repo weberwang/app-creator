@@ -33,10 +33,10 @@ async function setup(t, type = 'FOUNDATION') {
   return { repo, workPath, record, item, find };
 }
 
-test('同一轮重置按路径复用文件身份，跨模块和不同摘要的依赖仍独立判断', async t => {
+test('同一轮重置按路径复用文件身份，跨模块和不同路径的依赖仍独立判断', async t => {
   const { repo, record, item, find } = await setup(t);
   const source = await record('shared.json', { revision: 1 });
-  const wrong = { ...source, sha256: '0'.repeat(64) };
+  const wrong = await record('different.json', { revision: 1 });
   const plan = await record('many.json', { records: [wrong, ...Array(500).fill(source)] });
   await item('one', 'PAGE', { visual: { modulePlanRef: plan } });
   await item('two', 'PAGE', { visual: { modulePlanRef: plan } });
@@ -149,7 +149,7 @@ test('冻结决定按工作项、执行包和最终集成引用传递，跨多�
     [['b-final', 'global-integration-validation'], ['a-release', 'release']]);
 });
 
-test('只跟踪当前轮次有效引用，已失效、同路径不同摘要、退回记录和历史决定均不参与', async (t) => {
+test('沿用同路径编辑后的引用，忽略已失效、退回和历史决定', async (t) => {
   const { repo, record, item, find } = await setup(t, 'MODULE');
   const decision = await record('decision.json', { userMessageRef: 'old-approval' });
   const invalidated = await record('invalidated.json', { ref: decision });
@@ -162,10 +162,12 @@ test('只跟踪当前轮次有效引用，已失效、同路径不同摘要、�
   });
   const original = await record('cycle.json', { next: { path: 'cycle.json' }, ref: decision });
   await item('active', 'PAGE', { productionGroupsRef: original });
-  assert.deepEqual(find([decision]), [['active', 'V2']]);
-  assert.deepEqual(find([{ ...decision, sha256: '9'.repeat(64) }]), []);
+  assert.deepEqual(find([decision]), [['active', 'V2'], ['skipped', 'V1']]);
+  assert.deepEqual(find([{ path: 'other.json' }]), []);
   assert.deepEqual(find([]), []);
   await putJson(repo, original.path, { unrelated: true });
+  assert.deepEqual(find([decision]), [['skipped', 'V1']]);
+  await putJson(repo, stale.path, { unrelated: true });
   assert.deepEqual(find([decision]), []);
 });
 
@@ -173,8 +175,8 @@ test('仅在源工作项实际变更时追踪工作项身份，忽略旧版绑�
   const { repo, workPath, item, find } = await setup(t, 'MODULE');
   const source = await frozenReview(repo, workPath);
   await item('live', 'PAGE', { visual: { functionDependencies: [{ workItemRef: source }] } });
-  await item('stale', 'PAGE', { visual: { functionDependencies: [{ workItemRef: { path: workPath, sha256: 'a'.repeat(64) } }] } });
-  await item('independent', 'MODULE', { productionScopeRef: { path: 'missing.json', sha256: 'b'.repeat(64) }, productionBatchId: 'first' });
+  await item('stale', 'PAGE', { visual: { functionDependencies: [{ workItemRef: { path: 'elsewhere.json' } }] } });
+  await item('independent', 'MODULE', { productionScopeRef: { path: 'missing.json' }, productionBatchId: 'first' });
   assert.deepEqual(find([{ path: 'some-card.json' }]), []);
   assert.deepEqual(find([{ path: workPath }]), [['live', 'V1']]);
 });
@@ -184,7 +186,7 @@ test('签发方路径不等于整项冻结，删除仍检查来源，已用实�
   const catalog = await record('catalog.json', { workItemPath: workPath, workItemId: 'source' });
   const design = await item('design', 'PAGE', { visual: { moduleDesignRef: catalog } });
   const modulePlanRef = await record('module.json', { dataLayer: { moduleData: [
-    { id: 'level', workItemPath: workPath, sha256: 'a'.repeat(64) },
+    { id: 'level', workItemPath: workPath },
   ] } });
   await item('consumer', 'PAGE', { visual: { modulePlanRef } });
   const integrationScopeRef = await record('scope.json', { versionVisual: { workItemPaths: [workPath] } });
@@ -199,7 +201,7 @@ test('项目基线单独待核，直接引用决定、冻结文件和已授权�
   const { repo, item } = await setup(t, 'MODULE');
   const page = await item('bound', 'PAGE', {}, { 'design-image-method': 'host-tool' });
   const project = await item('project', 'PROJECT', {});
-  await putJson(repo, page.path, { ...loadWork(repo, page.path), productProjectRef: { path: project.path, sha256: 'a'.repeat(64) } });
+  await putJson(repo, page.path, { ...loadWork(repo, page.path), productProjectRef: { path: project.path } });
   const origin = loadWork(repo, project.path);
   const source = { path: project.path };
   const bound = loadWork(repo, page.path);

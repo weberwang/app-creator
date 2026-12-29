@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { extractFlutterPlan } from '../../app-workflow-control/scripts/runtime/flutter-plan-extractor.mjs';
@@ -10,7 +9,7 @@ function main() {
   if (existsSync(planPath) || existsSync(mappingPath) || resolve(planPath) === resolve(mappingPath)) throw new Error('输出已存在或互相重叠，请使用新版本路径');
   const bytes = readFileSync(snapshotPath);
   const request = JSON.parse(readFileSync(requestPath, 'utf8'));
-  if (resolve(snapshotPath) !== resolve(request.figmaDesignRef?.path ?? '') || createHash('sha256').update(bytes).digest('hex') !== request.figmaDesignRef?.sha256) throw new Error('快照路径或摘要与实际冻结来源不一致');
+  if (resolve(snapshotPath) !== resolve(request.figmaDesignRef?.path ?? '')) throw new Error('快照路径与实际冻结来源不一致');
   const result = extractFlutterPlan(JSON.parse(bytes), request);
   writeFileSync(planPath, JSON.stringify(result.plan, null, 2) + '\n', { flag: 'wx' });
   writeFileSync(mappingPath, JSON.stringify(result.mappings, null, 2) + '\n', { flag: 'wx' });

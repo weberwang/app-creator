@@ -61,7 +61,7 @@ function assertGrayboxSpace(repo, work, data) {
   }
   for (const key of ['spatialSpecRef', 'layoutRef', 'blockoutRef']) {
     const ref = space?.[key];
-    if (ref?.path !== data[key]?.path || ref?.sha256 !== data[key]?.sha256) {
+    if (ref?.path !== data[key]?.path) {
       throw new WorkflowError('灰盒 ' + key + ' 与当前关卡不符，请核对实际空间变化并重新确认');
     }
     if (ref && isWorld3D(work)) world3dFile(repo, ref, '灰盒空间依据 ' + key, work);
@@ -145,11 +145,11 @@ export function grayboxPanel(choices, decision) {
 /** 制作前输出全量清单，可用同一入口读取运行缺口。诊断不会写回完成或批准状态。 */
 export function grayboxChecklist(repo, work, manifest) {
   if (!needsGraybox(repo, work)) throw new WorkflowError('仅对阶段 5 游戏玩法工作项生成灰盒清单');
-  const scope = grayboxScope(repo, work);
   const data = manifest?.graybox;
-  const result = data?.runRef ? verifyGraybox(repo, work, data,
-    ids => gameplaySummary(moduleGameplay(repo, work).filter(row => row.decision === 'accepted'), ids), true)
-    : evaluateGraybox(scope);
+  const verified = data?.runRef ? verifyGraybox(repo, work, data,
+    ids => gameplaySummary(moduleGameplay(repo, work).filter(row => row.decision === 'accepted'), ids), true) : undefined;
+  const scope = verified ?? grayboxScope(repo, work);
+  const result = verified ?? evaluateGraybox(scope);
   const ready = !result.gaps.length;
   // 在原工作项组织补制和复验，不为每个局部另起人工等待。沿关联关系补入消费端。
   const affected = new Set(result.checklist.filter(item => item.missing).map(item => item.id));

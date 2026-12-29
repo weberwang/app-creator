@@ -1,8 +1,9 @@
+import { projectReviewKey } from '../../skills/app-workflow-control/scripts/runtime/project-review-storage.mjs';
 import { moduleDecision, prepareRuntimeReview } from './module-phase-fixture.mjs';
 import { assertModuleDecision } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
 import { assessChange, loadWork, reviseModule } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,7 +15,6 @@ import { finalizeEntityReview, inspectEntityReview } from '../../skills/app-work
 import { allowWorkshopEditorHandoff, callScopedWorkshopEditor, workshopEditorScope } from '../../skills/app-workflow-control/scripts/runtime/workshop-editor-tools.mjs';
 import { createWorkshopLocalEditor } from '../../skills/app-workflow-control/scripts/runtime/workshop-local-editor.mjs';
 import { createFixture, frozenReview, prepareExploration, putJson, readWork } from './controller-fixture.mjs';
-import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { waitForReviewCleanup } from '../../skills/app-workflow-control/scripts/runtime/review-submission.mjs';
 import { callStage4StyleReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage4-style-review-tools.mjs';
 import { attachWorkshopContinuation, callWorkshopContinuation, prepareWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
@@ -127,7 +127,7 @@ test('撤销数据实体决定后保留模块方案，旧表单版本不能重�
   const target = { planPath, reviewPath: 'reviews/entities-audit.json' };
   const first = inspectEntityReview(repo, target);
   const confirmed = await finalizeEntityReview(repo, target, {
-    planSha256: first.planSha256, decisionRef: 'codex-panel:confirmed-entity', confirmAll: true,
+    reviewVersion: first.reviewVersion, decisionRef: 'codex-panel:confirmed-entity', confirmAll: true,
   });
   work.visual.modulePlanRef = await frozenReview(repo, planPath);
   await putJson(repo, workPath, work);
@@ -141,12 +141,12 @@ test('撤销数据实体决定后保留模块方案，旧表单版本不能重�
   assert.equal((await list()).find(({ id }) => id === row.id).decision, 'PENDING');
   const current = inspectEntityReview(repo, target);
   assert.equal(current.finalizedAt, null);
-  assert.notEqual(current.planSha256, confirmed.planSha256);
+  assert.notEqual(current.reviewVersion, confirmed.reviewVersion);
   await assert.rejects(finalizeEntityReview(repo, target, {
-    planSha256: confirmed.planSha256, decisionRef: 'codex-panel:old-entity-form', confirmAll: true,
+    reviewVersion: confirmed.reviewVersion, decisionRef: 'codex-panel:old-entity-form', confirmAll: true,
   }), /已更新/);
   assert.ok((await finalizeEntityReview(repo, target, {
-    planSha256: current.planSha256, decisionRef: 'codex-panel:new-entity-form', confirmAll: true,
+    reviewVersion: current.reviewVersion, decisionRef: 'codex-panel:new-entity-form', confirmAll: true,
   })).finalizedAt);
 });
 
@@ -219,7 +219,7 @@ test('实体文件预览派生的本机编辑器可封存实体，并向原卡�
     return { status: response.status, body: await response.json() };
   }
   const saved = await rpc('tools/call', { name: 'submit_v1_entity_panel', arguments: {
-    action: 'finalize', token, planSha256: snapshot.planSha256,
+    action: 'finalize', token, reviewVersion: snapshot.reviewVersion,
   } });
   assert.equal(saved.status, 200);
   assert.ok(inspectEntityReview(repo, target).finalizedAt);
@@ -256,8 +256,8 @@ test('V4 修改意见不能定稿，换版后仅接受当前运行批次的实�
   const change = { scope: 'implementation', groupIds: ['main'], reason: '顶部留白过大' };
   const spec = await putJson(repo, 'revise-layout.json', change);
   const binding = { repo, workItem: workPath, spec };
-  const { basisSha256 } = assessChange(binding).metadata.impact;
-  change.assessment = { basisSha256, display: {
+  const { basisVersion } = assessChange(binding).metadata.impact;
+  change.assessment = { basisVersion, display: {
     adjust: ['position'], verify: ['layout', 'size', 'input', 'adaptation', 'appearance'], reason: '修改顶部目标位置',
   } };
   await putJson(repo, spec, change);
@@ -272,9 +272,9 @@ test('V4 修改意见不能定稿，换版后仅接受当前运行批次的实�
   assert.notDeepEqual(work.moduleRunRef, initial.moduleRunRef);
   const approved = await moduleDecision(repo, workPath, 'V4');
   assert.equal(check(approved).decision, 'APPROVED');
-  assert.throws(() => check(rejected), /须绑定当前 evidenceRef 的路径与摘要/);
+  assert.throws(() => check(rejected), /须绑定当前 evidenceRef/);
   await putJson(repo, work.evidenceRef.path, { workItemId: work.workItemId, version: 3 });
-  assert.throws(() => check(approved), /变化/);
+  assert.equal(check(approved).decision, 'APPROVED');
 });
 
 test('阶段 4 只读取当前活动轮次，历史决定不进入卡片', async (t) => {
@@ -282,13 +282,13 @@ test('阶段 4 只读取当前活动轮次，历史决定不进入卡片', async
   t.after(() => rm(repo, { recursive: true, force: true }));
   const work = await readWork(repo, workPath);
   const directory = `${work.evidenceRoot}/stage4-style-reviews`;
-  const key = createHash('sha256').update(fileIdentityKey(repo, workPath)).digest('hex');
+  const key = projectReviewKey(repo, workPath);
   const proposalPath = await putJson(repo, 'review/proposal.json', { schemaVersion: '1.0' });
   const targetRef = await frozenReview(repo, proposalPath);
   const record = {
     schemaVersion: '1.0', stage: 4, kind: 'global-style', workItemId: work.workItemId,
     projectId: work.projectId, stack: work.stack, generation: '11111111-1111-4111-8111-111111111111',
-    targetRef, basis: { catalogSha256: 'a'.repeat(64) }, decision: 'APPROVED',
+    targetRef, basis: {}, decision: 'APPROVED',
     userMessageRef: 'codex-panel:22222222-2222-4222-8222-222222222222', userText: '已确认夜间低多边形风格',
     selectedId: 'low-poly:harbor-night',
   };
@@ -334,7 +334,7 @@ test('新审阅确认后清理无引用旧决定，保留受引用和当前决�
     productResearch: Object.fromEntries(['market', 'competitor', 'audience'].map((key) => [key, { source, finding: '目标清晰' }])),
     artReferences: [{ source, observation: '目标清晰', applicability: '突出目标' }],
   });
-  const proposalPath = 'review/style.json';
+  let proposalPath = 'review/style.json';
   const proposal = {
     schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: work.stack,
     visualResearchRef: await frozenReview(repo, researchPath),
@@ -358,11 +358,10 @@ test('新审阅确认后清理无引用旧决定，保留受引用和当前决�
   const messagePath = await putJson(repo, `${directory}/decision-aaaa1111-1111-4111-8111-111111111111.json`, {
     ...oldRecord, userMessageRef: messageId,
   });
-  const hashPath = await putJson(repo, `${directory}/decision-bbbb1111-1111-4111-8111-111111111111.json`, {
+  const linkedPath = await putJson(repo, `${directory}/decision-bbbb1111-1111-4111-8111-111111111111.json`, {
     ...oldRecord, userMessageRef: 'codex-panel:bbbb1111-1111-4111-8111-111111111111',
   });
-  const hash = (await frozenReview(repo, hashPath)).sha256;
-  await putJson(repo, 'art/evidence.json', { userMessage: messageId.toUpperCase(), digest: hash.toUpperCase() });
+  await putJson(repo, 'art/evidence.json', { userMessage: messageId.toUpperCase(), reference: linkedPath.toUpperCase() });
   const utfPath = await putJson(repo, `${directory}/decision-cccc1111-1111-4111-8111-111111111111.json`, {
     ...oldRecord, userMessageRef: 'codex-panel:cccc1111-1111-4111-8111-111111111111',
   });
@@ -370,6 +369,7 @@ test('新审阅确认后清理无引用旧决定，保留受引用和当前决�
   await writeFile(join(repo, utfConsumer), Buffer.concat([
     Buffer.from([0xff, 0xfe]), Buffer.from(utfPath.toUpperCase(), 'utf16le'),
   ]));
+  proposalPath = 'review/style-2.json';
   await putJson(repo, proposalPath, { ...proposal, reason: '第二轮方向' });
   const pending = await show();
   await readFile(join(repo, first.decisionRef.path));
@@ -389,7 +389,7 @@ test('新审阅确认后清理无引用旧决定，保留受引用和当前决�
   await assert.rejects(readFile(join(repo, rejected.decisionRef.path)), { code: 'ENOENT' });
   await readFile(join(repo, protectedPath));
   await readFile(join(repo, messagePath));
-  await readFile(join(repo, hashPath));
+  await readFile(join(repo, linkedPath));
   await readFile(join(repo, utfPath));
   await readFile(join(repo, approved.decisionRef.path));
 });

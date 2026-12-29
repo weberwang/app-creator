@@ -18,7 +18,7 @@ function review(...elements) {
 }
 
 test('禁止未分类、固定项夹带实例、无来源或规则、按实例建模板及空样本清单', () => {
-  const sample = { path: 'data.json', sha256: 'a'.repeat(64) };
+  const sample = { path: 'data.json' };
   const samples = [sample, sample];
   const fixed = { id: 'score', title: '余量', number: '2', assembly: 'fixed' };
   for (const assembly of [undefined, 'dynamic-instance', 'template']) {
@@ -80,7 +80,7 @@ test('V2 运行时集合不要求提前导出样本，仍检查容器、模板�
   for (const [patch, reason] of [
     [{ source: 'level-data' }, /普通数据/], [{ container: ' ' }, /展示容器/],
     [{ dataSource: '' }, /数据来源/], [{ rule: '' }, /生成规则/], [{ samples: [] }, /1 份/],
-    [{ samples: [{ path: 'items.json' }] }, /SHA-256/], [{ templates: [] }, /模板/],
+    [{ samples: [{}] }, /样本路径/], [{ templates: [] }, /模板/],
     [{ templates: [template, template] }, /重复/], [{ instances: [] }, /字段/],
   ]) assert.throws(() => assertProductionContainers('.', [list('broken', patch)]), reason);
   for (const itemKey of [undefined, '', 'index', '$index']) {
@@ -120,12 +120,12 @@ test('V2 冻结真实样本时检查每个集合的条目标识，允许跨样�
   for (const index of [4, 6, 7, 8, 9, 10]) assert.throws(() => check([index]), /非空字符串或安全整数/);
   assert.throws(() => check([11]), /样本根/);
   await putJson(repo, path, []);
-  assert.throws(() => check([1]), /变化/);
+  assert.throws(() => check([1]), /样本根/);
   assert.doesNotThrow(() => check([1], false));
 });
 
 test('布局继承动态容器身份，初次绑定与改父级均不能把固定对象塞进动态层', () => {
-  const sample = { path: 'a.json', sha256: 'a'.repeat(64) };
+  const sample = { path: 'a.json' };
   const { elements } = review(board([sample], { source: 'data' }), { id: 'label', number: '2', title: '计数', assembly: 'fixed' });
   const canvas = { width: 400, height: 300 };
   const nodes = elements.map(({ id, title }) => ({ id, title, parentId: null, anchoredPosition: [0, 0], sizeDelta: [20, 20] }));

@@ -57,7 +57,7 @@ export async function pendingReviewSnapshot(session, args, signal, dispatch) {
     const work = readJson(projectPath, item.path, '工作项');
     const row = listProjectWorkshopReviewResults(projectPath, item.path, work).find((entry) => entry.id === reviewId);
     const name = recheckTool(work, row);
-    if (!dispatch || !name || !/^[a-f0-9]{64}$/.test(args.recheckKey)) throw new WorkflowError('重审入口已失效，请刷新工坊');
+    if (!dispatch || !name || !/^[A-Za-z0-9_-]+$/.test(args.recheckKey)) throw new WorkflowError('重审入口已失效，请刷新工坊');
     const output = await dispatch(name, { projectPath, workItemPath: item.path,
       recheck: { id: reviewId, key: args.recheckKey } }, signal);
     if (output?.structuredContent?.decision !== 'PENDING' || !output.structuredContent.token) {

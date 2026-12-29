@@ -11,7 +11,7 @@
     "visualStageState": {"enum": ["not-started","in-progress","pending","failed","stale","invalid","global-static-baseline-frozen","layout-ready","assets-ready","v3-runtime-integration-candidate","reviewed"]},
     "globalStaticBaselineState": {"const": "global-static-baseline-frozen", "description": "全局静态 visual_baseline 只有在候选效果图经唯一人工选择确认后才能冻结；它不代表任一授权场景已完成 LAYOUT 拆解方案。"},
     "visual_validation": {"$ref": "#/$defs/visualValidationPolicy", "description": "视觉验收模式；缺省为 usability，exact 必须显式声明。"},
-    "globalVisualBaselineSelectionRef": {"$ref": "#/$defs/globalVisualBaselineSelectionReference", "description": "不可变候选人工选择证据引用；通过 path+sha256 跨 Work Item 复用，冻结状态缺失该引用时必须拒绝。"},
+    "globalVisualBaselineSelectionRef": {"$ref": "#/$defs/globalVisualBaselineSelectionReference", "description": "不可变候选人工选择证据引用；通过 path 跨 Work Item 复用，冻结状态缺失该引用时必须拒绝。"},
     "visualStageEvidenceRefs": {
       "type": "object",
       "additionalProperties": false,
@@ -25,7 +25,6 @@
       "required": ["path"],
       "properties": {
         "path": {"type": "string", "minLength": 1},
-        "sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "workItemId": {"type": "string", "minLength": 1},
         "resultId": {"type": "string", "minLength": 1},
         "unitResultId": {"type": "string", "minLength": 1}
@@ -37,7 +36,6 @@
       "required": ["path"],
       "properties": {
         "path": {"type": "string", "minLength": 1},
-        "sha256": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "workItemId": {"type": "string", "minLength": 1, "description": "可选的根证据生产者 Work Item 身份；不是当前消费者 Work Item。"}
       }
     },

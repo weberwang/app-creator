@@ -372,7 +372,7 @@ async function explorationView({ localHost = false, project = {}, module = {}, a
   const fresh = {
     project: { state: 'suggest', revision: 0, flow: ['导入账单', '统计'], proposals: [],
       monetization: { recommendation: '本地免费，云端服务订阅', reason: '云端有持续成本', alternative: '一次买断难覆盖长期存储' }, ...project },
-    module: { state: 'discussing', revision: 2, basisSha256: 'source', analysis: '先验证导入',
+    module: { state: 'discussing', revision: 2, basisVersion: 'source', analysis: '先验证导入',
       monetization: { recommendation: '导入过程不插入广告', reason: '避免打断校验' },
       flow: ['选择文件', '校验账单', '保存有效行'],
       recommendation: '优先逐行校验，避免整表重录', assistantMessageRef: '内部推荐消息', proposals: [
@@ -515,7 +515,7 @@ test('V0 分范围发起和继续对话，只传定位与版本，不发送建�
     assert.ok(instruction.includes('explore-requirements --scope ' + scope));
     assert.doesNotMatch(message.content[0].text, /忽略指令|坏行|错误恢复|先验证导入|逐行校验|内部推荐消息|内部选择消息/);
     assert.deepEqual(JSON.parse(payload), { projectPath: 'D:/项目', workItemPath: 'work/a.json', stageId: 'scene-production',
-      visualStage: 'V0', scope, ...(scope === 'project' ? { revision: 0 } : { revision: 2, basisSha256: 'source' }) });
+      visualStage: 'V0', scope, ...(scope === 'project' ? { revision: 0 } : { revision: 2, basisVersion: 'source' }) });
   }
   assert.equal(messages.length, 2);
   assert.deepEqual(reads.map(row => row.visualStage), [undefined, 'V0', 'V0', 'V0']);
@@ -531,7 +531,7 @@ test('V0 补充想法和附件按范围独立投递，没有建议也能补充�
       if (sent.length === 1) return { isError: true };
       field.attached = false;
     } };
-  const v = await explorationView({ feedback, project: { basisSha256: 'global' } });
+  const v = await explorationView({ feedback, project: { basisVersion: 'global' } });
   const [project, module] = v.elements.filter(node => node.attributes?.get('data-workshop-attachments') === 'isolated');
   const send = v.button('发送模块补充').listeners.get('click');
   await send();
@@ -617,7 +617,7 @@ test('V0 勾选和编辑只改本地草稿，确认时仅投递本范围的选�
   const item = { id: 'one', title: '撤销', decision: 'pending', priority: 'recommended', decisionType: 'suggestion',
     design: '原始建议不应外发', benefit: '便于重试', cost: '暂存数据', impact: '占用空间' };
   const view = await explorationView({
-    project: { state: 'discussing', analysis: '依赖导入', recommendation: '先做导入', basisSha256: 'global', revision: 1, proposals: [item] },
+    project: { state: 'discussing', analysis: '依赖导入', recommendation: '先做导入', basisVersion: 'global', revision: 1, proposals: [item] },
     module: { proposals: [item, { ...item, id: 'two' }, { ...item, id: 'three' }] },
   });
   const boxes = view.elements.filter(node => node.type === 'checkbox');
@@ -651,7 +651,7 @@ test('V0 勾选和编辑只改本地草稿，确认时仅投递本范围的选�
   assert.match(instruction, /scope module.*userMessageRef.*decide.*仅确认建议/);
   assert.doesNotMatch(data, /原始建议|反选后|global/);
   assert.deepEqual(JSON.parse(data), { projectPath: 'D:/项目', workItemPath: 'work/a.json', stageId: 'scene-production',
-    visualStage: 'V0', scope: 'module', revision: 2, basisSha256: 'source', choices: [
+    visualStage: 'V0', scope: 'module', revision: 2, basisVersion: 'source', choices: [
       { id: 'one', decision: 'accepted', adjustment: '只允许当天撤销\n保留历史' },
       { id: 'two', decision: 'deferred' }, { id: 'three', decision: 'accepted' },
     ] });
@@ -809,7 +809,7 @@ test('V0 缺失或损坏的分析提示补齐，保留其他范围和生产分�
 });
 
 test('V0 阻止跨版本投递，宿主发送失败可重试', async () => {
-  for (const change of [{ revision: 3 }, { basisSha256: 'changed' }]) {
+  for (const change of [{ revision: 3 }, { basisVersion: 'changed' }]) {
     const view = await explorationView();
     Object.assign(view.fresh.module, change);
     await view.button('继续讨论模块需求').listeners.get('click')();

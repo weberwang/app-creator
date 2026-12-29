@@ -57,12 +57,12 @@ test('首关经工坊 V4 验收并归档后，同一正式棋盘可一次追加�
     schemaVersion: '1.0', workItemId: next.workItemId, modulePlanRef: next.modulePlanRef,
     groups: [{ id: 'more', name: '后续棋盘', kind: 'data', sourceRef, dependsOn: [], stateIds: [] }], states: [],
   });
-  // 初次放行后仍须复查首关原始决定，不能凭已冻结的工作项摘要继续推进。
+  // 初次放行后仍须复查首关原始决定，仅保留工作项路径不能替代验收。
   const toV3 = { repo, workItem: nextPath, to: 'V3', groups };
   await putJson(repo, decisionPath, { decision: 'APPROVED' });
   await assert.rejects(advanceVisual(toV3), /首关.*V4/);
   assert.deepEqual(await readWork(repo, nextPath), v2);
-  await put(repo, decisionPath, decision);
+  await put(repo, decisionPath, JSON.stringify(JSON.parse(decision), null, 4));
   await advanceVisual(toV3);
   const actual = await readWork(repo, nextPath);
   assert.equal(actual.moduleStage, 'V3');

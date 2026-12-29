@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { slotKey } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-records.mjs';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -24,7 +23,7 @@ export function environmentPlanFixture() {
 /** 同一份协议替身用于原生模块和模型专项场景，仅验证控制器。 */
 export function environmentReadbackFixture(work, basis, engineSessionId) {
   return {
-    workItemId: work.workItemId, basisSha256: basis.sha256, engineSessionId, status: 'PASS',
+    workItemId: work.workItemId, basisPath: basis.path, engineSessionId, status: 'PASS',
     camera: '入口相机', tier: 'mobile', frameTimeMs: 14,
     measurement: '合成移动端 1280x720，入口行走，预热后 300 帧 P95',
     settings: {
@@ -38,7 +37,7 @@ export function environmentReadbackFixture(work, basis, engineSessionId) {
   };
 }
 
-/** 构建隔离项目，文件摘要与用户消息均仅用于测试协议。 */
+/** 构建隔离项目，文件路径与用户消息均仅用于测试协议。 */
 export function createWorld3DFixture(t, { stack = 'threejs', repo: sharedRepo, workItemId = 'world-task', controlPrefix = '', spatialRisk = 'high', productionRisk = 'low', modelRoute = 'blender' } = {}) {
   const repo = sharedRepo ?? mkdtempSync(join(tmpdir(), 'world3d-contract-'));
   if (!sharedRepo) t.after(() => {
@@ -59,7 +58,7 @@ export function createWorld3DFixture(t, { stack = 'threejs', repo: sharedRepo, w
     return controlPrefix && !path.startsWith(`${controlPrefix}/`) && !path.startsWith('.workflow-control/') ? `${controlPrefix}/${path}` : path;
   }
 
-  /** 保存指定路径的合成材料并返回真实内容摘要。 */
+  /** 保存指定路径的合成材料并返回项目内引用。 */
   function write(path, data) {
     path = fixturePath(path);
     const bytes = Buffer.isBuffer(data) ? data : Buffer.from(typeof data === 'string' ? data : `${JSON.stringify(data, null, 2)}\n`);
@@ -67,14 +66,13 @@ export function createWorld3DFixture(t, { stack = 'threejs', repo: sharedRepo, w
     mkdirSync(dirname(full), { recursive: true });
     writeFileSync(full, bytes);
     paths.push(path);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
 
-  /** 读取当前文件的内容与实际摘要，供测试构造合法或失效引用。 */
+  /** 返回当前项目文件引用，供测试构造合法或失效引用。 */
   function identity(path) {
     path = fixturePath(path);
-    const bytes = readFileSync(join(repo, ...path.split('/')));
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
 
   /** 读取合成 JSON，调用者可用 write 明确生成新版本。 */
@@ -245,7 +243,7 @@ function attachModel(fixture, work) {
   const route = fixture.read(fixture.modelSpecRef).modelingRoutes?.[0]?.route;
   fixture.model = {
     assetType: 'model', assetId: 'building-a', sourceKind: 'hand-authored', sourceRef: source.path,
-    sourceSha256: source.sha256, output: output.path, outputSha256: output.sha256,
+    output: output.path,
     importEvidenceRef, consumerEvidenceRef,
     ...(['blender', 'meshy'].includes(route) && { breakdownDecisionRef: fixture.breakdownDecisionRef ?? attachBreakdown(fixture, work) }),
   };
@@ -321,7 +319,7 @@ export function attachWorld3DPhase(fixture, stage, work = fixture.work) {
     const formalRunRef = writeRun(fixture, work, 'formal', formalSceneRef, {
       environmentRef: fixture.write(`${work.evidenceRoot}/formal-environment.json`,
         environmentReadbackFixture(work, formalSceneRef, 'synthetic-formal')),
-      modelBindings: [{ assetId: fixture.model.assetId, nodeId: 'World/Building', outputRef: { path: fixture.model.output, sha256: fixture.model.outputSha256 } }],
+      modelBindings: [{ assetId: fixture.model.assetId, nodeId: 'World/Building', outputRef: { path: fixture.model.output } }],
     });
     const displayApprovalRef = writeApproval(fixture, 'display', 'V3', 'runtime-acceptance', formalSceneRef,
       [formalRunRef, fixture.assetReviewRef]);

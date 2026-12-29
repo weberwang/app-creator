@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { decisionKey } from './reference-keys.mjs';
 import { recordWorkshopHistory } from './workshop-history.mjs';
 import { grayboxPanel } from './game-graybox.mjs';
 import { checkedReviewChoices, choiceAnswersSchema } from './project-review-choices.mjs';
@@ -5,15 +7,15 @@ import { deliveryImageBinding, deliveryPanel, deliveryReceipts, openDeliveryRevi
 import { currentReviewDecisionSource, guardExistingChatDecision, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
 import { workshopResourceUri } from './workshop-ui.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, withInspectionPaths, WorkflowError } from './io.mjs';
-import { bindingFor, consumesReview, currentDecision, currentSlot, digest, HASH, imageType, originalManifestRef, previewFields,
+import { bindingFor, consumesReview, currentDecision, currentSlot, imageType, originalManifestRef, previewFields,
   readReferenced, readReviewSlotFiles, registerReviewSlot, reviewStageRoot, slotKey, slotPath } from './stage5-review-records.mjs';
 import { isTargetReview } from './target-review.mjs';
-import { inheritManifest, reviewInputHash } from './stage5-review-inheritance.mjs';
+import { inheritManifest, reviewInput } from './stage5-review-inheritance.mjs';
 import { approvedDecomposition, assertModuleDecision, EVIDENCE_KINDS, EVIDENCE_SELECTIONS, EVIDENCE_STAGES, KINDS, loadManifest, readModelBytes } from './stage5-review-validation.mjs';
 import { verifyFoundation } from './artifacts.mjs';
 import { assertProjectReady } from './product-stage-gates.mjs';
@@ -94,7 +96,7 @@ export const stage5ReviewTools = [
   visualTuningTool,
   {
     name: STAGE5_REVIEW_SHOW, title: '展示阶段 5 审阅卡片',
-    description: 'V1 module-plan 合并审阅模块设计、适用实体字段和本批范围，首项展示模块设计图，image.sourceHashes 登记 drawio 摘要数组。正式游戏须先运行 graybox-checklist，在 module-plan 顶层提交 graybox。默认 play 实现首版全部玩法并提供同版连续试玩轨迹和自动化报告。partial 仅局部验证，skip 说明依据、风险、未验与补验计划，独立人工授权。内容批次绑定 productionBatchId 和范围附件。首批 V4 归档后滚动追加。跨模块增量用 content-plan 统一确认，纯扩关用 level-content，同一前置 V4 覆盖全部行为的内容增量可用 content-delta。仅新增对象图用 formal-design 的 content-design 图集集中确认。按需先用 module-art-design 整卡确认 V2.0 专项设定，再将 artReferences 交给 V2.1。V2.1 界面主稿用交稿返回的 reviewManifestRef.path 作 manifestPath，formal-design 整批人工确认后自主拆解、生产与冻结。V3 自主验证。V4 runtime-acceptance 用 evidenceRef、productionGroupsRef 整卡验收。可附 productionScopeRef 和 closeVersion 一并收尾，事后可用 version-scope 确认。',
+    description: 'V1 module-plan 合并审阅模块设计、适用实体字段和本批范围，首项展示模块设计图并附 drawio 源文件。正式游戏须先运行 graybox-checklist，在 module-plan 顶层提交 graybox。默认 play 实现首版全部玩法并提供同版连续试玩轨迹和自动化报告。partial 仅局部验证，skip 说明依据、风险、未验与补验计划，独立人工授权。内容批次绑定 productionBatchId 和范围附件。首批 V4 归档后滚动追加。跨模块增量用 content-plan 统一确认，纯扩关用 level-content，同一前置 V4 覆盖全部行为的内容增量可用 content-delta。仅新增对象图用 formal-design 的 content-design 图集集中确认。按需先用 module-art-design 整卡确认 V2.0 专项设定，再将 artReferences 交给 V2.1。V2.1 界面主稿用交稿返回的 reviewManifestRef.path 作 manifestPath，formal-design 整批人工确认后自主拆解、生产与冻结。V3 自主验证。V4 runtime-acceptance 用 evidenceRef、productionGroupsRef 整卡验收。可附 productionScopeRef 和 closeVersion 一并收尾，事后可用 version-scope 确认。',
     inputSchema: { type: 'object', properties: { ...common,
       deliveryManifests: { type: 'array', minItems: 1, description: '同一冻结范围、同一 reviewGroup 或关卡交付计划内的其他同阶段工作项。逐项保留确认或退修，不重复主项。',
         items: { type: 'object', required: ['workItemPath', 'manifestPath'], additionalProperties: false,
@@ -127,7 +129,7 @@ export const stage5ReviewTools = [
   })),
   {
     name: SHOW_ASSETS, title: '展示 V2 正式资产审阅',
-    description: '按批审阅图片、模型及音视频。图片由 image 正式原图自动预览，另有模型原件时在 model.sourceHashes 登记来源摘要数组。音视频项使用 media: {path, sha256}，支持不超过 8 MiB 的 WAV、MP3、MP4 或 WebM。',
+    description: '按批审阅图片、模型及音视频。图片由 image 正式原图自动预览，另有模型原件时在附件登记源路径。音视频项使用 media: {path}，支持不超过 8 MiB 的 WAV、MP3、MP4 或 WebM。',
     inputSchema: { type: 'object', properties: common, required: ['workItemPath', 'manifestPath'], additionalProperties: false },
     _meta: { ui: V4_ASSET_UI },
   },
@@ -152,11 +154,11 @@ export const stage5ReviewTools = [
         feedback: { type: 'string', maxLength: 4000 }, selectedId: { type: 'string' },
         choiceAnswers: choiceAnswersSchema,
         deliveryDecisions: { type: 'array', items: { type: 'object', required: ['key', 'decision'], additionalProperties: false,
-          properties: { key: { type: 'string', pattern: '^[a-f0-9]{64}$' }, choiceAnswers: choiceAnswersSchema,
+          properties: { key: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' }, choiceAnswers: choiceAnswersSchema,
             decision: { type: 'string', enum: ['APPROVED', 'REJECTED'] }, feedback: { type: 'string', maxLength: 4000 } } } },
         changes: { type: 'array', items: { type: 'object' }, description: 'V2 卡片提交的结构化修改。' },
-        exportRef: { type: 'object', properties: { path: { type: 'string' }, sha256: { type: 'string' } },
-          required: ['path', 'sha256'], additionalProperties: false, description: 'V2 帧动画卡片返回的导出清单引用。' },
+        exportRef: { type: 'object', properties: { path: { type: 'string' } },
+          required: ['path'], additionalProperties: false, description: 'V2 帧动画卡片返回的导出清单引用。' },
       }, required: ['token', 'decision'], additionalProperties: false,
     },
     _meta: appOnly,
@@ -165,7 +167,7 @@ export const stage5ReviewTools = [
     name: IMAGE, title: '读取审阅图片', description: '按卡片令牌读取审阅项图片、布局关联的已确认设计稿或当前 V4 对照图。',
     inputSchema: {
       type: 'object', properties: { token: { type: 'string', pattern: TOKEN.source }, itemId: { type: 'string' },
-        deliveryKey: { type: 'string', pattern: '^[a-f0-9]{64}$' }, source: { enum: ['approved-design', 'comparison', 'selected-ui'] } },
+        deliveryKey: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' }, source: { enum: ['approved-design', 'comparison', 'selected-ui'] } },
       required: ['token', 'itemId'], additionalProperties: false,
     },
     annotations: { readOnlyHint: true }, _meta: appOnly,
@@ -319,7 +321,7 @@ function readBinding(token) {
     || typeof binding.workItemPath !== 'string' || typeof binding.workItemId !== 'string'
     || typeof binding.evidenceRoot !== 'string' || typeof binding.reviewId !== 'string'
     || typeof binding.generation !== 'string' || !/^[0-9a-f-]{36}$/.test(binding.generation)
-    || !HASH.test(binding.manifestRef?.sha256 ?? '') || typeof binding.manifestRef?.path !== 'string') {
+    || typeof binding.manifestRef?.path !== 'string') {
     throw new WorkflowError('审阅令牌记录无效');
   }
   return binding;
@@ -353,10 +355,10 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
     // 即使客户端只取单张图片也须重新验签，不接受清单自行提供的三视图或历史豁免。
     content.comparison = readTargetComparison(root, work);
     if (content.comparison) {
-      const shown = new Set(content.comparison.views.map(({ image }) => image.sha256));
+      const shown = new Set(content.comparison.views.map(({ image }) => image.path));
       // 同一截图可能已在清单登记。保留条目说明和其他状态图，只显示、归档一次相同字节。
       for (const [index, item] of content.manifest.items.entries()) {
-        if (item.image && shown.has(item.image.sha256)) content.items[index].hasImage = false;
+        if (item.image && shown.has(item.image.path)) content.items[index].hasImage = false;
       }
     }
   }
@@ -366,7 +368,7 @@ function loadCurrent(repo, args, kind, verifyFiles = true) {
     content.designSource = designSource;
     // 同一原图在节点编辑区展示一次，材料专用的其它图片继续由各自标签展示。
     if (designSource) for (const [index, item] of content.manifest.items.entries()) {
-      if (item.image?.sha256 === designSource.image.sha256) content.items[index].shownInLayout = true;
+      if (item.image?.path === designSource.image.path) content.items[index].shownInLayout = true;
     }
   }
   return { root, workItemPath, work, content, binding };
@@ -438,14 +440,14 @@ function resolveManifest(state, allowReuse = true) {
     // 总览查询可能跳过附件读取，复用时仍须完整核验原清单、组内附件、图源及上游决定。
     const original = loadCurrent(binding.repo, { workItemPath: binding.workItemPath, manifestPath: ref.path }, binding.kind);
     const current = original.binding;
-    if (current.manifestRef.path !== ref.path || current.manifestRef.sha256 !== ref.sha256
+    if (current.manifestRef.path !== ref.path || !isDeepStrictEqual(state.content.manifest, original.content.manifest)
       || slotKey(current) !== slotKey(binding)) return requested;
     const slot = currentSlot(current);
-    if (!slot || slot.resetStage || slot.invalidInputs?.length || slot.displayedImageHash !== current.displayedImageHash
+    if (!slot || slot.resetStage || slot.invalidInputs?.length || slot.displayedImagePath !== current.displayedImagePath
       || slot.decompositionDecisionRef?.path !== current.decompositionDecisionRef?.path) return requested;
     const decision = currentDecision(current, slot);
     if (decision?.decision !== 'APPROVED' || decision.reviewId !== binding.reviewId || decision.deliverySubmissionId
-      || decision.reviewInputHash !== reviewInputHash(work) || decision.reviewInputHash !== reviewInputHash(original.work)
+      || !isDeepStrictEqual(decision.reviewInput, reviewInput(work)) || !isDeepStrictEqual(decision.reviewInput, reviewInput(original.work))
       || decision.decompositionDecisionRef?.path !== current.decompositionDecisionRef?.path) return requested;
     assertSubmissionReady(binding.repo, original.work, original.content.manifest);
     if (binding.kind === 'module-plan') assertCombinedEntityReceipt(binding.repo, original.content.entityData, decision);
@@ -479,6 +481,8 @@ async function show(repo, args, signal, kind, reopen = false, grading) {
     // 异步预览准备完成后再读取槽，避免重开过程中漏掉重置。保留已计算好图片尺寸的展示副本。
     const resolved = withInspectionPaths(() => resolveManifest(requested, !reopen && !requestedPaths));
     let { binding, slot } = resolved;
+    // 明确重送退回稿时轮换代次，即使使用同一路径。只读重开和批准重放沿用原决定。
+    if (!reopen && slot?.decisionRef && currentDecision(binding, slot)?.decision === 'REJECTED') slot = undefined;
     // 在切换原审阅槽之前核验评分和图件。只读重开不接受交稿参数。
     const draft = !reopen && await checkDraftSubmission(root, workItemPath, content.manifest, { grading, generation: slot?.generation });
     // 定位与打开之间可能发生重置，不能换用同名的新一轮或已作废的上游材料。
@@ -535,10 +539,10 @@ function boundState(binding, verifyFiles = true) {
   if (root !== binding.repo) throw new WorkflowError('审阅项目身份已变化');
   const { binding: current, content, work } = loadCurrent(root, { workItemPath: binding.workItemPath, manifestPath: binding.manifestRef.path },
     undefined, verifyFiles);
-  if (slotKey(current) !== slotKey(binding) || current.manifestRef.sha256 !== binding.manifestRef.sha256
-    || (verifyFiles && (current.entityPlanRef?.sha256 !== binding.entityPlanRef?.sha256
-      || current.entityPlanRef?.path !== binding.entityPlanRef?.path))
-    || current.decompositionDecisionRef?.sha256 !== binding.decompositionDecisionRef?.sha256) {
+  if (current.workItemId !== binding.workItemId || current.evidenceRoot !== binding.evidenceRoot || current.closeVersion !== binding.closeVersion
+    || current.grayboxMode !== binding.grayboxMode || slotKey(current) !== slotKey(binding) || current.manifestRef.path !== binding.manifestRef.path
+    || (verifyFiles && current.entityPlanRef?.path !== binding.entityPlanRef?.path)
+   ) {
     throw new WorkflowError('审阅内容或工作项已变化，请重新打开卡片');
   }
   const slot = currentSlot(current);
@@ -620,8 +624,7 @@ function reviewConsumptionCache(repo, work, workItemPath, reuseReferences = fals
 
 /** 冻结链使用审阅消息或决定文件时，保持原卡有效并提示从对应工作流返工。 */
 function reviewConsumed(row, slots, cache) {
-  if (slots.some((slot) => slot.decompositionDecisionRef?.path === row.decisionRef?.path
-    && slot.decompositionDecisionRef?.sha256 === row.decisionRef?.sha256)) return '审阅已被布局卡使用。';
+  if (row.decisionRef?.path && slots.some(slot => slot.decompositionDecisionRef?.path === row.decisionRef.path)) return '审阅已被布局卡使用。';
   try {
     const initial = cache.initialRecords();
     if (initial.reason) return initial.reason;
@@ -672,7 +675,7 @@ function listReviewRoot(repo, workItemPath, work, evidenceRoot, { phaseId: reque
   let directory;
   try { directory = repoPath(root, `${evidenceRoot}/stage5-card-reviews`).absolute; } catch { return []; }
   if (!existsSync(directory) || !lstatSync(directory).isDirectory() || lstatSync(directory).isSymbolicLink()) return [];
-  for (const name of readdirSync(directory).filter((entry) => /^[a-f0-9]{64}\.json$/.test(entry)).slice(0, 500)) {
+  for (const name of readdirSync(directory).filter((entry) => /^(?!.*-[a-f0-9-]{36}\.json$)[A-Za-z0-9_-]+\.json$/.test(entry)).slice(0, 500)) {
     if (pendingId && name !== pendingId + '.json') continue;
     const path = `${evidenceRoot}/stage5-card-reviews/${name}`;
     try {
@@ -683,11 +686,9 @@ function listReviewRoot(repo, workItemPath, work, evidenceRoot, { phaseId: reque
           : !KINDS[record.stage]?.includes(record.kind))) continue;
       const binding = { ...bindingFor(root, canonicalWorkItem, work, slot.manifestRef, record),
         decompositionDecisionRef: slot.decompositionDecisionRef };
-      if (slot.moduleChangeHash !== binding.moduleChangeHash) continue;
-      if (record.stage === 'V4' && (slot.moduleRunRef?.path !== work.moduleRunRef?.path
-        || slot.moduleRunRef?.sha256 !== work.moduleRunRef?.sha256)) continue;
-      if (record.kind === 'version-scope' && (!work.moduleAcceptanceRef || slot.versionAcceptanceRef?.path !== work.moduleAcceptanceRef.path
-        || slot.versionAcceptanceRef?.sha256 !== work.moduleAcceptanceRef.sha256)) continue;
+      if (slot.moduleChangeKey !== binding.moduleChangeKey) continue;
+      if (record.stage === 'V4' && slot.moduleRunRef?.path !== work.moduleRunRef?.path) continue;
+      if (record.kind === 'version-scope' && (!work.moduleAcceptanceRef || slot.versionAcceptanceRef?.path !== work.moduleAcceptanceRef.path)) continue;
       if (slotKey(binding) !== name.slice(0, -5) || slot.slotKey !== name.slice(0, -5)) continue;
       const phaseId = EVIDENCE_STAGES[record.stage]?.stageId ?? 'scene-production';
       const inScope = (!requestedPhase || phaseId === requestedPhase) && (!visualStage || record.stage === visualStage);
@@ -709,14 +710,14 @@ function listReviewRoot(repo, workItemPath, work, evidenceRoot, { phaseId: reque
           decisionSource: reviewDecisionSource(decision.userMessageRef) }),
         manifestRef: slot.manifestRef, workItemPath: canonicalWorkItem, evidenceRoot,
         ...(slot.decompositionDecisionRef && { decompositionDecisionRef: slot.decompositionDecisionRef }),
-        fingerprint: digest(Buffer.from(JSON.stringify(slot))),
+        decisionKey: decisionKey(slot),
       };
       if (!dependenciesOnly) allSlots.push(slot);
       // 跨阶段槽仍参与布局消费者检查，但只对本次要展示的审阅核验重置资格。
       if (!inScope) continue;
       if (checkBatch && !checkBatch(row, binding, slot, record)) row.sourceChanged = true;
       rows.push(row);
-    } catch { /* 身份、摘要或格式无效的记录不能作为真实审阅结果。 */ }
+    } catch { /* 身份或格式无效的记录不能作为真实审阅结果。 */ }
   }
   // 反向索引只需要已经核验身份的活动槽，逐卡再扫描整项目会产生平方级开销。
   if (dependenciesOnly) return rows;
@@ -727,7 +728,7 @@ function listReviewRoot(repo, workItemPath, work, evidenceRoot, { phaseId: reque
     else {
       try {
         const current = loadCurrent(root, { workItemPath: canonicalWorkItem, manifestPath: row.manifestRef.path });
-        if (!currentSlot(current.binding) || current.binding.manifestRef.sha256 !== row.manifestRef.sha256) reason = '审阅版本已变化。';
+        if (!currentSlot(current.binding)) reason = '审阅版本已变化。';
       } catch { reason = '当前阶段无法重新打开此审阅。'; }
     }
     if (!reason) reason = reviewConsumed(row, allSlots, consumptionCache ?? reviewConsumptionCache(root, work, canonicalWorkItem));
@@ -742,7 +743,7 @@ export async function resetGenericWorkshopReview(repo, workItemPath, work, row) 
   const actual = loadWork(repo, workItemPath);
   if (JSON.stringify(actual) !== JSON.stringify(work)) throw new WorkflowError('工作项已变化，请重新预览');
   const current = listGenericWorkshopReviewResults(repo, workItemPath, actual)
-    .find((entry) => entry.id === row?.id && entry.fingerprint === row?.fingerprint);
+    .find((entry) => entry.id === row?.id && entry.decisionKey === row?.decisionKey);
   if (!current) throw new WorkflowError('审阅结果已变化，请重新预览');
   if (!current.resettable) throw new WorkflowError(current.resetReason || '当前审阅无法重置');
   const path = `${current.evidenceRoot}/stage5-card-reviews/${current.id}.json`;
@@ -750,7 +751,7 @@ export async function resetGenericWorkshopReview(repo, workItemPath, work, row) 
   await atomicWriteJson(repo, path, { schemaVersion: old.schemaVersion, slotKey: old.slotKey,
     generation: randomUUID(), manifestRef: old.manifestRef,
     ...previewFields(old),
-    ...(old.moduleChangeHash && { moduleChangeHash: old.moduleChangeHash }),
+    ...(old.moduleChangeKey && { moduleChangeKey: old.moduleChangeKey }),
     ...(old.moduleRunRef && { moduleRunRef: old.moduleRunRef }),
     ...(old.versionAcceptanceRef && { versionAcceptanceRef: old.versionAcceptanceRef }),
     reviewStage: old.reviewStage, reviewKind: old.reviewKind, reviewId: old.reviewId, resetStage: old.reviewStage,
@@ -792,7 +793,7 @@ async function prepareSubmission(binding, args, signal, state) {
   let exportRef;
   if (content.animation && args.decision === 'APPROVED') {
     exportRef = slot.exported?.exportRef;
-    if (!exportRef || args.exportRef?.path !== exportRef.path || args.exportRef?.sha256 !== exportRef.sha256) {
+    if (!exportRef || args.exportRef?.path !== exportRef.path) {
       throw new WorkflowError('请先导出当前帧动画图集，再确认该导出');
     }
     await verifyV4AnimationExport(current.repo, exportRef, exportContext(current, slot));
@@ -805,7 +806,8 @@ async function prepareSubmission(binding, args, signal, state) {
     if (existing.decision !== args.decision || (existing.feedback ?? '') !== (feedback ?? '')
       || (existing.selectedId ?? '') !== (selectedId ?? '')
       || JSON.stringify(existing.choiceAnswers) !== JSON.stringify(choiceAnswers)
-      || existing.exportRef?.sha256 !== exportRef?.sha256
+
+      || existing.exportRef?.path !== exportRef?.path
       || JSON.stringify(existing.changes ?? []) !== JSON.stringify(changes)) throw new WorkflowError('当前版本已有审阅决定，请展示新版本', 'REVIEW_DECIDED');
     return { panel: panelState(current, content, slot, args.token) };
   }
@@ -819,10 +821,11 @@ async function prepareSubmission(binding, args, signal, state) {
   const record = { schemaVersion: '1.0', slotKey: slot.slotKey, generation: slot.generation,
     workItemId: current.workItemId, stage: current.stage, kind: current.kind, reviewId: current.reviewId,
     manifestRef: current.manifestRef, decision: args.decision, ...newReviewDecisionIdentity(),
-    ...(current.moduleChangeHash && { moduleChangeHash: current.moduleChangeHash }),
-    ...(choiceAnswers && { choiceAnswers, userText: summary }), ...(content.choices?.graybox && { grayboxMode: content.choices.graybox.mode }),
+    ...(current.moduleChangeKey && { moduleChangeKey: current.moduleChangeKey }),
+    ...(choiceAnswers && { choiceAnswers, userText: summary }),
+    ...(current.closeVersion && { closeVersion: true }), ...(current.grayboxMode && { grayboxMode: current.grayboxMode }),
     submittedAt: new Date().toISOString(),
-    ...(args.decision === 'APPROVED' && canReuseManifest(current) && { reviewInputHash: reviewInputHash(work) }),
+    ...(args.decision === 'APPROVED' && canReuseManifest(current) && { reviewInput: reviewInput(work) }),
     ...(current.moduleRunRef && { moduleRunRef: current.moduleRunRef }),
     ...(current.versionAcceptanceRef && { versionAcceptanceRef: current.versionAcceptanceRef }),
     ...(current.kind === 'model-breakdown' && { workItemPath: current.workItemPath }),
@@ -862,8 +865,7 @@ async function submit(args, signal) {
     signal?.throwIfAborted();
     // 证据落盘期间源文件可能被其他工具更新，重新核对后才绑定用户决定。
     boundState(binding);
-    const bytes = readFileSync(repoPath(current.repo, path).absolute);
-    slot.decisionRef = { path, sha256: digest(bytes) };
+    slot.decisionRef = { path };
     await atomicWriteJson(current.repo, slotPath(current), slot);
     if (content.entityData) await rememberCombinedReview(current, content.entityData, record);
     markReviewPhase('saveMs');
@@ -910,7 +912,6 @@ function readImage(args) {
   const { bytes } = readReferenced(current.repo, image, '审阅图片', 15 * 1024 * 1024);
   return { mimeType: imageType(bytes), data: bytes.toString('base64') };
 }
-
 /** 只返回送审时绑定的本地预览模型。 */
 function readModel(args) {
   const { current, content } = boundState(readBinding(args.token), false);
@@ -919,7 +920,6 @@ function readModel(args) {
   verifyPreviewSources(current.repo, current.kind, item);
   return { mimeType: 'model/gltf-binary', data: readModelBytes(current.repo, item.model).toString('base64') };
 }
-
 /** 只按已冻结条目读取，避免把任意本地路径交给播放器。 */
 function readMedia(args) {
   const { current, content } = boundState(readBinding(args.token), false);
@@ -928,12 +928,10 @@ function readMedia(args) {
   const { bytes, mimeType } = readV4Media(current.repo, item.media);
   return { mimeType, data: bytes.toString('base64') };
 }
-
 /** 导出绑定当前送审版本及其令牌代次，其他工作项或旧导出不能用来确认。 */
 function exportContext(binding, slot) {
   return { workItemId: binding.workItemId, manifestRef: binding.manifestRef, generation: slot.generation };
 }
-
 /** 只缓存最近一张卡片的帧解码，导出和确认时重新读取真实来源。 */
 let previewAnimation;
 async function readFrame(args) {

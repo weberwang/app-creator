@@ -136,7 +136,7 @@ test('实际 MCP 卡片可以调变量和单点、导出候选并由游戏读取
     const { token, model, exportRevision, baseline, gdd } = open.structuredContent;
     assert.equal(baseline.points.length, 12);
     assert.equal(gdd.section, model.gdd.section);
-    assert.match(gdd.sha256, /^[0-9a-f]{64}$/u);
+    assert.equal(gdd.path, 'GDD.md');
     model.parameters.rewardStep = 6;
     metric(model, 'hp').strategy.overrides = { 'stage-05': 225 };
     const preview = await call('preview_game_balance', { token, model });
@@ -183,7 +183,7 @@ test('拒绝无关操作、过期候选修订、源文件变更和已有无关�
   assert.equal(changed.baseline.config.axis.label, '其他横轴');
   await callScopedWorkshopEditor(async (name, input) => ({ structuredContent: await callAppWorkshopTool(name, input) }),
     'export_game_balance', { token: opened.token, model: opened.model, exportRevision: opened.exportRevision }, session);
-  assert.match(session.snapshot.exportRevision, /^[a-f0-9]{64}$/u);
+  assert.match(session.snapshot.exportRevision, /^\d+-\d+-\d+$/u);
   assert.equal(session.snapshot.staleExport, false);
   await assert.rejects(callAppWorkshopTool('export_game_balance', {
     token: second.token, model: second.model, exportRevision: second.exportRevision,
@@ -230,7 +230,7 @@ test('从项目 GDD 选章节创建模型，经 MCP 保存、重开并由游戏�
     assert.equal(applied.candidate.scenarios.length, 3);
 
     const saved = (await call('save_game_balance_model', { ...args, modelRevision: opened.modelRevision })).structuredContent;
-    assert.match(saved.modelRevision, /^[0-9a-f]{64}$/u);
+    assert.match(saved.modelRevision, /^\d+-\d+-\d+$/u);
     assert.equal(saved.baselineMode, 'saved');
     assert.deepEqual(JSON.parse(await readFile(join(root, openArgs.modelPath), 'utf8')), model);
     const conflicting = await call('save_game_balance_model', { token: second.token, model, modelRevision: second.modelRevision });
@@ -446,7 +446,7 @@ test('另一套 GDD 驱动不同横轴、指标和三个反馈情景，并可独
   assert.deepEqual(evaluateBalanceConfig(artifact.config), exported.candidate.scenarios);
 });
 
-test('绑定项目内实际 GDD 章节，相关设计变更会挡住旧快照导出', async (t) => {
+test('绑定项目内实际 GDD 章节，正文修改不更换章节定位，移除章节仍会阻断', async (t) => {
   const root = await project(t, expedition);
   const args = { projectPath: root, modelPath: 'balance.json' };
   const opened = callAppWorkshopTool('show_game_balance', args);
@@ -455,9 +455,9 @@ test('绑定项目内实际 GDD 章节，相关设计变更会挡住旧快照导
   const header = `## ${opened.gdd.section}`;
   assert.ok(original.includes(header));
   await writeFile(gddFile, original.replace(header, `${header}\n\n调整一次行动的体力成本。`));
-  await assert.rejects(callAppWorkshopTool('export_game_balance', {
+  await assert.doesNotReject(callAppWorkshopTool('export_game_balance', {
     token: opened.token, model: opened.model, exportRevision: opened.exportRevision,
-  }), /GDD 章节已修改/);
+  }));
   await writeFile(gddFile, `\`\`\`md\n${header}\n示意内容\n\`\`\`\n`);
   assert.throws(() => callAppWorkshopTool('show_game_balance', args), /GDD 须包含唯一/);
 });

@@ -62,9 +62,9 @@ async function game(t, scale = '至少2') {
     gddReviews, monetizationReview, approval: loop.approval,
     gameLoop: { start: '进场', action: '采矿', resolution: '判定', feedback: '提示', result: '结算', next: '重玩' } });
   const architecturePath = await put(repo, 'architecture.md', miningPlan);
-  const { template, sha256 } = gameArchitectureTemplate(repo, stack);
+  const { template } = gameArchitectureTemplate(repo, stack);
   await advance(3, { architectureRef: await frozenReview(repo, architecturePath), templateVersion: template.templateVersion,
-    templateSha256: sha256, approval: (await approve(3, { architecturePath })).approval });
+    approval: (await approve(3, { architecturePath })).approval });
   /** 写入冻结的材料，测试每一层均按实际字节身份追溯。 */
   const save = async (path, value) => frozenReview(repo, await putJson(repo, path, value));
   const scope = { schemaVersion: '1.0', scopeId: 'mining', projectId, stack,
@@ -158,7 +158,7 @@ test('最低目标不拦首批，未验收的首批无法放行增量，旧范�
   assert.throws(() => validateProductionScope(repo, { ...next, productionDependencies: [] }), /逐项绑定/);
   assert.throws(() => validateProductionScope(repo, final(ref)), /尚未完成 V4/);
   await putJson(repo, base.path, { ...scope, scopeId: 'new' });
-  assert.throws(() => validateProductionScope(repo, next), /上版冻结范围.*变化/);
+  assert.doesNotThrow(() => validateProductionScope(repo, next));
 });
 
 test('达到最低数量后仍可补充，分类完整性仅来自当前人工决定，新增同类内容重新询问', async t => {
@@ -231,7 +231,7 @@ test('单模块随 V1 确认，跨批次统一选择，暂缓与取消不授权�
   assert.equal(progress(repo, first.work).frozen, false);
   assert.throws(() => validateProductionScope(repo, final(base)), /遗漏已确认批次/);
   await putJson(repo, shared.path, { batches: [] });
-  assert.throws(() => validateProductionScope(repo, final(base)), /工作项生产范围内容已变化/);
+  assert.throws(() => validateProductionScope(repo, final(base)), /本版遗漏已确认/);
 });
 
 test('真实 V4 卡可一并确认本版，或在归档后独立收尾。撤回任一批准会使收尾失效', async t => {
@@ -295,8 +295,8 @@ test('真实 V4 卡可一并确认本版，或在归档后独立收尾。撤回�
   delete work.moduleAcceptanceRef;
   await putJson(repo, path, work);
   await archive(await show({ ...card, title: '修改后的首次采矿' }));
-  assert.equal(progress(repo, work).frozen, false);
-  assert.throws(() => validateProductionScope(repo, final(base)), /version-scope/);
+  assert.equal(progress(repo, work).frozen, true);
+  assert.doesNotThrow(() => validateProductionScope(repo, final(base)));
   work.globalState = 'VALIDATING';
   delete work.moduleAcceptanceRef;
   await putJson(repo, path, work);
@@ -305,7 +305,7 @@ test('真实 V4 卡可一并确认本版，或在归档后独立收尾。撤回�
   await archive(combined);
   assert.equal(progress(repo, work).frozen, true);
   await putJson(repo, moduleRunRef.path, { run: 'changed' });
-  assert.throws(() => validateProductionScope(repo, final(base)), /运行冻结记录内容已变化/);
+  assert.doesNotThrow(() => validateProductionScope(repo, final(base)));
   await putJson(repo, moduleRunRef.path, { run: 'current' });
   await putJson(repo, plan.path, plan.value);
   assert.throws(() => validateProductionScope(repo, final(base)), /尚未完成 V4/);
@@ -322,7 +322,7 @@ test('收尾沿父范围复核已验收内容，同一行为在本批只验新�
   /** 历史证据检查器在依赖单测中已有实链覆盖，此处只检查跨层级引用和版本身份。 */
   const inspect = () => ({ status: 'PASS' });
   freezeProductionDependencies(repo, work, inspect);
-  assert.equal(work.productionDependencies[0].workItemRef.sha256, (await frozenReview(repo, first.path)).sha256);
+  assert.equal(work.productionDependencies[0].workItemRef.path, (await frozenReview(repo, first.path)).path);
   await decision(next, 'module-plan');
   await decision(next, 'runtime-acceptance', { manifest: { closeVersion: true } });
   assert.equal(progress(repo, work).frozen, true);
@@ -360,6 +360,6 @@ test('收尾沿父范围复核已验收内容，同一行为在本批只验新�
   assert.match(item.description, /本版已确认交付清单[\s\S]*mine1[\s\S]*mine2/);
   // 已确认的来源换稿后，现有依赖摘要和验收结果均不再有效。
   await putJson(repo, first.path, { ...first.work, globalState: 'RETURN' });
-  assert.throws(() => freezeProductionDependencies(repo, work, inspect), /已变化/);
+  assert.throws(() => freezeProductionDependencies(repo, work, inspect), /已完成的前置批次|已完成 V4/);
   assert.throws(() => validateProductionScope(repo, whole), /尚未完成 V4/);
 });

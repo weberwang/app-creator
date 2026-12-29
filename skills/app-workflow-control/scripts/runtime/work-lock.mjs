@@ -78,13 +78,39 @@ function release(path, descriptor) {
   } finally { closeSync(descriptor); }
 }
 
-/** 进程内按路径交接，跨进程由排他创建裁决。无论业务抛出何种错误都不重放操作。 */
-export async function withWorkLock(repo, workItem, operation, { name = operation.name || 'withWorkLock', signal, background = false } = {}) {
-  signal?.throwIfAborted();
+/** 同步、异步入口使用同一文件和进程内排队标识，避免不同路径写法绕开互斥。 */
+function workLock(repo, workItem, name) {
   const work = repoPath(repo, workItem, 'Work Item 锁定路径');
   const path = work.absolute + '.lock';
   const key = process.platform === 'win32' ? path.toLowerCase() : path;
-  const lock = { path, name, workItem: work.relative, start: performance.now() };
+  return { path, key, name, workItem: work.relative, start: performance.now() };
+}
+
+/** 保存恢复命令所需的进程信息和本次持有编号。 */
+function writeOwner(descriptor, lock) {
+  const owner = { lockId: randomUUID(), host: hostname(), pid: process.pid, workItem: lock.workItem,
+    operation: lock.name, acquiredAt: Date.now() };
+  writeFileSync(descriptor, `${JSON.stringify(owner)}\n`);
+}
+
+/** 仅用于同步操作。等待会阻塞同进程的持有者释放锁，因此遇到竞争立即返回 BUSY。 */
+export function withWorkLockSync(repo, workItem, operation) {
+  const lock = workLock(repo, workItem, operation.name || 'withWorkLockSync');
+  if (queues.has(lock.key)) throw busy(lock);
+  mkdirSync(dirname(lock.path), { recursive: true });
+  const descriptor = tryAcquire(repo, lock);
+  if (descriptor === undefined) throw busy(lock);
+  try {
+    writeOwner(descriptor, lock);
+    return operation();
+  } finally { release(lock.path, descriptor); }
+}
+
+/** 进程内按路径交接，跨进程由排他创建裁决。无论业务抛出何种错误都不重放操作。 */
+export async function withWorkLock(repo, workItem, operation, { name = operation.name || 'withWorkLock', signal, background = false } = {}) {
+  signal?.throwIfAborted();
+  const lock = workLock(repo, workItem, name);
+  const { path, key } = lock;
   const queue = queues.get(key) ?? new Set();
   if (queues.has(key)) {
     if (background) throw new WorkflowError('工作项正在使用，跳过后台清理', 'BUSY');
@@ -107,9 +133,7 @@ export async function withWorkLock(repo, workItem, operation, { name = operation
     }
     try {
       signal?.throwIfAborted();
-      const owner = { lockId: randomUUID(), host: hostname(), pid: process.pid, workItem: work.relative,
-        operation: name, acquiredAt: Date.now() };
-      writeFileSync(descriptor, `${JSON.stringify(owner)}\n`);
+      writeOwner(descriptor, lock);
       return await operation();
     } finally { release(path, descriptor); }
   } finally {

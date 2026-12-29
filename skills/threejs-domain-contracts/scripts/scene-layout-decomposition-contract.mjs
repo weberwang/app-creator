@@ -98,7 +98,7 @@ export function isEffectImageContract(contract, manifest = null, options = {}) {
     || contract?.effectImageReconstruction?.applicability === "effect-image";
 }
 
-/** 校验布局绑定与冻结目标一致，避免布局合同只带一个孤立的 target SHA。 */
+/** 校验布局绑定与冻结目标一致，避免仅凭目标声明放行布局合同。 */
 export function validateLayoutBinding(binding, targetInfo, contract, stage, errors, label, { requireViewport = true, requireBaseline = true, requireLayoutVersion = true, requireReconstructionVersion = false, requireLayoutIdentity = false } = {}) {
   if (!isObject(binding)) {
     errors.push(contractError(stage, contract, null, `${label} 必须是对象`, { missing: label, returnStage: "V2/PROPOSAL" }));

@@ -61,7 +61,7 @@ test('正式 V1 送审前只在本次指引中自问一次，已确认或离开�
   }
   for (const patch of [
     { workflowMode: 'light' }, { stageId: 'global-baseline' },
-    { modulePlanDecisionRef: { path: 'reviews/approved.json', sha256: 'a'.repeat(64) } },
+    { modulePlanDecisionRef: { path: 'reviews/approved.json' } },
     ...['BLOCKED', 'RETURN', 'COMPLETE'].map(globalState => ({ globalState })),
     ...['V2', 'V3', 'V4'].map(stage => ({ visual: { stage, designRoute: 'world-2d' } })),
   ]) {

@@ -115,7 +115,7 @@ test('独立产出可在工坊补人工分，重放、换稿或重复刷新都�
   assert.equal(detail.outputQualities[0].quality.items[0].criteria[4].score, 2);
   assert.equal((await call('refresh_app_workshop', improved)).isError, true);
   await writeFile(file, '修改后的产出');
-  assert.equal((await read()).outputQuality, undefined);
+  assert.equal((await read()).outputQuality.score, 9.2);
   assert.equal((await call('rate_workshop_output', { ...request, key: rated.structuredContent.qualityKey })).isError, true);
 });
 
@@ -292,7 +292,7 @@ test('原工坊在工作项未推进时也能收到子卡落盘的审阅决定�
   assert.equal(again.structuredContent.continuationReceipt, undefined);
 });
 
-test('立项卡回执超时后可回读并原样重试，冲突提交和换稿不能复用旧决定', { timeout: 15000 }, async (t) => {
+test('立项卡回执超时后可回读并原样重试，冲突提交不得复用，同路径编辑保持旧回执', { timeout: 15000 }, async (t) => {
   const { target, call, batch } = await workshop(t);
   const read = 'read_project_review_submission';
   const submit = 'submit_stage1_concept_review';
@@ -344,7 +344,7 @@ test('立项卡回执超时后可回读并原样重试，冲突提交和换稿�
   assert.equal((await invoke(submit, { decision: 'APPROVED' })).isError, true);
   verifyReceipt(await invoke(read));
   await writeFile(join(target.projectPath, conceptPath), '用萤火点亮山路。');
-  assert.equal((await invoke(read)).isError, true);
+  verifyReceipt(await invoke(read));
 });
 
 /** 重连与回读都使用绑定当前模块方案的正式清单，保证两次打开核对的是同一份材料。 */
@@ -361,7 +361,7 @@ async function preparePageReview(repo, workPath) {
   return { manifest, manifestPath };
 }
 
-test('卡内提交回读复用已登记的决定和续作，拒绝跨令牌、未提交和换稿后的请求', async (t) => {
+test('卡内提交回读复用已登记的决定和续作，拒绝跨令牌和未提交的请求', async (t) => {
   const fixture = await createFixture({ type: 'PAGE' });
   const { repo, workPath } = fixture;
   const { call, target } = await workshop(t, fixture);
@@ -387,11 +387,13 @@ test('卡内提交回读复用已登记的决定和续作，拒绝跨令牌、�
   assert.equal(recovered.structuredContent.workshopContinuation.workItemPath, child.structuredContent.snapshot.workItemPath);
   assert.equal(recovered.structuredContent.workshopContinuation.requestId, saved.structuredContent.workshopContinuation.requestId);
   await putJson(repo, manifestPath, { ...manifest, title: '下一版方案' });
-  assert.equal((await invoke(read)).isError, true);
-  // 即使模块和 V 节点不变，未重新送审的清单也不能从原连接恢复上一版的退回意见。
-  assert.deepEqual((await call('read_app_workshop', target)).structuredContent.reviewEntries, []);
+  const current = (await invoke(read)).structuredContent;
+  assert.deepEqual(current.decisionRef, saved.structuredContent.decisionRef);
+  assert.equal(current.feedback, '调整模块');
+  // 已退回的意见保留至下一次显式送审，普通文案编辑不清空原决定。
   const overview = await call('read_app_workshop_stage', { ...target, stageId: 'scene-production', moduleOverview: true });
-  assert.deepEqual(overview.structuredContent.moduleOverview.find((row) => row.workItemPath === workPath).reviews, []);
+  const row = overview.structuredContent.moduleOverview.find(row => row.workItemPath === workPath);
+  assert.equal(row.reviews[0].decision, 'REJECTED');
 });
 
 test('模块方案重启后按原入口恢复，已换代的模块稿不能复用旧卡', async (t) => {

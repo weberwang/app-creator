@@ -1139,12 +1139,9 @@
             }
           ]
         },
+        "layoutPlanPath": { "type": "string" },
         "measurementSource": {
           "type": "string"
-        },
-        "layoutPlanSha256": {
-          "type": "string",
-          "pattern": "^([0-9a-f]{64})?$"
         },
         "textOnly": { "type": "boolean" },
         "runId": {
@@ -1239,9 +1236,8 @@
         {
           "if": { "properties": { "textOnly": { "const": true } }, "required": ["textOnly"] },
           "then": {
-            "required": ["layoutPlanSha256", "measurementSource", "runId", "frameCount", "stateId", "includesComponentSnapshots"],
+            "required": ["measurementSource", "runId", "frameCount", "stateId", "includesComponentSnapshots"],
             "properties": {
-              "layoutPlanSha256": { "pattern": "^[0-9a-f]{64}$" },
               "measurementSource": { "const": "UNITY_EDITOR_LOADED_SCENE" },
               "runId": { "minLength": 1 },
               "stateId": { "minLength": 1 },

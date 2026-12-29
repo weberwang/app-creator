@@ -66,7 +66,7 @@
 
 ## G06 二维场景包含多个目标
 
-**判定** 逐个登记唯一 targetId 和 candidateId，并关联场景、状态、视口、范围及目标图的实际摘要。
+**判定** 逐个登记唯一 targetId 和 candidateId，并关联场景、状态、视口、范围及目标图的实际文件。
 
 **核对** 覆盖清单须确认全部目标，单个目标的证据不能代替其余目标。
 
@@ -202,7 +202,7 @@
 
 **核对** 纯原生实现可以没有图片，不能套用不适用的其他栈采集字段。
 
-formalIntegration 的 entryRef 指向已保存的正式源，images 关联实际 assetId、输出摘要和组件路径。
+formalIntegration 的 entryRef 指向已保存的正式源，images 关联实际 assetId、输出路径和组件路径。
 
 依据见[现行合同](../../app-workflow-control/references/version-visual-gate.md)。
 

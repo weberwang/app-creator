@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
 import { ReskinError } from "../../app-domain-toolkit/scripts/spine/spine_atlas.mjs";
@@ -7,17 +6,9 @@ import { ReskinError } from "../../app-domain-toolkit/scripts/spine/spine_atlas.
 export const SPINE_RUNTIME_VALIDATION_SCHEMA = "cocos-spine-runtime-validation/2.0";
 export const SPINE_RUNTIME_PARSE_SCHEMA = "cocos-spine-runtime-parse/2.0";
 
-/** 递归稳定编码，确保 Runtime 绑定不受 JSON 字段顺序影响。 */
-function stableJson(value) {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  if (value && typeof value === "object") return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(",")}}`;
-  return JSON.stringify(value);
-}
-
 /** 由本次 pack 的真实输出和全部批次回执生成不可复用的 Runtime 绑定。 */
 export function buildRuntimeBinding(build) {
-  const binding = { atlas_sha256: build.atlas_sha256, skeleton_sha256: build.skeleton_sha256, page_sha256: build.page_sha256, batch_acceptance_fingerprints: build.batch_acceptance_fingerprints ?? [] };
-  return { ...binding, total_fingerprint: createHash("sha256").update(stableJson(binding)).digest("hex") };
+  return { atlas: build.output_atlas, skeleton: build.output_skeleton, pages: build.pages, batches: build.batches };
 }
 
 /** 读取结构化 JSON 运行报告，不接受截图文件或手写布尔值作为替代。 */
@@ -54,8 +45,9 @@ async function assertEvidenceFile(manifestPath, evidence, resolveArtifact, label
   const rel = relative(root, resolve(path ?? ""));
   if (!path || isAbsolute(rel) || rel === ".." || rel.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`)) throw new ReskinError(`${label} 必须位于候选目录内`);
   try { if (!(await stat(path)).isFile()) throw new Error("not a file"); } catch { throw new ReskinError(`${label} 文件不存在`); }
-  // 实际文件和验证批次仍需存在，摘要缺失或改变不再阻断验收。
+  // 实际文件和验证批次仍需存在。
   const bytes = await readFile(path);
+  if (!bytes.length) throw new ReskinError(label + " 文件为空");
   if (kind === "png" && (extname(path).toLowerCase() !== ".png" || bytes.length < 8 || !bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])))) throw new ReskinError(`${label} 必须是真实 PNG`);
   if (kind === "log" && extname(path).toLowerCase() === ".png") throw new ReskinError(`${label} 不能是截图文件`);
   return path;
@@ -78,7 +70,7 @@ export async function validateRuntimeReport(document, manifestPath, report, reso
   else {
     if (!isMatchingCreatorSpineRuntimeEvidence(runtimeParse, document.target_runtime)) errors.push("目标 Runtime 解析证据未绑定当前 Creator 版本、sp.SPINE_VERSION 与 manifest");
     try {
-      await assertEvidenceFile(manifestPath, { path: runtimeParse.log_path, sha256: runtimeParse.log_sha256, validation_run_id: runtimeParse.validation_run_id }, resolveArtifact, "目标 Runtime 原始日志", "log", report.validation_run_id);
+      await assertEvidenceFile(manifestPath, { path: runtimeParse.log_path, validation_run_id: runtimeParse.validation_run_id }, resolveArtifact, "目标 Runtime 原始日志", "log", report.validation_run_id);
     } catch (error) { errors.push(error.message); }
   }
   if (typeof report.validation_run_id !== "string" || !report.validation_run_id.trim()) errors.push("缺少本次 validation_run_id");
@@ -129,7 +121,7 @@ export function validateVerification(verification) {
 }
 
 /** 将最终交付所需 11 项写入机器可读报告，避免只依赖 CLI 摘要。 */
-export async function writeFinalReport(path, document, manifestPath, runtimeReport, sha256) {
+export async function writeFinalReport(path, document, manifestPath, runtimeReport) {
   const verificationErrors = validateVerification(document.verification);
   if (verificationErrors.length) throw new ReskinError(`最终报告验证记录不完整：${verificationErrors.join("；")}`);
   const batchSummary = (document.batches ?? []).map((batch) => ({ id: batch.id, revision: batch.revision, region_count: batch.regions.length, regions: batch.regions.map((region) => region.name), status: batch.status, locked: batch.locked }));
@@ -149,13 +141,13 @@ export async function writeFinalReport(path, document, manifestPath, runtimeRepo
     atlas_completeness: { no_duplicate: duplicateRegions.length === 0, no_missing: missingRegions.length === 0 && unexpectedRegions.length === 0, covered: duplicateRegions.length === 0 && missingRegions.length === 0 && unexpectedRegions.length === 0, duplicate_regions: [...new Set(duplicateRegions)], missing_regions: missingRegions, unexpected_regions: [...new Set(unexpectedRegions)] },
     skeleton_upgrade: document.skeleton_upgrade ?? null,
     statistics: document.source_audit?.stats ?? document.skeleton_audit?.stats ?? null,
-    hashes: { atlas: document.build?.atlas_sha256 ?? null, pages: document.build?.page_sha256 ?? null, skeleton: document.build?.skeleton_sha256 ?? document.skeleton_upgrade?.after_sha256 ?? null },
-    cells: document.cells.map((cell) => ({ id: cell.id, region: cell.name, status: cell.status, sha256: cell.result_sha256 })),
+    artifacts: document.build?.runtime_binding,
+    cells: document.cells.map((cell) => ({ id: cell.id, region: cell.name, status: cell.status })),
     runtime_validation: { url: runtimeReport.url, animations: runtimeReport.animations.map((item) => ({ name: item.name, switch_passed: item.switch_passed })), summary: runtimeReport.summary },
     screenshots: runtimeReport.screenshots,
     verification: document.verification,
     delivery_mode: document.delivery_mode ?? "independent-validation-candidate",
   };
   await writeFile(path, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-  return { path, sha256: await sha256(path), report };
+  return { path, report };
 }

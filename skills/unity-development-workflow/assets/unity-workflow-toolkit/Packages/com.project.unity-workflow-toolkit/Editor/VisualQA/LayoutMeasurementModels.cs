@@ -13,7 +13,7 @@ namespace Project.UnityWorkflow.VisualQA
         public string uiSystem = string.Empty;
         public string coordinateSpace = string.Empty;
         public string outputPath = string.Empty;
-        /// <summary>当前 V3 冻结布局计划的项目相对路径，采集时计算内容摘要。</summary>
+        /// <summary>当前 V3 冻结布局计划的项目相对路径。</summary>
         public string layoutPlanPath = string.Empty;
         public string gapAxis = string.Empty;
         public bool includeComponentSnapshots;
@@ -109,8 +109,8 @@ namespace Project.UnityWorkflow.VisualQA
         public string origin = "SCREEN_TOP_LEFT";
         public string generatedAtUtc = string.Empty;
         public string outputPath = string.Empty;
-        /// <summary>本批测量对应的布局计划 SHA-256。</summary>
-        public string layoutPlanSha256 = string.Empty;
+        /// <summary>本批测量对应的布局计划路径。</summary>
+        public string layoutPlanPath = string.Empty;
         public string measurementSource = string.Empty;
         public string runId = string.Empty;
         public int frameCount;

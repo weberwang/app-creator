@@ -64,7 +64,7 @@ export function collectFigmaTextAppearance(approved) {
       while (layer && layer.visible !== false) layer = byId.get(layer.parentId);
       if (layer) continue;
       const style = extractFigmaNodeStyle(node).designFacts.normalized;
-      const entry = { targetPath: ref.path, targetSha256: ref.sha256, stateId: snapshot.stateId, nodeId: node.id,
+      const entry = { targetPath: ref.path, stateId: snapshot.stateId, nodeId: node.id,
         ...figmaTextStyle(node), textFill: style.textFill, textOpacity: style.textOpacity?.value };
       requireAppearance(entry, `Figma 文字 ${node.id}`);
       result.push(entry);
@@ -77,7 +77,7 @@ export function collectFigmaTextAppearance(approved) {
 export function collectLayoutTextAppearance(layout, layoutRef, designRef, { allowPending = false } = {}) {
   return layout.nodes.flatMap((node) => {
     if (node.textAppearance === null) return [];
-    const entry = { ...node.textAppearance, targetPath: layoutRef.path, targetSha256: layoutRef.sha256, nodeId: node.id };
+    const entry = { ...node.textAppearance, targetPath: layoutRef.path, nodeId: node.id };
     if (!isDeepStrictEqual(entry.sourceRef, designRef)) throw new WorkflowError(`布局文字 ${node.id} 缺少当前确认稿来源`);
     if (typeof entry.stateId !== 'string' || !entry.stateId.trim()) throw new WorkflowError(`布局文字 ${node.id} 缺少适用状态`);
     requireAppearance(entry, `布局文字 ${node.id}`, { allowPending });
@@ -121,7 +121,7 @@ function validateNativeTextEntries(entries, expected, stack) {
   const nativeNodes = new Set();
   for (const observed of entries) {
     if (typeof observed?.runtimeNodeId !== 'string' || !observed.runtimeNodeId.trim()) throw new WorkflowError(`${stack} 文字读数缺少实际文字组件身份`);
-    const key = JSON.stringify([observed?.targetPath, observed?.targetSha256, observed?.stateId, observed?.nodeId]);
+    const key = JSON.stringify([observed?.targetPath, observed?.stateId, observed?.nodeId]);
     if (observations.has(key)) throw new WorkflowError(`${stack} 文字 ${observed.nodeId} 读数重复`);
     const nativeKey = JSON.stringify([observed.targetPath, observed.stateId, observed.runtimeNodeId]);
     if (nativeNodes.has(nativeKey)) throw new WorkflowError(`${stack} 同一文字组件不能代替多个文字节点`);
@@ -129,7 +129,7 @@ function validateNativeTextEntries(entries, expected, stack) {
     observations.set(key, observed);
   }
   for (const target of expected) {
-    const key = JSON.stringify([target.targetPath, target.targetSha256, target.stateId, target.nodeId]);
+    const key = JSON.stringify([target.targetPath, target.stateId, target.nodeId]);
     const label = `${stack} 文字 ${target.nodeId} 实际读数`;
     const observed = observations.get(key);
     requireAppearance(observed, label);
@@ -137,7 +137,7 @@ function validateNativeTextEntries(entries, expected, stack) {
     if (!isDeepStrictEqual(comparableTextFill(observed.textFill), comparableTextFill(target.textFill))) throw new WorkflowError(`${label} 的字体颜色或填色 Alpha 与确认稿不一致`);
     if (observed.textOpacity !== target.textOpacity) throw new WorkflowError(`${label} 的文字透明度与确认稿不一致`);
     // 每个可核实样式都要来自具体组件属性，单纯复制设计值无法代替回读。
-    const fields = Object.keys(target).filter((name) => !['targetPath', 'targetSha256', 'stateId', 'nodeId', 'sourceRef', 'pending'].includes(name));
+    const fields = Object.keys(target).filter((name) => !['targetPath', 'stateId', 'nodeId', 'sourceRef', 'pending'].includes(name));
     for (const name of fields) {
       const source = observed.propertySources?.[name];
       if (!source || typeof source.componentType !== 'string' || !source.componentType.trim() || typeof source.propertyPath !== 'string' || !source.propertyPath.trim()) {

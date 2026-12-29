@@ -5,8 +5,10 @@ import { readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import Ajv2020 from '../../skills/app-skill-runtime/ajv2020.mjs';
-import { loadPackage } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
+import { loadPackage, verifyFoundation } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { prepareWorkRecords } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
+import { currentRequirements } from '../../skills/app-workflow-control/scripts/runtime/current-requirements.mjs';
+import { readGameRequirements } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { inspectExecution } from '../../skills/app-workflow-control/scripts/runtime/execution-state.mjs';
 import { advanceVisual, transitionWork, loadWork, completeUnit, inspectWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, readWork, putJson, put, frozenReview, submitPassingUnits, bindEvidence, prepareExploration } from './controller-fixture.mjs';
@@ -83,11 +85,37 @@ test('缺覆盖或设计时规划无副产物，手写包和轻量模式也不�
   assert.equal(existsSync(resolve(f.repo, f.work.evidenceRoot)), false);
 });
 
-test('来源变化、计划与包不一致均阻断启动，不能用当前控制记录自证', async (t) => {
+test('原路径更新规则后直接启动并完成实施，续作读取最新正文，审批和实施包不变', async t => {
+  const f = await fixture(t, 'phaser');
+  const coverage = f.plan.systemCoverage;
+  const path = coverage.requirementsRef.path;
+  coverage.requirementsRef = { path };
+  coverage.modules[0].designRefs = [{ path }];
+  const { repo, workPath: workItem } = f;
+  const { work, pack } = await prepare(f);
+  const original = await readFile(resolve(repo, work.implementationPackageRef.path));
+  await put(repo, path, '重试次数改为五次');
+  assert.equal(readGameRequirements(repo, work), '重试次数改为五次');
+  const metadata = currentRequirements(repo, workItem, loadWork, verifyFoundation).metadata;
+  assert.deepEqual(metadata.modules.find(row => row.workItemId === work.workItemId).documents,
+    [{ path, moduleIds: [coverage.modules[0].moduleId] }]);
+  await transitionWork({ repo, workItem, to: 'IMPLEMENTING', args: {} });
+  await put(repo, path, '最多重试五次，首次执行不计入次数');
+  const [resultPath] = await submitPassingUnits({ repo, work, workPath: workItem, packPath: work.implementationPackageRef.path, units: pack.executionUnits });
+  await completeUnit({ repo, workItem, resultPath });
+  const after = loadWork(repo, workItem);
+  assert.ok(work.modulePlanDecisionRef);
+  assert.deepEqual(after.modulePlanDecisionRef, work.modulePlanDecisionRef);
+  assert.deepEqual(after.planningRef, work.planningRef);
+  assert.deepEqual(await readFile(resolve(repo, work.implementationPackageRef.path)), original);
+  assert.deepEqual(inspectExecution(repo, after, { requireComplete: true }).activeBatch, []);
+});
+
+test('冻结来源变化、计划与包不一致均阻断启动，不能用当前控制记录自证', async (t) => {
   const changed = await fixture(t);
   await prepare(changed);
   await put(changed.repo, changed.plan.systemCoverage.requirementsRef.path, '变更后的需求');
-  await assert.rejects(transitionWork({ repo: changed.repo, workItem: changed.workPath, to: 'IMPLEMENTING', args: {} }), /冻结摘要/);
+  await assert.doesNotReject(transitionWork({ repo: changed.repo, workItem: changed.workPath, to: 'IMPLEMENTING', args: {} }));
   const rewritten = await fixture(t);
   const { work, pack } = await prepare(rewritten);
   pack.systemCoverage.requirements[0].description = '缩减后的需求';
@@ -95,8 +123,8 @@ test('来源变化、计划与包不一致均阻断启动，不能用当前控�
   await assert.rejects(transitionWork({ repo: rewritten.repo, workItem: rewritten.workPath, to: 'IMPLEMENTING', args: {} }), /冻结计划来源/);
   rewritten.plan.systemCoverage = pack.systemCoverage;
   await putJson(rewritten.repo, rewritten.planPath, rewritten.plan);
-  // 两个可编辑文件同时变化也不能替换规划提交时固定的源摘要。
-  await assert.rejects(transitionWork({ repo: rewritten.repo, workItem: rewritten.workPath, to: 'IMPLEMENTING', args: {} }), /冻结计划来源摘要/);
+  // 实施前同步更新覆盖关系与计划，只校验当前结构。
+  await assert.doesNotReject(transitionWork({ repo: rewritten.repo, workItem: rewritten.workPath, to: 'IMPLEMENTING', args: {} }));
   const self = await fixture(t);
   self.plan.systemCoverage.requirementsRef = await frozenReview(self.repo, self.workPath);
   await assert.rejects(prepare(self), /系统需求、设计或复用证据不能引用当前控制记录/);
@@ -237,17 +265,17 @@ test('复用模块不能截断其依赖的本批实现任务', async (t) => {
   await transitionWork({ repo: f.repo, workItem: f.workPath, to: 'IMPLEMENTING', args: {} });
 });
 
-test('计划解析与身份使用同一份原始字节，保留真实格式版本', async (t) => {
+test('计划回读解析实际正文，拒绝无效 JSON', async (t) => {
   const f = await fixture(t);
   await put(f.repo, f.planPath, `\n ${JSON.stringify(f.plan)} \n`);
   const snapshot = readCoveragePlan(f.repo, f.planPath);
   assert.deepEqual(snapshot.plan, f.plan);
-  assert.equal(snapshot.sha256, (await frozenReview(f.repo, f.planPath)).sha256);
+  assert.deepEqual(Object.keys(snapshot), ['plan']);
   await put(f.repo, f.planPath, '{');
   assert.throws(() => readCoveragePlan(f.repo, f.planPath), /不是有效 JSON/);
 });
 
-test('启动后同步改写计划与包仍被快照阻断，来源变化也阻断完成', async (t) => {
+test('启动后同步改写计划与包仍被快照阻断，普通文档变化不阻断完成', async (t) => {
   const f = await fixture(t);
   const { work, pack } = await prepare(f);
   await transitionWork({ repo: f.repo, workItem: f.workPath, to: 'IMPLEMENTING', args: {} });
@@ -269,8 +297,8 @@ test('启动后同步改写计划与包仍被快照阻断，来源变化也阻�
   const decision = await moduleDecision(g.repo, g.workPath, 'V4');
   await transitionWork({ repo: g.repo, workItem: g.workPath, to: 'PASSED', args: { decision: decision.path } });
   await put(g.repo, g.plan.systemCoverage.modules[0].designRefs[0].path, '设计发生实质变化');
-  assert.equal(inspectWork(g.repo, await loadWork(g.repo, g.workPath)).status, 'BLOCKED');
-  await assert.rejects(transitionWork({ repo: g.repo, workItem: g.workPath, to: 'COMPLETE', args: {} }), /冻结摘要/);
+  assert.equal(inspectWork(g.repo, await loadWork(g.repo, g.workPath)).status, 'PASS');
+  await assert.doesNotReject(transitionWork({ repo: g.repo, workItem: g.workPath, to: 'COMPLETE', args: {} }));
 });
 
 test('计划与实施包 Schema 都强制包含系统覆盖合同', async (t) => {

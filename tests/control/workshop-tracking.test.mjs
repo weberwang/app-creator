@@ -55,7 +55,7 @@ test('变更预览按项目和阶段过滤，过期影响范围不能用于登�
   await assert.rejects(read('issue'), /未知/);
 });
 
-test('对比基准重新读取实际预览，拒绝保存发生变化的文档和跨模块基准', async (t) => {
+test('对比基准重新读取实际预览，允许同路径编辑但不覆盖并发保存的基准', async (t) => {
   const { read, save, repo, work, workPath } = await trackingFixture(t);
   const planningRef = await put(repo, 'plan.md', '# 调整前');
   await putJson(repo, workPath, { ...work, planningRef });
@@ -64,10 +64,11 @@ test('对比基准重新读取实际预览，拒绝保存发生变化的文档�
   await save('baseline', { version: initial.version });
   const first = await read('compare');
   await put(repo, planningRef, '# 调整后');
-  await assert.rejects(save('baseline', { version: first.version }), /重新加载/);
   const second = await read('compare');
   assert.match(second.previous.text, /调整前/);
   assert.match(second.current.text, /调整后/);
+  await save('baseline', { version: second.version });
+  await assert.rejects(save('baseline', { version: first.version }), /重新加载/);
   const workItemPath = '.workflow-control/work-items/next.json';
   await putJson(repo, workItemPath, { ...work, workItemId: 'next' });
   assert.equal((await read('compare', { workItemPath })).previous, undefined);

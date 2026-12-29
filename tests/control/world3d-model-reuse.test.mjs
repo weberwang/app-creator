@@ -78,7 +78,7 @@ test('同场景空间增量可复用常规导入和消费证据，当前 V3 仍�
   const contract = structuredClone(f.contract);
   delete contract.formalRunRef;
   f.work.visual.domainEvidenceRef = f.write('spec/missing-current-run.json', contract);
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), /formalRunRef|SHA|路径/);
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), /formalRunRef|路径/);
 });
 
 test('历史 Blender 模型仅能按既有资产或兼容原路线复用，不能当作 Meshy 产物', async (t) => {
@@ -88,19 +88,19 @@ test('历史 Blender 模型仅能按既有资产或兼容原路线复用，不�
   assert.throws(() => validateWorld3DStage(meshy.repo, meshy.work, 'ASSETS', syntheticCallbacks(meshy)), /hand-authored.*建模路线 meshy/);
 });
 
-test('历史来源有效也不能放行当前正式场景或模型字节变化', async (t) => {
+test('历史来源有效也不能放行当前正式场景或模型为空', async (t) => {
   const { f, source } = await reuseFixture(t);
   attachWorld3DPhase(f, 'V3');
   assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)));
   const formal = f.contract.formalSceneRef;
   const original = readFileSync(resolve(f.repo, formal.path));
-  f.write(formal.path, '当前场景已变化');
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), /内容已变化/);
+  f.write(formal.path, '');
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), /为空/);
   f.write(formal.path, original);
   const oldModel = readFileSync(resolve(f.repo, f.model.output));
   t.after(() => source.fixture.write(f.model.output, oldModel));
-  source.fixture.write(f.model.output, '当前模型已变化');
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), /内容已变化/);
+  source.fixture.write(f.model.output, '');
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), /为空/);
 });
 
 test('模型规格、资源条目或方向变化必须重新验证', async (t) => {
@@ -161,6 +161,11 @@ test('已完成高风险来源有效首件可复用，灰模或空间变化会�
   assert.equal(inspectProductionDependencySource(source.repo, source.work, source.ref.path).status, 'PASS');
   const { f } = await reuseFixture(t, source, 'high');
   assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)));
+  const blockout = f.contract.blockoutRef;
+  f.contract.blockoutRef = f.write('spec/separate-blockout.ts', '// 本批修改了碰撞范围');
+  bindReuse(f, source.ref);
+  assert.throws(() => world3DModelReuse(f.repo, f.work), /灰模或空间条件已变化/);
+  f.contract.blockoutRef = blockout;
   const space = f.read(f.contract.spatialSpecRef);
   space.playerScale[1] += 0.1;
   f.contract.spatialSpecRef = f.write('spec/changed-clearance.json', space);
@@ -196,14 +201,14 @@ test('模型复用来源必须是同项目同对象的真实已完成 V4，不�
   assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)));
 });
 
-test('复用来源必须匹配冻结摘要，失败不会污染后续校验', async (t) => {
+test('复用来源必须指向现有工作项，失败不会污染后续校验', async (t) => {
   const { f, source } = await reuseFixture(t);
-  bindReuse(f, { ...source.ref, sha256: '0'.repeat(64) });
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)), /内容已变化/);
+  bindReuse(f, { path: 'missing-work.json' });
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)), /不存在|缺少/);
   bindReuse(f, source.ref);
   assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)));
   const originalRun = readFileSync(resolve(f.repo, source.fixture.contract.formalRunRef.path));
   t.after(() => source.fixture.write(source.fixture.contract.formalRunRef.path, originalRun));
   source.fixture.write(source.fixture.contract.formalRunRef.path, '被改写的原始运行记录');
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)), /内容已变化|历史完成材料/);
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)), /JSON|历史完成材料/);
 });

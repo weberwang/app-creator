@@ -7,7 +7,6 @@ import { isDirectEntry } from "../../app-skill-runtime/direct-entry.mjs";
  * 原始 图像生成 失败证据与焦点的受控裁切后，生成精确尺寸 PNG/JPEG。透明路线在
  * 归一化前后检查实际 Alpha 像素，并为最终候选生成深浅底预览供人工检查。
  */
-import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -114,11 +113,6 @@ function metadataFormat(metadata) {
   return metadata.format === "jpg" ? "jpeg" : metadata.format;
 }
 
-/** 计算文件的 SHA-256，记录原图和最终交付物的真实身份。 */
-async function sha256File(file) {
-  return `sha256:${createHash("sha256").update(await readFile(file)).digest("hex")}`;
-}
-
 /** 读取输入图片元数据并要求 Sharp 能确认像素尺寸。 */
 async function readSourceMetadata(sourceFile) {
   let metadata;
@@ -157,7 +151,7 @@ function assertCropPreservesVisibleBounds(cropRect, alphaStats) {
   }
 }
 
-/** 读取真实原始 图像生成 尝试的结构身份，摘要只随输出记录，不参与通过判定。 */
+/** 读取实际生成文件，核对尝试编号、时间和尺寸。 */
 async function readAttempt(attemptInput, index) {
   const input = attemptInput;
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new ImageNormalizationError(`图像生成 attempt[${index}] 必须是完整对象；旧版路径字符串结构不再接受`);
@@ -169,15 +163,9 @@ async function readAttempt(attemptInput, index) {
   if (!validDateTime(input.generated_at)) throw new ImageNormalizationError(`图像生成 attempt[${index}].generated_at 必须是 RFC3339 时间`);
   if (!positiveInteger(input.width) || !positiveInteger(input.height)) throw new ImageNormalizationError(`图像生成 attempt[${index}] 的 width/height 必须是正整数`);
   const metadata = await readSourceMetadata(input.file);
-  let sha256;
-  try {
-    sha256 = await sha256File(resolve(input.file));
-  } catch (error) {
-    throw new ImageNormalizationError(`无法读取生成尝试文件：${error.message}`);
-  }
   if (input.width !== metadata.width) throw new ImageNormalizationError(`图像生成 attempt[${index}] 的 width 与实际文件不一致`);
   if (input.height !== metadata.height) throw new ImageNormalizationError(`图像生成 attempt[${index}] 的 height 与实际文件不一致`);
-  return { attempt_id: input.attempt_id, generation_record_id: input.generation_record_id, generated_at: input.generated_at, file: input.file, sha256, width: metadata.width, height: metadata.height };
+  return { attempt_id: input.attempt_id, generation_record_id: input.generation_record_id, generated_at: input.generated_at, file: input.file, width: metadata.width, height: metadata.height };
 }
 
 /** 比较两个解析后的路径，兼容 Windows 大小写不敏感的文件系统。 */
@@ -312,8 +300,6 @@ export async function normalizeImageToContract(options = {}) {
   if (transparentRoute && outputAlphaStats.transparent_pixels === 0) throw new ImageNormalizationError("透明素材归一化输出解码后完全不透明，未保留真实 Alpha 像素");
   if (transparentRoute && outputAlphaStats.visible_pixels === 0) throw new ImageNormalizationError("透明素材归一化输出没有 alpha>0 的可见主体像素");
   if (sourceAlphaStats.partial_alpha_pixels > 0 && outputAlphaStats.partial_alpha_pixels === 0) throw new ImageNormalizationError("源图含半透明像素，但归一化输出未保留任何半透明像素");
-  const sourceSha256 = await sha256File(paths.sourceAbsolute);
-  const outputSha256 = await sha256File(paths.outputAbsolute);
   const transparencyPreview = transparentRoute
     ? await writeTransparencyPreviews({ sourceFile: paths.outputAbsolute, previewDirectory, reservedPaths: [paths.sourceAbsolute] })
     : null;
@@ -322,13 +308,11 @@ export async function normalizeImageToContract(options = {}) {
     status: "passed",
     operation,
     source_file: sourceFile,
-    source_sha256: sourceSha256,
     source_width: sourceMetadata.width,
     source_height: sourceMetadata.height,
     target_width: targetWidth,
     target_height: targetHeight,
     output_file: outputFile,
-    output_sha256: outputSha256,
     output_width: outputMetadata.width,
     output_height: outputMetadata.height,
     preserve_alpha: outputAlphaStats.transparent_pixels > 0,
@@ -359,7 +343,7 @@ function parseCliAttempt(raw, args, ordinal) {
   const readMeta = (name) => readFlag(args, `${prefix}-${name}`) ?? aliases.map((alias) => readFlag(args, `${alias}-${name}`)).find((value) => value !== undefined);
   return {
     attempt_id: readMeta("id"), generation_record_id: readMeta("generation-record-id"), generated_at: readMeta("generated-at"),
-    file: raw, sha256: readMeta("sha256"), width: Number(readMeta("width")), height: Number(readMeta("height")),
+    file: raw, width: Number(readMeta("width")), height: Number(readMeta("height")),
   };
 }
 

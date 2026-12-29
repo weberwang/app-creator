@@ -1,5 +1,4 @@
 import { mkdir, readFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import sharp from "../../app-skill-runtime/sharp.mjs";
 import { ReskinError, field } from "../../app-domain-toolkit/scripts/spine/spine_atlas.mjs";
@@ -151,8 +150,8 @@ export function prepareCellImage(cell, original, padding, extrusion, page) {
   return rotateRgba(output, cell.rotate_degrees);
 }
 
-/** 从源 Page 导出只读 Cell 结构参考，并绑定源参考哈希。 */
-export async function extractReferences(manifest, manifestPath, referenceDir, hashFile) {
+/** 从源 Page 导出只读 Cell 结构参考，并记录源参考路径。 */
+export async function extractReferences(manifest, manifestPath, referenceDir) {
   await mkdir(referenceDir, { recursive: true });
   const pages = new Map();
   for (const cell of manifest.cells) {
@@ -163,15 +162,13 @@ export async function extractReferences(manifest, manifestPath, referenceDir, ha
     const source = pages.get(cell.page_index);
     let image = cropRgba(source, cell.xy[0], cell.xy[1], cell.size[0], cell.size[1]);
     if (cell.rotate_degrees) image = rotateRgba(image, -cell.rotate_degrees);
-    // 用稳定的 Page/Cell 序号和 ID 哈希命名，避免 a/b、a?b 等清洗后重名。
+    // 用稳定的 Page/Cell 序号命名，避免 a/b、a?b 等清洗后重名。
     const cellIndex = manifest.cells.indexOf(cell);
-    const idHash = createHash("sha256").update(cell.id).digest("hex").slice(0, 12);
-    const name = `p${String(cell.page_index).padStart(3, "0")}-c${String(cellIndex).padStart(5, "0")}-${idHash}.png`;
+    const name = `p${String(cell.page_index).padStart(3, "0")}-c${String(cellIndex).padStart(5, "0")}.png`;
     const output = join(referenceDir, name);
     await encodePng(image, output);
     const rel = relative(dirname(manifestPath), output);
     cell.source_reference = rel.startsWith("..") ? resolve(output) : rel.replaceAll("\\", "/");
-    cell.source_reference_sha256 = hashFile ? await hashFile(output) : createHash("sha256").update(await readFile(output)).digest("hex");
   }
 }
 

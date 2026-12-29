@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { WorkflowError } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
@@ -34,7 +35,7 @@ test('刷新同稿只补实测缺口，人工分和原权重保持不变', () =>
 });
 
 test('同稿审阅复评独立于送审，允许既有视角量表，拒绝错误键和 V0 评分', () => {
-  const quality = { reassessKey: 'a'.repeat(64), items: [{ ...item(), rubric: 'gameCamera' }] };
+  const quality = { reassessKey: randomUUID(), items: [{ ...item(), rubric: 'gameCamera' }] };
   const args = { projectPath: 'project', workItemPath: 'work.json' };
   assert.deepEqual(takeWorkshopQuality({ ...args, quality }), { args, input: quality, sources: undefined, reviewReassessment: true });
   for (const patch of [{ review: 'stage2_review' }, { workItemPath: '@project' }, { workItemPath: '' }, { conceptText: '另送审' }]) {
@@ -42,7 +43,8 @@ test('同稿审阅复评独立于送审，允许既有视角量表，拒绝错�
   }
   assert.throws(() => takeWorkshopQuality({ ...args, quality, qualitySources: ['source'] }), /gameCamera/);
   assert.throws(() => takeWorkshopQuality({ ...args, quality: { ...quality, items: [{ ...item(), rubric: 'productionAnalysis' }] } }), /V0/);
-  for (const reassessKey of ['', 'A'.repeat(64), 'a'.repeat(63), 'a'.repeat(65), null]) {
+  // 这里只校验标识格式，真实评分键与工作项的归属由锁内读取校验。
+  for (const reassessKey of ['', '../other', 'key with space', 'key.json', null]) {
     assert.throws(() => takeWorkshopQuality({ ...args, quality: { ...quality, reassessKey } }), /reassessKey/);
   }
 });
@@ -56,7 +58,7 @@ test('完整复评只更新有依据的分项，按原权重复算，缺项或�
   const next = item('home', [2, 2, null, null, 2]);
   Object.assign(next.criteria[1], { method: 'measured', evidence: '复测尺寸记录' });
   next.criteria[2].method = 'human';
-  const input = { reassessKey: '1'.repeat(64), items: [item('other'), next] };
+  const input = { reassessKey: randomUUID(), items: [item('other'), next] };
   const written = workshopQualityInput(current, input);
   assert.equal('reassessKey' in written, false);
   const updated = normalizeQuality(written);

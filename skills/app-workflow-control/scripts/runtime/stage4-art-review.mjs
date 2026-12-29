@@ -8,9 +8,9 @@ import { listProjectWorkshopReviewResults } from './project-review-card.mjs';
 import { bindingFor, consumesReview, currentDecision, currentSlot, imageType, readReferenced } from './stage5-review-records.mjs';
 import { checkStage4StyleDraft } from './stage4-style-review-tools.mjs';
 
-/** 比较两个已冻结文件的路径与摘要，避免跨版本拼接审阅决定。 */
+/** 按登记路径核对两处引用，避免拼接不同审阅决定。 */
 function sameRef(first, second) {
-  return first?.path === second?.path && first?.sha256 === second?.sha256;
+  return Boolean(first?.path && first.path === second?.path);
 }
 
 /** 仅接受当前工作项实际确认的风格方案作为草图依据。 */
@@ -81,8 +81,8 @@ export function requireArtDecision(repo, workItemPath, work, ref, expectedKind) 
       for (const file of entry.artifacts ?? []) readReferenced(repo, file, '已确认美术依据');
     }
   }
-  // 未选草图不作为正式依据，但也不能改名后冒充新制的专项图或合成稿。
-  for (const item of manifest.items) if (item.image) sourceImages.add(item.image.sha256);
+  // 未选草图不作为正式依据，也不能直接充当新制的专项图或合成稿。
+  for (const item of manifest.items) if (item.image) sourceImages.add(item.image.path);
   return { decision, manifest, sourceImages };
 }
 
@@ -99,7 +99,7 @@ function validateArtBoards(manifest, sketch, chosenStyle) {
     throw new WorkflowError('请先确认 UI 方向，公共控件只能在独立 global-ui-standards 卡制作确认');
   }
   if (manifest.mode !== 'all' || manifest.items.some(item => !BOARD_IDS.has(item.id) || !hasExplanation(item.description))
-    || new Set(manifest.items.map(({ image }) => image.sha256)).size !== manifest.items.length) {
+    || new Set(manifest.items.map(({ image }) => image.path)).size !== manifest.items.length) {
     throw new WorkflowError('专项设定须整卡审阅，每个适用专项须使用指定标识，提供独立图片和说明');
   }
   if (stage4ArtChoices(manifest)) {
@@ -138,13 +138,9 @@ function validateLoadingIdeas({ loadingIdeas, recommendationReason }, views) {
   }
 }
 
-/** 同份审阅会在打开、确认和工程交接时多次校验，只缓存已解码通过的内容摘要。 */
-const verifiedNavigationImages = new Set();
-
 /** 仅检查全屏跳转合成稿的覆盖范围，不对拆分素材和场景内等待组件施加不透明要求。 */
 function validateNavigationImage(repo, ref) {
   const { bytes } = readReferenced(repo, ref, '全屏跳转加载稿', 15 * 1024 * 1024);
-  if (verifiedNavigationImages.has(ref.sha256)) return;
   imageType(bytes);
   const decoder = fileURLToPath(new URL('./flutter-image-inspection.mjs', import.meta.url));
   const result = spawnSync(process.execPath, [decoder, '--loading-composite'], {
@@ -154,8 +150,6 @@ function validateNavigationImage(repo, ref) {
   if (!JSON.parse(result.stdout).valid) {
     throw new WorkflowError('请为全屏跳转加载稿合成独立背景，导出每帧都铺满画布的不透明完整画面。透明主体和动效请留作分层素材。');
   }
-  if (verifiedNavigationImages.size >= 64) verifiedNavigationImages.delete(verifiedNavigationImages.values().next().value);
-  verifiedNavigationImages.add(ref.sha256);
 }
 
 /** 同卡确认适用的加载视图和一份 Toast 方案，二者共用已确认的全局视觉依据。 */
@@ -177,7 +171,7 @@ function validateLoadingDesign(repo, workItemPath, work, manifest) {
     throw new WorkflowError('只提供一个加载视图时须用 omittedReason 说明另一视图的不适用原因');
   }
   if (items.some(({ image, description }) => !image || !hasExplanation(description))
-    || new Set(items.map(({ image }) => image.sha256)).size !== items.length) {
+    || new Set(items.map(({ image }) => image.path)).size !== items.length) {
     throw new WorkflowError('加载视图和 Toast 方案须分项提供独立设计图及项目说明');
   }
   validateLoadingIdeas(manifest, views);
@@ -185,7 +179,7 @@ function validateLoadingDesign(repo, workItemPath, work, manifest) {
   if (navigation) validateNavigationImage(repo, navigation.image);
 }
 
-/** 标准图片路线逐级绑定同一工作项的决定，向下游传递原图摘要以防占位图充当定稿。 */
+/** 逐级核实同一工作项的决定和上游原图，禁止直接以原图充当定稿。 */
 export function validateStage4ArtReview(repo, workItemPath, work, manifest) {
   if (manifest.confirmVisualBaseline !== undefined) {
     throw new WorkflowError('不得用 confirmVisualBaseline 合并确认，请在专项设定通过后单独送审完整画面合成稿');
@@ -200,7 +194,7 @@ export function validateStage4ArtReview(repo, workItemPath, work, manifest) {
   if (!manifest.items.every(item => item.image)) throw new WorkflowError('全局美术审阅每项均须提供实际图片');
   if (manifest.kind === 'global-style-sketches') {
     if (manifest.mode !== 'select-one' || manifest.items.length !== 3 || typeof manifest.hasCharacters !== 'boolean'
-      || new Set(manifest.items.map(({ image }) => image.sha256)).size !== 3) {
+      || new Set(manifest.items.map(({ image }) => image.path)).size !== 3) {
       throw new WorkflowError('风格草图须包含三张独立图片、角色适用性及单项选择');
     }
     return requireStyleDecision(repo, workItemPath, work, manifest.styleDecisionRef);
@@ -213,7 +207,7 @@ export function validateStage4ArtReview(repo, workItemPath, work, manifest) {
   const parentRef = boards ? manifest.sketchDecisionRef : manifest.artDecisionRef;
   const source = requireArtDecision(repo, workItemPath, work, parentRef, expected);
   const { manifest: parent, sourceImages } = source;
-  if (manifest.items.some(item => sourceImages.has(item.image.sha256))) {
+  if (manifest.items.some(item => sourceImages.has(item.image.path))) {
     throw new WorkflowError('专项、公共规范、提前角色和完整画面合成稿须提供独立新稿，不能复用上游原图');
   }
   if (boards) {
@@ -242,8 +236,8 @@ export function validateStage4ArtReview(repo, workItemPath, work, manifest) {
     if (!manifest.uiStandardsDecisionRef) throw new WorkflowError('须先确认公共 UI 规范，合成稿须提供 uiStandardsDecisionRef');
     approved = requireArtDecision(repo, workItemPath, work, manifest.uiStandardsDecisionRef, UI_STANDARDS);
     if (!sameRef(approved.manifest.artDecisionRef, boardRef)) throw new WorkflowError('公共 UI 规范未绑定当前专项选择');
-    for (const hash of approved.sourceImages) sourceImages.add(hash);
-    if (manifest.items.some(item => sourceImages.has(item.image.sha256))) throw new WorkflowError('不能将公共规范原图充当合成稿');
+    for (const path of approved.sourceImages) sourceImages.add(path);
+    if (manifest.items.some(item => sourceImages.has(item.image.path))) throw new WorkflowError('不能将公共规范原图充当合成稿');
   }
   checkUIManifest(repo, work, manifest, uiRecipe(board, approved, early));
   return sourceImages;

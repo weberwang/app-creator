@@ -1,11 +1,13 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { recordKey } from './reference-keys.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
 import { currentCombinedReview, parseEntityPlanBytes, rememberEntityRequests, withModuleEntityLock } from './module-entity-combined.mjs';
 import { approveEntityDeletionPlan, assertEntityDeletionApplied, createEntityDeletionPlan } from './module-entity-deletion.mjs';
-import { assertEntityReviewIdentity, assertFinalizedModuleEntityReview, assertModuleEntityReview, entityReviewDesignSha256, entityReviewScopeSha256, hasEntityConfirmation, isEntityReviewDecisionRef, moduleReviewEntities } from './module-entity-review.mjs';
+import { assertEntityReviewIdentity, assertFinalizedModuleEntityReview, assertModuleEntityReview, hasEntityConfirmation, isEntityReviewDecisionRef, moduleReviewEntities } from './module-entity-review.mjs';
 
 /** 决议、属性动作与待处理状态沿用模块方案中的机器值。 */
 const OPERATION = Object.freeze({ confirm: 'confirm', modify: 'modify', add: 'add', delete: 'delete' });
@@ -45,7 +47,7 @@ function readReviewRecord(repo, path) {
   }
 }
 
-/** 读取同一快照的方案和摘要；新一轮复用有效逐项确认。 */
+/** 审阅轮次按工作项、对象和路径绑定，编辑原文不影响逐项确认。 */
 function loadSession(repo, { plan: planPath, review: reviewPath }) {
   const raw = readFileSync(repoPath(repo, planPath).absolute);
   const plan = parseEntityPlanBytes(raw);
@@ -59,29 +61,28 @@ function loadSession(repo, { plan: planPath, review: reviewPath }) {
   let review = exists ? readReviewRecord(repo, reviewPath) : {
     schemaVersion: '1.0', workItemId: plan.workItemId, objectId: plan.objectId,
     confirmations: [...(plan.entityReview?.confirmations ?? [])], requests: [],
-    // 返工继续绑定完整方案，上一轮请求保留在上一轮记录中。
-    finalizationDesignSha256: plan.entityReview?.finalizationDesignSha256,
   };
   assertEntityReviewIdentity(plan, review);
   const reset = readEntityReviewReset(repo, plan);
-  const digest = createHash('sha256').update(raw);
   if (reset && (!review.finalizationDecisionRef || review.finalizationDecisionRef === reset.decisionRef)) {
     // 旧确认留在历史记录，当前表单必须重新读取版本后才能提交。
     review = { ...review, confirmations: [] };
-    for (const field of ['finalizedAt', 'finalizationDecisionRef', 'finalizationPlanSha256', 'finalizationDataSha256']) delete review[field];
-    digest.update(reset.decisionRef);
+    for (const field of ['finalizedAt', 'finalizationDecisionRef', 'finalizationPlanVersion']) delete review[field];
+    review.reviewVersion = recordKey(plan.workItemId, plan.objectId, reviewPath, reset.resetAt);
   }
-  const planSha256 = digest.digest('hex');
-  const combined = currentCombinedReview(repo, plan, planPath, planSha256);
+  const combined = currentCombinedReview(repo, plan, planPath);
   if (combined && !review.requests.some(row => row.status === STATUS.pending)) {
     // 单独工具沿用模块卡的真实决定。只给内存快照附加记录，不改写已签署的方案或审计文件。
     review = { ...combined, requests: review.requests };
     plan.entityReview = review;
   }
-  return { plan, review, exists, entities: moduleReviewEntities(plan), planSha256, combined: Boolean(combined) };
+  // 明确重置或反馈回写完成才开始新轮次，普通编辑不会换版。
+  const reviewVersion = review.reviewVersion ?? review.finalizationPlanVersion
+    ?? recordKey(plan.workItemId, plan.objectId, planPath, reviewPath);
+  return { plan, review, exists, entities: moduleReviewEntities(plan), reviewVersion, combined: Boolean(combined) };
 }
 
-/** 当前方案的封存摘要失效时，面板恢复显示逐项审阅状态。 */
+/** 当前方案的封存决定失效时，面板恢复显示逐项审阅状态。 */
 function currentFinalizedAt(plan, review) {
   if (!review.finalizedAt || plan.entityReview?.finalizationDecisionRef !== review.finalizationDecisionRef) return null;
   try {
@@ -95,19 +96,19 @@ function currentFinalizedAt(plan, review) {
 
 /** 投影当前实体状态，重新读取方案确保回写后的定义及时进入审阅。 */
 function stateOf(session) {
-  const { plan, planSha256, review, entities } = session;
+  const { plan, reviewVersion, review, entities } = session;
   const pending = review.requests.filter((request) => request.status === STATUS.pending).map((request) => {
     const deletion = request.deletionPlan;
     // 审阅卡只展示影响和接手信息，回写校验使用的原始快照仍留在记录中。
     if (!deletion) return request;
     const { protectedEntries, sharedEntries, ...visible } = deletion;
-    return { ...request, deletionPlan: { ...visible, stale: !visible.approval && visible.planSha256 !== planSha256 } };
+    return { ...request, deletionPlan: { ...visible, stale: !visible.approval && visible.reviewVersion !== reviewVersion } };
   });
   return {
     workItemId: plan.workItemId,
     objectId: plan.objectId,
     ...(plan.scope === 'global' && { reviewScope: 'global', noDataReason: plan.dataLayer.noDataReason, checkedFlows: plan.checkedFlows }),
-    planSha256,
+    reviewVersion,
     hasReview: session.exists || plan.entityReview !== undefined,
     pendingRequests: pending,
     finalizedAt: currentFinalizedAt(plan, review),
@@ -147,10 +148,10 @@ function submitFieldChange(entity, change, pending) {
     if (normalizeLineEndings(description) === normalizeLineEndings(field.meaning)) throw new Error('属性说明尚未修改');
     fieldChange.description = description;
   }
-  return { fieldChange, previousFieldSha256: field.sha256 };
+  return { fieldChange, previousMeaning: field.meaning };
 }
 
-/** 用户点击提交时按实际文本和当前实体摘要分流，避免旧页面覆盖新方案。 */
+/** 用户点击提交时按实际文本和当前实体标识分流，避免旧页面覆盖新方案。 */
 function submitReview(session, input, decisionRef) {
   const { entities, review } = session;
   if (input.confirmAll) {
@@ -158,7 +159,7 @@ function submitReview(session, input, decisionRef) {
     if (review.requests.some((item) => item.status === STATUS.pending)) throw new Error('仍有待回写请求');
     // 同一锁内按当前方案逐项绑定真实点击，已确认版本继续沿用原决定。
     for (const entity of entities.values()) {
-      if (!hasEntityConfirmation(review, entity)) review.confirmations.push({ key: entity.key, sha256: entity.sha256,
+      if (!hasEntityConfirmation(review, entity)) review.confirmations.push({ key: entity.key,
         decisionRef, confirmedAt: new Date().toISOString() });
     }
     return OPERATION.confirm;
@@ -175,7 +176,7 @@ function submitReview(session, input, decisionRef) {
   }
   const key = requireText(input.key, '实体标识');
   const entity = entities.get(key);
-  if (!entity || entity.sha256 !== input.sha256) throw new Error('实体已变更，请刷新后重新确认');
+  if (!entity) throw new Error('实体已变更，请刷新后重新确认');
   if (input.cancelRequest) {
     const request = review.requests.find((item) => item.id === input.cancelRequest && item.key === key && item.status === STATUS.pending);
     if (!request) throw new Error('该修改请求已处理或不存在');
@@ -197,20 +198,20 @@ function submitReview(session, input, decisionRef) {
   if (pending.some((request) => request.entityChange)) throw new Error('该实体的修改请求正在处理');
   if (input.deleteEntity) {
     if (pending.length) throw new Error('请先处理该实体已有的修改请求');
-    review.requests.push({ id: randomUUID(), operation: OPERATION.delete, key, sha256: entity.sha256,
+    review.requests.push({ id: randomUUID(), operation: OPERATION.delete, key,
       status: STATUS.pending, submittedAt: new Date().toISOString() });
     return OPERATION.delete;
   }
   if (input.editEntity) {
     const description = requireText(input.description, '实体修改说明');
     if (pending.length) throw new Error('请先处理该实体已有的修改请求');
-    review.requests.push({ id: randomUUID(), operation: OPERATION.modify, key, sha256: entity.sha256,
-      entityChange: true, description, status: STATUS.pending, submittedAt: new Date().toISOString() });
+    review.requests.push({ id: randomUUID(), operation: OPERATION.modify, key,
+      entityChange: true, previousRecord: session.plan.dataLayer.records.find(row => `record:${row.id}` === key), description, status: STATUS.pending, submittedAt: new Date().toISOString() });
     return OPERATION.modify;
   }
   if (input.fieldChange !== undefined) {
     const change = submitFieldChange(entity, input.fieldChange, pending);
-    review.requests.push({ id: randomUUID(), operation: OPERATION.modify, key, sha256: entity.sha256,
+    review.requests.push({ id: randomUUID(), operation: OPERATION.modify, key,
       ...change, status: STATUS.pending, submittedAt: new Date().toISOString() });
     return OPERATION.modify;
   }
@@ -219,13 +220,13 @@ function submitReview(session, input, decisionRef) {
   if (normalizeLineEndings(description) !== normalizeLineEndings(entity.description)) {
     if (pending.some((request) => !request.fieldChange)) throw new Error('该实体的说明修改请求正在处理');
     requireText(description, '修改说明');
-    review.requests.push({ id: randomUUID(), operation: OPERATION.modify, key, sha256: entity.sha256,
+    review.requests.push({ id: randomUUID(), operation: OPERATION.modify, key,
       description, previousDescription: normalizeLineEndings(entity.description), status: STATUS.pending, submittedAt: new Date().toISOString() });
     return OPERATION.modify;
   }
   if (pending.length) throw new Error('该实体还有待处理修改，请待写回后确认');
   // 只记录该次真实提交，重复点击同一版本保持幂等。
-  if (!hasEntityConfirmation(review, entity)) review.confirmations.push({ key, sha256: entity.sha256,
+  if (!hasEntityConfirmation(review, entity)) review.confirmations.push({ key,
     decisionRef, confirmedAt: new Date().toISOString() });
   return OPERATION.confirm;
 }
@@ -245,7 +246,7 @@ function assertFieldChangeApplied(entity, request, resultFieldIds, requests) {
   }
   const field = entity.fields.find(({ id }) => id === fieldId);
   if (action === FIELD_ACTION.delete && field) throw new Error('指定属性尚未删除');
-  if (action === FIELD_ACTION.edit && (!field || field.sha256 === request.previousFieldSha256)) {
+  if (action === FIELD_ACTION.edit && (!field || field.meaning === request.previousMeaning)) {
     throw new Error('指定属性尚未写回或未发生变化');
   }
 }
@@ -264,7 +265,7 @@ function resolveRequest(session, input) {
   if (request.operation === OPERATION.modify) {
     const entity = entities.get(request.key);
     if (input.keys.length !== 1 || input.keys[0] !== request.key || !entity
-      || entity.sha256 === request.sha256) throw new Error('修改后的实体尚未写回或未发生变化');
+      || (request.entityChange && isDeepStrictEqual(session.plan.dataLayer.records.find(row => `record:${row.id}` === request.key), request.previousRecord))) throw new Error('修改后的实体尚未写回或未发生变化');
     // 属性和实体说明可独立排队，其他字段变化不能结清实体说明请求。
     if (request.fieldChange) {
       assertFieldChangeApplied(entity, request, input.fieldIds, review.requests);
@@ -302,7 +303,7 @@ export function prepareEntityDeletion(repo, target, input, { binding, signal } =
     const request = session.review.requests.find((item) => item.id === input.requestId
       && item.status === STATUS.pending && item.operation === OPERATION.delete);
     if (session.review.finalizedAt || !request || (binding?.key && request.key !== binding.key)
-      || session.entities.get(request.key)?.sha256 !== request.sha256 || input.planSha256 !== session.planSha256) {
+      || !session.entities.has(request.key) || input.reviewVersion !== session.reviewVersion) {
       throw new WorkflowError('原实体或方案已变化，请重新读取审阅卡');
     }
     if (request.deletionPlan?.approval) throw new WorkflowError('影响方案已获确认，修改范围请撤销旧请求并重新审阅');
@@ -368,7 +369,7 @@ export function recordEntityDecision(repo, target, input, decisionRef, { signal 
   return withReviewLock(repo, target, async (paths, session) => {
     signal?.throwIfAborted();
     if (session.review.finalizedAt) throw new WorkflowError('审阅已封存；返工须启用新的审阅记录');
-    if (input.planSha256 !== session.planSha256) throw new WorkflowError('模块方案已更新，请重新读取并确认当前版本');
+    if (input.reviewVersion !== session.reviewVersion) throw new WorkflowError('模块方案已更新，请重新读取并确认当前版本');
     const previousReview = !session.exists && session.plan.entityReview ? structuredClone(session.review) : undefined;
     const operation = submitReview(session, input, decisionRef);
     await rememberEntityRequests(repo, session.plan, paths.review, session.review);
@@ -401,6 +402,10 @@ export function resolveEntityDecision(repo, target, input, { binding } = {}) {
     }
     if (session.review.finalizedAt) throw new WorkflowError('审阅已封存');
     resolveRequest(session, input);
+    // 结清最后一项请求后才换轮，避免同批其他删除方案被无关回写作废。
+    if (!session.review.requests.some(row => row.status === STATUS.pending)) {
+      session.reviewVersion = session.review.reviewVersion = randomUUID();
+    }
     await atomicWriteJson(repo, paths.review, session.review);
     return stateOf(session);
   });
@@ -414,22 +419,18 @@ export function inspectEntityReviewForFinalization(repo, target) {
 }
 
 /** 用原生表单的最终确认封存方案，并在锁内复核所见版本和逐项状态。 */
-export function finalizeEntityReview(repo, target, { planSha256, decisionRef, confirmAll = false }, { signal } = {}) {
+export function finalizeEntityReview(repo, target, { reviewVersion, decisionRef, confirmAll = false }, { signal } = {}) {
   assertCodexDecisionRef(decisionRef);
   return withReviewLock(repo, target, async (paths, session) => {
     signal?.throwIfAborted();
-    if (planSha256 !== session.planSha256) throw new WorkflowError('模块方案已更新，请重新核对后最终确认');
+    if (currentFinalizedAt(session.plan, session.review)) throw new WorkflowError('审阅已封存');
+    if (reviewVersion !== session.reviewVersion) throw new WorkflowError('模块方案已更新，请重新核对后最终确认');
     // 整卡点击产生一次真实决定，在同一锁内绑定各实体后封存。
     if (confirmAll && session.entities.size) submitReview(session, { confirmAll: true }, decisionRef);
     assertModuleEntityReview(session.plan, session.review);
     session.review.finalizedAt = new Date().toISOString();
     session.review.finalizationDecisionRef = decisionRef;
-    session.review.finalizationPlanSha256 = planSha256;
-    session.review.finalizationDataSha256 = entityReviewScopeSha256(session.plan);
-    // 数据反馈已结清后，最终确认同时固定因反馈重新设计的业务、显示和验收部分。
-    if (session.plan.scope === 'global' || session.review.requests.length || session.review.finalizationDesignSha256 !== undefined) {
-      session.review.finalizationDesignSha256 = entityReviewDesignSha256(session.plan);
-    }
+    session.review.finalizationPlanVersion = reviewVersion;
     // 先封存记录，再更新方案；两步间中断时可安全重新提交封存。
     await atomicWriteJson(repo, paths.review, session.review);
     await atomicWriteJson(repo, paths.plan, { ...session.plan, entityReview: session.review });

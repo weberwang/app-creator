@@ -45,7 +45,7 @@ export function assertEnvironmentPlan(plan) {
   description(plan.fallback, 'V2 environmentPlan.fallback');
 }
 
-/** V3 的原始引擎输出绑定本次运行、场景或分组摘要，防止复用另一场景的测量。 */
+/** V3 的原始引擎输出绑定本次运行、场景或分组路径，防止复用另一场景的测量。 */
 export function assertEnvironmentRun(repo, work, goal, plan, run, basis, excluded = []) {
   assertEnvironmentGoal(goal);
   assertEnvironmentPlan(plan);
@@ -53,7 +53,7 @@ export function assertEnvironmentRun(repo, work, goal, plan, run, basis, exclude
   const path = rawEvidence(repo, run.environmentRef, 'V3 environmentRef', work, work.evidenceRoot, [basis, ...excluded]);
   const actual = readJson(repo, path, 'V3 环境回读');
   check(actual?.workItemId === work.workItemId && actual.engineSessionId === run.engineSessionId
-    && actual.basisSha256 === basis.sha256, 'V3 环境回读未绑定当前工作项、运行会话和版本');
+    && actual.basisPath === basis.path, 'V3 环境回读未绑定当前工作项、运行会话和版本');
   check(actual.status === 'PASS', 'V3 环境回读未通过');
   description(actual.camera, 'V3 代表机位 camera');
   description(actual.measurement, 'V3 实测平台、分辨率、负载与采样口径 measurement');
@@ -108,7 +108,7 @@ export function assertEnvironmentReview(repo, work, manifest) {
   const evidence = frozenOutput(work.evidenceRef.path);
   const captures = evidence.items.filter(item => item.status === 'PASS' && ['runtime-capture', 'world-capture'].includes(item.category));
   check(manifest.items.some(({ image }) => image?.path && captures.some(item => item.path === image.path)
-    && frozen.evidence.some(ref => ref.path === image.path && ref.sha256 === image.sha256)),
+    && frozen.evidence.some(ref => ref.path === image.path)),
     'V4 请在审阅项 image 中展示本轮 V3 冻结的代表机位截图');
   const runtime = frozenOutput(evidence.items.find(item => item.category === 'module-runtime' && item.status === 'PASS')?.path);
   const actual = frozenOutput(runtime.environmentRef?.path);

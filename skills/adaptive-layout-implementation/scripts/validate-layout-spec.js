@@ -19,8 +19,6 @@ const ABSOLUTE_RELATION = /^\s*[xy]\s*=/;
 const RELATION_OPERATOR = /(?:==|<=|>=|<|>)/;
 const SEMANTIC_REFERENCE = /^[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*$/;
 const COORDINATE_REFERENCE = /^\s*(?:left|top|right|bottom|x|y)\s*:/i;
-const SHA256 = /^[0-9a-f]{64}$/;
-const CODE_SHA = /^[0-9a-f]{40,64}$/;
 const ORIENTATIONS = new Set(["portrait", "landscape"]);
 const LOCALES = new Set(["default", "longest_copy"]);
 const SAFE_AREAS = new Set(["zero", "nonzero"]);
@@ -716,11 +714,9 @@ function validateParity(spec, errors) {
   cases.forEach((raw, index) => {
     const item = mapping(raw);
     const path = `parity_cases[${index}]`;
-    for (const field of ["id", "state", "orientation", "target_sha256", "candidate_code_sha", "target_screenshot", "flutter_screenshot"]) {
+    for (const field of ["id", "state", "orientation", "candidate_id", "target_screenshot", "flutter_screenshot"]) {
       errors.require(text(item[field]), `${path}.${field} is required`);
     }
-    errors.require(typeof item.target_sha256 === "string" && SHA256.test(item.target_sha256), `${path}.target_sha256 must be a 64-character lowercase SHA-256`);
-    errors.require(typeof item.candidate_code_sha === "string" && CODE_SHA.test(item.candidate_code_sha), `${path}.candidate_code_sha must be a 40-64 character lowercase commit/content SHA`);
     errors.require(item.orientation === "portrait" || item.orientation === "landscape", `${path}.orientation must be portrait or landscape`);
     errors.require(sequence(mapping(spec.page).orientations).includes(item.orientation), `${path}.orientation must be declared in page.orientations`);
     const viewport = mapping(item.viewport);

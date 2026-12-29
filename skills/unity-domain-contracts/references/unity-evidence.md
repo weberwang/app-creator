@@ -1,6 +1,6 @@
 # Unity 证据清单
 
-Evidence Manifest 必须绑定 `workItemId`、`packageId`、`baselineHash` 和记录时间。证据只能描述已经发生并可复核的事实；控制面不会启动 Unity 或补造截图、日志、构建和设备结果。
+Evidence Manifest 必须绑定 `workItemId`、`packageId`、`baselineId` 和记录时间。证据只能描述已经发生并可复核的事实；控制面不会启动 Unity 或补造截图、日志、构建和设备结果。
 
 Manifest 同时记录 `workItemType`、`visualStage`、`contractVersions`、`responsiveEvidence` 和 `productionContractAudit`。`contractVersions` 只记录合同来源，不要求与当前合同版本一致；`hostSceneId` 只作为显示层运行上下文。
 

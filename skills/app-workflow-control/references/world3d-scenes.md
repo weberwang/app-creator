@@ -10,7 +10,7 @@
 
 V1 确认空间与业务方案。V2 先确认[世界机位设计稿](#world-camera-designs)，再按[生产分组](version-visual-gate.md#v2-state-variants)记录世界、HUD 和模型，V3 自主验证，V4 用户实际体验。
 
-合同绑定当前项目、技术栈、工作项、场景、候选、阶段及 `scopeIds`，每份源、规格、审查、人工消息和运行材料使用项目内真实非空文件及 SHA-256。以[场景模板](../templates/world3d-scene.json)理解字段，不能把占位路径、摘要或 APPROVED 当成实际证据。范围绑定生产总范围时，`scopeIds` 对应其中的 `targetIds`，最终集成仍须完整覆盖。
+合同绑定当前项目、技术栈、工作项、场景、候选、阶段及 `scopeIds`，每份源、规格、审查、人工消息和运行材料使用项目内真实非空文件。以[场景模板](../templates/world3d-scene.json)理解字段，不能把占位路径或 APPROVED 当成实际证据。范围绑定生产总范围时，`scopeIds` 对应其中的 `targetIds`，最终集成仍须完整覆盖。
 
 | 阶段 | 必要交付 | 保留的控制边界 |
 | --- | --- | --- |
@@ -39,13 +39,13 @@ V1 确认空间与业务方案。V2 先确认[世界机位设计稿](#world-came
 | atmosphere | fog、volumetric、artistic、off |
 | postProcessing | enabled、off |
 
-**V3 运行证据**　在 `module-runtime` 顶层写 `engineSessionId` 和 `environmentRef`。后者用路径及 SHA-256 引用本轮证据根内独立的原始 JSON，登记为证据清单中的 `world-environment` PASS。记录实际宿主、分辨率、负载和采样口径，必填以下内容。
+**V3 运行证据**　在 `module-runtime` 顶层写 `engineSessionId` 和 `environmentRef`。后者用路径 引用本轮证据根内独立的原始 JSON，登记为证据清单中的 `world-environment` PASS。记录实际宿主、分辨率、负载和采样口径，必填以下内容。
 
-- `workItemId`、`engineSessionId` 与本轮一致，`basisSha256` 取 `productionGroupsRef.sha256`，`status` 为 `PASS`。原始输出不套控制器封套，不夹带人工决定。
+- `workItemId`、`engineSessionId` 与本轮一致，`basisPath` 取 `productionGroupsRef.path`，`status` 为 `PASS`。原始输出不套控制器封套，不夹带人工决定。
 - `camera` 标识可复现的代表机位。顶层 `settings` 的键与上表六项一致，每项包含与方案相符的 `mode` 和回读值文本 `value`。阴影开启时另填 `settings.shadows.casters`、`receivers` 两段对象路径说明。停用项也要回读真实关闭状态。
 - `measurement` 用文字记录平台、分辨率、负载、预热与采样统计口径。`tier` 对应 V1 档位，实测 `frameTimeMs` 为不超过预算的正数。超预算按瓶颈降级复测，模式改变先修订 V2。另登记代表机位截图 `world-capture` PASS，单张最多 15 MiB，已有同视角的 `runtime-capture` 时直接复用。
 
-单独走模型专项合同的 `LAYOUT` 在 `modelSpecRef` 指向的规格中写同一 `environmentPlan`。正式阶段在 `formalRunRef` 指向的运行记录中写 `environmentRef`，其输出的 `basisSha256` 取 `formalSceneRef.sha256`。灰模和试接沿用原验证范围。原生分组流程无需新建模型合同。
+单独走模型专项合同的 `LAYOUT` 在 `modelSpecRef` 指向的规格中写同一 `environmentPlan`。正式阶段在 `formalRunRef` 指向的运行记录中写 `environmentRef`，其输出的 `basisPath` 取 `formalSceneRef.path`。灰模和试接沿用原验证范围。原生分组流程无需新建模型合同。
 
 **V4 人工验收**　在 `runtime-acceptance` 的 `items[].image` 引用本轮冻结的代表机位截图。卡片提示实测帧时间和检查要点，用户核对实际画面。启用评分时按[工坊环境量表](../../app-score-to-target/references/workshop.md#三维场景环境评分)附上本轮实测依据。评分、人工决定和工程通过分别记录。
 
@@ -61,7 +61,7 @@ AI 在 V1 按本批变化、可复用的验证结果及尚不确定的通行、�
 | `medium` | 不确定性局限在某个转角、跳跃距离、拼接或交互范围 | 只验证受影响的关键组件，在空间规格内用 `componentCheckRef` 绑定本工作项 V1 证据目录中的原始验证输出。也可在场景合同用 `blockoutRef` 绑定局部灰模，按需附运行记录 |
 | `high` | 多层通行、复杂地形或生成规则存在跨区域的可玩性风险 | 搭建或复用能覆盖风险的分区或完整灰模，场景合同绑定 `blockoutRef` 和对应引擎运行记录 `blockoutRunRef`，验证相机及适用的通行、碰撞和交互 |
 
-灰模属于 V1 内部验证，保留有效结构、配置和逻辑供正式场景继续使用。所有引用使用 `{path,sha256}`。提供灰模运行记录时须绑定同一灰模和 V1 证据根。空间风险、规格或验证依据变化回 V1。二维世界使用平面布局与正式工程，HUD 和菜单沿用界面流程。
+灰模属于 V1 内部验证，保留有效结构、配置和逻辑供正式场景继续使用。所有引用使用 `{path}`。提供灰模运行记录时须绑定同一灰模和 V1 证据根。空间风险、规格或验证依据变化回 V1。二维世界使用平面布局与正式工程，HUD 和菜单沿用界面流程。
 
 适用的灰模和执行结果与 V1 空间规格一同交接，后续制作按组引用同一空间依据。
 
@@ -75,7 +75,7 @@ AI 在 V1 按本批变化、可复用的验证结果及尚不确定的通行、�
 
 在 `visual.moduleDesignRef` 指向的清单中填写非空 `worldViews`，由 `visual.moduleDesignReviewRef` 绑定本版清单。
 
-- 每项用唯一 `viewId` 标识，填写 `camera.position` 和 `camera.target` 两个不同的三维坐标、`stateId` 及 `viewport.width`、`viewport.height`。用 `designRef` 绑定独立的完整单帧 PNG 文件路径和 SHA-256。
+- 每项用唯一 `viewId` 标识，填写 `camera.position` 和 `camera.target` 两个不同的三维坐标、`stateId` 及 `viewport.width`、`viewport.height`。用 `designRef` 绑定独立的完整单帧 PNG 文件路径。
 - 每项 `scopeIds` 列出该稿展示的场景范围，所有机位合计须覆盖本轮合同的全部 `scopeIds`。一张稿可以同时覆盖多个范围，无需复制成多张。
 - 有常驻 HUD 时，清单填写共用界面源 `hudSourceRef`，机位填写对应的 `hudTargetId`。同状态、同视口的机位共用一个 HUD 目标。只改 HUD 时保留未变的世界稿，并为界面改动先出稿。
 

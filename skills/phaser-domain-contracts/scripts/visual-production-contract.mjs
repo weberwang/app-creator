@@ -26,7 +26,7 @@ import { validateSceneAssetUsageContract, validateSceneCombinationPreacceptance,
 import { validateImageGenerationSizeContract } from "./visual-generation-size-contract.mjs";
 import { validateVisualPostApprovalReviewFields } from "./visual-human-review-contract.mjs";
 import { hasVerifiedHistoricalPromptApproval } from "../../app-domain-toolkit/scripts/visual/historical-prompt-approval.mjs"; import { isEffectImageGeneration, validateEffectImagePromptContract } from "./effect-image-prompt-contract.mjs"; import { validateTransparentBackgroundContract, validateTransparentExpectedAssetContract } from "./visual-transparent-background-contract.mjs"; import { validateImageNormalizationContract } from "./visual-image-normalization-contract.mjs";
-import { isPlainObject as isObject, isSha256, nonEmptyString, VISUAL_DELIVERY_KINDS as DELIVERY_KINDS, VISUAL_PRODUCTION_METHODS as PRODUCTION_METHODS, VISUAL_PRODUCTION_ORIGINS as PRODUCTION_ORIGINS, VISUAL_SUBSTITUTION_POLICIES as SUBSTITUTION_POLICIES } from "./visual-contract-core.mjs";
+import { isPlainObject as isObject, nonEmptyString, VISUAL_DELIVERY_KINDS as DELIVERY_KINDS, VISUAL_PRODUCTION_METHODS as PRODUCTION_METHODS, VISUAL_PRODUCTION_ORIGINS as PRODUCTION_ORIGINS, VISUAL_SUBSTITUTION_POLICIES as SUBSTITUTION_POLICIES } from "./visual-contract-core.mjs";
 import { resolveVisualValidationMode, validateVisualValidationPolicy } from "./visual-validation-policy.mjs";
 import { manifestEvidenceIdentity, productionContractError, safeProjectPath, validateEvidenceIdentity, validateImageGenerationRuntimeConsumption } from "./visual-runtime-evidence.mjs";
 export { manifestEvidenceIdentity, productionContractError, validateEvidenceIdentity } from "./visual-runtime-evidence.mjs";
@@ -51,7 +51,7 @@ export { SUBSTITUTION_POLICIES };
 /** 图像生成 的生成记录必须具备的提示词和工具身份字段。 */
 export const IMAGEGEN_TEXT_FIELDS = ["global_prompt_prefix", "asset_prompt", "state_prompt", "negative_prompt", "model", "model_version"];
 /** 对外保留通用谓词名称，实际实现由共享核心单一维护。 */
-export { isObject, nonEmptyString, isSha256 };
+export { isObject, nonEmptyString };
 /**
  * 校验视觉 F2 只消费确定性机器事实。
  * LAYOUT 拆解确认冻结方案后，F2 仍需验证身份和状态，但不能再要求 reviewer
@@ -68,9 +68,6 @@ export function validateVisualF2MachineGate(gate, context = {}, options = {}) {
   const mode = gate.validationMode ?? gate.validation_mode;
   if (mode !== "MACHINE") error("视觉 F2 validationMode 必须为 MACHINE；人工确认后只允许确定性机器验证", "validationMode=MACHINE");
   if (!["passed", "PASS"].includes(String(gate.status))) error("视觉 F2 机器验证 status 必须为 passed", "status=passed");
-  const identity = options.identity ?? {};
-  // 摘要只可用于诊断；机器门保留状态、模式和真实运行事实校验。
-  void identity;
   errors.push(...validateVisualPostApprovalReviewFields(gate, { stage }));
   return errors;
 }
@@ -345,7 +342,7 @@ export function validateVisualProductionCoverage(manifest, options = {}) {
           continue;
         }
         const regionId = region.id ?? region.region_id ?? region.regionId;
-        errors.push(...validateImageGenerationContract(componentAsset, { ...contract, expected_assets: [expectedComponent] }, { ...componentContext, visual_baseline: manifest?.visual_baseline, region: { ...region, ...(reconstructionRegions.get(regionId) ?? {}) } }, { expectedAsset: expectedComponent, recordIdRegistry: generationRecordIds, effectImage, referenceOriginalFile: manifest?.reference_target?.original_file, referenceOriginalSha256: manifest?.reference_target?.target_sha256, verifiedHistoricalPromptApprovals: options.verifiedHistoricalPromptApprovals, visual_baseline: manifest?.visual_baseline, identity: manifestEvidenceIdentity(manifest), candidateVersion: manifest?.candidateVersion, projectRoot: options.projectRoot, checkFiles: options.checkFiles }));
+        errors.push(...validateImageGenerationContract(componentAsset, { ...contract, expected_assets: [expectedComponent] }, { ...componentContext, visual_baseline: manifest?.visual_baseline, region: { ...region, ...(reconstructionRegions.get(regionId) ?? {}) } }, { expectedAsset: expectedComponent, recordIdRegistry: generationRecordIds, effectImage, referenceOriginalFile: manifest?.reference_target?.original_file, verifiedHistoricalPromptApprovals: options.verifiedHistoricalPromptApprovals, visual_baseline: manifest?.visual_baseline, identity: manifestEvidenceIdentity(manifest), candidateVersion: manifest?.candidateVersion, projectRoot: options.projectRoot, checkFiles: options.checkFiles }));
       }
     } else if (contract.generation_record_required === true) {
       for (const registeredAsset of contractAssets) if (!isPlannedVisualAsset(registeredAsset, stage) && !isObject(registeredAsset.generation_record)) errors.push(productionContractError(context, "合同要求 generation_record，但原子资产缺少生成记录", { missing: `assets.${registeredAsset.id}.generation_record` }));
@@ -361,10 +358,6 @@ export function validateVisualProductionCoverage(manifest, options = {}) {
         errors.push(...validateProductionMethodChangeRequest(request, {
           workItemId: manifest.workItemId,
           candidateVersion: manifest.candidateVersion,
-          candidateSha256: manifestEvidenceIdentity(manifest).candidate,
-          targetSha256: manifestEvidenceIdentity(manifest).target,
-          baselineSha256: manifestEvidenceIdentity(manifest).baseline,
-          diffFingerprint: manifestEvidenceIdentity(manifest).diff,
           annotation_number: region.annotation_number,
           region_id: region.id,
           previousMethod: region.previous_production_method ?? region.previousProductionMethod ?? resolveProductionContract(asset ?? {}).production_method,
@@ -397,7 +390,7 @@ function decodeRasterBytes(bytes) {
   if (!Buffer.isBuffer(bytes) || bytes.length < 12) return null;
   const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
   if (bytes.subarray(0, 8).equals(png) && bytes.length >= 26) {
-    // V3 魔数与像素指纹必须共享严格 PNG 解码器，不能一边接受残缺 chunk 一边静默跳过指纹。
+    // V3 使用严格 PNG 解码器检查文件结构，拒绝仅有合法文件头的残缺图片。
     try { const decoded = decodePngRgba(bytes); let alpha = false; for (let index = 3; index < decoded.pixels.length; index += 4) if (decoded.pixels[index] !== 255) { alpha = true; break; } return { mime_type: "image/png", width: decoded.width, height: decoded.height, alpha }; } catch { return null; }
   }
   if (bytes[0] === 0xff && bytes[1] === 0xd8) {
@@ -481,7 +474,7 @@ export function auditProductionContract(manifest, options = {}) {
         const componentContext = { ...context, region, component_id: expectedComponent.component_id, state_id: expectedComponent.canonical_state_id || canonicalStateId(expectedComponent.state_id) };
         const componentAsset = assets.get(expectedComponent.asset_id);
         if (!componentAsset) errors.push(productionContractError(componentContext, "V3 图像生成 expected asset 缺少对应 manifest asset", { missing: `assets.${expectedComponent.asset_id}` }));
-        else errors.push(...validateImageGenerationContract(componentAsset, { ...expected, expected_assets: [expectedComponent] }, { ...componentContext, visual_baseline: manifest?.visual_baseline, region: { ...region, ...(reconstructionRegions.get(region.id) ?? {}) } }, { expectedAsset: expectedComponent, recordIdRegistry: generationRecordIds, effectImage, referenceOriginalFile: manifest?.reference_target?.original_file, referenceOriginalSha256: manifest?.reference_target?.target_sha256, verifiedHistoricalPromptApprovals: options.verifiedHistoricalPromptApprovals, visual_baseline: manifest?.visual_baseline, identity, candidateVersion: manifest?.candidateVersion, projectRoot: options.projectRoot, checkFiles: options.checkFiles, requireRuntimeConsumption: stage === "V3" }));
+        else errors.push(...validateImageGenerationContract(componentAsset, { ...expected, expected_assets: [expectedComponent] }, { ...componentContext, visual_baseline: manifest?.visual_baseline, region: { ...region, ...(reconstructionRegions.get(region.id) ?? {}) } }, { expectedAsset: expectedComponent, recordIdRegistry: generationRecordIds, effectImage, referenceOriginalFile: manifest?.reference_target?.original_file, verifiedHistoricalPromptApprovals: options.verifiedHistoricalPromptApprovals, visual_baseline: manifest?.visual_baseline, identity, candidateVersion: manifest?.candidateVersion, projectRoot: options.projectRoot, checkFiles: options.checkFiles, requireRuntimeConsumption: stage === "V3" }));
       }
     }
     const observed = unit.observed_method ?? unit.production_method;
@@ -548,7 +541,7 @@ export function auditProductionContract(manifest, options = {}) {
       const requestId = unit.substitution.change_request_id ?? unit.substitution.changeRequestId;
       const request = requestById.get(requestId);
       if (!request) errors.push(productionContractError(context, "替换未绑定 ACCEPTED Change Request", { missing: "change_request_id" }));
-      else errors.push(...validateProductionMethodChangeRequest(request, { workItemId: manifest.workItemId, candidateVersion: manifest.candidateVersion, candidateSha256: identity.candidate, targetSha256: identity.target, baselineSha256: identity.baseline, diffFingerprint: identity.diff, annotation_number: region.annotation_number, region_id: region.id, previousMethod: region.previous_production_method ?? region.previousProductionMethod ?? assets.get(expectedAssets[0]?.asset_id)?.production_method, proposedMethod: unit.observed_method ?? unit.production_method }));
+      else errors.push(...validateProductionMethodChangeRequest(request, { workItemId: manifest.workItemId, candidateVersion: manifest.candidateVersion, annotation_number: region.annotation_number, region_id: region.id, previousMethod: region.previous_production_method ?? region.previousProductionMethod ?? assets.get(expectedAssets[0]?.asset_id)?.production_method, proposedMethod: unit.observed_method ?? unit.production_method }));
     }
   }
   return errors;
@@ -596,9 +589,7 @@ export function validateProductionAuditShape(manifest, options = {}) {
     unitExpectedAssets.forEach((item, itemIndex) => { if (expectedAssets[itemIndex] && item.asset_id !== expectedAssets[itemIndex].asset_id) error(`expected_assets[${itemIndex}] 未绑定 ASSETS 资产`, `expected_assets[${itemIndex}].asset_id`); });
     const expectedComponentAssets = Array.isArray(resolveProductionContract(region ?? {}).expected_assets) ? resolveProductionContract(region ?? {}).expected_assets.map(normalizeComponentExpectedAsset) : [];
     const unitComponentAssets = Array.isArray(resolveProductionContract(unit ?? {}).expected_assets) ? resolveProductionContract(unit ?? {}).expected_assets.map(normalizeComponentExpectedAsset) : [];
-    // 摘要字段允许作为追踪元数据存在，但不得参与跨阶段资产身份比较。
-    const withoutDigest = (assets) => assets.map(({ sha256: _sha256, ...asset }) => asset);
-    if (JSON.stringify(withoutDigest(unitComponentAssets)) !== JSON.stringify(withoutDigest(expectedComponentAssets))) error("expected_assets 必须逐字段绑定 ASSETS 原子资产（component/state/asset/path）", "expected_assets");
+    if (JSON.stringify(unitComponentAssets) !== JSON.stringify(expectedComponentAssets)) error("expected_assets 必须逐字段绑定 ASSETS 原子资产（component/state/asset/path）", "expected_assets");
     if (!atomicImageRequirementsEqual(unit?.atomic_image_requirements, deriveAtomicImageRequirements(region ?? {}))) error("atomic_image_requirements 必须与 ASSETS 派生结果一致", "atomic_image_requirements");
     if (!Array.isArray(unit?.actual_assets) || unit.actual_assets.length === 0) error("缺少 actual_assets", "actual_assets");
     else unit.actual_assets.forEach((item, itemIndex) => {
@@ -621,7 +612,7 @@ export function validateProductionAuditShape(manifest, options = {}) {
       const requestId = unit.substitution.change_request_id ?? unit.substitution.changeRequestId;
       const request = requestById.get(requestId);
       if (!request) error("替换未绑定 ACCEPTED Change Request", "change_request_id");
-      else errors.push(...validateProductionMethodChangeRequest(request, { workItemId: manifest.workItemId, candidateVersion: manifest.candidateVersion, candidateSha256: identity.candidate, targetSha256: identity.target, baselineSha256: identity.baseline, diffFingerprint: identity.diff, annotation_number: unit.annotation_number, region_id: unit.region_id, previousMethod: region?.previous_production_method ?? region?.previousProductionMethod ?? assets.get(expectedAssets[0]?.asset_id)?.production_method, proposedMethod: unit.observed_method ?? unit.production_method }));
+      else errors.push(...validateProductionMethodChangeRequest(request, { workItemId: manifest.workItemId, candidateVersion: manifest.candidateVersion, annotation_number: unit.annotation_number, region_id: unit.region_id, previousMethod: region?.previous_production_method ?? region?.previousProductionMethod ?? assets.get(expectedAssets[0]?.asset_id)?.production_method, proposedMethod: unit.observed_method ?? unit.production_method }));
     }
     if (regions.length && !regions.some((region) => region.annotation_number === unit.annotation_number && region.id === unit.region_id)) error("未映射到 coverage 固定视觉区域");
   }
@@ -675,7 +666,7 @@ export function validateV3ProductionGate(manifest, options = {}) {
   if (!isObject(runtimeConsumption) || !["passed", "consumed", "PASS"].includes(String(runtimeConsumption.status).toLowerCase())) error("V3 缺少带身份绑定的运行时实际消费 evidence", "runtime_consumption");
   else if (options.requireEvidenceIdentity) errors.push(...validateEvidenceIdentity(runtimeConsumption, context, options.identity ?? manifestEvidenceIdentity(manifest), options));
   if (gate.unapproved_substitution === true || gate.unapproved_substitutions === true || gate.substitution_status === "unapproved") error("V3 存在未批准替换");
-  // V3 候选由工作项、版本和实际运行证据绑定；摘要字段仅供人工追溯。
+  // V3 候选由工作项、版本和实际运行证据绑定。
   return errors;
 }
 /** V3 总入口：把 LAYOUT coverage、ASSETS 审计、F2 机器事实和 V3 运行态门收敛为一个不可绕过的结果。 */
@@ -686,12 +677,12 @@ export async function validateV3VisualManifest(manifest, options = {}) {
   const evidenceOptions = { ...options, requireEvidenceIdentity: options.requireEvidenceIdentity !== false, identity, projectRoot: options.projectRoot, checkFiles: options.checkFiles === true, targetFrozenAt: manifest?.reference_target?.frozen_at, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion, authority: options.authority };
   const errors = [
     ...validateSceneReconstructionGate(manifest, { ...options, stage: "V3", displayLayerScope: options.displayLayerScope }),
-    ...validateVisualProductionCoverage(manifest, { ...options, stage: "V3", requireManualConfirmation: true, projectRoot: options.projectRoot, checkFiles: options.checkFiles === true, targetSha: identity.target, targetFrozenAt: manifest?.reference_target?.frozen_at, candidateSha: identity.candidate, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion, authority: options.authority }),
+    ...validateVisualProductionCoverage(manifest, { ...options, stage: "V3", requireManualConfirmation: true, projectRoot: options.projectRoot, checkFiles: options.checkFiles === true, targetFrozenAt: manifest?.reference_target?.frozen_at, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion, authority: options.authority }),
     ...validateProductionAuditShape(manifest, { ...options, stage: "V3", authority: options.authority }),
     ...validateV3ProductionGate(manifest, { ...options, ...evidenceOptions, requireSceneReconstruction: true }),
   ];
   // 总门始终复核 ASSETS 的方法/交付一致性；只有传入项目根目录时才额外检查实际文件、路径与位图结构。
-  errors.push(...await auditProductionContract(manifest, { ...options, stage: "V3", projectRoot: options.projectRoot, checkFiles: options.checkFiles === true, targetSha: identity.target, targetFrozenAt: manifest?.reference_target?.frozen_at, candidateSha: identity.candidate, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion, authority: options.authority }));
+  errors.push(...await auditProductionContract(manifest, { ...options, stage: "V3", projectRoot: options.projectRoot, checkFiles: options.checkFiles === true, targetFrozenAt: manifest?.reference_target?.frozen_at, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion, authority: options.authority }));
   return [...new Set(errors)];
 }
 
@@ -825,7 +816,7 @@ export function validateVisualProductionUnits(pkg, manifest = null, options = {}
           if (!manifestAsset) errors.push(productionContractError(componentContext, "Implementation Package 图像生成 部件缺少 manifest asset", { missing: `assets.${expectedAsset.asset_id}` }));
           else {
             const regionId = region.id ?? region.region_id ?? region.regionId;
-            errors.push(...validateImageGenerationContract(manifestAsset, { ...unit, expected_assets: [expectedAsset] }, { ...componentContext, visual_baseline: manifest?.visual_baseline, region: { ...region, ...(reconstructionRegions.get(regionId) ?? {}) } }, { expectedAsset, recordIdRegistry: generationRecordIds, effectImage, referenceOriginalFile: manifest.reference_target?.original_file, referenceOriginalSha256: manifest.reference_target?.target_sha256, verifiedHistoricalPromptApprovals: options.verifiedHistoricalPromptApprovals, visual_baseline: manifest?.visual_baseline, identity: manifestEvidenceIdentity(manifest), candidateVersion: manifest?.candidateVersion, projectRoot: options.projectRoot, checkFiles: options.checkFiles }));
+            errors.push(...validateImageGenerationContract(manifestAsset, { ...unit, expected_assets: [expectedAsset] }, { ...componentContext, visual_baseline: manifest?.visual_baseline, region: { ...region, ...(reconstructionRegions.get(regionId) ?? {}) } }, { expectedAsset, recordIdRegistry: generationRecordIds, effectImage, referenceOriginalFile: manifest.reference_target?.original_file, verifiedHistoricalPromptApprovals: options.verifiedHistoricalPromptApprovals, visual_baseline: manifest?.visual_baseline, identity: manifestEvidenceIdentity(manifest), candidateVersion: manifest?.candidateVersion, projectRoot: options.projectRoot, checkFiles: options.checkFiles }));
           }
         }
       }
@@ -895,8 +886,8 @@ export function validateVisualImplementationPackageBinding(pkg, options = {}) {
   const displayLayerScope = displayLayerScopeFromPackage(pkg);
   // current_stage 由实施包显式决定；远程场景合同门与本地用户拆解确认门必须同时通过。
   if (stage === "LAYOUT" || stage === "V3") errors.push(...validateSceneReconstructionGate(manifest, { ...options, stage, displayLayerScope }));
-  errors.push(...validateVisualDecompositionConfirmationBinding(pkg, manifest, { stage: "LAYOUT", projectRoot, targetSha: manifest?.reference_target?.target_sha256, candidateSha: manifest?.candidate_identity?.sha256, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion, authority }));
-  errors.push(...validateVisualProductionCoverage(manifest, { ...options, stage, requireManualConfirmation: true, checkFiles: options.checkFiles === true || stage === "LAYOUT", projectRoot, targetSha: manifest?.reference_target?.target_sha256, targetFrozenAt: manifest?.reference_target?.frozen_at, candidateSha: manifest?.candidate_identity?.sha256, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion, authority }));
+  errors.push(...validateVisualDecompositionConfirmationBinding(pkg, manifest, { stage: "LAYOUT", projectRoot, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion, authority }));
+  errors.push(...validateVisualProductionCoverage(manifest, { ...options, stage, requireManualConfirmation: true, checkFiles: options.checkFiles === true || stage === "LAYOUT", projectRoot, targetFrozenAt: manifest?.reference_target?.frozen_at, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion, authority }));
   errors.push(...validateVisualProductionUnits(pkg, manifest, { ...options, stage }));
   if (stage === "ASSETS" || stage === "V3") {
     // ASSETS 核验资源与部件事实；运行消费和同屏 Scene 组合仅在 V3 执行。
@@ -932,13 +923,13 @@ export function validateVisualEvidence(evidence, pkg, options = {}) {
   if (fileGateError) return [fileGateError]; if (pkg?.visualProductionUnits === undefined) return [];
   const errors = []; const manifest = options.manifest;
   if (!isObject(manifest)) return ["[V3] annotation_number=* region_id=* expected_method=production-contract observed_method=missing 缺失=visualManifestSnapshot：Evidence 必须绑定实施包对应的当前清单"];
-  const baseIdentity = manifestEvidenceIdentity(manifest); const identity = { ...baseIdentity, diff: options.diffFingerprint ?? baseIdentity.diff };
+  const identity = manifestEvidenceIdentity(manifest);
   const authority = options.authority;
   const displayLayerScope = displayLayerScopeFromPackage(pkg);
   // Evidence/COMPLETE 必须消费当前工作项的完整合同；弹窗合同不再进入宿主场景验收。
   errors.push(...validateSceneReconstructionGate(manifest, { ...options, stage: "V3", displayLayerScope }));
   errors.push(...validateProductionAuditShape(manifest, { stage: "V3", authority, projectRoot: options.projectRoot, checkFiles: Boolean(options.projectRoot) }));
-  errors.push(...auditProductionContract(manifest, { ...options, stage: "V3", projectRoot: options.projectRoot, checkFiles: Boolean(options.projectRoot), targetSha: identity.target, targetFrozenAt: manifest?.reference_target?.frozen_at, candidateSha: identity.candidate, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion, authority }));
+  errors.push(...auditProductionContract(manifest, { ...options, stage: "V3", projectRoot: options.projectRoot, checkFiles: Boolean(options.projectRoot), targetFrozenAt: manifest?.reference_target?.frozen_at, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion, authority }));
   const evidenceOptions = { ...options, requireEvidenceIdentity: true, identity, projectRoot: options.projectRoot, checkFiles: Boolean(options.projectRoot), targetFrozenAt: manifest?.reference_target?.frozen_at, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion, authority };
   // Evidence Manifest 本身也属于 LAYOUT-V3 视觉证据，不能只扫描 manifest 而漏掉顶层 reviewer。
   errors.push(...validateVisualPostApprovalReviewFields(evidence, { stage: "V3" }));
@@ -946,6 +937,6 @@ export function validateVisualEvidence(evidence, pkg, options = {}) {
   errors.push(...validateVisualF2MachineGate(evidence?.gateResults?.F2, { stage: "F2" }, evidenceOptions));
   const replay = evidence?.gateResults?.F3?.runtime_replay ?? evidence?.runtime_replay;
   if (!isObject(replay) || !["passed", "PASS"].includes(String(replay.status)) || !nonEmptyString(replay.evidence)) errors.push("[F3] annotation_number=* region_id=* expected_method=runtime-replay observed_method=missing 缺失=runtime_replay：视觉候选必须绑定通过的 runtime replay"); else errors.push(...validateEvidenceIdentity(replay, { stage: "F3", annotation_number: "*", region_id: "runtime-replay" }, identity, evidenceOptions));
-  const gate = evidence?.visual_production_gate; if (!gate) errors.push("[V3] annotation_number=* region_id=* expected_method=production-contract observed_method=missing 缺失=visual_production_gate：视觉候选缺少 V3 生产合同门"); else errors.push(...validateV3ProductionGate({ ...manifest, visual_production_gate: gate }, { ...evidenceOptions, displayLayerScope, candidateSha256: identity.candidate, targetSha256: identity.target, targetFrozenAt: manifest?.reference_target?.frozen_at, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion }));
+  const gate = evidence?.visual_production_gate; if (!gate) errors.push("[V3] annotation_number=* region_id=* expected_method=production-contract observed_method=missing 缺失=visual_production_gate：视觉候选缺少 V3 生产合同门"); else errors.push(...validateV3ProductionGate({ ...manifest, visual_production_gate: gate }, { ...evidenceOptions, displayLayerScope, targetFrozenAt: manifest?.reference_target?.frozen_at, workItemId: manifest?.workItemId, candidateVersion: manifest?.candidateVersion }));
   return errors;
 } export async function productionContractAuditResult(manifest, options = {}) { const errors = await auditProductionContract(manifest, options); return { status: errors.length ? "failed" : "passed", errors }; }

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, lstat, mkdir, open, readFile, unlink } from 'node:fs/promises';
 import { dirname, extname } from 'node:path';
@@ -35,7 +35,7 @@ async function readUpload(repo, upload, signal) {
     const bytes = await handle.readFile();
     const after = await handle.stat();
     if (opened.size !== after.size || opened.mtimeMs !== after.mtimeMs || opened.ctimeMs !== after.ctimeMs
-      || bytes.length !== opened.size || createHash('sha256').update(bytes).digest('hex') !== upload.sha256) {
+      || bytes.length !== opened.size) {
       throw new WorkflowError('上传文件已变化，请重新核对材料');
     }
     return bytes;
@@ -57,7 +57,7 @@ export async function writePlatformMaterialsArchive(repo, { platformId, platform
   const slots = [];
   let total = 0;
   for (const [index, upload] of uploads.entries()) {
-    if (!ID.test(upload.id ?? '') || !/^[a-f0-9]{64}$/u.test(upload.sha256 ?? '')) throw new WorkflowError('上传槽位或摘要无效');
+    if (!ID.test(upload.id ?? '')) throw new WorkflowError('上传槽位无效');
     const extension = extname(upload.path ?? '').toLowerCase();
     if (!/^\.[a-z0-9]{1,8}$/u.test(extension)) throw new WorkflowError('上传文件类型无效');
     const bytes = await readUpload(repo, upload, signal);
@@ -65,7 +65,7 @@ export async function writePlatformMaterialsArchive(repo, { platformId, platform
     if (total > MAX_ARCHIVE_BYTES) throw new WorkflowError('平台上传材料超过打包大小上限');
     const name = `上传素材/${upload.id}-${String(index + 1).padStart(3, '0')}${extension}`;
     files.push({ name, blob: new Blob([bytes]) });
-    slots.push({ id: upload.id, label: text(upload.label, '上传槽位名称', 300), path: name, sha256: upload.sha256 });
+    slots.push({ id: upload.id, label: text(upload.label, '上传槽位名称', 300), path: name });
   }
   const manifest = { platformId, platformLabel: label, fields: projectedFields, uploads: slots, missing: gaps };
   const drafts = projectedFields.map(({ label: name, value }) => `${name}\n${value}`).join('\n\n');

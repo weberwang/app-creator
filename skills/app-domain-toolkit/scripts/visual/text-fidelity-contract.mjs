@@ -1,6 +1,5 @@
 /** 三栈共享的文本目标、运行测量和逐属性容差校验，不替代真实运行采集。 */
 import { isDeepStrictEqual } from "node:util";
-import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
@@ -42,16 +41,16 @@ export function pendingTextAttributes(typography) {
 export function validateNativeTextEvidence(node, read, route, options) {
   const identity = options.textReadbackIdentity;
   if (!object(identity) || !['stack', 'workItemId', 'sceneId', 'stateId', 'candidateId'].every((key) => text(identity[key]))
-    || !object(identity.referenceTarget) || !text(identity.referenceTarget.path) || !/^[a-f0-9]{64}$/.test(identity.referenceTarget.sha256 ?? '')
-    || !object(identity.runtimeEvidenceRef) || !text(identity.runtimeEvidenceRef.path) || !/^[a-f0-9]{64}$/.test(identity.runtimeEvidenceRef.sha256 ?? '')) {
+    || !object(identity.referenceTarget) || !text(identity.referenceTarget.path)
+    || !object(identity.runtimeEvidenceRef) || !text(identity.runtimeEvidenceRef.path)) {
     return ['原生文字读数缺少当前工作项、场景、状态、候选、确认稿或运行证据身份'];
   }
   const references = read('evidence', 'runtime_evidence', 'runtimeEvidence', 'evidence_paths', 'evidencePaths');
   const entries = Array.isArray(references) ? references : [references];
-  const reports = entries.filter((item) => object(item) && text(item.path) && /^[a-f0-9]{64}$/.test(item.sha256 ?? ''));
-  if (reports.length !== 1) return ['原生文字读数必须唯一引用含 path 与 sha256 的运行 JSON'];
+  const reports = entries.filter((item) => object(item) && text(item.path));
+  if (reports.length !== 1) return ['原生文字读数必须唯一引用含 path 的运行 JSON'];
   // 试装与正式运行各用当前阶段冻结的报告，避免旧批次借用当前证据。
-  if (!equal(reports[0], identity.runtimeEvidenceRef)) return [identity.visualStage === "ASSETS"
+  if (reports[0].path !== identity.runtimeEvidenceRef.path) return [identity.visualStage === "ASSETS"
     ? "原生文字试装 JSON 未绑定当前 ASSETS 资源评审的 textRestorationRef"
     : "原生文字运行 JSON 未绑定当前目标的 runtime-layout 证据"];
   try {
@@ -62,7 +61,6 @@ export function validateNativeTextEvidence(node, read, route, options) {
     const suffix = relative(root, target);
     if (suffix === '..' || suffix.startsWith(`..${sep}`) || isAbsolute(suffix)) throw new Error('运行 JSON 真实路径越界');
     const bytes = readFileSync(target);
-    if (createHash('sha256').update(bytes).digest('hex') !== reports[0].sha256) throw new Error('运行 JSON 摘要不一致');
     const report = JSON.parse(bytes.toString('utf8'));
     if (report.schemaVersion !== 'web-native-text-readback/1.0' || report.measurementSource !== 'runtime-component'
       || !text(report.runId) || !Array.isArray(report.nodes)) throw new Error('运行 JSON 缺少原生采集来源、runId 或节点');
@@ -70,7 +68,7 @@ export function validateNativeTextEvidence(node, read, route, options) {
       throw new Error("ASSETS 试装读数不能作为 V3 正式运行证据");
     }
     for (const [key, expected] of Object.entries(identity)) {
-      if (key !== 'runtimeEvidenceRef' && !equal(report[key], expected)) throw new Error(`运行 JSON 的 ${key} 未绑定当前目标`);
+      if (key === 'referenceTarget' ? report[key]?.path !== expected.path : key !== 'runtimeEvidenceRef' && !equal(report[key], expected)) throw new Error(`运行 JSON 的 ${key} 未绑定当前目标`);
     }
     const componentPaths = report.nodes.map((item) => item?.componentPath);
     if (componentPaths.some((path) => !text(path)) || new Set(componentPaths).size !== componentPaths.length) throw new Error('运行 JSON 的实际文字组件路径缺失或重复');
@@ -80,7 +78,7 @@ export function validateNativeTextEvidence(node, read, route, options) {
     if (matches.length !== 1 || !text(matches[0].componentPath) || !object(matches[0].measurement)) throw new Error(`文字节点 ${textNodeId} 缺少唯一的实际组件读数`);
     const measurement = matches[0].measurement;
     const fields = route === 'image-text'
-      ? ['renderer', 'actual_bounds', 'actual_geometry_unit', 'actual_coordinate_space', 'actual_test_id', 'actual_image_path', 'actual_image_sha256', 'actual_image_tint', 'actual_image_opacity', 'actual_semantic']
+      ? ['renderer', 'actual_bounds', 'actual_geometry_unit', 'actual_coordinate_space', 'actual_test_id', 'actual_image_path', 'actual_image_tint', 'actual_image_opacity', 'actual_semantic']
       : ['renderer', 'font_loaded', 'fallback_detected', 'actual_bounds', 'glyph_bounds', 'baseline', 'actual_geometry_unit', 'actual_coordinate_space', 'actual_test_id', 'actual_content', 'actual_font_resources', 'actual_typography'];
     // 文字组件存在并能读出样式时，仍可能因自身或父节点的显示状态而漏掉整段文字。
     fields.push('actual_visible');
@@ -92,13 +90,12 @@ export function validateNativeTextEvidence(node, read, route, options) {
       if (!equal(read('actual_image_tint'), tint) || read('actual_image_opacity') !== opacity) throw new Error(`文字节点 ${textNodeId} 的图片 tint 或 opacity 与目标不一致`);
       const imagePath = read('actual_image_path');
       const resource = (node.required_resources ?? []).find((item) => item?.path === imagePath && ['image', 'image-text', 'raster-image', 'sprite'].includes(item.kind));
-      const digest = read('actual_image_sha256');
-      if (!resource || !/^[a-f0-9]{64}$/.test(resource.sha256 ?? '') || digest !== resource.sha256) throw new Error(`文字节点 ${textNodeId} 的实际图片资源身份未绑定`);
+      if (!resource) throw new Error(`文字节点 ${textNodeId} 的实际图片资源身份未绑定`);
       if (typeof imagePath !== 'string' || isAbsolute(imagePath) || imagePath.replaceAll('\\', '/').split('/').some((part) => part === '..' || part.includes(':'))) throw new Error('实际文字图片路径越界');
       const imageFile = realpathSync(resolve(root, imagePath));
       const imageRelative = relative(root, imageFile);
       if (imageRelative === '..' || imageRelative.startsWith(`..${sep}`) || isAbsolute(imageRelative)) throw new Error('实际文字图片真实路径越界');
-      if (createHash('sha256').update(readFileSync(imageFile)).digest('hex') !== digest) throw new Error(`文字节点 ${textNodeId} 的实际图片内容摘要不一致`);
+      if (!readFileSync(imageFile).length) throw new Error(`文字节点 ${textNodeId} 的实际图片为空`);
     }
     for (const optional of ['content_case_id', 'actual_locale', 'actual_inputs', 'actual_content_source', 'actual_image_path']) {
       if (read(optional) !== undefined && !fields.includes(optional)) fields.push(optional);

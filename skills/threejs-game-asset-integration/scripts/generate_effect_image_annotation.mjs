@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 
-import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadManifest, readPngDimensions } from "./validate_visual_manifest.mjs";
 import { validateReuseProductionGate } from "../../app-domain-toolkit/scripts/visual/asset-reuse-contract.mjs";
-import { computeRegionDefinitionSha256, PLAN_COLORS, renderEffectImageAnnotation } from "./effect_image_annotation_core.mjs";
+import { PLAN_COLORS, renderEffectImageAnnotation } from "./effect_image_annotation_core.mjs";
 import { annotationProductionContract } from "./effect_image_raster.mjs";
 import { deriveAtomicImageRequirements } from "../../threejs-domain-contracts/scripts/visual-atomic-contract.mjs";
 import { resolveProductionContract } from "../../threejs-domain-contracts/scripts/visual-production-contract.mjs";
@@ -31,8 +30,6 @@ function placementLayoutNodeIds(region) {
   return components.flatMap((component) => (Array.isArray(component?.placements) ? component.placements : []).map((placement) => ({ placement_id: placement.placement_id, layout_node_id: placement.layout_node_id ?? null }))).sort((left, right) => String(left.placement_id).localeCompare(String(right.placement_id)));
 }
 
-/** 计算字节内容的标准 SHA-256 表示。 */
-function sha256Bytes(bytes) { return `sha256:${createHash("sha256").update(bytes).digest("hex")}`; }
 
 /** 将清单相对路径解析到项目内，拒绝生成文件逃逸。 */
 function projectPath(projectRoot, value) {
@@ -135,7 +132,6 @@ function confirmationRegionSnapshot(region) {
     state_id: region.state_id,
     layout_node_ids: decompositionIds(region),
     placement_layout_node_ids: placementLayoutNodeIds(region),
-    region_definition_sha256: computeRegionDefinitionSha256(region),
     production_origin: production.production_origin ?? null,
     production_method: production.production_method ?? "",
     delivery_kind: production.delivery_kind ?? "",
@@ -223,19 +219,16 @@ export function technicalRegionSnapshot(region) {
       })),
     },
     atomic_image_requirements: cloneJson(requirements),
-    region_definition_sha256: computeRegionDefinitionSha256(region),
-    // 保留原始区域合同快照，确保新增技术字段不会因图示精简而丢失。
     technical_definition: cloneJson(technicalDefinition),
   };
 }
 
-/** 生成绑定目标、区域定义和编号标注图 SHA 的拆解分析技术文件。 */
-function buildProposal(args, manifest, canvas, outputRelative, annotationSha, regions) {
+/** 生成绑定目标、区域定义和编号标注图路径 的拆解分析技术文件。 */
+function buildProposal(args, manifest, canvas, outputRelative, regions) {
   const createdAt = args.createdAt ?? manifest.reference_target.frozen_at;
   if (!nonEmptyString(createdAt) || Number.isNaN(Date.parse(createdAt))) throw new Error("proposal created_at 必须通过 --created-at 提供可解析时间，或使用可解析冻结时间");
   const proposalId = args.proposalId ?? `annotation-${args.sceneId}-${args.stateId}-${Date.parse(createdAt)}`;
-  const targetSha = manifest.reference_target.target_sha256;
-  const visualRegions = regions.map((region) => { const production = annotationProductionContract(region); return { region_id: region.id, annotation_number: region.annotation_number, mode: region.implementation_plan.mode, summary: region.implementation_plan.summary, production_method: production.production_method, production_origin: production.production_origin, delivery_kind: production.delivery_kind, production_label: production.label, ownership_evidence: region.ownership_evidence, layout_node_ids: decompositionIds(region), placement_layout_node_ids: placementLayoutNodeIds(region), atomic_image_requirements: deriveAtomicImageRequirements(region), region_definition_sha256: computeRegionDefinitionSha256(region) }; });
+  const visualRegions = regions.map((region) => { const production = annotationProductionContract(region); return { region_id: region.id, annotation_number: region.annotation_number, mode: region.implementation_plan.mode, summary: region.implementation_plan.summary, production_method: production.production_method, production_origin: production.production_origin, delivery_kind: production.delivery_kind, production_label: production.label, ownership_evidence: region.ownership_evidence, layout_node_ids: decompositionIds(region), placement_layout_node_ids: placementLayoutNodeIds(region), atomic_image_requirements: deriveAtomicImageRequirements(region) }; });
   const canvasSnapshot = { scene_id: canvas.scene_id, state_id: canvas.state_id, width: canvas.width, height: canvas.height };
   const technicalRegions = regions.map(technicalRegionSnapshot);
   const decompositionElements = buildDecompositionElements(regions); const technicalLayoutNodeIds = decompositionElementIds(decompositionElements);
@@ -243,17 +236,15 @@ function buildProposal(args, manifest, canvas, outputRelative, annotationSha, re
     schema_version: "1.5",
     proposal_kind: "effect-image-decomposition-technical-analysis",
     proposal_id: proposalId,
+    target_file: manifest.reference_target.original_file,
     created_at: createdAt,
-    target_sha256: targetSha,
     scene_id: args.sceneId,
     state_id: args.stateId,
     canvas: canvasSnapshot,
     annotation_file: outputRelative,
     annotation_mime: "image/png",
-    annotation_sha256: annotationSha,
     numbered_image_file: outputRelative,
     numbered_image_mime: "image/png",
-    numbered_image_sha256: annotationSha,
     region_ids: regions.map((region) => region.id),
     layout_node_ids: technicalLayoutNodeIds,
     decomposition_elements: decompositionElements,
@@ -280,8 +271,8 @@ export async function main(argv = process.argv.slice(2)) {
     if (!dimensions) throw new Error("reference_target.original_file 必须是完整合法 PNG");
     if (dimensions.width !== canvas.width || dimensions.height !== canvas.height) throw new Error("冻结原图 PNG 尺寸必须与选定 scene/state 画布一致");
     const outputPath = projectPath(projectRoot, args.output); await mkdir(dirname(outputPath), { recursive: true }); const pngBytes = renderEffectImageAnnotation(originalBytes, manifest.reference_target.original_file, canvas, regions); await writeFile(outputPath, pngBytes);
-    const outputRelative = relative(projectRoot, outputPath).replace(/\\/g, "/"); const decompositionElements = buildDecompositionElements(regions); const result = { annotation_file: outputRelative, annotation_mime: "image/png", annotation_sha256: sha256Bytes(pngBytes), target_sha256: manifest.reference_target.target_sha256, scene_id: args.sceneId, state_id: args.stateId, layout_node_ids: decompositionElementIds(decompositionElements), decomposition_elements: decompositionElements, regions: regions.map((region) => { const production = annotationProductionContract(region); return { region_id: region.id, annotation_number: region.annotation_number, mode: region.implementation_plan.mode, summary: region.implementation_plan.summary, production_method: production.production_method, production_origin: production.production_origin, delivery_kind: production.delivery_kind, production_label: production.label, ownership_evidence: region.ownership_evidence, layout_node_ids: decompositionIds(region), placement_layout_node_ids: placementLayoutNodeIds(region), region_definition_sha256: computeRegionDefinitionSha256(region) }; }) };
-    const proposal = buildProposal(args, manifest, canvas, outputRelative, result.annotation_sha256, regions); const proposalPath = projectPath(projectRoot, args.proposal); await mkdir(dirname(proposalPath), { recursive: true }); const proposalBytes = Buffer.from(`${JSON.stringify(proposal, null, 2)}\n`); await writeFile(proposalPath, proposalBytes); result.proposal_file = relative(projectRoot, proposalPath).replace(/\\/g, "/"); result.proposal_sha256 = sha256Bytes(proposalBytes); result.proposal_id = proposal.proposal_id;
+    const outputRelative = relative(projectRoot, outputPath).replace(/\\/g, "/"); const decompositionElements = buildDecompositionElements(regions); const result = { annotation_file: outputRelative, annotation_mime: "image/png", scene_id: args.sceneId, state_id: args.stateId, layout_node_ids: decompositionElementIds(decompositionElements), decomposition_elements: decompositionElements, regions: regions.map((region) => { const production = annotationProductionContract(region); return { region_id: region.id, annotation_number: region.annotation_number, mode: region.implementation_plan.mode, summary: region.implementation_plan.summary, production_method: production.production_method, production_origin: production.production_origin, delivery_kind: production.delivery_kind, production_label: production.label, ownership_evidence: region.ownership_evidence, layout_node_ids: decompositionIds(region), placement_layout_node_ids: placementLayoutNodeIds(region) }; }) };
+    const proposal = buildProposal(args, manifest, canvas, outputRelative, regions); const proposalPath = projectPath(projectRoot, args.proposal); await mkdir(dirname(proposalPath), { recursive: true }); const proposalBytes = Buffer.from(`${JSON.stringify(proposal, null, 2)}\n`); await writeFile(proposalPath, proposalBytes); result.proposal_file = relative(projectRoot, proposalPath).replace(/\\/g, "/"); result.proposal_id = proposal.proposal_id;
     console.log(JSON.stringify(result)); return 0;
   } catch (error) { console.error(`效果图标注生成失败：${error.message}`); return 1; }
 }

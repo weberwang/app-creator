@@ -38,6 +38,6 @@ UniTask 是所有 Unity 项目的必备依赖。项目发现、初始化、技�
 
 各技术栈共用 V1–V4：V1 先验证功能，世界场景按[3D／2D 分流](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)落实搭建、整体确认和正式交接；UI 保留原图片与布局流程。
 
-技术事实以 Profile 和 references 为准。目标内的普通实现修复无需重复确认未受影响的决定；设计目标、布局依据或受影响合同发生变化时更新实际材料。已冻结的目标、人工确认及相关证据引用按公共控制器核对内容身份与摘要，摘要不证明用户身份；工程证据和用户人工视觉确认分别报告。
+技术事实以 Profile 和 references 为准。目标内的普通实现修复无需重复确认未受影响的决定；设计目标、布局依据或受影响合同发生变化时更新实际材料。已冻结的目标、人工确认及相关证据引用按公共控制器核对项目路径与工作项归属；工程证据和用户人工视觉确认分别报告。
 
 来源：`skills/app-stack-unity/references/native-contracts.md#mode-unity-game-architecture`、`skills/app-stack-unity/references/native-contracts.md#mode-unity-game-visual-assets`、`unity-development-workflow/references/project-discovery.md`、`unity-development-workflow/references/project-structure.md`、`unity-development-workflow/references/resource-loading-and-frame-handoff.md`、`unity-development-workflow/references/3d-asset-workflow.md`、`unity-development-workflow/references/sdk-initialization.md`。

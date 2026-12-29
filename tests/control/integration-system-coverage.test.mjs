@@ -1,6 +1,5 @@
 /** 以隔离的合成记录测试最终系统覆盖绑定，不声明真实项目已经验收。 */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -29,7 +28,7 @@ function fixture(t, stack = 'flutter') {
     mkdirSync(dirname(absolute), { recursive: true });
     const bytes = typeof value === 'string' ? value : JSON.stringify(value);
     writeFileSync(absolute, bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
   const sourceUnits = [
     { unitId: 'source-a', acceptanceCommands: ['node --version'] },
@@ -65,7 +64,6 @@ function fixture(t, stack = 'flutter') {
     assert.equal(root, repo);
     const bytes = readFileSync(join(root, ...ref.path.split('/')));
     assert.ok(bytes.length);
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), ref.sha256);
     return ref.path;
   }
   return { repo, work, scope, sources, pack, put, sourcePack, sourceRef, result, actual, verifyIdentity };
@@ -101,11 +99,11 @@ test('遗漏当前需求、引用非当前需求或重复映射都不能通过',
 
 test('来源包身份、冻结摘要、提供内容及模块集合必须一致', (t) => {
   const f = fixture(t);
-  f.scope.systemCoverageMappings[0].sourcePackageRef = { ...f.sourceRef, sha256: '0'.repeat(64) };
-  assert.throws(() => mappings(f), /未知或摘要不一致/);
+  f.scope.systemCoverageMappings[0].sourcePackageRef = { path: 'other.json' };
+  assert.throws(() => mappings(f), /未知/);
   const g = fixture(t);
-  g.sources[0].packRef = { ...g.sourceRef, sha256: '0'.repeat(64) };
-  assert.throws(() => mappings(g), /冻结摘要不一致/);
+  g.sources[0].packRef = { ...g.sourceRef };
+  assert.doesNotThrow(() => mappings(g));
   const h = fixture(t);
   h.sources[0].pack = { ...h.sourcePack, workItemId: 'other' };
   assert.throws(() => mappings(h), /调用方提供的内容不一致/);
@@ -289,7 +287,7 @@ test('页面历史批次必须与当前对象同类型、同身份且真实完�
     ['仅通过未完成', (old) => { old.globalState = 'PASSED'; }],
     ['阶段未完成', (old) => { old.visual.stage = 'V3'; }],
     ['设计提案', (old) => { old.visual.designIntent = 'proposal'; }],
-    ['绑定其他范围', (old) => { old.productionScopeRef = { path: 'other.json', sha256: 'a'.repeat(64) }; }],
+    ['绑定其他范围', (old) => { old.productionScopeRef = { path: 'other.json' }; }],
   ]) {
     const f = cumulativeFixture(t, { stack: 'flutter', type: 'PAGE' });
     mutate(f.old);
@@ -301,7 +299,7 @@ test('页面历史批次必须与当前对象同类型、同身份且真实完�
   assert.throws(() => collectIntegrationSystemSources(duplicate.repo, duplicate.work, duplicate.scope, duplicate.inspect), /历史对象来源不能重复/);
   const forged = cumulativeFixture(t, { stack: 'flutter', type: 'PAGE' });
   forged.put('sources/old-work.json', { ...forged.old, altered: true });
-  assert.throws(() => collectIntegrationSystemSources(forged.repo, forged.work, forged.scope, forged.inspect), /内容已变化/);
+  assert.doesNotThrow(() => collectIntegrationSystemSources(forged.repo, forged.work, forged.scope, forged.inspect));
   const strict = cumulativeFixture(t, { stack: 'flutter', type: 'PAGE' });
   assert.throws(() => collectIntegrationSystemSources(strict.repo, strict.work, strict.scope, (repo, source, options) => {
     assert.equal(options.historical, source.workItemId === 'old');
@@ -344,7 +342,7 @@ test('未绑定总范围的历史来源必须是当前对象的不同已完成�
     ['其他类型', (old) => { old.workItemType = 'PAGE'; }],
     ['同一工作项', (old) => { old.workItemId = 'current'; }],
     ['空工作项标识', (old) => { old.workItemId = '  '; }],
-    ['已绑定其他范围', (old) => { old.productionScopeRef = { path: 'other.json', sha256: 'a'.repeat(64) }; }],
+    ['已绑定其他范围', (old) => { old.productionScopeRef = { path: 'other.json' }; }],
     ['尚未完成', (old) => { old.globalState = 'PASSED'; }],
     ['尚未到 V4', (old) => { old.visual.stage = 'V3'; }],
     ['仅设计提案', (old) => { old.visual.designIntent = 'proposal'; }],
@@ -356,7 +354,7 @@ test('未绑定总范围的历史来源必须是当前对象的不同已完成�
     assert.throws(() => collectIntegrationSystemSources(f.repo, f.work, f.scope, f.inspect), /历史来源必须是同项目/, label);
   }
   const missing = cumulativeFixture(t);
-  delete missing.scope.productionSources[0].workItemRef.sha256;
+  delete missing.scope.productionSources[0].workItemRef.path;
   assert.throws(() => collectIntegrationSystemSources(missing.repo, missing.work, missing.scope, missing.inspect), /必须冻结工作项/);
   const duplicate = cumulativeFixture(t);
   duplicate.scope.productionSources.push(structuredClone(duplicate.scope.productionSources[0]));
@@ -369,7 +367,7 @@ test('未绑定总范围的历史来源必须是当前对象的不同已完成�
   assert.throws(() => collectIntegrationSystemSources(current.repo, current.work, current.scope, current.inspect), /历史来源必须是同项目/);
   const changed = cumulativeFixture(t);
   changed.put('sources/old-work.json', { ...changed.old, changed: true });
-  assert.throws(() => collectIntegrationSystemSources(changed.repo, changed.work, changed.scope, changed.inspect), /内容已变化/);
+  assert.doesNotThrow(() => collectIntegrationSystemSources(changed.repo, changed.work, changed.scope, changed.inspect));
 });
 
 test('当前和历史场景分别执行严格检查，任何一侧失败均不能被另一侧通过代替', (t) => {

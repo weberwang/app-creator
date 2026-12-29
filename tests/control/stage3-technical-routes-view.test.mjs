@@ -14,11 +14,11 @@ function plan(overrides = {}) {
       impact: { production: '需要适配', performance: '按需加载', maintenance: '复用接口', experience: '首屏快速' },
     })),
   }));
-  const reviewRef = { path: 'docs/architecture.md', sha256: '1'.repeat(64) };
+  const reviewRef = { path: 'docs/architecture.md' };
   return {
     title: '技术方案', reviewKind: 'technical-plan', decision: 'PENDING', reviewText: '推荐路线预览',
-    token: 'a'.repeat(32), reviewVersion: 'round-1', reviewRef, routePreviewRef: { ...reviewRef, sha256: '2'.repeat(64) },
-    technicalRoutesRef: { path: 'docs/technical-routes.json', sha256: '3'.repeat(64) },
+    token: 'a'.repeat(32), reviewVersion: 'round-1', reviewRef, routePreviewRef: { ...reviewRef },
+    technicalRoutesRef: { path: 'docs/technical-routes.json' },
     technicalRoutes, routeDraftVersion: 0, retainedRouteIds: [], reconfirmRouteIds: [], routeSyncRequired: [],
     selectionDetails: { technicalRoutes: technicalRoutes.map((goal) => ({ targetId: goal.id, optionId: goal.recommendedId })) },
     ...overrides,
@@ -88,7 +88,7 @@ async function settle() {
 
 /** 组装本轮不可编辑的决定快照。 */
 function decided(value, decision = 'APPROVED') {
-  return { ...value, decision, decisionRef: { path: 'reviews/result.json', sha256: '9'.repeat(64) },
+  return { ...value, decision, decisionRef: { path: 'reviews/result.json' },
     reviewRef: decision === 'APPROVED' ? value.routePreviewRef : value.reviewRef };
 }
 
@@ -224,7 +224,7 @@ test('改选与路线补充意见不构成退回，确认会等待最后的草�
   assert.equal(submitted.routeDraftVersion, 2);
   assert.deepEqual(submitted.selectionDetails, two.selectionDetails);
   assert.equal(view.requests.filter(({ params }) => params?.name === 'submit_stage3_review').length, 1);
-  await reply(view, { ...decided(two), reviewRef: value.reviewRef });
+  await reply(view, { ...decided(two), reviewRef: { path: 'docs/other.md' } });
   assert.match(view.getNode('notice').textContent, /无法读取/u);
   view.getNode('approve').dispatch('click');
   await settle();
@@ -368,7 +368,7 @@ test('回放缺失选项时禁止打开，候选文件或选择版本变更时�
   assert.equal(incomplete.requests.some(({ method }) => method === 'tools/call'), false);
   const value = plan();
   const view = await start(value);
-  for (const patch of [{ technicalRoutesRef: { ...value.technicalRoutesRef, sha256: 'e'.repeat(64) } },
+  for (const patch of [{ technicalRoutesRef: { path: 'docs/other-routes.json' } },
     { routeDraftVersion: 1 }, { selectionDetails: { technicalRoutes: [
       { targetId: 'goal-0', optionId: 'option-1' }, value.selectionDetails.technicalRoutes[1],
     ] } }]) {

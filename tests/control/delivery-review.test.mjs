@@ -79,10 +79,10 @@ async function openDelivery(t, together = false) {
   return { repo, lead, peer, key, submit };
 }
 
-test('集中审阅拒绝缺项、冒用和换稿，按成员退修并支持回读及幂等重试', async t => {
+test('集中审阅拒绝缺项、冒用，同路径编辑沿用原卡，按成员退修并支持回读及幂等重试', async t => {
   const { repo, lead, peer, key, submit } = await openDelivery(t);
   await assert.rejects(submit([]), /全部待审/);
-  await assert.rejects(submit([{ key: 'a'.repeat(64), decision: 'APPROVED' }]), /成员已变化/);
+  await assert.rejects(submit([{ key: 'unknown-member', decision: 'APPROVED' }]), /成员已变化/);
   await assert.rejects(submit([{ key, decision: 'REJECTED' }]), /修改意见/);
   // 另一张卡在打开集中审阅后新增的逐项意见不能被整组确认覆盖。
   const edit = { token: peer.card.token, id: peer.card.items[0].id };
@@ -91,8 +91,8 @@ test('集中审阅拒绝缺项、冒用和换稿，按成员退修并支持回�
   await saveWorkshopReviewTab({ ...edit, operation: 'clear' });
   const before = await readFile(repo + '/' + peer.args.manifestPath);
   await put(repo, peer.args.manifestPath, Buffer.concat([before, Buffer.from(' ')]));
-  await assert.rejects(submit([{ key, decision: 'APPROVED' }]), /变化|版本|匹配/);
-  await put(repo, peer.args.manifestPath, before);
+  await assert.rejects(submit([{ key, decision: 'APPROVED' }]), /每一项选择/);
+  // 清单只改空白时，后续在同一轮提交，无须恢复旧文件。
   assert.equal(readStage5Submission(lead.card.token).decision, 'PENDING');
   assert.equal(readStage5Submission(peer.card.token).decision, 'PENDING');
   const decisions = [{ key, decision: 'REJECTED', feedback: '调整 L04 的步数' }];
@@ -138,12 +138,12 @@ test('单次集中登记并确认两个关卡工作项，各自的决定均可�
     const approved = await call('show_app_workshop', args);
     assert.equal(approved.approvalSource, 'inherited');
     assert.deepEqual(approved.decisionRef, result.decisionRef);
-    // 即使主项材料未改，附项换版后原集中确认也不能代表整组。
+    // 仅同步附项标题不会改变批次或决定，集中审阅沿用同一条记录。
     const source = await readWork(repo, peer.args.manifestPath);
     await putJson(repo, peer.args.manifestPath, { ...source, title: '调整后的棋盘' });
     const changed = await call('show_app_workshop', args);
-    assert.ok(changed.editorSession);
-    assert.equal(changed.approvalSource, undefined);
+    assert.equal(changed.approvalSource, 'inherited');
+    assert.deepEqual(changed.decisionRef, result.decisionRef);
   });
 });
 

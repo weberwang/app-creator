@@ -1,19 +1,14 @@
-import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-/** 计算测试产物的实际摘要，供 Work Item 引用不可变来源文件。 */
-function hashBytes(value) {
-  return `sha256:${createHash('sha256').update(value).digest('hex')}`;
-}
 
-/** 写入阶段证据并返回项目内相对路径及其实际摘要。 */
+/** 写入阶段证据并返回项目内相对路径。 */
 function writeArtifact(repo, file, value) {
   const path = resolve(repo, file);
   mkdirSync(dirname(path), { recursive: true });
   const bytes = `${JSON.stringify(value, null, 2)}\n`;
   writeFileSync(path, bytes);
-  return { path: file, sha256: hashBytes(bytes) };
+  return { path: file };
 }
 
 /** 创建结构有效的 V3 美术体验人工验收记录，供控制流测试复用。 */
@@ -49,53 +44,41 @@ export function bindVisualEvidenceFixture({ repo, work, pkg }) {
   const sceneContract = JSON.parse(readFileSync(resolve(repo, plan.sceneReconstructionContract.file), 'utf8'));
   const targetConditions = sceneContract.target_conditions;
   const candidateVersion = 'candidate-test';
-  const sceneMasterBytes = readFileSync(resolve(repo, plan.sceneMaster.file));
-  const targetSha = hashBytes(sceneMasterBytes);
-  plan.targetSha256 = targetSha;
-  plan.sceneMaster.sha256 = targetSha;
-  plan.visualDecompositionConfirmation.targetSha256 = targetSha;
   const v2Ref = writeArtifact(repo, v2File, plan);
 
   const assetFile = 'docs/production-asset.png';
   // 一像素 PNG 只用于证明 ASSETS/V3 路径门读取的是实际存在的资源文件。
   const assetBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlS8AAAAASUVORK5CYII=', 'base64');
   writeFileSync(resolve(repo, assetFile), assetBytes);
-  const assetSha = hashBytes(assetBytes);
-  const candidateIdentity = { sha256: plan.candidateSha256, diffFingerprint: plan.diffFingerprint };
+  const candidateIdentity = { candidateVersion };
   const manifest = {
     schema_version: '1.5',
     workItemId: work.workItemId,
     candidateVersion,
-    reference_target: { original_file: plan.sceneMaster.file, target_sha256: targetSha, scene_ids: [sceneId], state_ids: [targetConditions.state_id] },
+    reference_target: { original_file: plan.sceneMaster.file, scene_ids: [sceneId], state_ids: [targetConditions.state_id] },
     coverage_audit: { canvases: [{ scene_id: sceneId, state_id: targetConditions.state_id, width: targetConditions.viewport.width, height: targetConditions.viewport.height }] },
     candidate_identity: candidateIdentity,
-    assets: [{ id: 'test-image', status: 'accepted', sha256: assetSha, runtime_outputs: [assetFile] }],
+    assets: [{ id: 'test-image', status: 'accepted', runtime_outputs: [assetFile] }],
     production_contract_audit: {
       status: 'passed',
       candidate_version: candidateVersion,
-      units: [{ annotation_number: 1, region_id: 'test-image-region', status: 'passed', actual_assets: [{ asset_id: 'test-image', file: assetFile, sha256: assetSha }] }],
+      units: [{ annotation_number: 1, region_id: 'test-image-region', status: 'passed', actual_assets: [{ asset_id: 'test-image', file: assetFile }] }],
     },
   };
   const manifestRef = writeArtifact(repo, 'docs/visual-manifest-v3.json', manifest);
   const common = {
     visualStageModel: 'module-four-phase-v1',
     workItemId: work.workItemId,
-    baselineHash: work.baselineHash,
-    contentHash: candidateIdentity.sha256,
-    diffFingerprint: candidateIdentity.diffFingerprint,
     status: 'PASS',
     candidateIdentity,
     files: [assetFile],
-    fileHashes: { [assetFile]: assetSha },
   };
   const v3Ref = writeArtifact(repo, 'docs/v3-acceptance.json', {
     ...common,
     evidenceType: 'asset-integration',
     acceptanceId: 'ASSETS-TEST',
-    targetSha256: targetSha,
     candidateVersion,
     visualManifestFile: manifestRef.path,
-    visualManifestSha256: manifestRef.sha256,
     formalAssets: [{ id: 'test-image', status: 'accepted' }],
     components: [{ id: 'test-component', status: 'accepted' }],
   });
@@ -108,35 +91,9 @@ export function bindVisualEvidenceFixture({ repo, work, pkg }) {
     candidateId,
     evidenceType: 'v3-runtime-integration-candidate',
     files: [sceneFile],
-    fileHashes: { [sceneFile]: assetSha },
     artExperienceAcceptance: fixtureArtExperienceAcceptance(repo, work.workItemId, candidateId, sceneId),
   });
 
   work.visualStageEvidenceRefs = { LAYOUT: v2Ref, ASSETS: v3Ref, V3: v4Ref };
-  for (const unit of pkg.executionUnits ?? []) {
-    if (unit.highFidelityPrerequisite) {
-      Object.assign(unit.highFidelityPrerequisite, {
-        targetSha256: targetSha,
-        candidateSha256: plan.candidateSha256,
-        diffFingerprint: plan.diffFingerprint,
-        evidenceSha256: v2Ref.sha256,
-      });
-    }
-  }
-  return { targetSha, plan, manifest, refs: work.visualStageEvidenceRefs };
-}
-
-/** 将替换实施包重新绑定当前 LAYOUT 来源摘要，保持其来源身份与当前场景证据一致。 */
-export function bindPackageToVisualEvidenceFixture({ repo, work, pkg }) {
-  const plan = JSON.parse(readFileSync(resolve(repo, work.visualStageEvidenceRefs.LAYOUT.path), 'utf8'));
-  for (const unit of pkg.executionUnits ?? []) {
-    if (unit.highFidelityPrerequisite) {
-      Object.assign(unit.highFidelityPrerequisite, {
-        targetSha256: plan.targetSha256,
-        candidateSha256: plan.candidateSha256,
-        diffFingerprint: plan.diffFingerprint,
-        evidenceSha256: work.visualStageEvidenceRefs.LAYOUT.sha256,
-      });
-    }
-  }
+  return { plan, manifest, refs: work.visualStageEvidenceRefs };
 }

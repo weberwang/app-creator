@@ -38,16 +38,16 @@ const config = {
       return { kind: 'technical-plan', label: '技术方案', confirmText: '确认技术方案',
         basis: { technologyStack: work.stack, prdDecisionRef: frozenPrdDecision(root, work) } };
     }
-    const { template, sha256 } = gameArchitectureTemplate(root, work.stack);
+    const { template } = gameArchitectureTemplate(root, work.stack);
     return { kind: 'technical-plan', label: '游戏技术方案', confirmText: '确认技术方案',
-      basis: { templateVersion: template.templateVersion, templateSha256: sha256, productStageSha256: work.gameStageRefs[2].sha256 } };
+      basis: { templateVersion: template.templateVersion, productStagePath: work.gameStageRefs[2].path } };
   },
   selectionDetails: routeSelectionDetails,
   draftTool: routeDraftTool.name,
   /** 正文、候选材料、图件和实体均进入原卡的轮次绑定。 */
   prepare(context) {
     const { root, work, ref, text, basis } = context;
-    const routePlan = readTechnicalRoutes(root, ref, text);
+    const routePlan = readTechnicalRoutes(root, ref, text, context.bytes);
     if (isGameProject(work)) reviewGameContentPlan(root, work, text);
     const global = prepareGlobalFields(context);
     return routePlan ? { ...global, routePlan, basis: { ...(global?.basis ?? basis), technicalRoutesRef: routePlan.ref } } : global;
@@ -55,7 +55,7 @@ const config = {
   /** 显示技术方案原文和模板版本，供用户判断本次落地范围。 */
   present: ({ root, text, ref, variant }) => ({
     reviewKind: variant.kind, reviewText: text, reviewRef: ref,
-    ...(variant.basis.templateVersion && { templateVersion: variant.basis.templateVersion, templateSha256: variant.basis.templateSha256 }),
+      ...(variant.basis.templateVersion && { templateVersion: variant.basis.templateVersion }),
     ...(variant.basis.globalDataDraftRef && { projectPath: root, globalDataDraftRef: variant.basis.globalDataDraftRef }),
   }),
 };

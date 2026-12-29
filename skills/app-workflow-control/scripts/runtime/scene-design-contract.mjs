@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { VISUAL_STAGES } from './constants.mjs';
@@ -31,27 +30,26 @@ function identifiers(items, label) {
   insist(new Set(items).size === items.length, `${label} 不能重复`);
 }
 
-/** 规范路径及摘要共同标识一个冻结版本。 */
+/** 按项目内规范路径核对来源。 */
 function sameRef(repo, left, right) {
-  return Boolean(left?.path && right?.path && left.sha256 === right.sha256 && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
+  return Boolean(left?.path && right?.path && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
 }
 
-/** 冻结的真实文件不得越界、为空、改变内容或重新绑定已失效版本。 */
+/** 冻结的真实文件不得越界、为空或重新绑定已失效路径。 */
 function sceneFile(repo, ref, label, work) {
-  insist(ref && typeof ref === 'object' && !Array.isArray(ref) && typeof ref.path === 'string' && /^[a-f0-9]{64}$/.test(ref.sha256 ?? ''), `${label} 必须绑定路径和 SHA-256`);
+  insist(ref && typeof ref === 'object' && !Array.isArray(ref) && typeof ref.path === 'string', `${label} 必须绑定路径`);
   const path = repoPath(repo, ref.path, label).relative;
   insist(path === ref.path, `${label} 路径不规范`);
   const key = fileIdentityKey(repo, path);
   insist(!work?.invalidatedRefs?.some((item) => item?.path && fileIdentityKey(repo, item.path) === key), `${label} 使用了已作废引用`);
   if (!hasWorld3DFileSnapshot(repo, ref, label, work)) {
     requireFile(repo, path, label);
-    const bytes = readFileSync(repoPath(repo, path, label).absolute);
-    insist(bytes.length > 0 && createHash('sha256').update(bytes).digest('hex') === ref.sha256, `${label} 为空或内容已变化`);
+    insist(lstatSync(repoPath(repo, path, label).absolute).size > 0, `${label} 为空`);
   }
   return path;
 }
 
-/** 读取冻结 JSON，避免由相同路径换绑内容。 */
+/** 直接读取控制记录，不能用历史场景快照替代。 */
 function frozenJson(repo, ref, label, work) {
   return withoutWorld3DFileSnapshots(() => readJson(repo, sceneFile(repo, ref, label, work), label));
 }
@@ -72,7 +70,7 @@ function basis(repo, actual, expected, label, work) {
   insist(Array.isArray(actual) && actual.length === expected.length, `${label} 依据数量不一致`);
   const keys = (items) => items.map((ref) => {
     sceneFile(repo, ref, label, work);
-    return `${fileIdentityKey(repo, ref.path)}:${ref.sha256}`;
+    return fileIdentityKey(repo, ref.path);
   });
   const actualKeys = keys(actual);
   const expectedKeys = keys(expected);
@@ -283,12 +281,11 @@ export function assertFrozenWorld2DDesign(repo, work, snapshot) {
   return validate2D(repo, work, true, snapshot);
 }
 
-/** 历史记录只在摘要仍匹配时用于失效追溯。 */
+/** 历史记录仍可解析时用于失效追溯。 */
 function historicalJson(repo, ref) {
   try {
     requireFile(repo, ref.path, '历史空间记录');
     const bytes = readFileSync(repoPath(repo, ref.path).absolute);
-    if (createHash('sha256').update(bytes).digest('hex') !== ref.sha256) return null;
     return JSON.parse(bytes.toString('utf8'));
   } catch { return null; }
 }

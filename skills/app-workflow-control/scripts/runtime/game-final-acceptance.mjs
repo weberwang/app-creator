@@ -38,7 +38,7 @@ function statement(value, label, max = 500) {
   return value.trim();
 }
 
-/** 只解析通过路径、摘要和大小校验的当前候选材料。 */
+/** 只解析通过路径和大小校验的当前候选材料。 */
 function record(repo, read, ref, work, label) {
   const { bytes } = read(repo, ref, label, 8 * 1024 * 1024);
   let value;
@@ -169,7 +169,7 @@ export function gameAcceptance(repo, work, manifest, items, { read, display, sam
       items[index].descriptionHtml = renderWorkshopMarkdown(items[index].description);
     }
   }
-  return { checks, canApprove: !blockers.length, candidate: work.integrationEvidenceRef.sha256.slice(0, 12) };
+  return { checks, canApprove: !blockers.length, candidate: work.integrationEvidenceRef.path };
 }
 
 /** 整体分复用评分卡的完整对象均分。不适用项不占分母，最终决定不参与评分。 */

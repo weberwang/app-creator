@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -26,9 +25,8 @@ function ids(value, label) {
 
 /** 校验冻结引用格式并返回规范化路径身份。 */
 function referenceKey(repo, ref, label) {
-  fields(ref, ['path', 'sha256'], label);
+  fields(ref, ['path'], label);
   text(ref.path, `${label}.path`);
-  if (!/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`${label}.sha256 必须为小写 SHA-256`);
   return fileIdentityKey(repo, ref.path);
 }
 
@@ -39,7 +37,7 @@ function readSourcePackage(repo, source, work) {
   ids(source.objectIds, '来源参与对象');
   const path = requireFile(repo, source.packRef.path, '来源实施包');
   const bytes = readFileSync(repoPath(repo, path).absolute);
-  if (!bytes.length || createHash('sha256').update(bytes).digest('hex') !== source.packRef.sha256) throw new WorkflowError('来源实施包内容与冻结摘要不一致');
+  if (!bytes.length) throw new WorkflowError('来源实施包为空');
   let actual;
   try { actual = JSON.parse(bytes.toString('utf8')); }
   catch (error) { throw new WorkflowError(`来源实施包不是有效 JSON：${error.message}`); }
@@ -94,7 +92,7 @@ export function validateIntegrationSystemMappings(repo, work, scope, { sources, 
     fields(mapping, ['sourcePackageRef', 'requirementId', 'moduleIds', 'objectIds', 'verifications'], '系统覆盖映射');
     const key = referenceKey(repo, mapping.sourcePackageRef, '映射来源实施包');
     const source = sourceMap.get(key);
-    if (!source || source.packRef.sha256 !== mapping.sourcePackageRef.sha256) throw new WorkflowError('系统覆盖映射引用未知或摘要不一致的来源实施包');
+    if (!source) throw new WorkflowError('系统覆盖映射引用未知的来源实施包');
     text(mapping.requirementId, '系统覆盖映射 requirementId');
     ids(mapping.moduleIds, '系统覆盖映射 moduleIds');
     ids(mapping.objectIds, '系统覆盖映射 objectIds');

@@ -59,7 +59,7 @@ node .agents/skills/app-domain-toolkit/scripts/image/formal-image-padding.mjs --
 
 V2 自主核对 SVG 结构、尺寸和引用，按实际版本生成机器冻结记录后离线转换。源文件改变时重新检查、冻结并生成 PNG。记录只证明源稿版本和可测事实，V4 集中向用户展示对应部件、状态和正式显示效果，保留人工视觉判断。
 
-冻结记录保存在项目内 JSON 文件。填写 `schemaVersion: "1.0"`、`stage: "ASSETS"`、`purpose: "svg-source"`、`status: "PASS"`，以 `objectId` 指向素材的 `assetId`，填写当前 `workItemId` 和 `candidateId`。`targetRef` 指向项目相对 SVG 路径，`targetSha256` 记录实际源文件 SHA-256。上游布局冻结记录使用 `stage: "LAYOUT"`、`purpose: "layout"` 和 `status: "PASS"`。两种记录均不填写人工决定或用户消息。
+冻结记录保存在项目内 JSON 文件。填写 `schemaVersion: "1.0"`、`stage: "ASSETS"`、`purpose: "svg-source"`、`status: "PASS"`，以 `objectId` 指向素材的 `assetId`，填写当前 `workItemId` 和 `candidateId`。`targetRef` 指向项目相对 SVG 路径。上游布局冻结记录使用 `stage: "LAYOUT"`、`purpose: "layout"` 和 `status: "PASS"`。两种记录均不填写人工决定或用户消息。
 
 ## SVG 到正式 PNG 的交接
 
@@ -71,7 +71,7 @@ node .agents/skills/app-domain-toolkit/scripts/visual/svg-rasterization.mjs --so
 
 `--alpha` 在需要透明背景时用 `transparent`，不透明成品使用 `opaque`。工具按自身支持的自包含 SVG 范围转换，报错时修正源文件并按冻结路线处理。通用单素材规格使用 `sourcePath` 登记 SVG 制作源，使用 `runtimePath` 登记正式 PNG，并随生产证据保留实际转换记录。
 
-Cocos、Phaser、Three.js 将 SVG 路线登记为 `production_origin=independent-production`、`production_method=authored-raster`、`delivery_kind=raster-image`、`image_generation_required=false`、`generation_record_required=false`。V2 冻结 PNG 的 `expected_assets.source_file/runtime_file` 与独立 `svg_source_file`。V2 的资产 `svg_rasterization` 使用转换工具实际输出的 `svg-rasterization/2.0` JSON，以 `source_review_ref` 绑定冻结文件的项目相对路径和 SHA-256，并绑定源 SVG、最终 PNG、尺寸及处理事实。独立 PNG 的状态与消费者依旧按现有生产合同校验。
+Cocos、Phaser、Three.js 将 SVG 路线登记为 `production_origin=independent-production`、`production_method=authored-raster`、`delivery_kind=raster-image`、`image_generation_required=false`、`generation_record_required=false`。V2 冻结 PNG 的 `expected_assets.source_file/runtime_file` 与独立 `svg_source_file`。V2 的资产 `svg_rasterization` 使用转换工具实际输出的 `svg-rasterization/2.0` JSON，以 `source_review_ref` 绑定冻结文件的项目相对路径，并绑定源 SVG、最终 PNG、尺寸及处理事实。独立 PNG 的状态与消费者依旧按现有生产合同校验。
 
 转换工具直接在目标像素尺寸渲染，SVG 源最大 4 MiB，输出每边最大 4096 像素。清除编辑器导出中的注释和 CSS 后冻结源稿再转换。默认拒绝覆盖已有文件，更新已冻结源稿对应的正式 PNG 时显式传入 `--overwrite`。两条 PNG 路径不同时，把同一次转换的文件原样复制到另一条路径。文件门核对源稿冻结记录及两端摘要，并按同版本渲染器复算 PNG。
 

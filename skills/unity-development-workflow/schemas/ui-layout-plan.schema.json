@@ -71,7 +71,6 @@
     "splitPlanRef": {
       "$ref": "#/$defs/projectArtifactRef"
     },
-    "splitPlanSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "prefabStructureRef": {
       "$ref": "#/$defs/projectArtifactRef"
     },

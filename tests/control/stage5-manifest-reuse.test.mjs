@@ -89,19 +89,19 @@ test('原件丢失或原决定被替换时，副本必须重新送审', async (t
   assert.equal((await call('show_stage5_review', copy)).decision, 'PENDING');
 });
 
-test('附件内容、角色、工作项输入和清单字节变化不能沿用确认', async (t) => {
+test('附件原地更新和清单格式调整可沿用，角色与任务目标仍需匹配', async (t) => {
   const { repo, workPath, work, manifest, reportPath, call, copy, save } = await approvedCopy(t);
   const report = await readFile(join(repo, reportPath));
   await put(repo, reportPath, '材料已变化');
-  await assert.rejects(call('show_stage5_review', copy), /产物内容已变化/);
-  assert.equal(call('read_stage5_review', { ...copy, overviewOnly: true }).decision, 'PENDING');
+  assert.equal((await call('show_stage5_review', copy)).decision, 'APPROVED');
+  assert.equal(call('read_stage5_review', { ...copy, overviewOnly: true }).decision, 'APPROVED');
   await put(repo, reportPath, report);
   await putJson(repo, workPath, { ...work, objective: '改变本轮目标' });
   assert.equal(call('read_stage5_review', copy).decision, 'PENDING');
   await putJson(repo, workPath, work);
   assert.equal(call('read_stage5_review', copy).decision, 'APPROVED');
   await put(repo, copy.manifestPath, JSON.stringify(manifest));
-  assert.equal(call('read_stage5_review', copy).decision, 'PENDING');
+  assert.equal(call('read_stage5_review', copy).decision, 'APPROVED');
   manifest.items[0].artifacts.find(ref => ref.path === reportPath).role = 'reference';
   await save({}, copy.manifestPath);
   assert.equal((await call('show_stage5_review', copy)).decision, 'PENDING');
@@ -195,7 +195,7 @@ test('上游退回或变更适用资产后重新确认，均不能复用原接�
   assert.equal((await call('show_stage5_review', target)).decision, 'PENDING');
 });
 
-test('清单原件、工作项输入和产物任一变化均影响联动继承', async t => {
+test('任务目标改变时不跨范围继承，恢复后同路径更新不撤销已有确认', async t => {
   const { repo, workPath, work, call, target, reportPath, submitAsset } = await resetAsset(t);
   await submitAsset();
   await putJson(repo, workPath, { ...work, objective: '新增交互' });
@@ -203,10 +203,10 @@ test('清单原件、工作项输入和产物任一变化均影响联动继承',
   await putJson(repo, workPath, work);
   const report = await readFile(join(repo, reportPath));
   await put(repo, reportPath, '变化后的材料');
-  await assert.rejects(call('show_stage5_review', target), /产物内容已变化/);
+  assert.equal((await call('show_stage5_review', target)).decision, 'APPROVED');
   await put(repo, reportPath, report);
   await putJson(repo, target.manifestPath, { ...await readWork(repo, target.manifestPath), title: '另一种接入方式' });
-  assert.equal((await call('show_stage5_review', target)).decision, 'PENDING');
+  assert.equal((await call('show_stage5_review', target)).decision, 'APPROVED');
 });
 
 test('上游尚待确认时对联动卡明确退修，原批准不能再次生效', async t => {
@@ -214,7 +214,7 @@ test('上游尚待确认时对联动卡明确退修，原批准不能再次生�
   const { token } = await call('show_stage5_review', target);
   await call('submit_stage5_review', { token, decision: 'REJECTED', feedback: '调整接入' });
   await submitAsset();
-  assert.equal((await call('show_stage5_review', target)).decision, 'REJECTED');
+  assert.equal((await call('show_stage5_review', target)).decision, 'PENDING');
 });
 
 test('候选引用的原决定遭替换后不能仅凭槽记录自动批准', async t => {

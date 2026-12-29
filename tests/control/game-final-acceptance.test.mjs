@@ -70,17 +70,16 @@ async function setup(t, caseIds = ['main']) {
   return { repo, workItemPath, manifest, items, send, decide, gate, results };
 }
 
-test('阶段 7 游戏须整卡确认一次，重送使旧稿失效，已批准的独立证据变更后阻断', async t => {
+test('阶段 7 游戏整卡确认，同路径重送沿用轮次，失败证据不能放行', async t => {
   const { repo, manifest, items, send, decide, gate, results } = await setup(t);
   assert.throws(gate, /验收|确认/);
   const first = await send();
   assert.throws(gate, /待用户确认/);
   items[6].description = '按复验后的记录一次确认本版';
   const revised = await send();
-  assert.notEqual(revised.reviewVersion, first.reviewVersion);
-  await assert.rejects(decide(first, 'APPROVED'), /变化|失效|过期|更新|重新/);
+  assert.equal(revised.reviewVersion, first.reviewVersion);
   const { checks, canApprove, candidate } = revised.finalAcceptance;
-  assert.equal(candidate, manifest.integrationEvidenceRef.sha256.slice(0, 12));
+  assert.equal(candidate, manifest.integrationEvidenceRef.path);
   assert.equal(canApprove, true);
   assert.deepEqual(checks.map(({ id, status }) => [id, status]), items.map(item => [item.id, item.status ?? 'HUMAN']));
   checks.forEach(({ label }, index) => assert.ok(label.startsWith('7.' + (index + 1))));
@@ -168,7 +167,7 @@ test('阶段 7 按评分改进只交接选中的低分项和候选依据，不�
     { action: 'optimize', token: card.token, key: card.qualityKey, ids: ['balance'], target: 9 });
   const { message } = result.structuredContent;
   assert.match(message, /7.7 自动修复并复验/);
-  assert.ok(message.includes(manifest.integrationEvidenceRef.sha256));
+  assert.ok(message.includes(manifest.integrationEvidenceRef.path));
   assert.ok(message.includes(manifestPath));
   assert.match(message, /"ids":\["balance"\]/);
   assert.throws(gate, /待用户确认/);

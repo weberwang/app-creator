@@ -76,7 +76,7 @@ test('公共门拒绝将离线校验输出作为实际 Roblox 运行记录', asy
   assert.throws(() => validateEvidence(fixture.repo, fixture.work), /离线|合成|真实 Studio/);
 });
 
-test('公共门拒绝工程来源脱离执行单元与正式 Place 文件变化', async (t) => {
+test('公共门拒绝工程来源脱离执行单元，原地更新 Place 保留执行单元归属', async (t) => {
   const fixture = await controllerFixture(t);
   fixture.pack.executionUnits[0].paths = ['src/**'];
   writeRobloxFixture(fixture.repo, fixture.work.implementationPackageRef.path, fixture.pack);
@@ -84,7 +84,7 @@ test('公共门拒绝工程来源脱离执行单元与正式 Place 文件变化'
   fixture.pack.executionUnits[0].paths = ['places/**', 'src/**'];
   writeRobloxFixture(fixture.repo, fixture.work.implementationPackageRef.path, fixture.pack);
   writeRobloxFixture(fixture.repo, fixture.snapshotRef.path, '不同候选的 Place 合成内容');
-  assert.throws(() => validateEvidence(fixture.repo, fixture.work), /SHA-256/);
+  assert.doesNotThrow(() => validateEvidence(fixture.repo, fixture.work));
 });
 
 for (const layer of [false, true]) {

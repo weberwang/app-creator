@@ -43,8 +43,8 @@ const PREVIEW_REVIEW_RESET = 'preview_app_workshop_review_reset';
 const APPLY_REVIEW_RESET = 'apply_app_workshop_review_reset';
 const PREPARE_DRAFT_RESET = 'prepare_workshop_draft_reset';
 const PREPARE_REPAIR = 'prepare_workshop_repair';
-// 项目卡可携带送审入口、项目审阅槽或模块审阅槽，均由服务端摘要生成。
-const DRAFT_REVIEW_ID = /^(?:round:|project:)?[a-f0-9]{64}$/;
+// 项目卡可携带送审入口、项目审阅槽或模块审阅槽，均由服务端按真实审阅轮次生成。
+const DRAFT_REVIEW_ID = /^(?:round:|project:)?[A-Za-z0-9_-]+$/;
 const DRAFT_OPERATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const DRAFT_ACTIONS = ['reset', 'discard'];
 const MIME_TYPE = 'text/html;profile=mcp-app';
@@ -120,7 +120,7 @@ export const appWorkshopTools = [
         offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 30 },
         focusPath: workItemPathInput, ownerPath: workItemPathInput,
         platformId: { type: 'string', minLength: 1, maxLength: 100 }, selectedMode: { type: 'string', enum: ['debug', 'release'] },
-        attachmentId: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+        attachmentId: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' },
         designHistoryPage: { type: 'integer', minimum: 1, description: '仅阶段 4 使用，按页读取一张已确认的历史设计稿。' },
         projectPath: projectPathInput, workItemPath: workItemPathInput,
       },
@@ -161,7 +161,7 @@ export const appWorkshopTools = [
     inputSchema: {
       type: 'object', required: ['projectPath', 'workItemPath', 'repairKey'], additionalProperties: false,
       properties: { projectPath: projectPathInput, workItemPath: workItemPathInput,
-        repairKey: { type: 'string', pattern: '^[a-f0-9]{64}$' }, batchId: { type: 'string', minLength: 1 } },
+        repairKey: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' }, batchId: { type: 'string', minLength: 1 } },
     },
     annotations: { destructiveHint: false, idempotentHint: true },
     _meta: { ui: { visibility: ['app'] } },

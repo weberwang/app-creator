@@ -45,9 +45,9 @@ test('独立实体的链接和整卡共享原稿，修改、撤销、封存和�
     dataLayer: { records: [signupRecord()] } });
   const card = await callEntityPanelTool(repo, 'show_v1_entity', target);
   assert.deepEqual(await readdir(repo), ['plan.json']);
-  const { key, sha256 } = card.entities[0];
+  const { key } = card.entities[0];
   const link = await callEntityPanelTool(repo, 'create_v1_entity_review_link', { ...target, key });
-  const common = { token: link.token, planSha256: card.planSha256, sha256 };
+  const common = { token: link.token, reviewVersion: card.reviewVersion };
   const edited = await callEntityPanelTool(repo, 'submit_v1_entity_panel',
     { ...common, action: 'edit_field', fieldId: 'status', description: '显示最近一次提交结果' });
   const submitted = await history();
@@ -91,7 +91,7 @@ test('阶段 4 空清单免审，封存重开沿用原轮次，重置后编辑�
   await putFoundationDataFixture(repo, work, [signupRecord()]);
   const card = await show();
   await callEntityPanelTool(repo, 'submit_v1_entity_panel', {
-    token: card.token, planSha256: card.planSha256, action: 'finalize',
+    token: card.token, reviewVersion: card.reviewVersion, action: 'finalize',
   });
   await show();
   const records = (await history()).records.filter((row) => row.kind === 'foundation-data');
@@ -111,12 +111,12 @@ test('阶段 4 空清单免审，封存重开沿用原轮次，重置后编辑�
   });
   await callAppWorkshopTool('apply_app_workshop_review_reset', { projectPath: repo, token: preview.token });
   const reopened = await show();
-  const { key, sha256 } = reopened.entities[0];
+  const { key } = reopened.entities[0];
   const edited = await callEntityPanelTool(repo, 'submit_v1_entity_panel', {
-    token: reopened.token, planSha256: reopened.planSha256, key, sha256, action: 'edit_field',
+    token: reopened.token, reviewVersion: reopened.reviewVersion, key, action: 'edit_field',
     fieldId: 'status', description: '记录提交时间',
   });
-  const current = { token: reopened.token, planSha256: edited.planSha256, key, sha256 };
+  const current = { token: reopened.token, reviewVersion: edited.reviewVersion, key };
   await callEntityPanelTool(repo, 'submit_v1_entity_panel', {
     ...current, action: 'cancel_request', requestId: edited.entities[0].pendingFieldChanges[0].requestId,
   });

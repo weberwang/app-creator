@@ -32,9 +32,10 @@ async function setup(t, options = {}) {
     return (await initializeWork({ repo, args: { id, type, objective: '验证依赖重置', stack: 'flutter', ...args } })).metadata.workItemPath;
   }
   /** 选择真实投影出的决定，确保冻结后工坊仍展示入口。 */
-  function preview(stage) {
+  function preview(stage, batchId) {
     const rows = listWorkshopReviewResults(repo, workPath, loadWork(repo, workPath), 'scene-production', stage);
-    const target = rows.find((row) => row.title.includes('布局')) ?? rows[0];
+    // 同级卡片的磁盘枚举顺序不代表业务批次，指定批次时只重置对应卡片。
+    const target = batchId ? rows.find(row => row.batchId === batchId) : rows.find(row => row.title.includes('布局')) ?? rows[0];
     assert.equal(target.resettable, true);
     return previewWorkshopReviewReset(repo, { workItemPath: workPath, reviewId: target.id, reason: '调整布局内容' });
   }
@@ -134,8 +135,9 @@ test('已归档的 V1 原卡可重置，保持同级独立卡的原始决定与�
   work.evidenceRoot += '-V2-r2';
   work.visual.stage = 'V2';
   await putJson(repo, workPath, work);
-  const pending = await preview('V1');
+  const pending = await preview('V1', 'a');
   assert.equal(pending.affectedReviews.length, 1);
+  assert.equal(pending.affectedReviews[0].title, 'a');
   await applyWorkshopReviewReset(repo, pending.token);
   const after = loadWork(repo, workPath);
   assert.equal(after.visual.stage, 'V1');

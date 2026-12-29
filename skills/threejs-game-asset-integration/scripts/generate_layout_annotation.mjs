@@ -13,10 +13,10 @@ import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { decodePngRgba } from "./effect_image_raster.mjs";
 import { loadManifest, readPngDimensions } from "./validate_visual_manifest.mjs";
-import { computeLayoutAnnotationIdentitySha256, deriveAutomaticLayoutFacts, deriveLayoutNodesFromDecompositionElements, renderLayoutAnnotation } from "./layout_annotation_contract.mjs";
+import { deriveAutomaticLayoutFacts, deriveLayoutNodesFromDecompositionElements, renderLayoutAnnotation } from "./layout_annotation_contract.mjs";
 import { decompositionElementIds, validateDecompositionElements } from "./decomposition-elements.mjs";
 import { validateAutomaticLayoutDecision, automaticLayoutDecisionId } from "./automatic-layout-decision.mjs";
-import { buildLayoutNodesDocument, deriveLayoutReviewArtifactPaths, pathsReferToSameFile, serializeJson, sha256 as bundleSha256, validateLayoutReviewArtifactPaths } from "./layout_review_bundle.mjs";
+import { buildLayoutNodesDocument, deriveLayoutReviewArtifactPaths, pathsReferToSameFile, serializeJson, validateLayoutReviewArtifactPaths } from "./layout_review_bundle.mjs";
 const DECOMPOSITION_REQUIRED_FIELDS = ["confirmation_schema", "confirmation_id", "status", "confirmation_mode", "proposal_id", "proposal_file", "annotation_file", "annotation_mime", "annotation_width", "annotation_height", "annotation_schema", "annotation_layout", "decision_record_file", "user_decision_receipt_file", "scene_id", "state_id", "user_original_text", "accepted_at"];
 
 /** 判断普通对象。 */
@@ -33,7 +33,7 @@ function projectPath(projectRoot, value) {
 }
 /** 解析 CLI 参数；显式确认 ID 和 scene/state 防止从错误场景猜测上游身份。 */
 function parseArgs(argv) {
-  const args = { projectRoot: "." }; for (let index = 0; index < argv.length; index += 1) { const token = argv[index]; if (!args.manifest && !token.startsWith("-")) args.manifest = token; else if (token === "--interactive-review") throw new Error("布局审阅请使用 App 制作工坊的阶段 5 审阅卡片"); else if (token === "--project-root") args.projectRoot = argv[++index]; else if (token === "--scene-id") args.sceneId = argv[++index]; else if (token === "--state-id") args.stateId = argv[++index]; else if (token === "--output") args.output = argv[++index]; else if (token === "--decomposition-confirmation-id") args.decompositionConfirmationId = argv[++index]; else if (token === "--decomposition-confirmation-sha256") args.decompositionConfirmationSha256 = argv[++index]; else if (token === "--proposal-sha256") args.proposalSha256 = argv[++index]; else if (token === "--layout-decision-file") args.layoutDecisionFile = argv[++index]; else if (token === "--layout-decision-sha256") args.layoutDecisionSha256 = argv[++index]; else throw new Error(`不支持的参数：${token}`); }
+  const args = { projectRoot: "." }; for (let index = 0; index < argv.length; index += 1) { const token = argv[index]; if (!args.manifest && !token.startsWith("-")) args.manifest = token; else if (token === "--interactive-review") throw new Error("布局审阅请使用 App 制作工坊的阶段 5 审阅卡片"); else if (token === "--project-root") args.projectRoot = argv[++index]; else if (token === "--scene-id") args.sceneId = argv[++index]; else if (token === "--state-id") args.stateId = argv[++index]; else if (token === "--output") args.output = argv[++index]; else if (token === "--decomposition-confirmation-id") args.decompositionConfirmationId = argv[++index]; else if (token === "--layout-decision-file") args.layoutDecisionFile = argv[++index]; else throw new Error(`不支持的参数：${token}`); }
   for (const field of ["manifest", "sceneId", "stateId", "output", "decompositionConfirmationId", "layoutDecisionFile"]) if (!nonEmptyString(args[field])) throw new Error(`缺少参数：${field}`);
   if (!args.output.toLowerCase().endsWith(".png")) throw new Error("布局标注输出必须使用 .png"); return args;
 }
@@ -145,28 +145,24 @@ export async function main(argv = process.argv.slice(2)) {
     const layoutNodes = deriveLayoutNodesFromDecompositionElements(upstream.elements, scene.target.viewport, { sceneId: args.sceneId, stateId: args.stateId, alignmentDecisions });
     const facts = deriveAutomaticLayoutFacts(layoutNodes, scene.target.viewport, { sceneId: args.sceneId, stateId: args.stateId });
     const layoutDecisionId = automaticLayoutDecisionId(decisionInput.json);
-    const rendered = renderLayoutAnnotation(originalBytes, scene.target.viewport, facts, { targetSha256: scene.target.target_sha256, sceneId: args.sceneId, stateId: args.stateId, decompositionConfirmationId: args.decompositionConfirmationId, decompositionConfirmationSha256: args.decompositionConfirmationSha256, decompositionProposalSha256: args.proposalSha256, layoutDecisionId, layoutDecisionSha256: decisionInput.sha256 });
+    const rendered = renderLayoutAnnotation(originalBytes, scene.target.viewport, facts, { sceneId: args.sceneId, stateId: args.stateId, decompositionConfirmationId: args.decompositionConfirmationId, layoutDecisionId });
     const annotationBytes = rendered.bytes;
-    const annotationSha256 = bundleSha256(annotationBytes);
-    const identitySha256 = computeLayoutAnnotationIdentitySha256(annotationSha256, rendered.width, rendered.height, rendered.metadataSha256);
     const finalNodes = facts.filter((fact) => !fact.is_root_container);
     const rootNodes = facts.filter((fact) => fact.is_root_container === true);
-    const commonContext = { projectRoot, viewport: scene.target.viewport, sceneId: args.sceneId, stateId: args.stateId, targetSha256: scene.target.target_sha256, decompositionConfirmationId: args.decompositionConfirmationId, decompositionConfirmationSha256: args.decompositionConfirmationSha256, proposalSha256: args.proposalSha256, referenceFile, referenceSha256: scene.target.target_sha256, proposalFile: upstream.confirmation.proposal_file, layoutDecisionId, layoutDecisionSha256: decisionInput.sha256, annotationSha256 };
+    const commonContext = { projectRoot, viewport: scene.target.viewport, sceneId: args.sceneId, stateId: args.stateId, decompositionConfirmationId: args.decompositionConfirmationId, referenceFile, proposalFile: upstream.confirmation.proposal_file, layoutDecisionId };
     const nodesDocument = buildLayoutNodesDocument(facts, commonContext);
     const nodesBytes = serializeJson(nodesDocument);
-    const nodesSha256 = bundleSha256(nodesBytes);
     // 保留布局图和技术事实，阶段 5 卡片直接引用同批实际工件。
-    const result = { layout_annotation_file: artifactPaths.annotationFile, layout_annotation_mime: "image/png", layout_annotation_sha256: annotationSha256, layout_annotation_width: rendered.width, layout_annotation_height: rendered.height, layout_annotation_schema: rendered.metadata.schema, layout_annotation_layout: rendered.metadata.layout, layout_annotation_metadata_sha256: rendered.metadataSha256, layout_annotation_identity_sha256: identitySha256, layout_nodes_file: artifactPaths.nodesFile, layout_nodes_sha256: nodesSha256, decomposition_confirmation_id: args.decompositionConfirmationId, decomposition_confirmation_sha256: args.decompositionConfirmationSha256, proposal_sha256: args.proposalSha256, layout_decision_file: artifactPaths.decisionFile, layout_decision_sha256: decisionInput.sha256, layout_decision_id: layoutDecisionId, target_sha256: scene.target.target_sha256, scene_id: args.sceneId, state_id: args.stateId, decomposition_element_ids: upstream.elementIds, layout_node_ids: finalNodes.map((node) => node.layout_node_id), layout_nodes: finalNodes, root_nodes: rootNodes, generation_method: "automatic-visual-judgement-from-confirmed-decomposition", user_editable_final: true, layout_marker_map: rendered.metadata.marker_map, layout_marker_layouts: rendered.metadata.marker_layouts };
+    const result = { layout_annotation_file: artifactPaths.annotationFile, layout_annotation_mime: "image/png", layout_annotation_width: rendered.width, layout_annotation_height: rendered.height, layout_annotation_schema: rendered.metadata.schema, layout_annotation_layout: rendered.metadata.layout, layout_nodes_file: artifactPaths.nodesFile, decomposition_confirmation_id: args.decompositionConfirmationId, layout_decision_file: artifactPaths.decisionFile, layout_decision_id: layoutDecisionId, scene_id: args.sceneId, state_id: args.stateId, decomposition_element_ids: upstream.elementIds, layout_node_ids: finalNodes.map((node) => node.layout_node_id), layout_nodes: finalNodes, root_nodes: rootNodes, generation_method: "automatic-visual-judgement-from-confirmed-decomposition", user_editable_final: true, layout_marker_map: rendered.metadata.marker_map, layout_marker_layouts: rendered.metadata.marker_layouts };
     // 所有字节在这里已经完成校验和计算；先让旧成功清单失效，再发布旁车工件和最终清单。
     const generationResultBytes = serializeJson(result);
-    const generationResultSha256 = bundleSha256(generationResultBytes);
     await mkdir(dirname(outputPath), { recursive: true });
     await writeFile(artifactPaths.generationResult, serializeJson({ schema: "threejs-layout-generation-result/1.0", status: "invalidated", reason: "regeneration-in-progress" }));
     const decisionIsExistingOutput = pathsReferToSameFile(resolve(projectRoot, args.layoutDecisionFile), artifactPaths.decision);
     await Promise.all([writeFile(artifactPaths.annotation, annotationBytes), writeFile(artifactPaths.nodes, nodesBytes), ...(decisionIsExistingOutput ? [] : [writeFile(artifactPaths.decision, decisionInput.bytes)])]);
     // 生成结果最后写入，调用方只有在完整旁车工件已落盘后才能读取成功清单。
     await writeFile(artifactPaths.generationResult, generationResultBytes);
-    console.log(JSON.stringify({ ...result, generation_result_file: artifactPaths.generationResultFile, generation_result_sha256: generationResultSha256 }));
+    console.log(JSON.stringify({ ...result, generation_result_file: artifactPaths.generationResultFile }));
     return 0;
   } catch (error) { console.error(`布局标注生成失败：${error.message}`); return 1; }
 }

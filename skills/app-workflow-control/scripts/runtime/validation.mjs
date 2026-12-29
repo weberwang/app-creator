@@ -51,7 +51,7 @@ function validateGameFields(work, repo) {
     }
     for (const ref of Object.values(refs)) {
       requireText(ref?.path, 'gameStageRefs.path');
-      if (!/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError('gameStageRefs 须包含 SHA-256');
+      if (!ref?.path) throw new WorkflowError('gameStageRefs 须包含项目路径');
       if (repo) repoPath(repo, ref.path, '游戏阶段记录');
     }
   } else if (refs !== undefined || work.gameReturnReason !== undefined) throw new WorkflowError('只有游戏 PROJECT 可声明产品阶段记录');
@@ -61,7 +61,7 @@ function validateGameFields(work, repo) {
     if (!project || work.globalState === 'COMPLETE') throw new WorkflowError('只有未完成的游戏 PROJECT 可记录 gameReturnReason');
     requireText(work.gameReturnReason, 'gameReturnReason');
   }
-  if (work.gameProjectRef !== undefined && (!game || project || !/^[a-f0-9]{64}$/.test(work.gameProjectRef?.sha256 ?? ''))) {
+  if (work.gameProjectRef !== undefined && (!game || project || !work.gameProjectRef?.path)) {
     throw new WorkflowError('游戏架构须引用阶段 3 的冻结身份');
   }
   if (work.gameMount !== undefined) {
@@ -72,8 +72,8 @@ function validateGameFields(work, repo) {
     throw new WorkflowError('游戏视觉工作项必须绑定模板挂载点');
   }
   if (work.gameGrillingRef !== undefined && (!game || !work.visual ||
-      (work.gameGrillingRef !== null && !/^[a-f0-9]{64}$/.test(work.gameGrillingRef.sha256 ?? '')))) {
-    throw new WorkflowError('游戏 Grilling 冻结记录必须属于可见模块并绑定摘要');
+      (work.gameGrillingRef !== null && !work.gameGrillingRef?.path))) {
+    throw new WorkflowError('游戏 Grilling 冻结记录必须属于可见模块并绑定路径');
   }
 }
 
@@ -121,8 +121,8 @@ function validateVisual(work) {
   const route = work.visual.designRoute;
   if (work.visual.targetProgressRef !== undefined && (work.visual.stage === 'V1' || route === 'world-3d'
       || isDesignProposal(work) || !work.visual.targetProgressRef?.path
-      || !/^[a-f0-9]{64}$/.test(work.visual.targetProgressRef.sha256 ?? ''))) {
-    throw new WorkflowError('targetProgressRef 仅用于 V2 起正式二维模块，须绑定路径及 SHA-256');
+      || !work.visual.targetProgressRef?.path)) {
+    throw new WorkflowError('targetProgressRef 仅用于 V2 起正式二维模块，须绑定路径');
   }
   const world3d = route === 'world-3d';
   const gameScene = work.workItemType === 'SCENE' && ['unity', 'cocos', 'phaser', 'threejs', 'roblox'].includes(work.stack);
@@ -161,15 +161,15 @@ function validateVisual(work) {
   }
   if (work.visual.candidateId !== undefined) requireText(work.visual.candidateId, 'visual.candidateId');
   if (work.visual.functionDependencies !== undefined && !Array.isArray(work.visual.functionDependencies)) throw new WorkflowError('visual.functionDependencies 必须为数组');
-  if (work.visual.functionBaselineRef !== undefined && (!work.visual.functionBaselineRef?.path || !/^[a-f0-9]{64}$/.test(work.visual.functionBaselineRef.sha256 ?? ''))) throw new WorkflowError('功能基线引用必须包含路径和 SHA-256');
+  if (work.visual.functionBaselineRef !== undefined && (!work.visual.functionBaselineRef?.path)) throw new WorkflowError('功能基线引用必须包含路径');
   if (work.visual.levelAssemblyRequired !== undefined && (work.visual.levelAssemblyRequired !== true || work.workItemType !== 'SCENE' || !['world-2d', 'world-3d'].includes(route))) throw new WorkflowError('关卡装配仅适用于游戏世界 SCENE');
   if (!work.visual.levelAssemblyRequired && (work.visual.levelAssemblyRef || work.visual.levelAssemblySnapshotRef)) throw new WorkflowError('关卡装配引用必须绑定已声明的关卡装配方案');
-  for (const name of ['modulePlanRef', 'displayPlanDraftRef', 'displayPlanReviewRef', 'moduleDesignRef', 'moduleDesignReviewRef', 'moduleRuntimeRef', 'versionDesignSnapshotRef', 'visualResearchRef', 'levelAssemblyRef', 'levelAssemblySnapshotRef']) if (work.visual[name] !== undefined && (!work.visual[name]?.path || !/^[a-f0-9]{64}$/.test(work.visual[name].sha256 ?? ''))) throw new WorkflowError(`${name} 必须绑定路径和 SHA-256`);
+  for (const name of ['modulePlanRef', 'displayPlanDraftRef', 'displayPlanReviewRef', 'moduleDesignRef', 'moduleDesignReviewRef', 'moduleRuntimeRef', 'versionDesignSnapshotRef', 'visualResearchRef', 'levelAssemblyRef', 'levelAssemblySnapshotRef']) if (work.visual[name] !== undefined && (!work.visual[name]?.path)) throw new WorkflowError(`${name} 必须绑定路径`);
   if (work.visual.displayPlanDraftRef && (!Number.isSafeInteger(work.visual.displayPlanDraftRevision) || work.visual.displayPlanDraftRevision < 1)) throw new WorkflowError('V2 当前草图必须绑定登记修订号');
-  if (work.visual.sceneDesignRef !== undefined && (route !== 'world-2d' || !work.visual.sceneDesignRef?.path || !/^[a-f0-9]{64}$/.test(work.visual.sceneDesignRef.sha256 ?? ''))) throw new WorkflowError('场景设计引用仅用于 world-2d，且必须绑定路径和 SHA-256');
-  if (work.visual.modelBaselineRef !== undefined && (!world3d || !work.visual.modelBaselineRef?.path || !/^[a-f0-9]{64}$/.test(work.visual.modelBaselineRef.sha256 ?? ''))) throw new WorkflowError('模型基线仅用于 world-3d，且必须绑定路径和 SHA-256');
-  if (work.visual.modelProductionBasisRef !== undefined && (!world3d || !work.visual.modelProductionBasisRef?.path || !/^[a-f0-9]{64}$/.test(work.visual.modelProductionBasisRef.sha256 ?? ''))) throw new WorkflowError('模型生产基线仅用于 world-3d，且必须绑定路径和 SHA-256');
-  if (work.visual.domainEvidenceRef != null && (!work.visual.domainEvidenceRef.path || !/^[a-f0-9]{64}$/.test(work.visual.domainEvidenceRef.sha256 ?? ''))) throw new WorkflowError('单目标领域证据必须包含路径和 SHA-256');
+  if (work.visual.sceneDesignRef !== undefined && (route !== 'world-2d' || !work.visual.sceneDesignRef?.path)) throw new WorkflowError('场景设计引用仅用于 world-2d，且必须绑定路径');
+  if (work.visual.modelBaselineRef !== undefined && (!world3d || !work.visual.modelBaselineRef?.path)) throw new WorkflowError('模型基线仅用于 world-3d，且必须绑定路径');
+  if (work.visual.modelProductionBasisRef !== undefined && (!world3d || !work.visual.modelProductionBasisRef?.path)) throw new WorkflowError('模型生产基线仅用于 world-3d，且必须绑定路径');
+  if (work.visual.domainEvidenceRef != null && (!work.visual.domainEvidenceRef.path || !work.visual.domainEvidenceRef?.path)) throw new WorkflowError('单目标领域证据必须包含路径');
   if (work.workItemType === 'SCENE' && !world3d && work.visual.domainEvidenceRef != null) throw new WorkflowError('SCENE 领域证据必须分别绑定各视觉目标');
   if (work.visual.reuse !== undefined) {
     const reuse = work.visual.reuse;
@@ -209,8 +209,8 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
     if (work.integrationPurpose === 'feature' && (work.integrationScopeRef !== undefined || work.integrationEvidenceRef !== undefined)) throw new WorkflowError('早期功能集成不能声明最终集成范围或证据');
     if (work.integrationPurpose === 'final' && work.stageId !== 'global-integration-validation') throw new WorkflowError('最终集成必须处于 global-integration-validation');
     if (work.integrationPurpose === 'feature' && work.stageId !== 'cross-module-integration') throw new WorkflowError('功能集成必须处于 cross-module-integration');
-    if (work.integrationEvidenceRef !== undefined && (!work.integrationEvidenceRef?.path || !/^[a-f0-9]{64}$/.test(work.integrationEvidenceRef.sha256 ?? ''))) throw new WorkflowError('最终集成证据必须包含路径和 SHA-256');
-    if (work.integrationScopeRef !== undefined && (!work.integrationScopeRef?.path || !/^[a-f0-9]{64}$/.test(work.integrationScopeRef.sha256 ?? ''))) throw new WorkflowError('最终集成范围必须包含路径和 SHA-256');
+    if (work.integrationEvidenceRef !== undefined && (!work.integrationEvidenceRef?.path)) throw new WorkflowError('最终集成证据必须包含路径');
+    if (work.integrationScopeRef !== undefined && (!work.integrationScopeRef?.path)) throw new WorkflowError('最终集成范围必须包含路径');
   } else if (work.integrationPurpose !== undefined || work.integrationScopeRef !== undefined || work.integrationEvidenceRef !== undefined) throw new WorkflowError('只有 INTEGRATION 可以声明集成用途和证据');
   requireOneOf(work.stageId, WORK_STAGES, 'Work Item.stageId');
   if (work.workItemType === 'PROJECT' && !['commercial-initiation', 'requirements-scope', 'global-baseline'].includes(work.stageId)) throw new WorkflowError('PROJECT 只能处于立项、产品规划或技术方案阶段');
@@ -236,8 +236,8 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
     if (ref === undefined) continue;
     const applicable = field === 'productProjectRef' ? !GAME_STACKS.includes(work.stack) && work.workItemType !== 'PROJECT'
       : work.workItemType === 'RELEASE' && work.releaseIntent === 'publish';
-    if (!applicable || !/^[a-f0-9]{64}$/.test(ref?.sha256 ?? '') || Object.keys(ref).some((key) => !['path', 'sha256'].includes(key))) {
-      throw new WorkflowError(`${field} 必须适用于当前任务且绑定有效 SHA-256`);
+    if (!applicable || !ref?.path || Object.keys(ref).some((key) => !['path'].includes(key))) {
+      throw new WorkflowError(`${field} 必须适用于当前任务且绑定项目路径`);
     }
     requireText(ref.path, field);
     if (repo) repoPath(repo, ref.path, field);
@@ -251,11 +251,11 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
     }
   }
   if (typeof work.visualBaselineRequired !== 'boolean') throw new WorkflowError('Work Item.visualBaselineRequired 必须显式为布尔值');
-  if (work.globalVisualBaselineRef && !/^[a-f0-9]{64}$/.test(work.globalVisualBaselineRef.sha256 ?? '')) throw new WorkflowError('Work Item.globalVisualBaselineRef 必须绑定 SHA-256');
-  if (work.foundationVisualRef && !/^[a-f0-9]{64}$/.test(work.foundationVisualRef.sha256 ?? '')) throw new WorkflowError('Work Item.foundationVisualRef 必须绑定 SHA-256');
+  if (work.globalVisualBaselineRef && !work.globalVisualBaselineRef?.path) throw new WorkflowError('Work Item.globalVisualBaselineRef 必须绑定项目路径');
+  if (work.foundationVisualRef && !work.foundationVisualRef?.path) throw new WorkflowError('Work Item.foundationVisualRef 必须绑定项目路径');
   if (work.globalDataRef !== undefined && (work.workItemType !== 'FOUNDATION' || work.workflowMode === 'light'
-    || !/^[a-f0-9]{64}$/.test(work.globalDataRef?.sha256 ?? ''))) {
-    throw new WorkflowError('Work Item.globalDataRef 仅用于正式阶段 4 基础工程，须绑定 SHA-256');
+    || !work.globalDataRef?.path)) {
+    throw new WorkflowError('Work Item.globalDataRef 仅用于正式阶段 4 基础工程，须绑定项目路径');
   }
   if (work.reviewStageRoots !== undefined) {
     const roots = work.reviewStageRoots;
@@ -275,11 +275,11 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
     if (repo) repoPath(repo, work.foundationStyleReviewRoot, '阶段 4 风格审阅目录');
   }
   if (work.foundationDesignPreviewRef && (work.workItemType !== 'FOUNDATION' || work.stageId !== 'foundation-engineering'
-    || !/^[a-f0-9]{64}$/.test(work.foundationDesignPreviewRef.sha256 ?? ''))) {
-    throw new WorkflowError('Work Item.foundationDesignPreviewRef 仅用于阶段 4 基础工程，须绑定 SHA-256');
+    || !work.foundationDesignPreviewRef?.path)) {
+    throw new WorkflowError('Work Item.foundationDesignPreviewRef 仅用于阶段 4 基础工程，须绑定项目路径');
   }
-  if (work.imageRoutesRef !== undefined && !/^[a-f0-9]{64}$/.test(work.imageRoutesRef?.sha256 ?? '')) throw new WorkflowError('Work Item.imageRoutesRef 必须绑定 SHA-256');
-  if (work.planningRef && !/^[a-f0-9]{64}$/.test(work.planningRef.sha256 ?? '')) throw new WorkflowError('Work Item.planningRef 必须绑定冻结计划的 SHA-256');
+  if (work.imageRoutesRef !== undefined && !work.imageRoutesRef?.path) throw new WorkflowError('Work Item.imageRoutesRef 必须绑定项目路径');
+  if (work.planningRef && !work.planningRef?.path) throw new WorkflowError('Work Item.planningRef 必须绑定项目路径');
   // 可见对象的视觉方向必须经确认，不能通过修改工作项标志跳过阶段门。
   if (work.visual && !work.visualBaselineRequired) throw new WorkflowError('视觉工作项必须启用 visualBaselineRequired');
   if (repo) {
@@ -308,7 +308,7 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
   for (const key of ['modulePlanRef', 'modulePlanDecisionRef', 'moduleAcceptanceRef', 'moduleIncrementRef', 'moduleVerificationRef', 'productionGroupsRef', 'moduleRunRef']) {
     const ref = work[key];
     if (ref === undefined) continue;
-    if (!(business || work.visual) || !ref?.path || !/^[0-9a-f]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(key + ' 需要模块身份、路径及摘要');
+    if (!(business || work.visual) || !ref?.path) throw new WorkflowError(key + ' 需要模块身份及路径');
     if (repo) repoPath(repo, ref.path, key);
   }
   validateWorldHudShape(work, { repo });
@@ -316,7 +316,7 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
     for (const [name, ref] of Object.entries(work.visual.reviews)) {
       requireOneOf(name, ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout', 'ASSETS', 'V3'], 'visual.reviews key');
       if (ref === null) continue;
-      if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`visual.reviews.${name} 必须绑定人工记录路径及 SHA-256`);
+      if (!ref || typeof ref.path !== 'string' || !ref?.path) throw new WorkflowError(`visual.reviews.${name} 必须绑定人工记录路径`);
       if (repo) repoPath(repo, ref.path, `visual.reviews.${name}.path`);
     }
   }
@@ -334,9 +334,9 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
     }
   }
   for (const target of work.visual?.targets ?? []) {
-    if (target.assetReviewRef && !/^[a-f0-9]{64}$/.test(target.assetReviewRef.sha256 ?? '')) throw new WorkflowError(`visual.targets.${target.targetId}.assetReviewRef 必须绑定 SHA-256`);
+    if (target.assetReviewRef && !target.assetReviewRef?.path) throw new WorkflowError(`visual.targets.${target.targetId}.assetReviewRef 必须绑定项目路径`);
     for (const [name, ref] of Object.entries(target.reviews ?? {})) {
-      if (ref !== null && (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? ''))) throw new WorkflowError(`visual.targets.${target.targetId}.reviews.${name} 必须绑定人工记录路径及 SHA-256`);
+      if (ref !== null && (!ref || typeof ref.path !== 'string' || !ref?.path)) throw new WorkflowError(`visual.targets.${target.targetId}.reviews.${name} 必须绑定人工记录路径`);
     }
     for (const ref of [target.referenceTarget, target.domainEvidenceRef, target.assetReviewRef, ...Object.values(target.reviews ?? {})]) {
       if (ref?.path && repo) repoPath(repo, ref.path, 'visual.targets 引用');
@@ -344,12 +344,12 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
     }
   }
   for (const ref of [work.visual?.targetProgressRef, work.visual?.coverageRef, work.visual?.integrationEvidenceRef, work.visual?.functionBaselineRef, work.visual?.modulePlanRef, work.visual?.displayPlanDraftRef, work.visual?.displayPlanReviewRef, work.visual?.moduleDesignRef, work.visual?.moduleDesignReviewRef, work.visual?.moduleRuntimeRef, work.visual?.versionDesignSnapshotRef, work.visual?.modelBaselineRef, work.visual?.modelProductionBasisRef, work.visual?.sceneDesignRef, work.visual?.domainEvidenceRef, work.visual?.visualResearchRef, work.visual?.levelAssemblyRef, work.visual?.levelAssemblySnapshotRef]) {
-    if (ref && !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError('visual 场景证据引用必须绑定 SHA-256');
+    if (ref && !ref?.path) throw new WorkflowError('visual 场景证据引用必须绑定项目路径');
     if (ref?.path && repo) repoPath(repo, ref.path, 'visual 场景证据引用');
     if (ref?.path && work.invalidatedRefs?.some((item) => item.path === ref.path)) throw new WorkflowError('visual 重新绑定了 RETURN 已作废引用');
     if (ref?.path && work.invalidatedRefs?.some((item) => repo ? fileIdentityKey(repo, item.path) === fileIdentityKey(repo, ref.path) : item.path === ref.path)) throw new WorkflowError(`视觉清单重新绑定已作废引用：${ref.path}`);
   }
-  if (work.assetReviewRef && !/^[a-f0-9]{64}$/.test(work.assetReviewRef.sha256 ?? '')) throw new WorkflowError('assetReviewRef 必须绑定 SHA-256');
+  if (work.assetReviewRef && !work.assetReviewRef?.path) throw new WorkflowError('assetReviewRef 必须绑定项目路径');
   if (work.transitionHistory !== undefined && !Array.isArray(work.transitionHistory)) throw new WorkflowError('Work Item.transitionHistory 必须为数组');
   if (work.returnRecord !== undefined) {
     if (!work.returnRecord || typeof work.returnRecord !== 'object' || typeof work.returnRecord.reason !== 'string' ||
@@ -370,7 +370,7 @@ export function validateWork(work, { repo, requireProfile = true } = {}) {
   if (work.grillingRef && work.grillingRef.path === undefined) throw new WorkflowError('待决拷问必须绑定文件记录');
   if (work.productionScopeRef !== undefined) {
     const ref = work.productionScopeRef;
-    if (!ref || typeof ref !== 'object' || Array.isArray(ref) || Object.keys(ref).some((key) => !['path', 'sha256'].includes(key)) || typeof ref.path !== 'string' || !ref.path.trim() || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError('productionScopeRef 必须绑定实际路径与 SHA-256');
+    if (!ref || typeof ref !== 'object' || Array.isArray(ref) || Object.keys(ref).some((key) => !['path'].includes(key)) || typeof ref.path !== 'string' || !ref.path.trim() || !ref?.path) throw new WorkflowError('productionScopeRef 必须绑定实际路径');
     if (!['MODULE', 'SCENE', 'PAGE', 'DISPLAY_LAYER', 'INTEGRATION'].includes(work.workItemType)) throw new WorkflowError('生产范围仅用于功能、显示对象及集成工作项');
     // 最终集成消费总范围，其他工作项只能代表其中一个明确的生产批次。
     if (work.workItemType === 'INTEGRATION' && work.integrationPurpose === 'final') {

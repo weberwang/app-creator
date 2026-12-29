@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { decodePngRgba, encodePngRgba } from "./effect_image_raster.mjs";
 import { buildDecompositionElements, validateDecompositionElements } from "./decomposition-elements.mjs";
-import { colorForLayoutDepth, computeLayoutAnnotationMetadataSha256, computeLayoutMarkerPlacements, deriveAutomaticLayoutFacts, deriveLayoutAnnotationRows, deriveLayoutNodesFromDecompositionElements, renderLayoutAnnotation, validateLayoutAnnotationPng } from "./layout_annotation_contract.mjs";
+import { colorForLayoutDepth, computeLayoutMarkerPlacements, deriveAutomaticLayoutFacts, deriveLayoutAnnotationRows, deriveLayoutNodesFromDecompositionElements, renderLayoutAnnotation, validateLayoutAnnotationPng } from "./layout_annotation_contract.mjs";
 
 const SHA = `sha256:${"a".repeat(64)}`;
 
@@ -42,14 +42,14 @@ test("布局事实按深度稳定着色，普通叶子不冒充空容器", () =>
   assert.deepEqual(panel.child_layout_node_ids, ["empty-slot", "icon"]);
 });
 
-test("布局职责字段改变会使节点身份和标注 metadata SHA 失效", () => {
+test("布局职责字段变化反映在实际标注节点中", () => {
   const canvas = { width: 96, height: 80 };
   const context = { targetSha256: ORIGINAL_SHA, sceneId: "main", stateId: "default", decompositionConfirmationId: "decomp-1", decompositionConfirmationSha256: SHA, decompositionProposalSha256: SHA };
   const original = renderLayoutAnnotation(originalPng(), canvas, deriveAutomaticLayoutFacts(confirmedNodes(), canvas, context), context);
   const changedNodes = confirmedNodes(); changedNodes[2].ui_layout.safe_area_policy = "FULL_BLEED";
   const changed = renderLayoutAnnotation(originalPng(), canvas, deriveAutomaticLayoutFacts(changedNodes, canvas, context), context);
-  assert.notEqual(changed.metadata.node_identity_sha256, original.metadata.node_identity_sha256);
-  assert.notEqual(changed.metadata.metadata_sha256, original.metadata.metadata_sha256);
+  assert.notDeepEqual(changed.metadata.nodes, original.metadata.nodes);
+  assert.notDeepEqual(changed.bytes, original.bytes);
 });
 
 test("一次自动生成独立布局 PNG，右栏包含父子距离和空容器", () => {
@@ -227,8 +227,8 @@ test("编号没有可见位置时显式失败，不静默绘制重叠标签", ()
 
 test("重新计算 metadata SHA 后篡改编号或说明仍会被拒绝", () => {
   const canvas = { width: 96, height: 80 }; const context = { targetSha256: ORIGINAL_SHA, sceneId: "main", stateId: "default", decompositionConfirmationId: "decomp-1", decompositionConfirmationSha256: SHA, decompositionProposalSha256: SHA }; const facts = deriveAutomaticLayoutFacts(confirmedNodes(), canvas, context); const rendered = renderLayoutAnnotation(originalPng(), canvas, facts, context); const decoded = decodePngRgba(rendered.bytes);
-  const markerMetadata = structuredClone(decoded.metadata); markerMetadata.marker_map[0].marker_id = "L99"; markerMetadata.metadata_sha256 = computeLayoutAnnotationMetadataSha256(markerMetadata); const markerErrors = []; validateLayoutAnnotationPng(encodePngRgba(decoded.width, decoded.height, decoded.pixels, markerMetadata), { layoutFacts: facts, ...context }, markerErrors, "layout"); assert(markerErrors.some((item) => item.includes("marker_map") || item.includes("编号")));
-  const rowMetadata = structuredClone(decoded.metadata); const row = rowMetadata.visible_rows.find((item) => item.marker_id === "L01"); row.text = `${row.text}tampered`; rowMetadata.metadata_sha256 = computeLayoutAnnotationMetadataSha256(rowMetadata); const rowErrors = []; validateLayoutAnnotationPng(encodePngRgba(decoded.width, decoded.height, decoded.pixels, rowMetadata), { layoutFacts: facts, ...context }, rowErrors, "layout"); assert(rowErrors.some((item) => item.includes("右栏第") || item.includes("完整说明") || item.includes("实际文字像素")));
+  const markerMetadata = structuredClone(decoded.metadata); markerMetadata.marker_map[0].marker_id = "L99"; const markerErrors = []; validateLayoutAnnotationPng(encodePngRgba(decoded.width, decoded.height, decoded.pixels, markerMetadata), { layoutFacts: facts, ...context }, markerErrors, "layout"); assert(markerErrors.some((item) => item.includes("marker_map") || item.includes("编号")));
+  const rowMetadata = structuredClone(decoded.metadata); const row = rowMetadata.visible_rows.find((item) => item.marker_id === "L01"); row.text = `${row.text}tampered`; const rowErrors = []; validateLayoutAnnotationPng(encodePngRgba(decoded.width, decoded.height, decoded.pixels, rowMetadata), { layoutFacts: facts, ...context }, rowErrors, "layout"); assert(rowErrors.some((item) => item.includes("右栏第") || item.includes("完整说明") || item.includes("实际文字像素")));
 });
 
 test("擦除右栏文字或左侧编号像素会被发现，且原图、元素顺序和 bounds 不变", () => {

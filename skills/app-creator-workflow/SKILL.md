@@ -13,10 +13,10 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 范围外模块或创意走[新增设计](../app-workflow-control/references/project-designs.md)。
 
-查[技术判定索引](references/decision-index.md)，沿用有效决定。[评估联动](references/change-impact.md)后，增改正式显示物体先出设计稿，V1 游戏灰盒除外。批量按[差异审阅](../app-workflow-control/references/content-production.md)。
+查[技术判定](references/decision-index.md)，沿用有效决定。改记录[先列全影响再同步](references/change-impact.md#record-sync)。增改正式显示物体先出设计稿，V1 游戏灰盒除外。批量按[差异审阅](../app-workflow-control/references/content-production.md)。
 
 1. 查项目约束、现状、可复用进程与[技术栈证据](references/task-routing.md#stack-evidence)。多栈按模块和接口拆分，文件或编辑器保持单写者。Cocos 先读 `app-stack-cocos/references/resource-policy.md`。
-2. 按[任务编排](references/workflow.md#按任务选择编排)分流。查询、无显示影响的文案、注释与独立模型直接处理。单模块非视觉修复用 `light`。新增功能、规则、视觉或跨模块变更用 `standard`，按[七阶段](references/workflow.md#七阶段)续作。模块内增改留在阶段 5。
+2. 按[任务](references/workflow.md#按任务选择编排)分流。查询、无显示影响的文案、注释与独立模型直接处理。单模块非视觉修复用 `light`。新增功能、规则、视觉或跨模块变更用 `standard`，按[七阶段](references/workflow.md#七阶段)续作。模块增改留在阶段 5。
 3. 明确[目标、路径与验收](references/output-files.md#每项任务的最小约定)，追踪[增量影响](references/professional-conventions.md#incremental-change-impact)。按阶段安排 [grilling](../grilling/SKILL.md)，待决定期间继续独立工作。`light` 和 `standard` 写代码前读取[代码实现规范](references/professional-conventions.md#code-implementation)。
 4. 以[控制器](../app-workflow-control/SKILL.md)为准，核对[系统与模块覆盖](references/system-module-coverage.md)，用 `plan --spec` 冻结方案，`record --report` 登记结果。新游戏按[首个正式模块](references/workflow.md#game-app-first-module)推进。首关全部场景通过 V4 验收归档后按工作量分批扩关。其他新项目先贯通[功能切片](references/workflow.md#功能切片与跨对象依赖)。
    游戏按[节点送审并等待确认](references/workflow.md#game-review-wait)。阶段 2 定位后选或跳过创意。阶段 3 选技术路线，非游戏 App 首卡定一案。阶段 4 后[同轮进入阶段 5](references/workflow.md#foundation-to-module)，模块每批必做 V0。
@@ -26,7 +26,7 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 选[任务主责](references/task-routing.md#task-ownership)。独立产物或验证才协作。续作核对停点、版本、消费者和约束，默认[联动修复并复用审阅](../app-workflow-control/references/review-reuse.md)。
 
-- **工坊**。回复不开卡。[改已确认内容](../app-workflow-control/references/chat-review.md)先查 `read_workshop_chat`（`purpose=revise`），确认影响后重审。每轮首开用一次 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。`projectPath` 传绝对路径，送审加 `review` 和平铺材料。[图示优先，附评分，卡内点选](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。
+- **工坊**。回复不开卡。规则原地改，免重签。[撤回原决定](../app-workflow-control/references/chat-review.md)先查 `read_workshop_chat`（`purpose=revise`）。首开用 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用 `refresh_app_workshop`。`projectPath` 传绝对路径，送审加 `review` 和平铺材料。[图示优先，附评分，卡内点选](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。
 - **独立素材**。UI 单图、预览、改稿先按[美术与控件规则](../app-asset-workflow/references/style-and-production.md#icon-copy-check)校验再委派。按需[压缩](../app-image-optimization/SKILL.md)或[批检 PNG](../app-asset-workflow/references/technical-processing.md#raster-batch-review)，接入查栈与消费者。静态 GLB 减面或 LOD 才读 `app-meshoptimize/SKILL.md`。
 - **方案与工程**。阶段 5 V1–V3 用[持续模式](references/workflow.md#stage5-persistent)。首次确认 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)，一般增改直做，V2.1 先确认新稿再制作，V3 验证，V4 定稿。程序只绘纯色底，游戏禁 SaaS 风。[按组复用](references/workflow.md#state-design-reuse)。[工程选型](references/specialist-routing.md#planning-and-foundation)先[核实工具](../app-domain-toolkit/references/tool-capability-verification.md)。
 - **游戏默认设计**。阶段 1–4（创意按需）和 V1、V2 无具体要求时[推荐一案](references/workflow.md#game-recommended-design)。

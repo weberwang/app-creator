@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +13,7 @@ function fixture(t, stack) {
   function save(path, value) {
     const bytes = typeof value === 'string' ? value : JSON.stringify(value);
     writeFileSync(join(root, path), bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
   const referenceTarget = save('reference.png', '冻结效果图');
   const screenshot = save('preview.png', '实际试装');
@@ -28,15 +27,14 @@ function fixture(t, stack) {
   const userMessageRef = 'chat:thread/message:reviewed';
   const reviewRef = target.reviews.ASSETS = save('review.json', {
     schemaVersion: '1.0', ...identity, objectId: 'Lobby', targetId: target.targetId, stage: 'ASSETS', purpose: 'imported-assets',
-    decision: 'APPROVED', userMessageRef, targetRef: screenshot.path, targetSha256: screenshot.sha256,
+    decision: 'APPROVED', userMessageRef, targetRef: screenshot.path,
   });
   const consent = { schemaVersion: '1.0', stack, targetId: target.targetId, workItemId: 'lobby', candidateId: 'frozen', reviewRef,
     decision: 'APPROVED', scope: 'verify-asset-original-prompts-and-approved-trial', userMessageRef: 'chat:thread/message:rule' };
   const prompt = '保持完整原稿中的元素';
   const receipt = { assetId: 'backdrop', candidateId: 'frozen', tool: 'image_gen', prompt, actualReferenceInputs: [referenceTarget], rawOutput: raw };
   const receiptRef = save('generation.json', receipt);
-  const manifest = { assets: [{ id: 'backdrop', source_file: source.path, output_file: runtime.path, sha256: runtime.sha256,
-    generation_record: { asset_id: 'backdrop', region_id: 'background', raw_source_file: raw.path,
+  const manifest = { assets: [{ id: 'backdrop', source_file: source.path, output_file: runtime.path, generation_record: { asset_id: 'backdrop', region_id: 'background', raw_source_file: raw.path,
       full_prompt: prompt, actual_prompt: prompt, prompt, receipt_refs: [receiptRef] } }] };
   const readback = stack === 'cocos' ? { ...identity, labels: { screenshot }, assets: [{ assetId: 'backdrop', source, runtime, meta }] }
     : { schemaVersion: 'visual-image-readback/1.0', stack, ...identity, targetId: target.targetId, visualStage: 'ASSETS',
@@ -46,7 +44,7 @@ function fixture(t, stack) {
     // 为独立采集保留 LAYOUT 冻结入口和 ASSETS 同批正式图片消费者。
     const entryRef = save('scene.js', '正式场景');
     const layoutSpecRef = save('layout.json', { visualStage: 'LAYOUT', candidateVersion: target.candidateId,
-      reference_target: { original_file: referenceTarget.path, target_sha256: referenceTarget.sha256 },
+      reference_target: { original_file: referenceTarget.path },
       scene_reconstruction_contract: { target_conditions: { scene_id: target.sceneId, state_id: target.stateId } },
       formalTarget: { entryPath: entryRef.path, rootComponentPath: 'Canvas' } });
     target.reviews.LAYOUTLayout = save('layout-review.json', { layoutSpecRef });
@@ -82,10 +80,10 @@ test(`${stack} 已确认的实际运行图与真实提示词可以核对，LAYOU
   assert.equal(load('LAYOUT'), undefined);
 });
 
-test(`${stack} 历史提示词决议拒绝运行图变动、作废引用和仅内联授权`, (t) => {
+test(`${stack} 历史提示词决议沿用运行图路径，拒绝作废引用和仅内联授权`, (t) => {
   const { save, work, target, manifest, load } = fixture(t, stack);
   save('runtime.png', '变更图片');
-  assert.throws(load, /摘要不符/);
+  assert.equal(load().get('backdrop').regionId, 'background');
   work.invalidatedRefs = [{ path: 'review.json' }];
   assert.throws(load, /已作废/);
   delete target.assetReviewRef;

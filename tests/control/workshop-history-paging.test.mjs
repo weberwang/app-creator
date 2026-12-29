@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
-import { historyScope, changeHistory, historyDigest } from '../../skills/app-workflow-control/scripts/runtime/workshop-history-store.mjs';
+import { historyScope, changeHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history-store.mjs';
 import { readWorkshopHistory, recordWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
 import { createFixture, putJson, readWork } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
@@ -41,8 +41,7 @@ test('历史按模块和 V 阶段分页，回看只读所属索引，换版局�
   const work = await readWork(repo, workPath);
   const other = await putJson(repo, '.workflow-control/work-items/detail.json', { ...work, workItemId: 'detail', objective: '详情' });
   const png = syntheticDesignPng('送审图片', 56, 56);
-  const assetId = historyDigest(png);
-  const diagram = { title: '归档图片', previewData: png.toString('base64'), previewRef: { path: 'review.png', sha256: assetId } };
+  const diagram = { title: '归档图片', previewData: png.toString('base64'), previewRef: { path: 'review.png' } };
   /** 同一审阅用途连续换稿，所有轮次都保留真实的决定和可回看原文。 */
   const save = (workItemPath, version, visualStage = 'V2') => recordWorkshopHistory(repo, {
     workItemPath, kind: 'display-plan', visualStage, version, decision: 'APPROVED',
@@ -80,6 +79,7 @@ test('历史按模块和 V 阶段分页，回看只读所属索引，换版局�
   assert.deepEqual(detail.indexes, initial.indexes);
   assert.equal(detail.bodies.length, 1);
   assert.equal(detail.media.length, 0);
+  const assetId = detail.result.record.assets[0].id;
   const asset = await measure(t, '点开原图', { ...scope, recordId: first, assetId });
   assert.deepEqual(asset.indexes, initial.indexes);
   assert.equal(asset.media.length, 1);

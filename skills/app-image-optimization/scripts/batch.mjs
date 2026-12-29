@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { opendir, lstat, mkdir, open, readFile, unlink, link } from 'node:fs/promises';
 import { basename, dirname, extname, join, parse, relative, resolve, sep } from 'node:path';
 import { compressImage } from './engine.mjs';
-import { DEFAULT_MAX_PIXELS, MAX_INPUT_BYTES } from './limits.mjs';
+import { DEFAULT_MAX_PIXELS, MAX_INPUT_BYTES, encodingOptions } from './limits.mjs';
 
 /** 默认的输出目录名称。 */
 export const DEFAULT_OUTPUT_DIRECTORY = 'compressed';
@@ -395,10 +395,20 @@ function summarize(items, skipped) {
   return summary;
 }
 
-/** 校验引擎结果，防止把错误格式写到原扩展名文件。 */
-function validateCompressionResult(sourcePath, expectedFormat, result) {
-  if (result.format !== expectedFormat) {
-    throw new BatchInputError(`引擎返回格式 ${result.format} 与扩展名 ${extname(sourcePath)} 不一致，已拒绝写入`);
+/** 只替换文件末尾的扩展名，保留子目录和多段文件名。 */
+function candidatePath(originalPath, format) {
+  return format === 'webp'
+    ? originalPath.slice(0, -extname(originalPath).length) + '.webp'
+    : originalPath;
+}
+
+/** 转码后源与目标格式可能不同，必须分别核对，不能让转码掩盖伪装的输入扩展名。 */
+function validateCompressionResult(sourcePath, outputPath, result) {
+  if (result.inputFormat !== formatForExtension(sourcePath)) {
+    throw new BatchInputError(`源图格式 ${result.inputFormat} 与扩展名 ${extname(sourcePath)} 不一致，已拒绝写入`);
+  }
+  if (result.format !== formatForExtension(outputPath)) {
+    throw new BatchInputError(`引擎返回格式 ${result.format} 与扩展名 ${extname(outputPath)} 不一致，已拒绝写入`);
   }
   if (!Buffer.isBuffer(result.data)) {
     throw new BatchInputError('引擎没有返回有效图片数据');
@@ -408,44 +418,33 @@ function validateCompressionResult(sourcePath, expectedFormat, result) {
   }
 }
 
+/** 输出名称确定后立即检查冲突，避免为已存在的同格式候选重复解码和量化。 */
+async function checkOutputPath(outputPath, sourcePaths, publishedPaths) {
+  const key = pathKey(outputPath);
+  if (sourcePaths.has(key))
+    throw new BatchInputError(`输出路径会覆盖源文件，已拒绝：${outputPath}`);
+  if (publishedPaths.has(key))
+    throw new BatchInputError(`输出路径与另一项冲突，已拒绝覆盖：${outputPath}`);
+  try {
+    await lstat(outputPath);
+    throw new BatchInputError(`输出文件已存在，为避免覆盖已跳过：${outputPath}`);
+  }
+  catch (error) {
+    if (!hasErrorCode(error, 'ENOENT')) throw error;
+  }
+}
+
 /** 按发现顺序逐张处理图片，失败项不会阻断后续图片。 */
-async function processFiles(files, outputDir, maxPixels, discoveryItems) {
+async function processFiles(files, outputDir, options, discoveryItems) {
   const items = [...discoveryItems];
   const sourcePaths = new Set(files.map((file) => pathKey(file.path)));
   const publishedPaths = new Set();
   for (const file of files) {
-    const outputPath = resolve(outputDir, file.relativePath);
-    const expectedFormat = formatForExtension(file.path);
-    if (expectedFormat === undefined) {
-      addDiscoveryFailure(items, file.path, '不支持的图片扩展名；支持 png、jpg、jpeg、webp', outputPath);
-      continue;
-    }
-    if (samePath(file.path, outputPath)) {
-      addDiscoveryFailure(items, file.path, '输出路径与源文件相同，已拒绝覆盖', outputPath);
-      continue;
-    }
-    const outputKey = pathKey(outputPath);
-    if (sourcePaths.has(outputKey)) {
-      addDiscoveryFailure(items, file.path, `输出路径会覆盖源文件，已拒绝：${outputPath}`, outputPath);
-      continue;
-    }
-    if (publishedPaths.has(outputKey)) {
-      addDiscoveryFailure(items, file.path, `输出路径与另一项冲突，已拒绝覆盖：${outputPath}`, outputPath);
-      continue;
-    }
+    const originalPath = resolve(outputDir, file.relativePath);
+    let outputPath = candidatePath(originalPath, options.format);
+    const pathDependsOnSize = outputPath !== originalPath;
     try {
-      await lstat(outputPath);
-      addDiscoveryFailure(items, file.path, `输出文件已存在，为避免覆盖已跳过：${outputPath}`, outputPath);
-      continue;
-    }
-    catch (error) {
-      if (!hasErrorCode(error, 'ENOENT')) {
-        addDiscoveryFailure(items, file.path, error, outputPath);
-        continue;
-      }
-    }
-    let input;
-    try {
+      if (!pathDependsOnSize) await checkOutputPath(outputPath, sourcePaths, publishedPaths);
       await assertNoSymlinkComponents(file.path);
       const stats = await lstat(file.path);
       if (stats.isSymbolicLink() || !stats.isFile()) {
@@ -454,34 +453,31 @@ async function processFiles(files, outputDir, maxPixels, discoveryItems) {
       if (stats.size > MAX_INPUT_BYTES) {
         throw new BatchInputError(`文件超过 128 MiB 上限，已跳过以避免内存峰值；请先缩小文件：${file.path}`);
       }
-      input = await readFile(file.path);
-    }
-    catch (error) {
-      addDiscoveryFailure(items, file.path, error, outputPath);
-      continue;
-    }
-    let result;
-    try {
-      result = await compressImage(input, { maxPixels });
-      validateCompressionResult(file.path, expectedFormat, result);
+      const input = await readFile(file.path);
+      const result = await compressImage(input, options);
+      // 只有比较体积后才能确定最终路径，保留原件时绝不能把 PNG/JPEG 字节写进 .webp。
+      if (result.status === 'kept') outputPath = originalPath;
+      validateCompressionResult(file.path, outputPath, result);
+      if (pathDependsOnSize) await checkOutputPath(outputPath, sourcePaths, publishedPaths);
+      // 独占硬链接确保检查与写入之间新增的文件也不会被覆盖。
       await writeNoClobber(outputPath, result.data);
+      publishedPaths.add(pathKey(outputPath));
+      items.push({
+        status: result.status,
+        inputPath: file.path,
+        outputPath,
+        inputFormat: result.inputFormat,
+        format: result.format,
+        inputBytes: input.byteLength,
+        outputBytes: result.data.byteLength,
+        strategy: result.strategy,
+        score: result.score,
+        attempts: result.attempts,
+      });
     }
     catch (error) {
       addDiscoveryFailure(items, file.path, error, outputPath);
-      continue;
     }
-    publishedPaths.add(outputKey);
-    items.push({
-      status: result.status,
-      inputPath: file.path,
-      outputPath,
-      format: result.format,
-      inputBytes: input.byteLength,
-      outputBytes: result.data.byteLength,
-      strategy: result.strategy,
-      score: result.score,
-      attempts: result.attempts,
-    });
   }
   return items;
 }
@@ -500,6 +496,7 @@ export async function runBatch(options) {
     throw new EmptyInputError();
   const outputDir = absolutePath(options.outputDir ?? DEFAULT_OUTPUT_DIRECTORY, cwd);
   const recursive = options.recursive ?? false;
+  const encoding = encodingOptions(options);
   const maxPixels = options.maxPixels ?? DEFAULT_MAX_PIXELS;
   if (!Number.isSafeInteger(maxPixels) || maxPixels <= 0) {
     throw new BatchInputError('maxPixels 必须是正整数');
@@ -512,7 +509,10 @@ export async function runBatch(options) {
   }
   const plannedOutputPaths = new Set();
   for (const file of discovery.files) {
-    plannedOutputPaths.add(pathKey(resolve(outputDir, file.relativePath)));
+    // 报告在编码前校验，必须同时避开转码成功和体积未减小时的两个可能路径。
+    const originalPath = resolve(outputDir, file.relativePath);
+    plannedOutputPaths.add(pathKey(originalPath));
+    plannedOutputPaths.add(pathKey(candidatePath(originalPath, encoding.format)));
   }
   const reportPath = options.reportPath === undefined
     ? undefined
@@ -520,7 +520,7 @@ export async function runBatch(options) {
   if (reportPath !== undefined) {
     await validateReportTarget(reportPath, new Set(discovery.files.map((file) => pathKey(file.path))), plannedOutputPaths);
   }
-  const files = await processFiles(discovery.files, outputDir, maxPixels, discovery.items);
+  const files = await processFiles(discovery.files, outputDir, { maxPixels, ...encoding }, discovery.items);
   const summary = summarize(files, discovery.skipped);
   const report = {
     version: 1,
@@ -530,6 +530,7 @@ export async function runBatch(options) {
       outputDir,
       recursive,
       maxPixels,
+      ...encoding,
     },
     summary,
     files,

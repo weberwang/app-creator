@@ -70,7 +70,7 @@ test('工程检查自动进行，显式送审后只能以当前批次用户确�
     await submit(first.token, 'REJECTED');
     await assert.rejects(move('PASSED'), /已退回/);
     await putJson(repo, 'check/flow.json', {});
-    await assert.rejects(move('PASSED'), /工程审阅清单内容已变化/);
+    await assert.rejects(move('PASSED'), /工程审阅清单与本轮送审范围不一致/);
     const next = await send('修订稿');
     await assert.rejects(move('PASSED'), /待用户确认/);
     await submit(next.token, 'APPROVED');
@@ -78,10 +78,11 @@ test('工程检查自动进行，显式送审后只能以当前批次用户确�
   const extra = await send('追加', 'extra');
   await assert.rejects(move('COMPLETE'), /待用户确认/);
   await submit(extra.token, 'APPROVED');
+  await rm(join(repo, 'check/extra.txt'));
+  await assert.rejects(move('COMPLETE'), /产物.*不存在|审阅依据已变化/);
   await put(repo, 'check/extra.txt', '确认后修改');
-  await assert.rejects(move('COMPLETE'), /审阅项 input 的产物内容已变化/);
-  await put(repo, 'check/extra.txt', '追加');
   await move('COMPLETE');
+  assert.equal((await readWork(repo, workPath)).globalState, 'COMPLETE');
 });
 
 test('标准服务端基础工程交给非视觉模块，独立轻量修复和返工不扩展范围', () => {
@@ -111,8 +112,10 @@ test('基础工程下游复验拒绝无依据的更名，仍复核原审批与�
   assert.throws(() => verifyFoundation(repo, source), /交付文件不存在/);
   assert.equal(inspect({ repo, workItem, check: true }).status, 'BLOCKED');
   await rename(renamed, original);
-  await put(repo, 'check/flow.txt', '改动原确认');
-  assert.throws(() => verifyFoundation(repo, source), /产物内容已变化/);
+  await put(repo, 'check/flow.txt', '补充原验收范围说明');
+  assert.doesNotThrow(() => verifyFoundation(repo, source));
+  await rm(join(repo, 'check/flow.txt'));
+  assert.throws(() => verifyFoundation(repo, source), /产物.*不存在|审阅依据已变化/);
   await put(repo, 'check/flow.txt', '验收范围');
   await rm(join(repo, source.evidenceRoot, 'execution-state.json'));
   assert.throws(() => verifyFoundation(repo, source), /execution-state|Execution State/);
@@ -140,7 +143,7 @@ test('没有工程卡时基础工程完成直接交给阶段 5，重读不重复
   const spec = await putJson(repo, 'analyze-project.json', { action: 'analyze', analysis: '先实现首页入口，再联调详情和返回路径',
     monetization: { recommendation: '首页不增加付费入口', reason: '先让用户完整体验现有导航' },
     flow: ['首页', '详情', '返回首页'], recommendation: '优先打通首页到详情，便于尽早发现导航断点。', assistantMessageRef: '助手交接时推荐首页优先',
-    basisSha256: done.metadata.requirementExploration.project.basisSha256 });
+    basisVersion: done.metadata.requirementExploration.project.basisVersion });
   await exploreRequirements({ repo, workItem, loadWork, scope: 'project', spec });
   const home = await initializeWork({ repo, args: { id: 'home', stack: 'flutter', type: 'PAGE', objective: '首页' } });
   assert.equal(home.metadata.requirementExploration.project.state, 'settled');
@@ -157,7 +160,7 @@ test('没有工程卡时基础工程完成直接交给阶段 5，重读不重复
   assert.doesNotMatch(blocked.next.join(''), /自动进入阶段 5/);
 });
 
-test('工程审阅确认后沿原续作接入阶段 5，退回、未完成和过期证据不能跨阶段', async (t) => {
+test('工程审阅确认后沿原续作接入阶段 5，退回、未完成和缺失证据不能跨阶段', async (t) => {
   const context = await fixture(t);
   const { repo, workPath, send, submit } = context;
   /** 使用真实工程卡的提交结果领取续作，保留原工作项身份。 */
@@ -182,9 +185,9 @@ test('工程审阅确认后沿原续作接入阶段 5，退回、未完成和过
   });
   await assert.rejects(receive(), /尚未核实下一张/);
   await transitionWork({ repo, workItem: workPath, to: 'COMPLETE', args: {} });
-  await put(repo, 'check/flow.txt', '已换稿');
+  await rm(join(repo, 'check/flow.txt'));
   await assert.rejects(receive(), /交接依据已失效/);
-  await put(repo, 'check/flow.txt', 'APPROVED');
+  await put(repo, 'check/flow.txt', '沿用原路径补充工程说明');
   assert.equal((await receive()).structuredContent.continuationReceipt.requestId, approved.requestId);
 });
 
@@ -208,8 +211,9 @@ for (const [stage, purpose] of [['6', 'feature'], ['7', 'final']]) {
     const old = await send('第二批', 'second');
     const current = await send('第二批更新', 'second');
     await assert.rejects(receive(approved, first), /尚未核实下一张/);
-    await assert.rejects(receive(approved, old), /下一张审阅卡已变化/);
-    const next = await receive(approved, current);
+    assert.equal(old.reviewVersion, current.reviewVersion);
+    await assert.rejects(receive(approved, { ...current, reviewVersion: randomUUID() }), /下一张审阅卡已变化/);
+    const next = await receive(approved, old);
     assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', next.structuredContent.continuationReceipt)).status, 'opened');
     const rejected = await decide(current, 'REJECTED');
     await assert.rejects(receive(rejected, await send('第三批', 'third')), /返修审阅卡/);
@@ -229,7 +233,7 @@ test('集成不强制创建审阅，前一证据轮次已退回的历史决定�
   assert.doesNotThrow(() => assertEngineeringReviews(repo, work));
 });
 
-test('附件换稿或清单消失时剔除旧会话和焦点，保留同类的其他批次及其重连入口', async (t) => {
+test('同路径附件更新保留会话，清单消失才剔除焦点，保留同类的其他批次及其重连入口', async (t) => {
   const { repo, workPath, send } = await fixture(t, 'feature');
   const index = createReviewIndex();
   const dashboard = readAppWorkshop(repo, { workItemPath: workPath });
@@ -244,12 +248,12 @@ test('附件换稿或清单消失时剔除旧会话和焦点，保留同类的�
   assert.equal(index.decorate(dashboard, old).focusReviewId, old);
   await put(repo, 'check/first.txt', '未送审的内容');
   const fresh = index.decorate(dashboard, old);
-  assert.equal(fresh.focusReviewId, undefined);
-  assert.deepEqual(fresh.reviewEntries.map((entry) => entry.id), [sibling]);
-  assert.deepEqual(createReviewIndex().decorate(dashboard).reviewEntries.map((entry) => entry.batchId), ['second']);
-  assert.throws(() => index.lookup(owner, dashboard, workPath, old), /已变化/);
+  assert.equal(fresh.focusReviewId, old);
+  assert.deepEqual(new Set(fresh.reviewEntries.map(entry => entry.id)), new Set([old, sibling]));
+  assert.deepEqual(createReviewIndex().decorate(dashboard).reviewEntries.map(entry => entry.batchId).sort(), ['first', 'second']);
+  assert.doesNotThrow(() => index.lookup(owner, dashboard, workPath, old));
   await rm(join(repo, 'check/second.json'));
-  assert.deepEqual(index.decorate(dashboard).reviewEntries, []);
+  assert.deepEqual(index.decorate(dashboard).reviewEntries.map(entry => entry.id), [old]);
   assert.throws(() => index.lookup(owner, dashboard, workPath, sibling), /已变化/);
 });
 

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { validateDisplayLayerPlanning, validateSceneReconstructionContract as validateSceneReconstructionContractImpl, validateStructuredFidelityCases as validateStructuredFidelityCasesImpl } from "./scene-reconstruction-contract.mjs";
 import { validateSceneVisualRouteAnalysis, validateSceneVisualRouteContract } from "./scene-visual-route-contract.mjs";
 import { refreshFixtureLayoutExecution } from "./scene-reconstruction-test-fixtures.mjs";
-import { validateSceneAssetUsageContract, validateSceneCombinationPreacceptance as validateSceneCombinationPreacceptanceImpl, validateV3ProductionGate as validateV3ProductionGateImpl, validateVisualImplementationPackageBinding as validateVisualImplementationPackageBindingImpl } from "./visual-production-contract.mjs"; import { computeLayoutAnnotationConfirmationSha256, computeLayoutUserMessageSha256 } from "./layout_annotation_confirmation.mjs";
+import { validateSceneAssetUsageContract, validateSceneCombinationPreacceptance as validateSceneCombinationPreacceptanceImpl, validateV3ProductionGate as validateV3ProductionGateImpl, validateVisualImplementationPackageBinding as validateVisualImplementationPackageBindingImpl } from "./visual-production-contract.mjs";
 import { fixtureLayoutDocument, fixtureLayoutSourceOptions, fixtureLayoutNodes, isolateFixtureV2Layout, registerFixtureV2Layout } from "./v2-layout-source-test-fixtures.mjs";
 
 /** 所有结构测试显式注入源文档；正式文件门仍由生产入口强制读取磁盘。 */
@@ -908,7 +908,7 @@ test("visual_route_analysis 必须与 coverage/实施计划/实施包字段一�
   assert(methodErrors.some((item) => item.includes("coverage_audit region") && item.includes("production_method")), methodErrors.join("\n"));
 });
 
-test("三份场景 Schema 同步分离 assembly_analysis 与 visual_route_analysis，摘要仅作可选记录", () => {
+test("三份场景 Schema 同步分离 assembly_analysis 与 visual_route_analysis，只绑定业务字段", () => {
   const paths = [
     "skills/cocos-domain-contracts/references/evidence-manifest.schema.json",
     "skills/cocos-domain-contracts/references/implementation-package.schema.json",
@@ -924,7 +924,7 @@ test("三份场景 Schema 同步分离 assembly_analysis 与 visual_route_analys
   assert.deepEqual(schemas[1].$defs.sceneVisualRouteAnalysis, schemas[2].$defs.sceneVisualRouteAnalysis);
   assert.deepEqual(schemas[0].$defs.allNativeJustification, schemas[1].$defs.allNativeJustification);
   assert.deepEqual(schemas[1].$defs.allNativeJustification, schemas[2].$defs.allNativeJustification);
-  assert(schemas.every((schema) => !schema.$defs.allNativeJustification.required.includes("analysis_artifact_sha256")) && schemas.every((schema) => Object.hasOwn(schema.$defs.allNativeJustification.properties, "analysis_artifact_sha256")));
+  assert(schemas.every((schema) => !schema.$defs.allNativeJustification.required.includes("analysis_artifact_sha256")) && schemas.every((schema) => !Object.hasOwn(schema.$defs.allNativeJustification.properties, "analysis_artifact_sha256")));
   assert(schemas.every((schema) => schema.$defs.allNativeJustification.required.includes("reviewed_region_ids")));
   assert(schemas.every((schema) => schema.$defs.sceneCoverageRegion.properties.visual_route_analysis.$ref === "#/$defs/sceneVisualRouteAnalysis"));
   assert(schemas.every((schema) => schema.$defs.sceneCoverageRegion.properties.assembly_analysis.$ref === "#/$defs/assemblyAnalysis"));

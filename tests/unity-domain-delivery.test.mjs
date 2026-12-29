@@ -10,7 +10,7 @@ function workItem(overrides = {}) {
   return {
     schemaVersion: '1.0', workItemId: 'work-native-unity', projectId: 'native-fixture',
     workItemType: 'FOUNDATION', moduleIds: ['gameplay', 'ui'], stageId: 'foundation-engineering',
-    globalState: 'IMPLEMENTING', baselineHash: 'baseline-native', revision: 0,
+    globalState: 'IMPLEMENTING', baselineId: 'baseline-native', revision: 0,
     objective: '验证迁入的 Unity 原生合同', allowedPaths: ['Assets/**', 'ProjectSettings/**', 'Packages/**', 'Build/**'],
     forbiddenPaths: [], allowedActions: ['unity-code-change'], prohibitedActions: [],
     actionType: 'unity-code-change', actionLevel: 'A3', validationPlan: ['compile', 'domainReload'],
@@ -23,7 +23,7 @@ function implementationPackage(work, overrides = {}) {
   const files = ['Assets/Example.prefab', 'Assets/Example.prefab.meta'];
   return {
     schemaVersion: '1.0', packageId: 'package-native-unity', workItemId: work.workItemId,
-    workItemType: work.workItemType, baselineHash: work.baselineHash, stageId: work.stageId,
+    workItemType: work.workItemType, baselineId: work.baselineId, stageId: work.stageId,
     fileOwnership: Object.fromEntries(files.map((file) => [file, 'builder'])), expectedFiles: files,
     executionUnits: [{ unitId: 'gameplay-unit', unitType: 'MODULE', moduleId: 'gameplay', owner: 'builder', files, status: 'READY', acceptanceCommands: ['node --check Assets/Example.mjs'] }],
     packageStatus: 'IN_PROGRESS',
@@ -41,7 +41,7 @@ function evidence(work, overrides = {}) {
   return {
     schemaVersion: '1.0', evidenceId: 'evidence-native-unity', workItemId: work.workItemId,
     packageId: 'package-native-unity', workItemType: work.workItemType, visualStage: 'V1',
-    contractVersions: { responsiveContract: 'unity-responsive/1.0' }, baselineHash: work.baselineHash,
+    contractVersions: { responsiveContract: 'unity-responsive/1.0' }, baselineId: work.baselineId,
     recordedAt: '2026-10-26T00:00:00.000Z', verdict: 'PASS',
     gateResults: Object.fromEntries(['F0', 'F1', 'F2', 'F3', 'F4'].map((gate) => [gate, {
       status: gate === 'F4' ? 'NOT_RUN' : 'PASS', summary: 'synthetic evidence', evidenceRefs: [],

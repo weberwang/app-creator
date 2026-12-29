@@ -76,9 +76,9 @@ async function createPanel(uri, { codexPreview = false, sharedCardClient = codex
 /** 构造含待处理反馈的实体快照。 */
 function entityState(name) {
   return {
-    token: 'a'.repeat(32), planSha256: 'c'.repeat(64), scopeName: '报名模块', pendingCount: 1, finalizedAt: null,
+    token: 'a'.repeat(32), reviewVersion: 'c'.repeat(64), scopeName: '报名模块', pendingCount: 1, finalizedAt: null,
     entity: {
-      key: 'record:registration', name, sha256: 'd'.repeat(64), status: 'change-requested', description: '报名资料',
+      key: 'record:registration', name, status: 'change-requested', description: '报名资料',
       fields: [{ id: 'status', name: '状态', type: 'string', meaning: `${name}的状态` }],
       pendingFieldChanges: [{ action: 'edit', fieldId: 'status', description: '调整状态说明' }],
     },
@@ -607,7 +607,7 @@ test('自然语言新增请求随实体保留草稿，保存后由整卡确认�
   save.dispatch('click');
   assert.equal(panel.requests.length, requestCount);
   assert.deepEqual({ ...panel.current().params.arguments }, {
-    token: initial.token, planSha256: initial.planSha256, key: first.key, sha256: first.sha256, action: 'add_field', description,
+    token: initial.token, reviewVersion: initial.reviewVersion, key: first.key, action: 'add_field', description,
   });
   await panel.deliver({ id: panel.current().id, error: { message: '保存失败，请重试' } });
   assert.equal(input.value.trim(), description);
@@ -644,7 +644,7 @@ test('全局实体与 V1 模块实体共用契约详情、属性表格和卡内�
     assert.equal(attributes.children.length, 0);
     panel.getNode('finalize').dispatch('click');
     assert.deepEqual({ ...panel.current().params.arguments }, {
-      token: initial.token, planSha256: initial.planSha256, action: 'finalize',
+      token: initial.token, reviewVersion: initial.reviewVersion, action: 'finalize',
     });
   }
 });
@@ -655,7 +655,7 @@ test('模块标签包含全部实体，各自保留草稿，最后统一确认',
   const { entity, ...snapshot } = entityState('报名记录');
   const registration = { ...entity, status: 'pending', pendingFieldChanges: [] };
   const checkIn = {
-    ...registration, key: 'record:check-in', name: '签到记录', sha256: 'e'.repeat(64),
+    ...registration, key: 'record:check-in', name: '签到记录',
     fields: [{ ...registration.fields[0], meaning: '签到记录的状态' }],
   };
   const initial = { ...snapshot, pendingCount: 0, canFinalize: true, entities: [registration, checkIn] };
@@ -691,8 +691,8 @@ test('模块标签包含全部实体，各自保留草稿，最后统一确认',
   assert.equal(finalButton.disabled, false);
   assert.match(guide.textContent, /只请求回写/u);
   panel.getNode('refresh').dispatch('click');
-  const refreshed = { ...registration, sha256: 'f'.repeat(64) };
-  const updated = { ...initial, planSha256: '9'.repeat(64), entities: [refreshed, checkIn] };
+  const refreshed = { ...registration };
+  const updated = { ...initial, reviewVersion: '9'.repeat(64), entities: [refreshed, checkIn] };
   await panel.deliver({ id: panel.current().id, result: { structuredContent: updated } });
   assert.equal(finalButton.disabled, false);
   assert.match(guide.textContent, /核对实体归属和属性/u);
@@ -708,7 +708,7 @@ test('模块标签包含全部实体，各自保留草稿，最后统一确认',
   assert.equal(finalButton.disabled, false);
   finalButton.dispatch('click');
   const finalization = panel.current();
-  assert.deepEqual({ ...finalization.params.arguments }, { token: initial.token, planSha256: updated.planSha256, action: 'finalize' });
+  assert.deepEqual({ ...finalization.params.arguments }, { token: initial.token, reviewVersion: updated.reviewVersion, action: 'finalize' });
   await panel.deliver({ id: finalization.id, result: {
     structuredContent: { ...updated, canFinalize: false, finalizedAt: '2026-12-04T00:00:00.000Z' },
   } });
@@ -727,7 +727,7 @@ test('有审阅历史的模块清空实体后仍能在卡片内完成最终确�
   assert.equal(panel.getNode('details').hidden, true);
   assert.equal(panel.getNode('final-section').hidden, false);
   panel.getNode('finalize').dispatch('click');
-  assert.deepEqual({ ...panel.current().params.arguments }, { token: empty.token, planSha256: empty.planSha256, action: 'finalize' });
+  assert.deepEqual({ ...panel.current().params.arguments }, { token: empty.token, reviewVersion: empty.reviewVersion, action: 'finalize' });
 });
 
 test('切换标签后统一确认并在交接失败时重试', async () => {
@@ -735,7 +735,7 @@ test('切换标签后统一确认并在交接失败时重试', async () => {
   await panel.deliver({ id: panel.current().id, result: { hostInfo: { name: 'App 制作工坊' } } });
   const { entity, ...snapshot } = entityState('报名记录');
   const first = { ...entity, status: 'pending', pendingFieldChanges: [] };
-  const second = { ...first, key: 'record:payment', name: '支付记录', sha256: 'e'.repeat(64) };
+  const second = { ...first, key: 'record:payment', name: '支付记录' };
   const initial = { ...snapshot, pendingCount: 0, canFinalize: true, entities: [first, second] };
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: initial } });
   panel.getNode('entity-tabs').children[1].dispatch('click');
@@ -750,7 +750,7 @@ test('切换标签后统一确认并在交接失败时重试', async () => {
   panel.getNode('finalize').dispatch('click');
   const seal = panel.current();
   assert.equal(seal.params.arguments.action, 'finalize');
-  assert.equal(seal.params.arguments.planSha256, initial.planSha256);
+  assert.equal(seal.params.arguments.reviewVersion, initial.reviewVersion);
   const summary = '审阅《报名模块》已确认。请继续准备下一审阅。\n续作编号：entity-final';
   await panel.deliver({ id: seal.id, result: { structuredContent: {
     ...initial, canFinalize: false, finalizedAt: '2026-12-04T00:00:00.000Z',
@@ -774,7 +774,7 @@ test('实体删除绑定当前标签，待回写时可撤销', async () => {
   await panel.deliver({ id: panel.current().id, result: {} });
   const { entity, ...snapshot } = entityState('报名记录');
   const first = { ...entity, status: 'pending', pendingFieldChanges: [] };
-  const second = { ...first, key: 'record:payment', name: '支付记录', sha256: 'e'.repeat(64) };
+  const second = { ...first, key: 'record:payment', name: '支付记录' };
   const initial = { ...snapshot, pendingCount: 0, canFinalize: false, entities: [first, second] };
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: initial } });
   panel.getNode('entity-tabs').children[1].dispatch('click');
@@ -892,7 +892,7 @@ test('单实体卡支持删除并阻止丢弃属性草稿', async () => {
   assert.equal(panel.getNode('entity-delete').disabled, false);
   panel.getNode('entity-delete').dispatch('click');
   assert.equal(panel.current().params.arguments.action, 'delete_entity');
-  assert.equal(panel.current().params.arguments.sha256, state.entity.sha256);
+  assert.equal(panel.current().params.arguments.reviewVersion, state.reviewVersion);
 });
 
 test('统一确认失败不发送继续且刷新不自动重试', async () => {
@@ -904,7 +904,7 @@ test('统一确认失败不发送继续且刷新不自动重试', async () => {
   await panel.deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: initial } });
   panel.getNode('finalize').dispatch('click');
   const seal = panel.current();
-  assert.equal(seal.params.arguments.planSha256, initial.planSha256);
+  assert.equal(seal.params.arguments.reviewVersion, initial.reviewVersion);
   assert.equal(seal.params.arguments.action, 'finalize');
   await panel.deliver({ id: seal.id, error: { message: '无法封存' } });
   assert.match(panel.getNode('notice').textContent, /无法封存/);

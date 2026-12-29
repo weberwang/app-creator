@@ -5,7 +5,7 @@ import { frozenJson } from './world3d-production-basis.mjs';
 
 /** 只有当前版本的规格、清单及决定可以作为制作依据。 */
 function matches(ref, expected) {
-  return ref?.path === expected.path && ref.sha256 === expected.sha256;
+  return ref?.path === expected.path;
 }
 
 /** 首项同时展示编号图和逐件说明，后续标签保留可与拆解对照的原始参考视图。 */

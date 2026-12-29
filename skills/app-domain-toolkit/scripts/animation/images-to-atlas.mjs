@@ -5,8 +5,8 @@ import { isValidFrameAnimationFps, MAX_FRAME_ANIMATION_FPS } from "./frame-rate.
 
 /** 将图片图集公共算法绑定到技术栈自己的合同、依赖和报告字段。 */
 export function createImageAtlasTools({ core, readImageFrameSource, schema, contractMethod, contractKey, toolName, temporaryPrefix, includeRuntimeBinding } = {}) {
-  const { VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, sha256Bytes, writeAtlasOutputs } = core ?? {};
-  if ([VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, sha256Bytes, writeAtlasOutputs, readImageFrameSource, core?.[contractMethod]].some((item) => typeof item !== "function")) throw new TypeError("图片图集缺少必要的栈合同和来源依赖");
+  const { VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, writeAtlasOutputs } = core ?? {};
+  if ([VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, writeAtlasOutputs, readImageFrameSource, core?.[contractMethod]].some((item) => typeof item !== "function")) throw new TypeError("图片图集缺少必要的栈合同和来源依赖");
   if (![schema, contractMethod, contractKey, toolName, temporaryPrefix].every((item) => typeof item === "string" && item)) throw new TypeError("图片图集缺少栈配置");
   const IMAGE_ATLAS_SCHEMA = schema;
   const createAtlasContract = core[contractMethod];
@@ -137,7 +137,6 @@ export function createImageAtlasTools({ core, readImageFrameSource, schema, cont
         sharedOptions.maxAtlasWidth,
         sharedOptions.maxAtlasHeight,
       );
-      const sheetHash = sha256Bytes(sheetBytes);
       const targetAnchor = {
         x: contentRect.x + sourceAnchor.x * contentRect.width / regionWidth,
         y: contentRect.y + sourceAnchor.y * contentRect.height / regionHeight,
@@ -165,7 +164,6 @@ export function createImageAtlasTools({ core, readImageFrameSource, schema, cont
       }, cell, frames.length);
       const previewHtml = paths.outputPreview === undefined ? undefined : renderAtlasPreview({
         sheetUrl: relativeUrl(dirname(paths.outputPreview), paths.outputSheet),
-        sheetSha256: sheetHash,
         frameCount: frames.length,
         cell,
         fps: source.fps,
@@ -178,7 +176,6 @@ export function createImageAtlasTools({ core, readImageFrameSource, schema, cont
         tool: { name: toolName, version: "1" },
         input: {
           source_manifest_path: loaded.manifestPath,
-          source_manifest_sha256: loaded.manifestSha256,
           fps: source.fps,
           remove_background: sharedOptions.removeBackground,
           display_width: sourceWidth,
@@ -200,7 +197,7 @@ export function createImageAtlasTools({ core, readImageFrameSource, schema, cont
         [contractKey]: stackContract,
         ...(includeRuntimeBinding ? { runtime_binding: sharedOptions.runtimeBinding, runtime_url: sharedOptions.runtimeUrl } : {}),
         artifacts: {
-          sheet: { file: includeRuntimeBinding ? (sharedOptions.runtimeBinding?.file ?? paths.outputSheet) : paths.outputSheet, width: sheetWidth, height: cellHeight, sha256: sheetHash },
+          sheet: { file: includeRuntimeBinding ? (sharedOptions.runtimeBinding?.file ?? paths.outputSheet) : paths.outputSheet, width: sheetWidth, height: cellHeight },
           report: { file: paths.outputReport },
           ...(paths.outputPreview === undefined ? {} : { preview: { file: paths.outputPreview } }),
         },

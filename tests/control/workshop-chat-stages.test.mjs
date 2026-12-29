@@ -110,7 +110,7 @@ test('阶段 3 已选路线后另提修改，撤回原同步授权，新稿不�
   });
 });
 
-test('阶段 4 聊天退回阻断工程验收，新稿经本人确认后才能通过，产物再变更仍阻断完成', async (t) => {
+test('阶段 4 聊天退回阻断工程验收，新稿经本人确认后才能通过，同路径编辑沿用确认', async (t) => {
   const context = await createFixture();
   const { repo, workPath } = context;
   const scope = { projectPath: repo, workItemPath: workPath };
@@ -126,7 +126,7 @@ test('阶段 4 聊天退回阻断工程验收，新稿经本人确认后才能�
   Object.assign(work.gateStatus, { F0: 'PASS', F1: 'PASS', F2: 'PASS' });
   await putJson(repo, workPath, work);
   const artifact = 'check/entry.txt';
-  /** 同一批次重新送审必须绑定修订后的工件摘要。 */
+  /** 同一批次退回后按原路径重新送审。 */
   async function send(content) {
     await put(repo, artifact, content);
     const manifestPath = await putJson(repo, 'check/entry.json', {
@@ -161,8 +161,9 @@ test('阶段 4 聊天退回阻断工程验收，新稿经本人确认后才能�
       assert.deepEqual(inherited.decisionRef, approved.decisionRef);
     });
   } });
-  await put(repo, artifact, '移除重试');
-  await assert.rejects(move('COMPLETE'), /审阅项 entry 的产物内容已变化/);
+  await put(repo, artifact, '打开首页，失败后可重试');
+  await move('COMPLETE');
+  assert.equal((await readWork(repo, workPath)).globalState, 'COMPLETE');
 });
 
 test('阶段 6 聊天批准与原卡共用决定，阶段 7 最终验收必须返回原卡', async (t) => {

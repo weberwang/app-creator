@@ -112,11 +112,11 @@ V2 完成动作分析和时间轴参数记录后编写，描述须沿用内部�
 
 > 适用技术栈：cocos、phaser。
 
-视频发生剪辑或重定时时，`source_video` 绑定实际用于抽帧的派生视频，`quality_report.input.video_sha256` 仅作可选追踪；原始视频身份、剪辑命令/配置与时间映射另存设计证据，不新增未经工具支持的 manifest 字段。结构校验器不会自动执行上述人工节奏检查。
+视频发生剪辑或重定时时，`source_video` 绑定实际用于抽帧的派生视频；原始视频身份、剪辑命令/配置与时间映射另存设计证据，不新增未经工具支持的 manifest 字段。结构校验器不会自动执行上述人工节奏检查。
 
 > 适用技术栈：cocos、phaser。
 
-`settings.width/height` 是最终 cell 尺寸，`settings.region.width/height` 是源视频裁剪尺寸，两者可以不同。区域模式下，清单的 `settings.region`、报告的 `input.region` 与 `settings.region` 必须逐字段一致；显示画布宽高必须有效且完整容纳区域。整画布模式不填区域字段。以上 SHA 字段可省略，摘要不参与验收。
+`settings.width/height` 是最终 cell 尺寸，`settings.region.width/height` 是源视频裁剪尺寸，两者可以不同。区域模式下，清单的 `settings.region`、报告的 `input.region` 与 `settings.region` 必须逐字段一致；显示画布宽高必须有效且完整容纳区域。整画布模式不填区域字段。
 
 > 适用技术栈：cocos、phaser、threejs。
 

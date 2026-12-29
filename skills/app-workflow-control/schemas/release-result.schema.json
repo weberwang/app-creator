@@ -15,7 +15,7 @@
     "actionId": {"type": "string", "minLength": 1},
     "target": {"type": "string", "minLength": 1},
     "userMessageRef": {"type": "string", "minLength": 1},
-    "finalIntegrationSha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "finalIntegrationPath": {"type": "string", "minLength": 1},
     "releaseIdentifier": {"type": "string", "minLength": 1},
     "evidencePath": {"type": "string", "minLength": 1}
   }

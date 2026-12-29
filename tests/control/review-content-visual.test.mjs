@@ -58,7 +58,7 @@ async function open(view, snapshot) {
 }
 
 // 夹具的路径只用来验证稿件身份，图中不可出现文件路径。
-const ref = { path: 'docs/plan.md', sha256: 'b'.repeat(64) };
+const ref = { path: 'docs/plan.md' };
 
 test('立项卡由实际文稿画出流程，长文可展开且无额外提交', async () => {
   const conceptText = '揽件 → 分拣 → 送达\n' + '送达后核对收件信息。'.repeat(20);
@@ -79,7 +79,7 @@ test('项目审阅按动作列出变更影响，默认折叠且切换章节保�
       { action: 'verify', target: '退货', label: '复验', reason: '复用订单状态' },
       { action: 'modify', target: '收据', label: '修改', reason: '增加取货信息' },
       { action: 'review', target: '取货 <img src=x onerror=alert(1)>', label: '确认', reason: '改为扫码' },
-      { action: 'pending', target: '配送', label: '核实', reason: '尚无结论', path: ref.path, id: ref.sha256 },
+      { action: 'pending', target: '配送', label: '核实', reason: '尚无结论', path: ref.path, id: ref.path },
     ],
   };
   const { get, messages } = await open('stage2-review.html', {
@@ -229,7 +229,7 @@ test('集中审阅按成员展示差异，附项的自动同步不增加确认�
 
 test('实体卡跟随当前实体重绘，空清单仍展示已走查的实际数据流', async () => {
   const { get } = await open('entity-file.html', {
-    planSha256: ref.sha256, entities: [
+    reviewVersion: ref.path, entities: [
       { key: 'order', name: '订单', fields: [{ id: 'number', name: '单号', type: 'string' }] },
       { key: 'store', name: '门店', fields: [{ id: 'region', name: '城市' }] },
     ],
@@ -239,7 +239,7 @@ test('实体卡跟随当前实体重绘，空清单仍展示已走查的实际�
   assert.match(get('entity-visual').textContent, /门店.*城市/u);
   assert.doesNotMatch(get('entity-visual').textContent, /订单/u);
   const empty = await open('entity-file.html', {
-    planSha256: ref.sha256, entities: [], checkedFlows: [{ id: 'open', description: '打开本地文件' }],
+    reviewVersion: ref.path, entities: [], checkedFlows: [{ id: 'open', description: '打开本地文件' }],
   });
   assert.equal(empty.get('entity-visual').hidden, true);
   assert.match(empty.get('flow-visual').textContent, /打开本地文件/u);
@@ -253,7 +253,7 @@ test('实体删除图只展示当前有效影响，长说明可展开，取消�
     key: 'order', name: '订单', fields: [], pendingEntityChange: { id: 'remove', operation: 'delete', deletionPlan },
   };
   const { get } = await open('entity-file.html', {
-    planSha256: ref.sha256, entities: [entity, { ...entity, name: '门店', key: 'store',
+    reviewVersion: ref.path, entities: [entity, { ...entity, name: '门店', key: 'store',
       pendingEntityChange: { ...entity.pendingEntityChange, deletionPlan: { ...deletionPlan, stale: true } } }],
   });
   assert.match(get('entity-impact-visual').textContent, /删除影响.*订单列表.*交给门店/u);

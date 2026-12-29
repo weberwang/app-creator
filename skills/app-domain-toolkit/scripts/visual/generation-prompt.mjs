@@ -1,5 +1,4 @@
 /** 生图输入的客观准备与覆盖校验；不调用工具、不登记发送或视觉验收。 */
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
@@ -289,18 +288,14 @@ function checkAddedInstructions(inputs, extra, issues) {
   checkCanvasRatio(inputs, added, issues);
 }
 
-/** 从同一份文件字节校验身份与尺寸。仅在交稿时加载运行依赖，准备和委派预检无需解码器。 */
+/** 从同一份文件字节校验文件与尺寸。仅在交稿时加载运行依赖，准备和委派预检无需解码器。 */
 async function checkResultImage(record, issues) {
   const { imageRef, generationInputs: inputs } = record;
-  if (!meaningful(imageRef?.path) || typeof imageRef.sha256 !== 'string' || !/^[a-f0-9]{64}$/iu.test(imageRef.sha256)) {
-    issues.push('请用 imageRef.path 和 imageRef.sha256 绑定本次实际交付的图片');
+  if (!meaningful(imageRef?.path)) {
+    issues.push('请用 imageRef.path 绑定本次实际交付的图片');
     return;
   }
   const bytes = readFileSync(resolve(imageRef.path));
-  if (createHash('sha256').update(bytes).digest('hex') !== imageRef.sha256.toLowerCase()) {
-    issues.push('成稿 imageRef.sha256 与实际图片不符，请重新核对交付文件和文字');
-    return;
-  }
   const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
   // 解码完整数据段，避免只查文件头而误放行损坏的图片。这里只读取尺寸，不分析像素内容。
   const { info: { width, height } } = await sharp(bytes, { limitInputPixels: 100_000_000, failOn: 'error' })

@@ -70,7 +70,7 @@ test("直接 Alpha 和遮罩路线要求可追溯能力或独立素材身份", (
     assert.ok(mask, `${name} 缺少遮罩合成路线`);
     assert.ok(mask.then.required.includes("mask_record"));
     assert.deepEqual(Object.keys(defs.transparencyMaskRecord.properties).sort(), [
-      "evidence", "mask_file", "mask_sha256", "output_file", "output_sha256", "parameters", "source_file", "source_sha256", "tool", "tool_version",
+      "evidence", "mask_file", "output_file", "parameters", "source_file", "tool", "tool_version",
     ]);
   }
 });

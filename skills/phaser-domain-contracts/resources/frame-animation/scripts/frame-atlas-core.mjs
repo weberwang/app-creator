@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { MAX_FRAME_ANIMATION_FPS } from "../../../../app-domain-toolkit/scripts/animation/frame-rate.mjs";
 import { mkdir, open, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
@@ -22,11 +21,6 @@ export function isObject(value) {
 /** 判断字符串是否非空，用于路径及 Phaser key 校验。 */
 export function nonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0;
-}
-
-/** 计算输入字节的 SHA-256，供报告和来源校验复用。 */
-export function sha256Bytes(bytes) {
-  return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 }
 
 /** 校验并规范正有限数字，避免 NaN 或隐式空值进入处理参数。 */
@@ -257,7 +251,7 @@ export function escapeHtml(value) {
 }
 
 /** 生成共用图集播放器，按来源类型选择视频对照栏或透明背景切换。 */
-export function renderAtlasPreview({ sheetUrl, sheetSha256, frameCount, cell, fps, loop, source = null, compareTransparency = false }) {
+export function renderAtlasPreview({ sheetUrl, frameCount, cell, fps, loop, source = null, compareTransparency = false }) {
   const safeSheet = escapeHtml(sheetUrl);
   const safeName = escapeHtml(source?.name ?? "");
   const sourceMarkup = source?.kind === "video"
@@ -275,7 +269,6 @@ export function renderAtlasPreview({ sheetUrl, sheetSha256, frameCount, cell, fp
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="phaser-atlas-sha256" content="${escapeHtml(sheetSha256)}">
   <title>${title}</title>
   <style>
     :root { color-scheme: dark; font: 15px/1.5 system-ui, sans-serif; background: #10161e; color: #ecf1f8; }
@@ -447,7 +440,7 @@ export async function processAtlasFrame(source, index, temporaryDirectory, optio
   const image = await sharp({
     create: { width: targetWidth, height: targetHeight, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
   }).composite([{ input: resized.data, left: contentRect.x, top: contentRect.y }]).png().toBuffer();
-  return { sourceSha256: sha256Bytes(sourceBytes), image, contentRect };
+  return { image, contentRect };
 }
 
 /** 要求所有 cell 的可见内容矩形相同，避免帧间锚点漂移。 */

@@ -21,7 +21,7 @@ function mediaType(path, bytes) {
   throw new WorkflowError('V2 音视频须为有效的 WAV、MP3、MP4 或 WebM 文件');
 }
 
-/** 送审、读取与提交均核验原始摘要，卡片只能按条目标识读取本轮绑定的文件。 */
+/** 送审、读取与提交均核验原始文件，卡片只能按条目标识读取本轮绑定的文件。 */
 export function readV4Media(repo, ref, read = readReferenced) {
   const { bytes, path } = read(repo, ref, 'V2 音视频预览（最大 8 MiB）', MAX_MEDIA_BYTES);
   return { bytes, mimeType: mediaType(path, bytes) };

@@ -1,5 +1,4 @@
 import { WorkflowError } from './io.mjs';
-import { digest } from './stage5-review-records.mjs';
 import { PIXEL_LIMIT } from './target-preview-assets.mjs';
 import { readTargetJson, requireEqual, saveTargetJson, saveTargetPng, targetPng } from './target-records.mjs';
 
@@ -44,9 +43,10 @@ function plans({ brief, design, baseline, layout }) {
 
 /** 绑定本轮原稿、标注、正式素材和成图。即使画幅相同，另一批对照也不能直接换入。 */
 function stateIndex(context, states) {
-  const { steps, design, brief, layout, assets, data } = context;
-  const binding = digest(JSON.stringify([steps?.assets?.ref, design.masterRef, design.variants, design.measurementsRef,
-    design.designMapping, brief.viewport, brief.safeArea, layout.components, layout.nodes, data.groups, assets, states]));
+  const { steps, design, brief } = context;
+  const binding = { assetsRef: steps?.assets?.ref ?? null, masterRef: design.masterRef, viewport: brief.viewport,
+    measurementsRef: design.measurementsRef ?? null, variants: design.variants ?? [],
+    art: context.data.groups.map(({ id, art }) => ({ id, art: art ?? [] })) };
   return { binding, states };
 }
 
@@ -112,7 +112,7 @@ export function checkStatePreviews(repo, context, preview = context.steps.previe
     const { sourceRef, materialRef, assembledRef, ...actual } = index.states[number];
     requireEqual(actual, placement, label + '状态和定位');
     const names = filenames(prefix, number);
-    /** 文件名和状态位置一起冻结，即使摘要相同也不能挪用其他状态的记录。 */
+    /** 文件名和状态位置一起冻结，不能挪用其他状态的记录。 */
     function verify(ref, path) {
       requireEqual(ref?.path, path, label + '文件路径');
       total += targetPng(repo, ref, label, placement.bounds).length;

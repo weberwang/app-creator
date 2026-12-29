@@ -2,7 +2,6 @@ import { prepareImplementation, moduleDecision } from './module-phase-fixture.mj
 import { advanceVisual } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 /** 验证真实控制器的生产范围、计划冻结和跨批次依赖接线。 */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -28,12 +27,12 @@ function project(t) {
   return repo;
 }
 
-/** 保存合成合同材料并返回真实字节身份，不能作为应用验收证据。 */
+/** 保存合成合同材料并返回项目路径，不能作为应用验收证据。 */
 function put(repo, path, content) {
   const bytes = Buffer.from(typeof content === 'string' ? content : JSON.stringify(content));
   mkdirSync(dirname(join(repo, path)), { recursive: true });
   writeFileSync(join(repo, path), bytes);
-  return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { path };
 }
 
 /** 定义同一 App 页面中先编辑、后保存的两批实际业务范围。 */
@@ -129,7 +128,7 @@ test('CLI 区分本批与最终范围，缺少明确参数值时不静默初始�
   assert.equal(existsSync(join(repo, '.workflow-control/work-items/invalid.json')), false);
 });
 
-test('plan 与执行快照冻结总范围，范围内容变化不能继续消费', async (t) => {
+test('plan 与执行快照核对总范围路径，同路径修改后仍可读取', async (t) => {
   const repo = project(t);
   const scope = definition();
   const scopeRef = put(repo, 'docs/flow.json', scope);
@@ -140,10 +139,11 @@ test('plan 与执行快照冻结总范围，范围内容变化不能继续消费
   assert.deepEqual(createExecutionPlanSnapshot(pack).productionScopeRef, scopeRef);
   await transitionWork({ repo, workItem: context.workPath, to: 'IMPLEMENTING', args: {} });
   const activeWork = loadWork(repo, context.workPath);
-  scope.steps[0].expectedResult = '改变了冻结预期';
-  const changedRef = put(repo, 'docs/flow.json', scope);
-  assert.throws(() => loadWork(repo, context.workPath), /生产总范围.*内容已变化/);
-  // 同时改写范围、工作项和实施包，也不能越过已保存的执行快照。
+  scope.steps[0].expectedResult = '已填写的内容可见';
+  put(repo, scopeRef.path, scope);
+  assert.deepEqual(loadWork(repo, context.workPath).productionScopeRef, scopeRef);
+  // 即使新文件内容相同，工作项和实施包也不能一起改指执行快照以外的路径。
+  const changedRef = put(repo, 'docs/alternate-flow.json', scope);
   activeWork.productionScopeRef = changedRef;
   pack.productionScopeRef = changedRef;
   put(repo, context.workPath, activeWork);
@@ -151,18 +151,19 @@ test('plan 与执行快照冻结总范围，范围内容变化不能继续消费
   await assert.rejects(completeUnit({ repo, workItem: context.workPath, resultPath: `${activeWork.evidenceRoot}/unit-edit.json` }), /冻结|计划.*变化|执行计划/);
 });
 
-test('真实前批完成后冻结依赖，unit-check 持续拒绝被改写的前置材料', async (t) => {
+test('真实前批完成后核验依赖，unit-check 持续拒绝缺失的前置材料', async (t) => {
   const repo = project(t);
   put(repo, 'docs/flow.json', definition());
   const first = await prepare(repo, 'edit', 'edit');
   const finished = await completeFirst(first);
   put(repo, 'docs/dependencies.json', [{ batchId: 'edit', workItemRef: { path: first.workPath } }]);
   const second = await prepare(repo, 'save', 'save', 'docs/dependencies.json');
-  assert.match(second.work.productionDependencies[0].workItemRef.sha256, /^[a-f0-9]{64}$/);
+  assert.deepEqual(second.work.productionDependencies[0].workItemRef, { path: first.workPath });
   await transitionWork({ repo, workItem: second.workPath, to: 'IMPLEMENTING', args: {} });
   const resultPath = `${second.work.evidenceRoot}/unit-save.json`;
-  // 只改变前置输出即可使历史检查失效，不能跨次缓存先前的 PASS。
-  put(repo, `${finished.evidenceRoot}/raw.txt`, '前置原始输出被替换');
+  // 先确认历史有效，再移除前置输出，确保检查不会跨次缓存先前的 PASS。
+  assert.equal(inspectProductionDependencyHistory(repo, finished, first.workPath).status, 'PASS');
+  unlinkSync(join(repo, finished.evidenceRoot, 'raw.txt'));
   await assert.rejects(completeUnit({ repo, workItem: second.workPath, resultPath }), /生产依赖.*历史|生产依赖.*完成|检查未通过/);
   const output = `${second.work.evidenceRoot}/blocked-capture.json`;
   const captured = spawnSync(process.execPath, [resolve('skills/app-workflow-control/scripts/capture-command.mjs'), '--repo', repo, '--work-item', second.workPath, '--unit', 'save', '--index', '1', '--output', output], { encoding: 'utf8', windowsHide: true });
@@ -189,7 +190,11 @@ test('后批更名并替换业务交付时，历史依赖仍有效而当前检�
   put(repo, report, { files: ['src/flow-next.ts'], deletedFiles: ['src/flow.ts'], commandOutputs: [{ commandIndex: 1, outputFile: output }], evidence: [] });
   const recorded = await recordWorkResult({ repo, workItem: second.workPath, unitId: 'save', reportPath: report });
   assert.equal((await completeUnit({ repo, workItem: second.workPath, resultPath: recorded.metadata.resultPath })).status, 'PASS');
-  put(repo, `${finished.evidenceRoot}/raw.txt`, '历史输出遭到改写');
+  put(repo, `${finished.evidenceRoot}/raw.txt`, '补充历史输出');
+  assert.equal(inspectProductionDependencyHistory(repo, finished, first.workPath).status, 'PASS');
+  const coveragePath = `${finished.evidenceRoot}/coverage.json`;
+  const coverage = JSON.parse(readFileSync(join(repo, coveragePath), 'utf8'));
+  put(repo, coveragePath, { ...coverage, status: 'FAIL' });
   assert.equal(inspectProductionDependencyHistory(repo, finished, first.workPath).status, 'BLOCKED');
 });
 

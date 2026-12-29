@@ -28,7 +28,7 @@ function captureRef(repo, work, manifest, target, restoration) {
     ...states.flatMap(({ sourceRef, materialRef, assembledRef }) => [sourceRef, materialRef, assembledRef]),
     ...target.variants.map(variant => variant.imageRef), ...(target.backgroundPreviews ?? []).map(row => row.imageRef),
     ...(target.backgroundLayerPreviews ?? []).map(row => row.imageRef)];
-  if (reserved.some(source => source.sha256 === ref.sha256)) throw new WorkflowError('运行画面不得复制主稿、差异稿或组合预览');
+  if (reserved.some(source => source.path === ref.path)) throw new WorkflowError('运行画面不得引用主稿、差异稿或组合预览');
   return { runtimeImageRef: ref, states };
 }
 
@@ -78,7 +78,7 @@ export function assertVisualRestoration(repo, work, plan, manifest, report) {
       const source = plan.groups.find(group => group.id === component.groupId)?.art?.find(entry => entry.target === component.artTarget);
       if (!source || !actual) throw new WorkflowError('V3 缺少对应状态的美术消费记录 ' + component.id + '/' + id);
       requireEqual(actual, source, 'V3 组件实际消费 ' + component.id);
-      if (source.assetRef?.sha256 === runtimeImageRef.sha256) throw new WorkflowError('不能用素材原图代替运行画面');
+      if (source.assetRef?.path === runtimeImageRef.path) throw new WorkflowError('不能用素材原图代替运行画面');
     }
   }
   // 同一美术目标可能被多个节点共用。汇总全部使用状态后，再排除切换状态时残留的旧前景。
@@ -165,7 +165,7 @@ export function readTargetComparison(repo, work) {
   return comparison;
 }
 
-/** 只向卡片公开定位、偏差和返修摘要，文件路径、摘要值与原始证据留在服务端。 */
+/** 只向卡片公开定位、偏差和返修摘要，文件路径与原始证据留在服务端。 */
 export function comparisonPanel({ stateId, viewport, designMapping, views, components, fidelity, localPreviews }) {
   return {
     stateId, designMapping, viewport: { width: viewport.width, height: viewport.height },

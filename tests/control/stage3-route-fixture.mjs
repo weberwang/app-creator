@@ -76,11 +76,11 @@ export async function routeFixture(t, stack = 'flutter', { ideas, beforeIdeas = 
     await approve(2, { kind: 'prd-user-journey', briefPath });
     await finish(2, await approve(2, { kind: 'prd-release-scope', briefPath }));
   }
-  /** 只引用工坊返回的最终正文摘要，严禁根据当前磁盘文件重新构造批准。 */
+  /** 仅使用工坊返回的方案路径和用户决定，避免根据当前文件伪造批准。 */
   async function advance(card) {
     if (!game) return finish(3, card);
-    const { template, sha256 } = gameArchitectureTemplate(repo, stack);
-    return finish(3, card, { architectureRef: card.reviewRef, templateVersion: template.templateVersion, templateSha256: sha256 });
+    const { template } = gameArchitectureTemplate(repo, stack);
+    return finish(3, card, { architectureRef: card.reviewRef, templateVersion: template.templateVersion });
   }
   return { repo, workPath, scope, advance };
 }

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { closeSync, openSync, readSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { hasDraftMarker } from '../../../app-domain-toolkit/scripts/visual/control-copy.mjs';
@@ -129,12 +128,12 @@ export async function collectPlatformMaterials(repo, spec, item, draft) {
     else if (required || value) missing.push({ label, reason: value ? '内容不符合此字段的格式或长度要求' : '待补充已核实的填写内容' });
   }
   const uploads = [];
-  const screenshotHashes = new Set();
+  const screenshotPaths = new Set();
   for (const slot of contract.uploads) {
     const supplied = files.get(slot.id)?.paths;
     const saved = item.materials[slot.id];
     const paths = supplied ?? (saved?.path && releaseFileCurrent(repo, saved, true) ? [saved.path] : []);
-    const hashes = SCREENSHOT_GROUPS.some(({ id }) => id === slot.id) ? screenshotHashes : new Set();
+    const pathsSeen = SCREENSHOT_GROUPS.some(({ id }) => id === slot.id) ? screenshotPaths : new Set();
     let count = 0;
     for (const path of paths) {
       const ref = await publicFile(repo, path, slot);
@@ -142,10 +141,10 @@ export async function collectPlatformMaterials(repo, spec, item, draft) {
         missing.push({ label: slot.label, reason: '有素材的尺寸、比例或格式不符合要求，暂未打包' });
         continue;
       }
-      if (hashes.has(ref.sha256)) continue;
-      hashes.add(ref.sha256);
+      if (pathsSeen.has(ref.path)) continue;
+      pathsSeen.add(ref.path);
       count++;
-      uploads.push({ id: slot.id, label: slot.label, path: ref.path, sha256: ref.sha256 });
+      uploads.push({ id: slot.id, label: slot.label, path: ref.path });
     }
     if (count < slot.min) missing.push({ label: slot.label, reason: `还需 ${slot.min - count} 个不同的有效文件` });
     else if (saved?.path && !supplied && !count) missing.push({ label: slot.label, reason: '已登记素材文件缺失或发生变化' });
@@ -170,7 +169,7 @@ export function readPlatformMaterialsArchive(repo, output) {
     }
   } finally { closeSync(descriptor); }
   const bytes = buffer.subarray(0, length);
-  if (length !== output.bytes || createHash('sha256').update(bytes).digest('hex') !== output.sha256) throw new WorkflowError('物料 ZIP 已变化，请重新导出');
+    if (length !== output.bytes) throw new WorkflowError('物料 ZIP 不完整，请重新导出');
   return { name: basename(output.path), mimeType: 'application/zip', data: bytes.toString('base64') };
 }
 

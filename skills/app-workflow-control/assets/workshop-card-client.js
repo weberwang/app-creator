@@ -573,7 +573,7 @@
       const target = identity(value?.workshopContinuation);
       return value?.token === snapshot.token && value.reviewVersion === reviewVersion && value.reviewKind === snapshot.reviewKind
         && value.projectPath === projectPath && value.workItemPath === workItemPath
-        && value.decisionSource === 'panel' && value.decisionRef?.path && value.decisionRef.sha256
+        && value.decisionSource === 'panel' && value.decisionRef?.path
         && target?.requestId && target.projectPath === projectPath && target.workItemPath === workItemPath;
     }
     /** 回读自身也可能超时。保留未核实标记，让下一次点击先查询，避免重复写入。 */

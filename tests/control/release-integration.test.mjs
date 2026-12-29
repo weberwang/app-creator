@@ -41,9 +41,9 @@ test('独立发布和准备任务不需要最终集成，完整项目必须找�
   Object.assign(work, { workItemId: 'candidate', stageId: 'release', action });
   action.approval = { ...action, workItemId: 'candidate', stageId: 'release', stack: work.stack, userMessageRef: 'test:approved' };
   assert.equal(hasPreciseApproval(work), false);
-  action.approval.finalIntegrationSha256 = work.finalIntegrationRef.sha256;
+  action.approval.finalIntegrationPath = work.finalIntegrationRef.path;
   assert.equal(hasPreciseApproval(work), true);
-  action.approval.finalIntegrationSha256 = '0'.repeat(64);
+  action.approval.finalIntegrationPath = '0'.repeat(64);
   assert.equal(hasPreciseApproval(work), false);
 });
 
@@ -60,7 +60,7 @@ test('发布前复核冻结版本、项目身份、完成状态和全部来源�
   put(path, { ...integration, projectId: 'other' });
   assert.throws(() => assertReleaseIntegration(repo, work, () => ({ status: 'PASS' })), /同项目/);
   put(path, { ...integration, changed: true });
-  assert.throws(() => assertReleaseIntegration(repo, work, () => ({ status: 'PASS' })), /版本已变化/);
+  assert.doesNotThrow(() => assertReleaseIntegration(repo, work, () => ({ status: 'PASS' })));
 });
 
 test('登记项目的最终集成不得省略生产总范围，独立任务保持原行为', (t) => {

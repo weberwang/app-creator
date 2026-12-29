@@ -169,7 +169,7 @@ function toleranceIndex(contract, definitions) {
   return result;
 }
 
-/** 读取资源对象中统一的 kind/path 视图；内容摘要只作可选追踪信息。 */
+/** 读取资源对象中统一的 kind/path 视图。 */
 function resourceFact(resource) {
   if (!isObject(resource)) return { kind: "", path: undefined };
   return {
@@ -178,7 +178,7 @@ function resourceFact(resource) {
   };
 }
 
-/** 判断资源是否绑定了实际路径；摘要存在与否不改变资源映射结论。 */
+/** 判断资源是否绑定了实际路径。 */
 function validResource(resource) {
   const { path } = resourceFact(resource);
   return nonEmptyString(path);

@@ -1,17 +1,7 @@
 #!/usr/bin/env node
 
-/**
- * 视觉合同共享基础模块。
- *
- * 这里集中放置多个合同都会使用的纯函数、路径规范化和有限词汇表，
- * 避免不同入口各自复制一份谓词或处置推导，造成规则漂移。模块不读取
- * 项目文件，也不依赖任何具体合同，保持依赖方向单向且可安全复用。
- */
-import { createHash } from "node:crypto";
 import { schemaEnum } from "./runtime/schema-contract.mjs";
 
-/** 标准 SHA-256 身份格式；只接受小写十六进制，保持文件身份可确定比较。 */
-export const SHA256_PATTERN = /^sha256:[a-f0-9]{64}$/;
 
 /** 判断值是否为不含数组的普通对象。 */
 export function isPlainObject(value) {
@@ -23,25 +13,9 @@ export function nonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-/** 判断值是否符合视觉合同约定的 SHA-256 身份。 */
-export function isSha256(value) {
-  return typeof value === "string" && SHA256_PATTERN.test(value);
-}
 
-/** 计算字节或字符串的 SHA-256 十六进制摘要。 */
-export function sha256Hex(value) {
-  return createHash("sha256").update(value).digest("hex");
-}
 
-/** 计算带 sha256: 前缀的字节摘要，统一各合同的文件身份格式。 */
-export function sha256Bytes(value) {
-  return `sha256:${sha256Hex(value)}`;
-}
 
-/** 计算文本的带前缀 SHA-256，避免调用方重复处理编码和前缀。 */
-export function sha256Text(value) {
-  return sha256Bytes(Buffer.from(String(value ?? ""), "utf8"));
-}
 
 /** 按键排序递归序列化 JSON，使属性插入顺序不影响合同身份。 */
 export function canonicalJson(value) {
@@ -51,12 +25,6 @@ export function canonicalJson(value) {
   return encoded === undefined ? "null" : encoded;
 }
 
-/** 计算排除自引用字段后的规范化对象 SHA-256。 */
-export function canonicalSha256(value, excludedField = "") {
-  const payload = isPlainObject(value) ? { ...value } : value;
-  if (isPlainObject(payload) && excludedField) delete payload[excludedField];
-  return sha256Text(canonicalJson(payload));
-}
 
 /**
  * 规范化合同中的项目相对路径。
@@ -139,8 +107,8 @@ export const VISUAL_REMEDIATION_NEXT_ACTION = Object.freeze({
 
 /** 发生这些冻结身份变化时，视觉门必须升级为 RETURN。 */
 export const VISUAL_RETURN_SNAPSHOT_KEYS = new Set([
-  "workItemId", "unitResultId", "LAYOUTPlanTargetHash", "LAYOUTPlanCandidateHash", "LAYOUTPlanDiffFingerprint", "LAYOUTPlanBaselineHash",
-  "LAYOUTDecompositionConfirmationId", "LAYOUTDecompositionConfirmationEvidenceHash",
+  "workItemId", "unitResultId", "LAYOUTReferencePath", "LAYOUTPlanSceneId",
+  "LAYOUTDecompositionConfirmationId",
 ]);
 
 /** 机器证据变化的稳定识别模式；普通字段缺失仍只要求原地修复。 */

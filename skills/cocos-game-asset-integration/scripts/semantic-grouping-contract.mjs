@@ -36,7 +36,7 @@ export function normalizeSemanticGrouping(value) {
 /** 从元素或组件/placement 源声明读取语义分组，不使用角色或资源字段推断。 */
 export function semanticGroupingOf(value) { return field(value, "semantic_grouping"); }
 
-/** 取得可用于区域身份哈希的稳定语义投影。 */
+/** 取得可用于区域定义比较的稳定语义投影。 */
 export function semanticGroupingDefinition(value) {
   const grouping = normalizeSemanticGrouping(value);
   return grouping === undefined ? null : grouping;

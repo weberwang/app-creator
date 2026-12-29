@@ -17,7 +17,7 @@ description: Use when the user asks to coordinate a Flutter app task across prod
 4. 默认在当前分支的 checkout 由单写者顺序完成；风险只改变验证和审核深度。其他分支、worktree、提交、PR 或并行写入必须有用户明确授权。
 5. 单写者完成改动后，报告推荐测试等级、理由、覆盖范围和命令，随后自动执行适用验证并根据结果修复或推进。没有真实命令证据不进入正式审核。
 6. F1 只按实际变更分诊；普通审核使用可复算 `snapshot-id`，已有且获授权的提交才补充 commit SHA。
-7. 仅派发触发的只读 F2 通道，F3 由 Controller 收敛。修复后只重跑失败或受影响命令，只让输入指纹变化的通道失效。
+7. 仅派发触发的只读 F2 通道，F3 由 Controller 收敛。修复后只重跑失败或受影响命令，只让输入范围变化的通道失效。
 
 ## 阶段路由
 

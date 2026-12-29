@@ -113,7 +113,7 @@ export async function approveGdd(repo, workItemPath, briefPath, ideas) {
       else await confirmExpansion(repo, workItemPath);
     }
     const card = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind, briefPath });
-    // 修订末组不改变前两组的章节摘要。已确认卡只读回原决定，不再提交失效的令牌。
+    // 同一路径原地修订后沿用有效决定，已确认卡不再提交令牌。
     if (card.decision === 'APPROVED') {
       approvals[kind] = card.approval;
       continue;

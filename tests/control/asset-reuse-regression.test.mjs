@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync, mkdtempSync } from "node:fs";
+import { realpathSync, rmSync, unlinkSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
@@ -37,12 +37,10 @@ async function makeFixture(t, stack) {
   return { ...fixtures, ...gate, ...routes, ...production, root, manifest, region, sceneRegion, options, sourceBytes, ...evidence };
 }
 
-/** 用新的冻结摘要重写证据，以便独立验证字段语义而不是只触发文件摘要错误。 */
+/** 在同一路径重写证据，验证校验器读取当前内容。 */
 function rewriteEvidence(fixture, record) {
   const bytes = Buffer.from(JSON.stringify(record));
   writeFileSync(join(fixture.root, fixture.snapshot.compatibility_evidence_file), bytes);
-  fixture.snapshot.compatibility_evidence_sha256 = fixture.sha256Bytes(bytes);
-  fixture.sceneRegion.visual_route_analysis.reuse_suitability.evidence.sha256 = fixture.snapshot.compatibility_evidence_sha256;
 }
 
 /** 对当前区域执行正式生产文件门。 */
@@ -91,14 +89,13 @@ for (const stack of stacks) {
       rewriteEvidence(f, { status: "passed" });
       assert(check(f).some((message) => message.includes("compatibility") || message.includes("兼容")));
       writeFileSync(join(f.root, f.snapshot.source_manifest_file), JSON.stringify({ status: "accepted" }));
-      f.snapshot.source_manifest_sha256 = f.sha256Bytes(readFileSync(join(f.root, f.snapshot.source_manifest_file)));
       assert(check(f).some((message) => message.includes("source manifest")));
     });
 
-    await t.test("原路径图片替换后拒绝旧版本", async (st) => {
+    await t.test("来源图片缺失时拒绝复用", async (st) => {
       const f = await makeFixture(st, stack);
-      writeFileSync(join(f.root, f.snapshot.source_file), f.minimalPng(128, 192));
-      assert(check(f).some((message) => message.includes("source_file") && message.includes("SHA-256")));
+      unlinkSync(join(f.root, f.snapshot.source_file));
+      assert(check(f).some((message) => message.includes("source_file")));
     });
 
     await t.test("不同使用状态、区域或显示位置不能共享旧证据", async (st) => {
@@ -119,10 +116,10 @@ for (const stack of stacks) {
       assert(check(f).some((message) => message.includes("style.material")), "样式差异必须阻断复用");
     });
 
-    await t.test("正式运行文件须保持已验收版本", async (st) => {
+    await t.test("正式运行文件必须存在", async (st) => {
       const f = await makeFixture(st, stack);
-      writeFileSync(join(f.root, f.region.expected_assets[0].runtime_file), f.minimalPng(128, 192));
-      assert(check(f).some((message) => message.includes("runtime_file") && message.includes("SHA-256")));
+      unlinkSync(join(f.root, f.region.expected_assets[0].runtime_file));
+      assert(check(f).some((message) => message.includes("runtime_file")));
       assert.deepEqual(f.validateReuseProductionGate(f.region, { stage: "LAYOUT" }, f.options), []);
     });
 
@@ -135,10 +132,10 @@ for (const stack of stacks) {
           if (variant === "expectedAssets") f.region.expectedAssets = assets;
           else f.region.production_contract = { expected_assets: assets };
           const runtimePath = join(f.root, assets[0].runtime_file);
-          writeFileSync(runtimePath, f.minimalPng(128, 192));
+          unlinkSync(runtimePath);
           for (const stage of ["ASSETS", "V3"]) {
             const errors = f.validateReuseProductionGate(f.region, { stage }, f.options);
-            assert(errors.some((message) => message.includes("runtime_file") && message.includes("SHA-256")), variant + " " + stage);
+            assert(errors.some((message) => message.includes("runtime_file")), variant + " " + stage);
           }
           delete assets[0].runtime_file;
           for (const stage of ["ASSETS", "V3"]) {

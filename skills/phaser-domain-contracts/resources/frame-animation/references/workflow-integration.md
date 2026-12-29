@@ -61,9 +61,9 @@
     "region": { "x": 16, "y": 16, "width": 320, "height": 288 },
     "anchor": { "x": 160, "y": 264 }
   },
-  "video_prompt": { "file": "evidence/animation-batch.prompt.txt", "sha256": "sha256:<64位十六进制>" },
-  "source_video": { "file": "art/animation-batch.mp4", "sha256": "sha256:<64位十六进制>" },
-  "quality_report": { "file": "evidence/mechanism-open.video-atlas.json", "sha256": "sha256:<64位十六进制>" },  "spritesheet": { "file": "public/assets/mechanism-open.png", "runtime_url": "assets/mechanism-open.png", "sha256": "sha256:<64位十六进制>" }
+  "video_prompt": { "file": "evidence/animation-batch.prompt.txt" },
+  "source_video": { "file": "art/animation-batch.mp4" },
+  "quality_report": { "file": "evidence/mechanism-open.video-atlas.json" },  "spritesheet": { "file": "public/assets/mechanism-open.png", "runtime_url": "assets/mechanism-open.png" }
 }
 ```
 
@@ -77,7 +77,7 @@
 
 - 通用工作流步骤见[完整规范](../../../../app-domain-toolkit/references/frame-reference-workflow-integration.md#抽帧后的动作与图片修正)。
 
-- 修改实际图片后重组最终图集，更新实际图集、报告及实际生成的预览，不要求生成或比对其 SHA；重新审阅逐帧显示、动作连续性、关键时刻和首尾衔接。原 `source_video.sha256`、报告的 `input.video_sha256` 与每帧 `source_sha256` 仍记录初始来源，不能伪装成修改后的图片 SHA。
+- 修改实际图片后重组最终图集，更新实际图集、报告及实际生成的预览，不要求生成或比对其 SHA；重新审阅逐帧显示、动作连续性、关键时刻和首尾衔接。
 - 通用工作流步骤见[完整规范](../../../../app-domain-toolkit/references/frame-reference-workflow-integration.md#抽帧后的动作与图片修正)。
 
 ## 本栈配套资料

@@ -120,7 +120,7 @@ test('只有静态引用、无消费者、仅有声明、仅预加载查询和�
   rejects(f.audit(), /实际加载调用/);
   f.script("resources.load('bad/spriteFrame', SpriteFrame, done);");
   f.put('docs/requirements.md', '已改成静态图');
-  rejects(f.audit(), /摘要变化/);
+  rejects(f.audit(), /原文不符/);
 });
 
 test('动态映射与跨文件封装能追踪，未知键保持待核实且不会移动文件', t => {

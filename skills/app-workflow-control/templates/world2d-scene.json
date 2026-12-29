@@ -6,7 +6,7 @@
   "stack": "cocos",
   "objectId": "replace-with-scene-id",
   "scopeIds": ["replace-with-scope-id"],
-  "spatialSpecRef": { "path": "docs/replace-spatial-spec.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" },
-  "layoutRef": { "path": "docs/replace-layout-source.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" },
-  "layoutRunRef": { "path": ".workflow-control/evidence/replace-with-work-id/replace-layout-run.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" }
+  "spatialSpecRef": { "path": "docs/replace-spatial-spec.json" },
+  "layoutRef": { "path": "docs/replace-layout-source.json" },
+  "layoutRunRef": { "path": ".workflow-control/evidence/replace-with-work-id/replace-layout-run.json" }
 }

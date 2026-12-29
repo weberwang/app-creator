@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +22,7 @@ function sample() {
   const [design, events, observed] = [...guide.matchAll(/~~~json\s+([\s\S]*?)~~~/gu)].map(match => JSON.parse(match[1]));
   const work = { projectId: 'wood', stack: 'phaser', workItemType: 'SCENE', workItemId: 'collect', visual: { objectId: 'forest' } };
   const plan = { entries: [{ kind: 'function', id: 'collect', design }, { kind: 'progress', id: 'wood' }, { kind: 'state', id: 'full' }] };
-  const ref = { path: 'input.json', sha256: 'a'.repeat(64) };
+  const ref = { path: 'input.json' };
   const group = { id: 'storage', name: '背包', stateIds: ['full'], kind: 'hud', sourceRef: ref, art: [], dependsOn: [], feedbackEvents: events };
   const data = { schemaVersion: '1.0', workItemId: work.workItemId, modulePlanRef: ref,
     groups: [group], states: [{ stateId: 'full', groupIds: [group.id] }] };
@@ -45,7 +44,7 @@ function hosted(t) {
   function put(path, value) {
     const bytes = JSON.stringify(value);
     writeFileSync(join(repo, path), bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
   const { work: host, data, plan, design } = sample();
   host.visual.modulePlanRef = data.modulePlanRef = put('host-plan.json', {
@@ -239,11 +238,11 @@ test('跨模块复用核对真实宿主、依赖、项目、来源事件和冻�
   assert.throws(verify, /冻结生产分组不匹配/);
   assert.doesNotThrow(() => verify(true));
   put(source.groupsRef.path, { ...data, groups: [] });
-  assert.throws(() => verify(true), /内容已变化/);
-  assert.throws(verify, /内容已变化/);
+  assert.throws(() => verify(true), /来源缺少唯一/);
+  assert.throws(verify, /生产分组不匹配/);
 });
 
-test('宿主工作项仍保留旧引用时，复用也要核对来源方案字节和事件的功能归属', t => {
+test('宿主工作项仍保留旧引用时，复用也要核对来源方案身份和事件的功能归属', t => {
   const { host, source, data, put, verify } = hosted(t);
   const changed = structuredClone(data);
   changed.groups[0].feedbackEvents[0].functionId = 'other';
@@ -251,7 +250,7 @@ test('宿主工作项仍保留旧引用时，复用也要核对来源方案字�
   put(source.workItemPath, host);
   assert.throws(verify, /未绑定原 V1 功能/);
   put(host.visual.modulePlanRef.path, { workItemId: host.workItemId, entries: [] });
-  assert.throws(verify, /反馈复用来源方案内容已变化/);
+  assert.throws(verify, /反馈复用来源方案与宿主身份不匹配/);
 });
 
 test('显示层只在本层消费组复验宿主反馈和本地风险，不能把逻辑或素材冒充本层交互', t => {

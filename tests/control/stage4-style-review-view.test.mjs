@@ -81,7 +81,7 @@ function sample(overrides = {}) {
   return {
     title: '推荐游戏美术方向', reviewKind: 'global-style',
     projectPath: 'E:/projects/demo', workItemPath: '.work/items/foundation.json',
-    reviewRef: { path: 'docs/visual-proposal.json', sha256: 'a'.repeat(64) },
+    reviewRef: { path: 'docs/visual-proposal.json' },
     referenceResearch: { entries: [{ label: '美术参考', summary: '交互提示靠近目标', source: 'docs/reference.md' }], missing: [] },
     recommendedId: 'style-2', reason: '适合本次探索玩法，角色与机关轮廓清晰。',
     presets: Array.from({ length: 12 }, (_, index) => ({
@@ -178,7 +178,7 @@ test('游戏仅展示和确认画法，不依赖界面或配色字段', async ()
   assert.equal(submitted.params.arguments.selectedId, 'style-2');
   await instance.deliver({ id: submitted.id, result: { structuredContent: {
     ...state, decision: 'APPROVED', selectedId: 'style-2',
-    decisionRef: { path: 'reviews/style.json', sha256: 'c'.repeat(64) },
+    decisionRef: { path: 'reviews/style.json' },
   } } });
   assert.match(instance.getNode('status').textContent, /已确认/);
   assert.equal(instance.current().method, 'ui/message');
@@ -253,7 +253,7 @@ test('用户主动补查才发送联网请求，失败后可以重试', async ()
   const first = instance.current();
   assert.equal(first.method, 'ui/message');
   assert.match(first.params.content[0].text, /卡片按需联网.*stage4-online-reference/);
-  assert.match(first.params.content[0].text, /"proposalSha256":"a{64}"/);
+  assert.ok(first.params.content[0].text.includes('docs/visual-proposal.json'));
   assert.doesNotMatch(first.params.content[0].text, /"(?:presentationId|paletteId)"/);
   assert.match(first.params.content[0].text, /"styleId":"style-2"/);
   assert.doesNotMatch(first.params.content[0].text, /b{32}/);
@@ -306,7 +306,7 @@ test('风格卡回执丢失后只交接同轮相同意见，拒绝错绑的修�
     const read = ui.current();
     assert.equal(read.params.name, 'read_project_review_submission');
     const saved = { ...state, ...submission.params.arguments, decisionSource: 'panel',
-      decisionRef: { path: 'reviews/style.json', sha256: 'c'.repeat(64) },
+      decisionRef: { path: 'reviews/style.json' },
       workshopContinuation: { projectPath: state.projectPath, workItemPath: state.workItemPath, requestId: 'original' }, ...mismatch };
     await ui.deliver({ id: read.id, result: { structuredContent: saved } });
     assert.equal(ui.requests.filter((call) => call.params?.name === 'submit_stage4_style_review').length, 1);
@@ -330,10 +330,10 @@ test('错绑旧方案结果后保留输入并允许重试', async () => {
   assert.equal(first.params.arguments.decision, 'REJECTED');
   assert.equal(first.params.arguments.feedback, '降低场景饱和度');
   assert.equal(first.params.arguments.selectedId, undefined);
-  const decisionRef = { path: 'reviews/style.json', sha256: 'c'.repeat(64) };
+  const decisionRef = { path: 'reviews/style.json' };
   await instance.deliver({ id: first.id, result: { structuredContent: sample({
     decision: 'REJECTED', feedback: '降低场景饱和度', decisionRef,
-    reviewRef: { path: 'docs/visual-proposal.json', sha256: 'd'.repeat(64) },
+    reviewRef: { path: 'docs/other-proposal.json' },
   }) } });
   assert.match(instance.getNode('notice').textContent, /不一致/);
   assert.equal(instance.getNode('feedback').value, '降低场景饱和度');
@@ -355,7 +355,7 @@ test('无令牌重开已确认卡片，并保持已选风格', async () => {
   const instance = await panel();
   await open(instance, sample({
     token: undefined, decision: 'APPROVED', recommendedId: 'style-11', selectedId: 'style-11',
-    decisionRef: { path: 'reviews/done.json', sha256: 'e'.repeat(64) },
+    decisionRef: { path: 'reviews/done.json' },
   }));
   assert.equal(instance.getNode('recommended').textContent, '风格 11');
   assert.equal(instance.getNode('approve').disabled, false);
@@ -400,7 +400,7 @@ test('App 只展示一项推荐及界面策略，按原始图集坐标显示并�
   assert.equal(submitted.params.name, appView.submitTool);
   assert.deepEqual({ ...submitted.params.arguments }, { token: state.token, decision: 'APPROVED', selectedId: state.recommendedId });
   await instance.deliver({ id: submitted.id, result: { structuredContent: {
-    ...state, ...submitted.params.arguments, decisionRef: { path: 'reviews/app-style.json', sha256: 'f'.repeat(64) },
+    ...state, ...submitted.params.arguments, decisionRef: { path: 'reviews/app-style.json' },
   } } });
   assert.match(instance.getNode('status').textContent, /已确认/);
   const notice = instance.current();
@@ -454,7 +454,7 @@ test('联网画法支持推荐，拒绝危险来源和不一致的确认快照',
   const changed = [{ ...onlineStyles[0], references: [{ ...onlineStyles[0].references[0], purpose: '替换了来源用途' }] }];
   await instance.deliver({ id: sent.id, result: { structuredContent: { ...recommended, onlineStyles: changed,
     decision: 'APPROVED', selectedId: 'online-ink',
-    decisionRef: { path: 'reviews/online.json', sha256: 'c'.repeat(64) } } } });
+    decisionRef: { path: 'reviews/online.json' } } } });
   assert.match(instance.getNode('notice').textContent, /不一致/);
   for (const url of ['javascript:alert(1)', 'https://user:pass@example.org/']) {
     const invalid = await panel();
@@ -481,7 +481,7 @@ test('App 只提交已展示的自定义原文，拒绝方向、策略或标识�
   await open(instance, state);
   assert.equal(instance.getNode('style-image').hidden, true);
   assert.equal(instance.getNode('style-description').textContent, state.customDirectionDraft);
-  const decisionRef = { path: 'reviews/app-style.json', sha256: 'f'.repeat(64) };
+  const decisionRef = { path: 'reviews/app-style.json' };
   for (const changed of [
     { selectedId: 'other' }, { presentationReason: '另一份依据' },
     { selectionDetails: { customDirection: '另一份描述' } },
@@ -534,7 +534,7 @@ test('App 补查只携带当前推荐和方案引用，不发送界面策略、�
     assert.match(text, /卡片按需联网.*stage4-online-reference/);
     assert.deepEqual(JSON.parse(text.slice(text.indexOf('{'))), {
       action: 'stage4-online-reference', projectPath: state.projectPath, workItemPath: state.workItemPath,
-      proposalPath: state.reviewRef.path, proposalSha256: state.reviewRef.sha256, styleId: state.recommendedId,
+      proposalPath: state.reviewRef.path, styleId: state.recommendedId,
       ...(state.customDirectionDraft ? { customDirection: state.customDirectionDraft } : {}),
     });
     await instance.deliver({ id: sent.id, result: {} });

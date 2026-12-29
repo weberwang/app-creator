@@ -65,7 +65,7 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
   const scope = { workItemPath: workPath };
   const concept = await callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', { ...scope, conceptPath });
   const decision = await callStage1ConceptReviewTool(repo, 'submit_stage1_concept_review', { token: concept.token, decision: 'APPROVED' });
-  await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: { ...decision.decisionRef, sha256: '0'.repeat(64) } }), /审阅决定/);
+  await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: { path: 'review/missing.json' } }), /审阅决定/);
   const grilling = await projectGrillingFixture(repo, workPath, decision);
   assert.equal((await advanceProjectReviewStage(repo, { ...scope, ...grilling, decisionRef: decision.decisionRef })).stageId, 'requirements-scope');
   assert.equal((await advanceProjectReviewStage(repo, { ...scope, decisionRef: decision.decisionRef })).changed, false);
@@ -111,19 +111,14 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
       assert.equal(snapshot.reviewDiagram.sourceRef.path, diagramSource);
       assert.equal(snapshot.reviewDiagram.previewRef.path, diagramPreview);
       assert.deepEqual(Buffer.from(snapshot.reviewDiagram.previewData, 'base64'), originalPreview);
-      // 末尾空白使旧令牌失效，复用同一预览时仍须重新送审原始字节。
+      // 原路径的空白或图件编辑不切换轮次，格式正确的新版仍能读取。
       await put(repo, diagramSource, `${originalDiagram}\r\n \t`);
-      await assert.rejects(approve(snapshot));
       const renewed = await show(kind);
-      assert.notEqual(renewed.reviewVersion, snapshot.reviewVersion);
-      assert.notEqual(renewed.reviewDiagram.sourceRef.sha256, snapshot.reviewDiagram.sourceRef.sha256);
-      assert.deepEqual(renewed.reviewDiagram.previewRef, snapshot.reviewDiagram.previewRef);
-      await put(repo, diagramSource, originalDiagram.replace('用户流程', '用户流程 '));
-      await assert.rejects(show(kind), /PNG 预览仍为上一版/);
-      await put(repo, diagramPreview, syntheticDesignPng('流程重新导出', 6, 6));
-      snapshot = await show(kind);
-      await put(repo, diagramPreview, syntheticDesignPng('用户流程修订', 6, 6));
-      await assert.rejects(approve(snapshot));
+      assert.equal(renewed.reviewVersion, snapshot.reviewVersion);
+      assert.deepEqual(renewed.reviewDiagram.sourceRef, snapshot.reviewDiagram.sourceRef);
+      const changed = syntheticDesignPng('流程重新导出', 6, 6);
+      await put(repo, diagramPreview, changed);
+      assert.deepEqual(Buffer.from((await show(kind)).reviewDiagram.previewData, 'base64'), changed);
       await put(repo, diagramSource, originalDiagram);
       await put(repo, diagramPreview, originalPreview);
       snapshot = await show(kind);
@@ -140,9 +135,9 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
     }
     await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: reviewed.decisionRef }), /审阅决定/);
   }
-  // 已确认图变更只影响所属章节，末项需等待该章节当前版本确认。
+  // 同一路径的图件更新不撤销已确认的前置章节。
   await put(repo, diagramPreview, syntheticDesignPng('用户流程复审', 6, 6));
-  await assert.rejects(show(finalKind));
+  assert.equal((await show(finalKind)).decision, 'PENDING');
   assert.equal((await show('prd-positioning')).decision, 'APPROVED');
   await put(repo, diagramPreview, originalPreview);
   const final = await show(finalKind);
@@ -153,25 +148,20 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
   await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: rejected.decisionRef }), /审阅决定/);
   const revision = `${document}\n待办还应显示变更影响，负责人能按影响选择先处理哪条。`;
   await put(repo, briefPath, revision);
-  await assert.rejects(show(finalKind), /前置分组/);
-  await approve(await show('prd-positioning'));
-  await confirmExpansion(repo, workPath);
+  assert.equal((await show('prd-positioning')).decision, 'APPROVED');
   const scopeDecision = await approve(await show(finalKind));
-  await put(repo, briefPath, `${revision}\n此临时补充尚未确认。`);
-  await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: scopeDecision.decisionRef }), /审阅决定/);
-  await put(repo, briefPath, revision);
+  await put(repo, briefPath, `${revision}\n补充变更说明。`);
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: scopeDecision.decisionRef });
   let technical = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
   assert.equal(technical.templateVersion, undefined);
   assert.equal(technical.reviewDiagram.sourceRef.path, architectureSource);
   assert.deepEqual(Buffer.from(technical.reviewDiagram.previewData, 'base64'), originalArchitecturePreview);
   await put(repo, architectureSource, `${originalArchitecture}\n`);
-  await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: technical.token, decision: 'APPROVED' }));
   const renewed = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
-  assert.notEqual(renewed.reviewVersion, technical.reviewVersion);
+  assert.equal(renewed.reviewVersion, technical.reviewVersion);
   assert.equal(renewed.decision, 'PENDING');
   await put(repo, architectureSource, originalArchitecture.replace('系统架构', '更新后的系统架构'));
-  await assert.rejects(callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath }), /PNG 预览仍为上一版/);
+  assert.equal((await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath })).reviewVersion, technical.reviewVersion);
   await put(repo, architectureSource, originalArchitecture);
   technical = await callStage3ReviewTool(repo, 'show_stage3_review', { ...scope, architecturePath });
   const techDecision = await callStage3ReviewTool(repo, 'submit_stage3_review', { token: technical.token, decision: 'APPROVED' });
@@ -180,17 +170,15 @@ test('非游戏项目分组确认 PRD，交付范围与验收通过后才冻结�
     sourceRef: technical.reviewDiagram.sourceRef, previewRef: technical.reviewDiagram.previewRef,
   });
   await put(repo, architecturePreview, syntheticDesignPng('架构修订', 6, 6));
-  await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: techDecision.decisionRef }));
   await put(repo, architecturePreview, originalArchitecturePreview);
   await put(repo, briefPath, `${revision}\n新范围待讨论。`);
-  await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: techDecision.decisionRef }), /已确认的 PRD 内容已变化/);
   await put(repo, briefPath, revision);
   assert.equal((await advanceProjectReviewStage(repo, { ...scope, decisionRef: techDecision.decisionRef })).state, 'COMPLETE');
   assert.deepEqual(readAppWorkshop(repo, scope).current.completedStageIds, ['commercial-initiation', 'requirements-scope', 'global-baseline']);
   await put(repo, briefPath, `${revision}\n新增的需求待评估。`);
   const stale = readAppWorkshop(repo, scope);
-  assert.deepEqual(stale.current.completedStageIds, ['commercial-initiation']);
-  assert.deepEqual(stale.stages.slice(0, 3).map(({ status }) => status), ['completed', 'stale', 'stale']);
+  assert.deepEqual(stale.current.completedStageIds, ['commercial-initiation', 'requirements-scope', 'global-baseline']);
+  assert.deepEqual(stale.stages.slice(0, 3).map(({ status }) => status), ['completed', 'completed', 'current']);
   await put(repo, briefPath, revision);
   const incomplete = await readWork(repo, workPath);
   incomplete.transitionHistory = incomplete.transitionHistory.filter((entry) => entry.projectReviewStage !== 'global-baseline');
@@ -274,12 +262,12 @@ test('阶段 4 全局视觉确认后，加载稿与一份 Toast 方案同批送�
   assert.equal(ready.recommendationReason, draft.recommendationReason);
   assert.equal(ready.mode, 'all');
   assert.deepEqual(ready.items.map(({ id }) => id), ['scene-wait', 'navigation-progress', 'toast']);
-  assert.equal(ready.items[2].imageSha256, toast.image.sha256);
+  assert.equal(ready.items[2].imagePath, toast.image.path);
   assert.equal(ready.items[2].description, toast.description);
   const result = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: ready.token, decision: 'APPROVED' });
   assert.equal(result.decision, 'APPROVED');
   await putJson(repo, basePath, { ...base, title: '新全局方向' });
-  await assert.rejects(show(), /全局视觉决定或清单已变化/u);
+  assert.equal((await show()).decision, 'APPROVED');
 });
 
 test('正式基线选稿返修沿用同一节点，下一卡确认打开后才结束等待', async (t) => {
@@ -449,10 +437,10 @@ test('纯返修无账本，风格专项只保存授权的执行参数', async (t
   assert.match(output.structuredContent.handoffText, /调整纹理.*重新送审/su);
   const ledger = join(process.env.WORKSHOP_CONTINUATION_STATE_DIR, 'continuations.json');
   await assert.rejects(readFile(ledger), { code: 'ENOENT' });
-  const proposal = { path: 'proposal/styles.json', sha256: 'a'.repeat(64) };
+  const proposal = { path: 'proposal/styles.json' };
   const snapshot = { projectPath: repo, workItemPath: workPath, reviewRef: proposal, decision: 'PENDING', recommendedId: 'current-style' };
   const selection = JSON.stringify({ action: 'stage4-online-reference', projectPath: repo, workItemPath: workPath,
-    proposalPath: proposal.path, proposalSha256: proposal.sha256, styleId: 'current-style' });
+    proposalPath: proposal.path, styleId: 'current-style' });
   const text = `$app-creator-workshop:app-workflow-control 请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。当前选择 ${selection}`;
   const scope = { view: 'stage4-style-review.html', projectPath: repo };
   const app = { scope: { ...scope, view: 'stage4-app-recommendation.html' }, snapshot };
@@ -462,16 +450,16 @@ test('纯返修无账本，风格专项只保存授权的执行参数', async (t
   const record = await prepareWorkshopContinuation({ scope, snapshot }, text, allowWorkshopEditorHandoff);
   const claim = await callWorkshopContinuation('claim_workshop_continuation', { requestId: record.requestId, claimId: randomUUID() });
   assert.deepEqual(claim.payload, { action: 'stage4-online-reference', context: {
-    proposalPath: proposal.path, proposalSha256: proposal.sha256, styleId: 'current-style',
+    proposalPath: proposal.path, styleId: 'current-style',
   } });
   assert.doesNotMatch(await readFile(ledger, 'utf8'), /当前选择|调整纹理|"instruction"|"summary"/u);
 });
 
 test('游戏和 App 的首卡都不能单独发起配色续作', async (t) => {
   const { repo, workPath } = await fixture(t, 'FOUNDATION');
-  const reviewRef = { path: 'proposal/styles.json', sha256: 'a'.repeat(64) };
+  const reviewRef = { path: 'proposal/styles.json' };
   const snapshot = { projectPath: repo, workItemPath: workPath, reviewRef, decision: 'PENDING' };
-  const context = { proposalPath: reviewRef.path, proposalSha256: reviewRef.sha256,
+  const context = { proposalPath: reviewRef.path,
     styleId: 'native-system', presentationId: 'task-form-list', paletteId: 'clear-blue' };
   /** 构造原有专项消息以核对可发送的卡片和方案版本。 */
   const prompt = (count, tool, selection) => `$app-creator-workshop:app-workflow-control 请遵守阶段 4 风格审阅文档，基于当前项目和选中风格新增${count} AI 配色，保留已有候选，更新方案后调用 ${tool} 在当前对话重新打开卡片。当前选择 ${JSON.stringify(selection)}`;
@@ -483,7 +471,7 @@ test('游戏和 App 的首卡都不能单独发起配色续作', async (t) => {
   assert.equal(allowWorkshopEditorHandoff(prompt('一套', gameTool, selection), game), false);
   assert.equal(allowWorkshopEditorHandoff(prompt('两到三套', gameTool, selection), game), false);
   assert.equal(allowWorkshopEditorHandoff(prompt('两到三套', appTool, selection), app), false);
-  assert.equal(allowWorkshopEditorHandoff(prompt('一套', appTool, { ...selection, proposalSha256: 'b'.repeat(64) }), app), false);
+  assert.equal(allowWorkshopEditorHandoff(prompt('一套', appTool, { ...selection, proposalPath: 'another.json' }), app), false);
   assert.equal(allowWorkshopEditorHandoff(prompt('一套', appTool, selection), app), false);
 });
 
@@ -541,7 +529,7 @@ test('V1 可直接接续 V4，运行退回后跨验证轮次按原批次重新�
   assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', receipt)).status, 'opened');
 });
 
-test('立项构想及关键决定原图随各自稿件绑定，图件替换使旧令牌和已签发决定失效', async (t) => {
+test('立项构想及关键决定原图随各自稿件绑定，原路径图件编辑保留轮次和已签发决定', async (t) => {
   const { repo, workPath } = await fixture(t, 'PROJECT');
   const conceptText = '首页 → 选择规格 → 确认\n\n[审阅图源文件](../art/order.drawio)\n[审阅图预览](../art/order.png)';
   const conceptPath = await put(repo, 'docs/concept.md', conceptText);
@@ -560,9 +548,8 @@ test('立项构想及关键决定原图随各自稿件绑定，图件替换使�
   assert.equal(first.reviewDiagram.title, '立项构想图');
   assert.equal(first.reviewDiagram.sourceRef.path, source);
   await put(repo, preview, syntheticDesignPng('加入配送', 6, 6));
-  await assert.rejects(approve(first.token));
   const updated = await show({ conceptPath });
-  assert.notEqual(updated.reviewVersion, first.reviewVersion);
+  assert.equal(updated.reviewVersion, first.reviewVersion);
   const approval = await approve(updated.token);
   const record = JSON.parse(await readFile(join(repo, approval.decisionRef.path), 'utf8'));
   assert.deepEqual(record.basis.reviewDiagram.previewRef, updated.reviewDiagram.previewRef);
@@ -570,9 +557,8 @@ test('立项构想及关键决定原图随各自稿件绑定，图件替换使�
   assert.equal(critical.reviewDiagram.title, '关键决定图');
   const grilling = await projectGrillingFixture(repo, workPath, approval);
   await put(repo, source, '<mxfile><diagram>另一个设计</diagram></mxfile>');
-  await assert.rejects(approve(critical.token));
-  await assert.rejects(advanceProjectReviewStage(repo, { ...scope, ...grilling, decisionRef: approval.decisionRef }),
-    /当前轮次已通过|来源已变化|图源文件/u);
+  assert.equal((await approve(critical.token)).decision, 'APPROVED');
+  await advanceProjectReviewStage(repo, { ...scope, ...grilling, decisionRef: approval.decisionRef });
 });
 
 /** 设计退回按产品类型排查，冻结稿拆件只遵循还原规则。 */

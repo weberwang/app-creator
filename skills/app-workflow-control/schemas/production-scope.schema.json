@@ -48,14 +48,14 @@
     "schemaVersion": {"const": "1.0"},
     "deliveryPlan": {"$ref": "#/$defs/deliveryPlan"},
     "extendsContentScopeRef": {
-      "description": "已确认游戏项目在首批验收后追加内容，按路径和摘要引用上一版范围，不能改写前批。",
-      "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
-      "properties": {"path": {"$ref": "#/$defs/text"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+      "description": "已确认游戏项目在首批验收后追加内容，按路径引用上一版范围，不能改写前批。",
+      "type": "object", "additionalProperties": false, "required": ["path"],
+      "properties": {"path": {"$ref": "#/$defs/text"}}
     },
     "extendsLevelScopeRef": {
       "description": "引用上一份完整冻结范围或扩关文件，仅追加后续关卡批次。新增独立场景时可追加对象和行为，沿用数据时只加批次。",
-      "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
-      "properties": {"path": {"$ref": "#/$defs/text"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+      "type": "object", "additionalProperties": false, "required": ["path"],
+      "properties": {"path": {"$ref": "#/$defs/text"}}
     },
     "scopeId": {"$ref": "#/$defs/text"},
     "projectId": {"$ref": "#/$defs/text"},

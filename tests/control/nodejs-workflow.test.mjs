@@ -1,9 +1,9 @@
 /** 验证服务端模块和最终集成通过实际控制器状态迁移完成，无需视觉记录。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { completeUnit, initializeWork, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
@@ -23,9 +23,9 @@ function put(repo, path, value) {
   writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
 }
 
-/** 冻结现有文件的内容身份。 */
+/** 按测试项目中的相对路径构造文件引用。 */
 function identity(repo, path) {
-  return { path, sha256: createHash('sha256').update(readFileSync(join(repo, path))).digest('hex') };
+  return { path };
 }
 
 /** 运行真实的本地 Node 命令，将输出保存到测试工程的证据目录。 */
@@ -149,7 +149,7 @@ test('Node.js 无视觉 MODULE 和最终集成通过完整状态闭环', async (
   assert.equal(followsModule('runtime-acceptance', modulePath, 'revise'), false);
   assert.equal(followsModule('module-plan'), false);
   put(repo, scopePath, { ...scope, cases: [] });
-  assert.throws(() => followsModule('runtime-acceptance'), /最终集成范围内容已变化/);
+  assert.throws(() => followsModule('runtime-acceptance'), /最终集成范围必须列出对象和行为/);
   put(repo, scopePath, scope);
   const oldTokens = process.env.STAGE5_REVIEW_TOKENS_DIR;
   const oldState = process.env.WORKSHOP_CONTINUATION_STATE_DIR;
@@ -204,9 +204,13 @@ test('Node.js 无视觉 MODULE 和最终集成通过完整状态闭环', async (
   await assert.rejects(rebindUpstream(input), /最终集成复验未通过/);
   assert.deepEqual(loadWork(repo, workItem), previous);
   put(repo, workPath, { ...completed, revision: completed.revision + 1 });
+  await assert.rejects(rebindUpstream(input), /未变化/);
+  // 同一路径更新不算重绑，只有明确切换到另一份有效集成记录才重置发布批准。
+  input.finalIntegration = '.workflow-control/work-items/updated-combination.json';
+  put(repo, input.finalIntegration, { ...completed, revision: completed.revision + 1 });
   await rebindUpstream(input);
   const rebound = loadWork(repo, workItem);
-  assert.deepEqual(rebound.finalIntegrationRef, identity(repo, workPath));
+  assert.deepEqual(rebound.finalIntegrationRef, identity(repo, input.finalIntegration));
   assert.equal(rebound.action.approval, undefined);
   assert.equal(rebound.gateStatus.F4, 'NOT_RUN');
   assert.equal(rebound.globalState, 'RETURN');

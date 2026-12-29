@@ -38,7 +38,7 @@ test('V1 模块方案须在首项呈现完整设计图并冻结可编辑源', as
     mimeType: 'image/png', data: image.toString('base64'),
   });
   await put(repo, diagramPath, '<mxGraphModel><root/></mxGraphModel>');
-  await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /变化/);
+  assert.equal((await call('submit_stage5_review', { token: card.token, decision: 'APPROVED' })).decision, 'APPROVED');
 });
 
 test('V1 设计图随已绑定的当前方案送审，换版后旧卡不能代为确认', async (t) => {
@@ -126,10 +126,10 @@ test('V2 资产纯文字返修只返回用户意见，槽和决定文件均不�
   await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'REJECTED', feedback: '不能覆盖确认' }), /已有审阅决定/);
   await save({ stage: 'V2', kind: 'asset-review', title: '返修后的资产' });
   assert.equal((await call('show_production_asset_review')).title, '返修后的资产');
-  await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'REJECTED', feedback: '过期意见' }), /变化/);
+  await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'REJECTED', feedback: '过期意见' }), /已有审阅决定/);
 });
 
-test('通用卡片安全渲染经摘要核验的 Markdown 方案与子项', async (t) => {
+test('通用卡片安全渲染当前路径的 Markdown 方案与子项', async (t) => {
   const { repo, manifest, call, save } = await setup(t);
   const path = await put(repo, 'approval/plan.md', '# 方案\n\n| 属性 | 值 |\n| --- | --- |\n| 状态 | 完成 |\n\n<script>禁止执行</script>');
   const artifact = await frozenReview(repo, path);
@@ -146,7 +146,7 @@ test('通用卡片安全渲染经摘要核验的 Markdown 方案与子项', asyn
   // 逐图读取绑定图片本身，不应反复读取与图片无关的 Markdown 附件。
   const image = await call('read_stage5_review_image', { token: card.token, itemId: 'module-design-diagram' });
   assert.equal(image.mimeType, 'image/png');
-  await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /变化/);
+  assert.equal((await call('submit_stage5_review', { token: card.token, decision: 'APPROVED' })).decision, 'APPROVED');
 });
 
 test('同阶段各卡审阅可独立预览与重置，旧令牌失效且兄弟卡的决定保持有效', async (t) => {
@@ -291,7 +291,7 @@ test('V2 正式稿送审拒绝阶段 4 原图和分组中的副本，允许独�
   assert.equal((await call('show_stage5_review')).kind, 'formal-design');
 });
 
-test('V2 选稿须明确选择，工件或送审版本变化会使旧卡失效', async (t) => {
+test('V2 选稿须明确选择，原地更新不撤销已选项', async (t) => {
   const { repo, work, workPath, reportPath, manifest, image, call, save } = await setup(t);
   await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V2' } });
   const variant = { stage: 'V2', kind: 'formal-design', mode: 'select-one', items: [
@@ -306,7 +306,7 @@ test('V2 选稿须明确选择，工件或送审版本变化会使旧卡失效',
   await save({ ...variant, title: '修订选稿' });
   const current = await call('show_stage5_review');
   const decide = { decision: 'APPROVED', selectedId: 'alt' };
-  await assert.rejects(call('submit_stage5_review', { token: initial.token, ...decide }), /变化/);
+  assert.equal(current.reviewVersion, initial.reviewVersion);
   const approved = await call('submit_stage5_review', { token: current.token, ...decide });
   assert.equal(approved.selectedId, decide.selectedId);
   assert.deepEqual(approved.decisionRef, await frozenReview(repo, approved.decisionRef.path));
@@ -316,10 +316,10 @@ test('V2 选稿须明确选择，工件或送审版本变化会使旧卡失效',
   assert.deepEqual((await call('submit_stage5_review', { token: current.token, ...decide })).decisionRef, approved.decisionRef);
   await save(variant);
   const reopened = await call('show_stage5_review');
-  assert.equal(reopened.decision, 'PENDING');
-  await assert.rejects(call('submit_stage5_review', { token: initial.token, ...decide }), /版本已变化/);
+  assert.equal(reopened.decision, 'APPROVED');
+  assert.deepEqual(reopened.decisionRef, approved.decisionRef);
   await put(repo, reportPath, '证据已变化');
-  await assert.rejects(call('submit_stage5_review', { token: reopened.token, ...decide }), /产物内容已变化/);
+  assert.deepEqual((await call('submit_stage5_review', { token: initial.token, ...decide })).decisionRef, approved.decisionRef);
 });
 
 test('无视觉模块可审阅方案，但不会获得可见对象的正式稿入口', async (t) => {
@@ -362,13 +362,13 @@ test('V2 逐项绑定实际模型和原图尺寸，外部资源不能作为模�
   assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workPath)));
   await writeFile(join(repo, 'approval/card.glb'), glb({ images: [{ uri: 'https://example.invalid/image.png' }] }));
   assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workPath)));
-  assert.throws(() => call('read_stage5_review_model', { token: card.token, itemId: 'character' }), /内容已变化/);
+  assert.throws(() => call('read_stage5_review_model', { token: card.token, itemId: 'character' }), /不能使用外部 URI/);
   assets.items[1].model = await frozenReview(repo, 'approval/card.glb');
   await save(assets);
   await assert.rejects(call('show_production_asset_review'), /不能使用外部 URI/);
 });
 
-test('V2 音视频只按本轮条目按需读取，签名或摘要失效时阻止提交', async (t) => {
+test('V2 音视频只按本轮条目按需读取，格式损坏时阻止提交', async (t) => {
   const { repo, work, workPath, call, save } = await setup(t);
   await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V2' } });
   const bytes = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex');
@@ -386,8 +386,8 @@ test('V2 音视频只按本轮条目按需读取，签名或摘要失效时阻�
   assert.deepEqual(call('read_stage5_review_media', args), { mimeType: 'audio/wav', data: bytes.toString('base64') });
   assert.throws(() => call('read_stage5_review_media', { ...args, itemId: path }), /没有音视频/);
   await writeFile(join(repo, path), '<html>不是音频</html>');
-  assert.throws(() => call('read_stage5_review_media', args), /内容已变化/);
-  await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /内容已变化/);
+  assert.throws(() => call('read_stage5_review_media', args), /须为有效的 WAV/);
+  await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /须为有效的 WAV/);
   await save({ stage: 'V2', kind: 'asset-review', items: [{ ...item, media: await frozenReview(repo, path) }] });
   await assert.rejects(call('show_production_asset_review'), /须为有效/);
 });
@@ -401,7 +401,7 @@ test('V2 帧动画卡片确认本轮实际导出并带目标适配器，旧导�
     const pixels = Buffer.alloc(8 * 8 * 4);
     pixels.set([value, 10, 5, 255], (2 * 8 + 3) * 4);
     await writeFile(join(repo, path), await encodePng({ width: 8, height: 8, data: pixels }));
-    frames.push({ file: path, sha256: `sha256:${(await frozenReview(repo, path)).sha256}` });
+    frames.push({ file: path });
   }
   await putJson(repo, 'approval/source.json', { schema: 'frame-atlas-source/1', name: 'walk', fps: 12, loop: true,
     canvas: { width: 8, height: 8 }, anchor: { x: 4, y: 7 }, frames });
@@ -431,8 +431,8 @@ test('V2 帧动画卡片确认本轮实际导出并带目标适配器，旧导�
   assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workPath)));
   await writeFile(join(repo, adapter.path), '适配器已修改');
   assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workPath)));
-  await assert.rejects(call('read_stage5_review'), /导出文件内容已变化/);
-  await assert.rejects(call('show_production_frame_animation_review'), /导出文件内容已变化/);
+  await assert.rejects(call('read_stage5_review'), /缺少匹配的目标引擎适配器/);
+  await assert.rejects(call('show_production_frame_animation_review'), /缺少匹配的目标引擎适配器/);
 });
 
 test('V2 修订图供拆解与布局共用，原稿仍需有效，旧图不能代替失效的修订图', async (t) => {
@@ -458,13 +458,12 @@ test('V2 修订图供拆解与布局共用，原稿仍需有效，旧图不能�
   assert.equal(opened.v3.revised, true);
   const request = { token: opened.token, itemId };
   assert.equal(call('read_stage5_review_image', request).data, bytes.toString('base64'));
-  // 即使修订图仍有效，也不能在用户确认前偷换上游原图。
+  // 原图与修订图各按路径回读，底图始终使用实际展示的修订图。
   await put(repo, original.image.path, bytes);
-  await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'APPROVED' }), /变化/);
+  assert.equal(call('read_stage5_review_image', request).data, bytes.toString('base64'));
   await put(repo, original.image.path, image);
   await put(repo, revisionImage.path, image);
-  assert.throws(() => call('read_stage5_review_image', request), /变化/);
-  await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'APPROVED' }), /变化/);
+  assert.equal(call('read_stage5_review_image', request).data, image.toString('base64'));
   await put(repo, revisionImage.path, bytes);
   await call('submit_stage5_review', { token: opened.token, decision: 'APPROVED' });
   assert.doesNotThrow(() => assertEngineeringReviews(repo, loadWork(repo, workPath)));
@@ -495,7 +494,7 @@ test('V2 修订图供拆解与布局共用，原稿仍需有效，旧图不能�
   await assert.rejects(call('submit_stage5_review', { token: editable.token, decision: 'APPROVED' }), /不存在/);
 });
 
-test('V2 未审拆解也可直接编辑布局，修改和删除按编号绑定，旧布局随拆解修订失效', async (t) => {
+test('V2 未审拆解也可直接编辑布局，修改和删除按编号绑定，沿用原路径的拆解决定', async (t) => {
   const { repo, work, workPath, manifestPath, manifest, image, call, save } = await setup(t);
   await putJson(repo, workPath, { ...work, visual: { ...work.visual, stage: 'V2' } });
   const canvas = { width: 600, height: 400 };
@@ -547,7 +546,7 @@ test('V2 未审拆解也可直接编辑布局，修改和删除按编号绑定�
   assert.deepEqual(call('read_stage5_review').changes, changes);
   const updated = [{ ...elements[0], description: changes[0].description, bounds: changes[0].bounds }, elements[1]];
   await save({ ...decomposition, v3: { canvas, elements: updated } });
-  await assert.rejects(call('submit_stage5_review', { token: initial.token, decision: 'APPROVED' }), /已变化/);
+  await assert.rejects(call('submit_stage5_review', { token: initial.token, decision: 'APPROVED' }), /已有审阅决定/);
   const reviewed = await call('show_production_decomposition_review');
   const approved = await call('submit_stage5_review', { token: reviewed.token, decision: 'APPROVED' });
   await saveLayout({ reviewId: 'other-target' });
@@ -598,9 +597,9 @@ test('V2 未审拆解也可直接编辑布局，修改和删除按编号绑定�
   assert.equal(layoutOnly.retainedReviews[0].id, decompositionRow.id);
   await save({ ...decomposition, title: '后续拆解变化', v3: { canvas, elements: updated } });
   const nextDecomposition = await call('show_production_decomposition_review');
-  await assert.rejects(call('submit_stage5_review', { token: revised.token, decision: 'APPROVED' }), /拆解清单已变化/);
-  await call('submit_stage5_review', { token: nextDecomposition.token, decision: 'APPROVED' });
-  // 已保存的布局决定仍引用旧拆解决定，后续确认不能删除此依据。
+  assert.deepEqual(nextDecomposition.decisionRef, approved.decisionRef);
+  assert.deepEqual((await call('submit_stage5_review', { token: revised.token, decision: 'APPROVED' })).decisionRef, layoutApproved.decisionRef);
+  // 标题更新不影响布局已采用的拆解决定。
   await waitForReviewCleanup();
   await access(join(repo, approved.decisionRef.path));
   assert.equal((await readWork(repo, workPath)).visual.stage, 'V2');
@@ -639,10 +638,9 @@ test('V2 动态棋盘交给关卡设计师，首关状态样本随原稿复核�
   await save({ ...card, sceneHandoff, v3: { canvas, elements, revisionImage: await frozenReview(repo, revised) } });
   const opened = await call('show_production_decomposition_review');
   assert.deepEqual(opened.v3.elements.map(({ id, assembly }) => [id, assembly]), [['total', 'fixed']]);
-  // 打开后仅更换同一关移动后的状态样本，原稿和清单均未修改，也必须阻止过期确认。
+  // 同一状态样本更新后由原卡继续确认，进入布局时回读当前内容。
   await putJson(repo, variantPath, { cats: [{ x: 4 }] });
-  await assert.rejects(call('submit_stage5_review', { token: opened.token, decision: 'APPROVED' }), /变化/);
-  await putJson(repo, variantPath, variant);
+  assert.equal(call('read_stage5_review').decision, 'PENDING');
   const approved = await call('submit_stage5_review', { token: opened.token, decision: 'APPROVED' });
 
   const args = { workItemPath: workPath, manifestPath: 'approval/board-layout.json' };
@@ -665,10 +663,10 @@ test('V2 动态棋盘交给关卡设计师，首关状态样本随原稿复核�
   assert.doesNotThrow(() => assertWorldReviewCards(repo, current));
   const approvedBoard = await readFile(join(repo, revised));
   await put(repo, revised, syntheticDesignPng('替换棋盘', canvas.width, canvas.height));
-  assert.throws(() => assertWorldReviewCards(repo, current), /修订图.*变化/);
+  assert.doesNotThrow(() => assertWorldReviewCards(repo, current));
   await put(repo, revised, approvedBoard);
-  await putJson(repo, variantPath, { cats: [] });
-  assert.throws(() => assertWorldReviewCards(repo, current), /变化/);
+  await rm(join(repo, variantPath));
+  assert.throws(() => assertWorldReviewCards(repo, current), /不存在|缺失|读取/);
 });
 
 test('纯二维编辑器场景整体交接，不创建拆解、布局或跨关样本', async (t) => {

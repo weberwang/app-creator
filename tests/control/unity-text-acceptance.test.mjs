@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -9,7 +8,7 @@ import { verifyApprovedUnityTextTrial } from '../../skills/app-workflow-control/
 import { unityGameViewCaptureFixture, unityLayoutFixture, unityLayoutMeasurement } from './unity-text-fixture.mjs';
 import { formalIntegrationFixture } from './asset-formal-integration-fixture.mjs';
 
-/** 以真实文件摘要建立 Unity 同一目标、用户决议和原生试装采集。 */
+/** 以真实文件路径建立 Unity 同一目标、用户决议和原生试装采集。 */
 function fixture(t, { withText = true } = {}) {
   const repo = mkdtempSync(join(tmpdir(), 'unity-text-acceptance-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
@@ -19,7 +18,7 @@ function fixture(t, { withText = true } = {}) {
     const file = join(repo, path);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
   const referenceTarget = save('visual/target.png', '冻结目标');
   const screenshot = save('visual/confirmed.png', '用户确认的试装截图');
@@ -29,7 +28,7 @@ function fixture(t, { withText = true } = {}) {
   const layout = unityLayoutFixture(save, target, { prefix: 'docs/layout', withText });
   const reviewRef = save('docs/v4-review.json', { schemaVersion: '1.0', workItemId: 'work', objectId: 'Main',
     targetId: 'view', candidateId: 'candidate', stage: 'ASSETS', purpose: 'imported-assets', decision: 'APPROVED',
-    userMessageRef: 'chat:conversation/message:review', referenceTarget, targetRef: screenshot.path, targetSha256: screenshot.sha256 });
+    userMessageRef: 'chat:conversation/message:review', referenceTarget, targetRef: screenshot.path });
   target.reviews = { ASSETS: reviewRef, LAYOUTLayout: save('docs/v3-layout.json', { layoutSpecRef: layout.planRef }) };
   const identity = { stack: 'unity', workItemId: 'work', targetId: 'view', sceneId: 'Main', stateId: 'default', candidateId: 'candidate', referenceTarget };
   const approval = { schemaVersion: '1.0', stack: 'unity', workItemId: 'work', targetId: 'view', candidateId: 'candidate',

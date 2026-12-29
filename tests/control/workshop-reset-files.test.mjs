@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { link, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { collectResetFiles } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-files.mjs';
 import { completeUnit, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { bindImplementation, createFixture, putJson, readWork, submitPassingUnits } from './controller-fixture.mjs';
-
-/** 计算夹具文件的真实摘要。 */
-function digest(value) {
-  return createHash('sha256').update(value).digest('hex');
-}
 
 /** 在隔离项目内创建测试文件。 */
 async function put(repo, path, content) {
@@ -44,9 +38,9 @@ async function setup(t) {
   await completeUnit({ repo, workItem: workItemPath, resultPath: units[0].resultPath });
   work = await readWork(repo, workItemPath);
   const entries = [
-    { path: 'lib/new.dart', category: 'engineering', stage: work.stageId, unitId: units[0].unitId, sha256: digest(files['lib/new.dart']), consumerReview: '已检查当前模块和其调用方。' },
-    { path: 'lib/old.dart', category: 'engineering', stage: work.stageId, unitId: units[0].unitId, sha256: digest(files['lib/old.dart']), consumerReview: '已检查当前模块和其调用方。' },
-    { path: `${evidenceRoot}/drafts/layout.txt`, category: 'workflow', stage: work.stageId, kind: 'draft', sha256: digest('临时草图') },
+    { path: 'lib/new.dart', category: 'engineering', stage: work.stageId, unitId: units[0].unitId, consumerReview: '已检查当前模块和其调用方。' },
+    { path: 'lib/old.dart', category: 'engineering', stage: work.stageId, unitId: units[0].unitId, consumerReview: '已检查当前模块和其调用方。' },
+    { path: `${evidenceRoot}/drafts/layout.txt`, category: 'workflow', stage: work.stageId, kind: 'draft' },
   ];
   const manifestPath = `${evidenceRoot}/stage-reset-cleanup.json`;
   await put(repo, manifestPath, { schemaVersion: '1.0', workItemId: work.workItemId, entries });
@@ -66,7 +60,7 @@ test('预览独立组合两种清理选项，并保留实施前已有文件', as
     assert.equal(find(result, 'lib/old.dart').action, 'keep');
     assert.match(find(result, 'lib/old.dart').reason, /实施前已存在/);
     assert.equal(await readFile(join(repo, 'lib/new.dart'), 'utf8'), '新建业务文件');
-    if (deleteEngineeringFiles) assert.equal(find(result, 'lib/new.dart').sha256, digest('新建业务文件'));
+    if (deleteEngineeringFiles) assert.ok(find(result, 'lib/new.dart').fileState);
   }
 });
 
@@ -153,7 +147,7 @@ test('密钥、用户数据和项目配置即使列入候选也保留', async (t
   const paths = ['lib/.env.local', 'lib/client.pem', 'lib/account.sqlite', 'lib/package.json'];
   for (const path of paths) {
     await put(repo, path, '保留');
-    entries.push({ path, category: 'engineering', stage: work.stageId, unitId: units[0].unitId, sha256: digest('保留'), consumerReview: '已核对。' });
+    entries.push({ path, category: 'engineering', stage: work.stageId, unitId: units[0].unitId, consumerReview: '已核对。' });
   }
   const resultPath = units[0].resultPath;
   const executionResult = JSON.parse(await readFile(join(repo, ...resultPath.split('/')), 'utf8'));
@@ -200,7 +194,7 @@ test('自定义证据目录和证据目录里的敏感文件都不删除', async
   const { repo, args, entries, manifestPath, evidenceRoot } = await setup(t);
   const protectedPath = `${evidenceRoot}/drafts/.env.local`;
   await put(repo, protectedPath, '密钥');
-  entries.push({ path: protectedPath, category: 'workflow', stage: args.work.stageId, kind: 'draft', sha256: digest('密钥') });
+  entries.push({ path: protectedPath, category: 'workflow', stage: args.work.stageId, kind: 'draft' });
   await put(repo, manifestPath, { schemaVersion: '1.0', workItemId: args.work.workItemId, entries });
   let result = collectResetFiles(repo, { ...args, deleteWorkflowFiles: true });
   assert.match(result.files.find((row) => row.path === protectedPath).reason, /需要保留/);
@@ -208,7 +202,7 @@ test('自定义证据目录和证据目录里的敏感文件都不删除', async
   const customPath = `${customRoot}/drafts/layout.txt`;
   await put(repo, customPath, '自定义证据目录');
   await put(repo, `${customRoot}/stage-reset-cleanup.json`, { schemaVersion: '1.0', workItemId: args.work.workItemId,
-    entries: [{ path: customPath, category: 'workflow', stage: args.work.stageId, kind: 'draft', sha256: digest('自定义证据目录') }] });
+    entries: [{ path: customPath, category: 'workflow', stage: args.work.stageId, kind: 'draft' }] });
   result = collectResetFiles(repo, { ...args, work: { ...args.work, evidenceRoot: customRoot, globalState: 'PASSED' },
     deleteWorkflowFiles: true });
   assert.equal(result.files.find((row) => row.path === customPath).action, 'keep');

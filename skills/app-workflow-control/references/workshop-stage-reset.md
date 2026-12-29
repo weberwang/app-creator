@@ -76,7 +76,7 @@
 
 ### 清理候选
 
-在当前证据目录的 `stage-reset-cleanup.json` 登记有证据可处置的文件。清单为 `{schemaVersion: "1.0", workItemId, entries}`，每项填写 `{path, category, stage, sha256}`，路径使用项目相对的 POSIX 形式，摘要以本次可处置的文件版本计算，阶段使用工作项的阶段标识或 V1–V4。
+在当前证据目录的 `stage-reset-cleanup.json` 登记有证据可处置的文件。清单为 `{schemaVersion: "1.0", workItemId, entries}`，每项填写 `{path, category, stage}`，路径使用项目相对的 POSIX 形式，逐项核对可处置文件的实际路径，阶段使用工作项的阶段标识或 V1–V4。
 
 - 工作流候选使用 `category: "workflow"`，填写 `kind: "draft"` 或 `"preview"`，路径位于本工作项当前证据目录下的 `drafts/` 或 `previews/`。冻结、绑定或仍被引用的记录继续保留。
 - 工程候选使用 `category: "engineering"`，另填 `unitId` 和 `consumerReview`。先确认实施前的文件基线、实际交付和静态、动态、构建及资源消费者，记录核对结果。实施前已存在、内容变化、属于其他任务、共享、涉及引擎原生资源管理或证据不足的文件保留。没有合格候选时仍可重置阶段。

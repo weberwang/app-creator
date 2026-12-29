@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { deriveAtomicImageRequirements, normalizeAtomicComponents } from "../../cocos-domain-contracts/scripts/visual-atomic-contract.mjs";
 import { annotationProductionContract, renderRasterAnnotation } from "./effect_image_raster.mjs";
 import { buildDecompositionElements, decompositionElementIds } from "./decomposition-elements.mjs";
@@ -10,12 +9,12 @@ import { validateNineSliceContract } from "../../cocos-game-ui-layout/scripts/ni
 export const PLAN_COLORS = { "generate-now": "#ef4444", "reuse-existing": "#22c55e", "runtime-program": "#3b82f6" };
 /** 标注图使用的三类中文展示标签。 */
 export const PLAN_LABELS = { "generate-now": "新建图片资产", "reuse-existing": "复用现有图片", "runtime-program": "程序绘制或动态逻辑" };
-// 确认哈希覆盖所有会改变生产合同或拆解粒度的字段；自声明 production_method_changed 不能替代此不可变身份。
+// 按确认范围逐项核对影响生产合同或拆解粒度的字段；自声明 production_method_changed 不能替代实际内容核对。
 const REGION_DEFINITION_FIELDS = ["scene_id", "state_id", "layer", "bounds", "layout_node_ids", "decomposition_elements", "visual_route_analysis", "owner_type", "owner_id", "asset_id", "asset_ids", "production_origin", "production_method", "delivery_kind", "image_generation_required", "generation_record_required", "substitution_policy", "runtime_implementation", "state_analysis", "component_inventory", "expected_assets", "interaction_hotspots", "atomic_image_requirements", "ownership_evidence", "annotation_number", "implementation_plan"];
 
 /** 判断值是否为普通 JSON 对象。 */
 function isObject(value) { return value !== null && typeof value === "object" && !Array.isArray(value); }
-/** 以稳定的键顺序序列化区域定义，避免属性插入顺序影响身份哈希。 */
+/** 以稳定的键顺序序列化区域定义，避免属性插入顺序造成误判。 */
 function canonicalize(value) { if (Array.isArray(value)) return `[${value.map((item) => canonicalize(item)).join(",")}]`; if (isObject(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalize(value[key])}`).join(",")}}`; const encoded = JSON.stringify(value); return encoded === undefined ? "null" : encoded; }
 /** 别名冲突只比较业务语义，摘要元数据不能因缺失或更新而阻断验收。 */
 function omitDigestFields(value) {
@@ -39,8 +38,8 @@ function canonicalStateForDefinition(value) { if (typeof value !== "string") ret
 /** 按已声明字段名取值，显式空值保留原意，避免回退覆盖用户决定。 */
 function firstDefined(value, aliases, fallback = null) { if (!isObject(value)) return fallback; for (const alias of aliases) if (Object.hasOwn(value, alias)) return value[alias]; return fallback; }
 /** 统一状态分析字段并排序状态身份，使不同书写顺序得到相同语义。 */
-function normalizeStateAnalysisDefinition(value) { if (!isObject(value)) return value ?? null; const states = Array.isArray(value.states) ? value.states.map((state) => ({ state_id: canonicalStateForDefinition(firstDefined(state, ["state_id", "stateId"], "")), requirement: firstDefined(state, ["requirement", "applicability"], ""), reason: firstDefined(state, ["reason", "rationale"], "") })).sort((left, right) => String(left.state_id).localeCompare(String(right.state_id))) : []; return { status: firstDefined(value, ["status", "analysis_status"], ""), phase: firstDefined(value, ["phase", "analysis_phase"], ""), evidence: firstDefined(value, ["evidence", "analysis_evidence"], ""), evidence_sha256: firstDefined(value, ["evidence_sha256", "evidenceSha256"], ""), reference_target_sha256: firstDefined(value, ["reference_target_sha256", "referenceTargetSha256"], ""), analysis_id: firstDefined(value, ["analysis_id", "analysisId"], ""), completed_at: firstDefined(value, ["completed_at", "completedAt"], ""), states }; }
-/** 规范化拆解元素身份，保留原序、父级、语义和 UI 职责以绑定确认哈希。 */
+function normalizeStateAnalysisDefinition(value) { if (!isObject(value)) return value ?? null; const states = Array.isArray(value.states) ? value.states.map((state) => ({ state_id: canonicalStateForDefinition(firstDefined(state, ["state_id", "stateId"], "")), requirement: firstDefined(state, ["requirement", "applicability"], ""), reason: firstDefined(state, ["reason", "rationale"], "") })).sort((left, right) => String(left.state_id).localeCompare(String(right.state_id))) : []; return { status: firstDefined(value, ["status", "analysis_status"], ""), phase: firstDefined(value, ["phase", "analysis_phase"], ""), evidence: firstDefined(value, ["evidence", "analysis_evidence"], ""), analysis_id: firstDefined(value, ["analysis_id", "analysisId"], ""), completed_at: firstDefined(value, ["completed_at", "completedAt"], ""), states }; }
+/** 规范化拆解元素身份，保留原序、父级、语义和 UI 职责以核对确认范围。 */
 function normalizeDecompositionElementDefinition(value) {
   if (!isObject(value)) return value ?? null;
   const bounds = isObject(value.bounds ?? value.target_bounds ?? value.targetBounds) ? (value.bounds ?? value.target_bounds ?? value.targetBounds) : null;
@@ -66,7 +65,7 @@ function normalizeDecompositionElementDefinition(value) {
     empty_container: firstDefined(value, ["empty_container", "emptyContainer"], false),
   };
 }
-/** 归一化组件清单中的 placement 布局身份，使布局节点变化参与确认哈希。 */
+/** 归一化组件清单中的 placement 布局身份，按已确认的布局节点逐项核对。 */
 function normalizeComponentInventoryDefinition(value) {
   if (!isObject(value)) return value ?? null;
   const components = (Array.isArray(value.components) ? value.components : []).map((component) => ({
@@ -113,12 +112,12 @@ function normalizeComponentInventoryDefinition(value) {
 }
 /** 保留图集尺寸及裁切区域，防止仅资源名相同就复用错误切片。 */
 function normalizeAtlasSliceDefinition(value) { if (!isObject(value)) return value ?? null; const rect = isObject(value.rect) ? value.rect : value; const size = isObject(value.atlas_size ?? value.atlasSize) ? (value.atlas_size ?? value.atlasSize) : {}; return { atlas_asset_id: firstDefined(value, ["atlas_asset_id", "atlasAssetId"], ""), slice_id: firstDefined(value, ["slice_id", "sliceId"], ""), atlas_size: { width: size.width, height: size.height }, rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } }; }
-/** 资产语义指纹保留透明路线和边缘事实，路线变更必须使旧确认失效。 */
+/** 资产定义保留透明路线和边缘事实，路线变更必须使旧确认失效。 */
 function normalizeExpectedAssetDefinition(value) {
   if (typeof value === "string") return { asset_id: value };
   if (!isObject(value)) return { asset_id: "" };
   return {
-    asset_id: firstDefined(value, ["asset_id", "id", "name", "file", "path"], ""), component_id: firstDefined(value, ["component_id", "componentId"], ""), state_id: canonicalStateForDefinition(firstDefined(value, ["state_id", "stateId"], "")), asset_kind: firstDefined(value, ["asset_kind", "assetKind", "kind"], "visual"), asset_scope: firstDefined(value, ["asset_scope", "assetScope"], ""), atomic_visual_key: firstDefined(value, ["atomic_visual_key", "atomicVisualKey"], ""), source_file: normalizePathForDefinition(firstDefined(value, ["source_file", "sourceFile", "file"], "")), runtime_file: normalizePathForDefinition(firstDefined(value, ["runtime_file", "runtimeFile", "runtime_output_file", "runtimeOutputFile"], "")), mime_type: firstDefined(value, ["mime_type", "mimeType"]), width: value.width, height: value.height, alpha: value.alpha, transparency_requirements: value.transparency_requirements ?? null, sha256: firstDefined(value, ["sha256", "file_sha256"]), share_id: firstDefined(value, ["share_id", "shareId"]), atlas_slice: normalizeAtlasSliceDefinition(value.atlas_slice ?? value.atlasSlice),
+    asset_id: firstDefined(value, ["asset_id", "id", "name", "file", "path"], ""), component_id: firstDefined(value, ["component_id", "componentId"], ""), state_id: canonicalStateForDefinition(firstDefined(value, ["state_id", "stateId"], "")), asset_kind: firstDefined(value, ["asset_kind", "assetKind", "kind"], "visual"), asset_scope: firstDefined(value, ["asset_scope", "assetScope"], ""), atomic_visual_key: firstDefined(value, ["atomic_visual_key", "atomicVisualKey"], ""), source_file: normalizePathForDefinition(firstDefined(value, ["source_file", "sourceFile", "file"], "")), runtime_file: normalizePathForDefinition(firstDefined(value, ["runtime_file", "runtimeFile", "runtime_output_file", "runtimeOutputFile"], "")), mime_type: firstDefined(value, ["mime_type", "mimeType"]), width: value.width, height: value.height, alpha: value.alpha, transparency_requirements: value.transparency_requirements ?? null, share_id: firstDefined(value, ["share_id", "shareId"]), atlas_slice: normalizeAtlasSliceDefinition(value.atlas_slice ?? value.atlasSlice),
     ...(Object.hasOwn(value, "svg_source_file") ? { svg_source_file: normalizePathForDefinition(value.svg_source_file) } : {}), ...(value.nine_slice !== undefined ? { nine_slice: validateNineSliceContract(value.nine_slice, "expected_assets.nine_slice") } : {}),
   };
 }
@@ -144,11 +143,9 @@ export function normalizeVisualRegionDefinition(region = {}) {
 }
 /** 检测 snake/camel/nested 三种写法是否同时出现且取值冲突。 */
 export function getVisualRegionDefinitionAliasConflicts(region = {}) { const conflicts = []; for (const field of REGION_DEFINITION_FIELDS) { const sources = regionFieldSources(region, field); if (sources.length < 2) continue; const first = canonicalize(omitDigestFields(semanticDefinitionValue(field, sources[0].value))); if (sources.slice(1).some((entry) => canonicalize(omitDigestFields(semanticDefinitionValue(field, entry.value))) !== first)) conflicts.push({ field, sources: sources.map((entry) => entry.source) }); } return conflicts; }
-/** 计算覆盖区域的稳定身份哈希；确认不参与哈希，避免确认内容自引用。 */
-export function computeRegionDefinitionSha256(region) { return `sha256:${createHash("sha256").update(canonicalize(normalizeVisualRegionDefinition(region))).digest("hex")}`; }
 /** 读取 PNG 元数据需要展示的稳定拆解元素列表；阶段 A 不冻结后置布局节点。 */
 function metadataLayoutNodeIds(region) { return decompositionElementIds(buildDecompositionElements([region])); }
 /** 将 placement 与布局节点一一配对并稳定排序，确保 PNG 元数据可逐项复核。 */
 function metadataPlacementLayoutNodeIds(region) { const nested = isObject(region?.production_contract) ? region.production_contract : (isObject(region?.productionContract) ? region.productionContract : {}); const inventory = region?.component_inventory ?? region?.componentInventory ?? nested.component_inventory ?? nested.componentInventory; const components = Array.isArray(inventory?.components) ? inventory.components : []; return components.flatMap((component) => (Array.isArray(component?.placements) ? component.placements : []).map((placement) => ({ placement_id: placement.placement_id ?? placement.placementId, layout_node_id: placement.layout_node_id ?? placement.layoutNodeId ?? null }))).sort((left, right) => String(left.placement_id).localeCompare(String(right.placement_id))); }
 /** 生成“左原图+右用户说明栏”的确定性 PNG；技术拆解合同另存于 proposal 文件。 */
-export function renderEffectImageAnnotation(originalBytes, originalPath, canvas, regions) { const sortedRegions = regions.slice().sort((left, right) => left.annotation_number - right.annotation_number); const metadata = { regions: sortedRegions.map((region) => { const production = annotationProductionContract(region); const elements = buildDecompositionElements([region]); return { region_id: region.id, annotation_number: region.annotation_number, scene_id: region.scene_id, state_id: region.state_id, plan_mode: region.implementation_plan?.mode ?? "", summary: region.implementation_plan?.summary ?? "", production_method: production.production_method, production_origin: production.production_origin, delivery_kind: production.delivery_kind, production_label: production.label, region_definition_sha256: computeRegionDefinitionSha256(region), atomic_requirements_sha256: `sha256:${createHash("sha256").update(canonicalize(deriveAtomicImageRequirements(region))).digest("hex")}`, layout_node_ids: metadataLayoutNodeIds(region), decomposition_elements: elements, placement_ids: normalizeAtomicComponents(region).flatMap((component) => component.placements.map((placement) => placement.placement_id)).sort(), placement_layout_node_ids: metadataPlacementLayoutNodeIds(region), atomic_image_requirements: deriveAtomicImageRequirements(region) }; }) }; return renderRasterAnnotation(originalBytes, canvas, sortedRegions, metadata, PLAN_COLORS, PLAN_LABELS); }
+export function renderEffectImageAnnotation(originalBytes, originalPath, canvas, regions) { const sortedRegions = regions.slice().sort((left, right) => left.annotation_number - right.annotation_number); const metadata = { regions: sortedRegions.map((region) => { const production = annotationProductionContract(region); const elements = buildDecompositionElements([region]); return { region_id: region.id, annotation_number: region.annotation_number, scene_id: region.scene_id, state_id: region.state_id, plan_mode: region.implementation_plan?.mode ?? "", summary: region.implementation_plan?.summary ?? "", production_method: production.production_method, production_origin: production.production_origin, delivery_kind: production.delivery_kind, production_label: production.label, layout_node_ids: metadataLayoutNodeIds(region), decomposition_elements: elements, placement_ids: normalizeAtomicComponents(region).flatMap((component) => component.placements.map((placement) => placement.placement_id)).sort(), placement_layout_node_ids: metadataPlacementLayoutNodeIds(region), atomic_image_requirements: deriveAtomicImageRequirements(region) }; }) }; return renderRasterAnnotation(originalBytes, canvas, sortedRegions, metadata, PLAN_COLORS, PLAN_LABELS); }

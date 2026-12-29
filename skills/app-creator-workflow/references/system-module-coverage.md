@@ -75,15 +75,17 @@ Unity、Cocos、Phaser、Three.js 和 Roblox 的计划必须声明 `player-feedb
 
 Work Plan 和 Implementation Package 都必填内联 `systemCoverage`，结构见[Schema](../../app-workflow-control/schemas/system-coverage.schema.json)及[最小示例](../../app-workflow-control/templates/system-coverage.json)。记录在已有计划中，不要求再创建独立覆盖文件。
 
-- `requirementsRef`：实际需求／任务范围文件的项目相对路径与 SHA-256；`requirements` 保留需求身份、说明、本批处置和 `moduleIds`。
+- `requirementsRef` 默认只填项目相对路径，例如 `{"path":"docs/rules.md"}`。`requirements` 保留需求身份、说明、本批处置和 `moduleIds`。
 - `impact` 记录本批直接目标及显示影响，按上文核对联动范围。
 - `areas`：共同及本栈必查领域，逐项提供 `areaId`、`reason` 和实际 `moduleIds`；无相关模块时数组为空并说明原因。
-- `modules`：稳定 `moduleId`、处置 `status`、`reason`、模块 `dependsOn`、冻结 `designRefs`、`implementationUnitIds`、`verifications` 和复用 `evidenceRefs`。
+- `modules` 包含稳定 `moduleId`、处置 `status`、`reason`、模块 `dependsOn`、设计来源 `designRefs`、`implementationUnitIds`、`verifications` 和复用 `evidenceRefs`。
 - 每条 `verifications` 的 `unitId/command` 必须指向当前包内真实单元及其准确的 `acceptanceCommands`。实现单元须由同单元或依赖它的后续单元验证；模块前置也须落实到执行单元的依赖，不允许只写文字或只按数组顺序猜测。
 
-`plan` 在写文件前核对覆盖并将其复制进实施包，同时以 `Work Item.planningRef:{path,sha256}` 固定实际计划版本；统一实施包加载再次核对，手写包、轻量模式、非视觉 MODULE、集成与发布准备也不能跳过。同步改写计划与包也不能替换已固定的范围。既有游戏计划在重新校验时缺少必查领域，沿现有 RETURN 流程按实际范围补查并重新冻结。小任务可仅关联一个需求和一个模块，复用已有设计，不要求全项目重新设计；首次做设计的任务只设计本批已明确部分，不用尚未生成的设计文件冒充生产实施依据。
+`plan` 在写文件前核对覆盖并将其复制进实施包，同时以 `Work Item.planningRef:{path}` 固定实际计划版本；统一实施包加载再次核对，手写包、轻量模式、非视觉 MODULE、集成与发布准备也不能跳过。同步改写计划与包也不能替换已固定的范围。既有游戏计划在重新校验时缺少必查领域，沿现有 RETURN 流程按实际范围补查并重新冻结。小任务可仅关联一个需求和一个模块，复用已有设计，不要求全项目重新设计；首次做设计的任务只设计本批已明确部分，不用尚未生成的设计文件冒充生产实施依据。
 
-需求、设计及复用证据必须实际存在、非空并匹配摘要；不能引用当前工作项、计划、实施包、结果或执行状态自证。冻结依据与本批可修改路径分开，可引用现有版本或先保存真实快照；需要修改原设计时先规划其版本化输出，不将正在改写的文件同时用作冻结依据。进入 IMPLEMENTING 后，覆盖内容和来源身份一起进入执行快照；删映射、改后置、换来源或改变依赖均会失效，须按原 RETURN 流程重新规划。
+普通需求和 `designRefs` 中的规则、接口说明、数据字典按路径读取最新非空 UTF-8 正文，支持 Markdown、TXT、JSON、YAML、TOML 和 CSV。用同一文件可跟踪多个模块。日常维护直接改源文档，工程单元另列实现和测试路径，不以文档充当工程产出。不得引用控制记录自证。仅正文改变不换计划、不重审、不重绑。换路径、改变覆盖映射、执行依赖或验收命令时更新受影响的计划。
+
+所有文件引用均为 `{path}`，包括签署原件、视觉稿、资源决策、基础文件移除依据和 `evidenceRefs`。每次回读真实非空文件，核对归属、结构与实际结果。同路径修订无需重绑。不同用途仍须提供各自的证据，不能用需求或设计自证。
 
 `reuse` 的既有工程证据不能是需求或设计文件本身，也不能通过改名或硬链接自证。已有工程没有控制器历史时，引用实际代码消费者、可复现检查及真实工程输出，不要求虚构完成工作项；执行者仍须核对证据实际用途、来源版本和本批适用性。
 
@@ -91,15 +93,15 @@ Work Plan 和 Implementation Package 都必填内联 `systemCoverage`，结构�
 
 从产品规格逐渠道、逐编号核对每项已采用机会是否有实际入口或外部来源、可兑现的结果和回归用例，反查是否出现未经采用的入口。按[点位与控件交接](../../app-workflow-control/references/monetization-placements.md)连续走完跨页路径，用累计次数和间隔检查展示密度，核对互斥、共享上限、经济影响和失败恢复。对照免费与已购承诺复验拒绝、重进及恢复权益后的路径。无商业化时核对未新增商业入口且既有权益仍可用。
 
-最终范围在 REVIEW／进入实施前严格重验所有参与来源的计划、设计及执行快照，并冻结 `systemCoverageMappings`，结构见[映射 Schema](../../app-workflow-control/schemas/integration-system-coverage.schema.json)及[模板](../../app-workflow-control/templates/integration-system-coverage.json)。每项以 `{sourcePackageRef:{path,sha256},requirementId,moduleIds,objectIds,verifications:[{caseId,unitId,command}]}` 关联一个来源包的当前需求、完整模块集合、实际消费者及本次最终验证；每条最终用例都必须映射，验收命令同时属于本次单元和其系统覆盖声明。
+最终范围在 REVIEW／进入实施前严格重验所有参与来源的计划、设计及执行快照，并冻结 `systemCoverageMappings`，结构见[映射 Schema](../../app-workflow-control/schemas/integration-system-coverage.schema.json)及[模板](../../app-workflow-control/templates/integration-system-coverage.json)。每项以 `{sourcePackageRef:{path},requirementId,moduleIds,objectIds,verifications:[{caseId,unitId,command}]}` 关联一个来源包的当前需求、完整模块集合、实际消费者及本次最终验证；每条最终用例都必须映射，验收命令同时属于本次单元和其系统覆盖声明。
 
 来源包括最终对象当前包、V1 功能基线中的原包、本地及共享来源重验保留的原始系统身份、对象的共享功能来源与已登记生产前批。相同包合并实际消费对象，各项需求分别声明其真实消费者并由相关用例覆盖，需求映射合计不能遗漏该来源的任何消费者；不强迫同包所有需求在每个页面或场景都出现。不能只取最后一个视觉包证明系统已完整集成。
 
-独立必要模块可通过最终范围的 `systemSources:[{workItemRef:{path,sha256},objectIds:[...]}]` 显式登记，不伪装成页面或场景。绑定生产总范围时，来源包必须覆盖范围中每个批次及其对象；没有依赖链的独立前批通过 `productionSources:[{workItemRef:{path,sha256},objectIds:[...]}]` 冻结已完成工作项，并验证同一总范围及真实批次身份。历史检查仅允许其既有业务交付按后批变化，不能替代同一来源被显式登记为当前能力后的严格检查。后续或排除需求保留原理由；属于本次最终目标的后续内容须先完成对应批次并纳入来源，不把未来范围宣称为已交付。
+独立必要模块可通过最终范围的 `systemSources:[{workItemRef:{path},objectIds:[...]}]` 显式登记，不伪装成页面或场景。绑定生产总范围时，来源包必须覆盖范围中每个批次及其对象；没有依赖链的独立前批通过 `productionSources:[{workItemRef:{path},objectIds:[...]}]` 冻结已完成工作项，并验证同一总范围及真实批次身份。历史检查仅允许其既有业务交付按后批变化，不能替代同一来源被显式登记为当前能力后的严格检查。后续或排除需求保留原理由；属于本次最终目标的后续内容须先完成对应批次并纳入来源，不把未来范围宣称为已交付。
 
 批次完成以严格检查过的工作项实际范围累计：单个视觉来源只证明自身对象，不能通过消费者数组或下游引用冒充同批其他页面／场景；无视觉模块或早期功能集成须验证整批行为。视觉前批与最终视觉来源均须实际完成 V3，不能把已有计划、在 V2 完成的纯设计提案当作生产或运行证据。
 
-实际最终用例记录除了原有身份和状态，还须保存 `unitId`、准确 `command`、`exitCode:0` 与 `outputRef:{path,sha256}`，并匹配当前冻结单元结果中同一命令的真实 `commandOutputs.outputFile`。原生行为、生产范围、Node.js 原始证据及人工显示检查继续执行；机器链路通过不代替这些结论。执行状态双向核对已冻结范围与 `final` 身份，改为 `feature`、删除范围或用未关联日志结案均会阻断。
+实际最终用例记录除了原有身份和状态，还须保存 `unitId`、准确 `command`、`exitCode:0` 与 `outputRef:{path}`，并匹配当前冻结单元结果中同一命令的真实 `commandOutputs.outputFile`。原生行为、生产范围、Node.js 原始证据及人工显示检查继续执行；机器链路通过不代替这些结论。执行状态双向核对已冻结范围与 `final` 身份，改为 `feature`、删除范围或用未关联日志结案均会阻断。
 
 ## 收尾与证明边界
 

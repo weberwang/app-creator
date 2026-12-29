@@ -1,5 +1,6 @@
-import { captureProjectBaseline, projectBindingHash, reconcileProjectBaseline, sameFoundationProject } from './project-baseline-reuse.mjs';
-import { createHash } from 'node:crypto';
+import { sameFoundationProject } from './project-baseline-reuse.mjs';
+import { projectReviewKey } from './project-review-storage.mjs';
+
 import { isDeepStrictEqual } from 'node:util';
 import { cameraSelection, readGameCamera } from './game-camera.mjs';
 import { assertTechnicalRouteApproval } from './stage3-technical-routes.mjs';
@@ -20,6 +21,7 @@ import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
 import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
 import { gameContentPlan } from './game-content-plan.mjs';
+import { readCoverageSource } from './system-coverage.mjs';
 
 // 仅复用本轮已核验的上游对象，换绑或重新加载工作项后必须重新核验批次计划。
 const contentPlans = new WeakMap();
@@ -50,7 +52,7 @@ export function planGameProjectReturn(repo, work, returnTo, reason) {
   if (work.globalState === 'COMPLETE') {
     // 在旧阶段清单被覆盖前固定比较依据。重审完成前原基线始终不可用。
     (nextWork.transitionHistory ??= []).push({ from: 'COMPLETE', to: 'RETURN', revision: nextWork.revision,
-      reason, baselineBeforeReset: captureProjectBaseline(repo, work) });
+    reason });
   }
   return nextWork;
 }
@@ -74,7 +76,7 @@ export function inspectGameProject(repo, work) {
   return { status: blocking.length ? 'BLOCKED' : 'PASS', blocking, next: [gameStageNext(work)], activeBatch: null, completedStageIds };
 }
 
-/** 载入本栈唯一交付模板及其摘要，防止同名模板实际内容漂移。 */
+/** 载入本栈唯一交付模板及其明确版本号。 */
 export function gameArchitectureTemplate(repo, stack) {
   const { absolute } = stackProfileLocation(repo, stack);
   const source = readFileSync(join(dirname(absolute), 'templates', 'game-architecture.json'));
@@ -88,28 +90,24 @@ export function gameArchitectureTemplate(repo, stack) {
       template.display.layers.find((layer) => layer.id === 'popups').optional) {
     throw new WorkflowError(`${stack} 游戏架构模板缺少固定入口或显示层`, 'PACKAGE_INVALID');
   }
-  return { template, sha256: digest(source) };
+  return { template };
 }
 
-/** 计算实际文件内容身份，后续的确认与挂载均绑定该版本。 */
-function digest(content) {
-  return createHash('sha256').update(content).digest('hex');
-}
 
 /** 校验本阶段引用的真实、非空工件，并返回规范化身份。 */
 function checkRef(repo, ref, label) {
-  if (!ref?.path || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`${label} 必须提供路径及 SHA-256`);
+  if (!ref?.path) throw new WorkflowError(label + ' 必须提供项目相对路径');
   requireFile(repo, ref.path, label);
   const file = repoPath(repo, ref.path, label);
   const content = readFileSync(file.absolute);
-  if (!content.length || digest(content) !== ref.sha256) throw new WorkflowError(`${label} 内容为空或与已记录 SHA-256 不符`);
-  return { path: file.relative, sha256: ref.sha256, content };
+  if (!content.length) throw new WorkflowError(label + ' 内容为空');
+  return { path: file.relative, content };
 }
 
 /** 只有独立说明可随卡片冻结，正式产品文档和原型仍必须核验实际文件。 */
 function reviewSource(repo, ref, label) {
   if (ref?.inline !== true) return checkRef(repo, ref, label);
-  if (ref.path !== undefined || !/^[a-f0-9]{64}$/.test(ref.sha256)) throw new WorkflowError(label + '正文引用无效');
+  if (ref.path !== undefined || !ref.text?.trim()) throw new WorkflowError(label + '正文引用无效');
   return ref;
 }
 
@@ -123,7 +121,7 @@ function decode(content, label) {
 function checkApproval(approval, target, label) {
   const reviewed = approval?.targetRef;
   if (approval?.decision !== 'APPROVED' || !approval.userMessageRef?.trim() || !approval.userText?.trim() ||
-      reviewed?.path !== target.path || reviewed?.sha256 !== target.sha256) {
+      reviewed?.path !== target.path || reviewed?.text !== target.text) {
     throw new WorkflowError(`${label} 缺少对当前目标的明确人工通过`);
   }
 }
@@ -150,7 +148,7 @@ function checkCardApproval(repo, work, approval, target, label, card) {
   const record = readCardDecision(repo, work, approval.cardDecisionRef, label, card);
   if (target.inline) checkedInlineText(record.targetRef, record.inlineText);
   if (record.userMessageRef !== approval.userMessageRef || record.userText !== approval.userText
-    || !isReviewDecisionIdentity(approval) || record.targetRef?.path !== target.path || record.targetRef?.sha256 !== target.sha256) {
+    || !isReviewDecisionIdentity(approval) || record.targetRef?.path !== target.path || record.targetRef?.text !== target.text) {
     throw new WorkflowError(`${label}的工坊卡片决定与当前审阅对象或人工确认不匹配`);
   }
   return record;
@@ -204,7 +202,7 @@ export function reviewGameContentPlan(repo, project, text) {
 /** 末组绑定全文及前两组，不能把其他轮次的章节决定拼进当前定稿。 */
 function checkGameGddApprovals(repo, work, spec, product) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(product.content);
-  const document = { path: product.path, sha256: product.sha256 };
+  const document = { path: product.path };
   const sectionDecisions = {};
   const kinds = [...Object.keys(productFinalSections(GDD_FINAL_REVIEW)), GDD_FINAL_REVIEW];
   if (Object.keys(spec.gddReviews ?? {}).some(key => !kinds.includes(key))) {
@@ -221,7 +219,7 @@ function checkGameGddApprovals(repo, work, spec, product) {
     if (kind === GDD_FINAL_REVIEW) inventory = source.inventory;
     const card = checkCardApproval(repo, work, approval, ref, `GDD「${label}」`, { stage: 2, directory: 'stage2-reviews', kind });
     if (card.basis?.monetizationRef?.path !== spec.monetizationReview?.cardDecisionRef?.path
-      || card.basis?.monetizationRef?.sha256 !== spec.monetizationReview?.cardDecisionRef?.sha256) {
+     ) {
       throw new WorkflowError('盈利模式已变化，须重新确认 GDD');
     }
     if (kind === 'gdd-game-loop') {
@@ -245,12 +243,12 @@ function checkProductApprovals(repo, work, spec, prototype) {
   if (!spec.approval?.cardDecisionRef) throw new WorkflowError('完整循环须在最后的实际 HTML 试玩卡取得人工确认');
   const loop = checkCardApproval(repo, work, spec.approval, prototype, '完整循环人工试玩', { ...card, kind: 'core-loop' });
   const gdd = spec.gddReviews[GDD_FINAL_REVIEW].cardDecisionRef;
-  if (loop.basis?.gddDecisionRef?.path !== gdd.path || loop.basis?.gddDecisionRef?.sha256 !== gdd.sha256) {
+  if (loop.basis?.gddDecisionRef?.path !== gdd.path) {
     throw new WorkflowError('完整循环须在当前 GDD 定稿确认后重新试玩');
   }
   const brief = reviewSource(repo, spec.approval.reviewRef, '核心循环审阅说明');
   if (brief.inline) checkedInlineText(loop.reviewRef, loop.inlineText);
-  if (loop.reviewRef?.path !== brief.path || loop.reviewRef?.sha256 !== brief.sha256) {
+  if (loop.reviewRef?.path !== brief.path) {
     throw new WorkflowError('核心循环卡片决定未绑定同一份试玩说明');
   }
   const approval = spec.monetizationReview;
@@ -276,11 +274,11 @@ function checkStageSpec(repo, work, phase, spec, inventory) {
     const initial = reviewSource(repo, spec.approval?.targetRef, '初次人工确认的立项构想');
     const card = { stage: 1, directory: 'stage1-concept-reviews' };
     checkCardApproval(repo, work, spec.approval, initial, '立项人工确认', card);
-    if (initial.path !== concept.path || initial.sha256 !== concept.sha256) {
+    if (!isDeepStrictEqual(spec.approval.targetRef, spec.conceptRef)) {
       // 走查后的修订稿必须和关键决定来自同一张卡，不能用另一轮初次立项代替。
       const final = checkCardApproval(repo, work, spec.finalApproval, concept, '立项变更复核', { ...card, kind: 'critical-decisions' });
       if (!final.basis?.revisedConcept || final.basis.initialDecisionRef?.path !== spec.approval.cardDecisionRef.path
-        || final.basis.initialDecisionRef?.sha256 !== spec.approval.cardDecisionRef.sha256) {
+       ) {
         throw new WorkflowError('立项变更复核须绑定初次确认并同卡确认关键决定与修订后的构想');
       }
     } else if (spec.finalApproval) throw new WorkflowError('未修订的立项构想无需另附最终批准');
@@ -299,17 +297,17 @@ function checkStageSpec(repo, work, phase, spec, inventory) {
     return { inventory: items, channels, camera };
   } else {
     const architecture = checkRef(repo, spec.architectureRef, '项目架构方案');
-    const { template, sha256 } = gameArchitectureTemplate(repo, work.stack);
-    if (spec.templateVersion !== template.templateVersion || spec.templateSha256 !== sha256) {
-      throw new WorkflowError('阶段 3 必须绑定当前技术栈的固定架构模板版本及 SHA-256');
+    const { template } = gameArchitectureTemplate(repo, work.stack);
+    if (spec.templateVersion !== template.templateVersion) {
+      throw new WorkflowError('阶段 3 必须绑定当前技术栈的架构模板版本');
     }
     if (!spec.approval) throw new WorkflowError('阶段 3 必须取得当前技术方案的人工确认');
     const card = checkCardApproval(repo, work, spec.approval, architecture, '技术方案人工确认',
       { stage: 3, directory: 'stage3-reviews', kind: 'technical-plan' });
-    if (card.basis?.templateVersion !== spec.templateVersion || card.basis?.templateSha256 !== spec.templateSha256) {
+    if (card.basis?.templateVersion !== spec.templateVersion) {
       throw new WorkflowError('技术方案卡片决定与当前固定架构模板不匹配');
     }
-    if (card.basis.productStageSha256 !== work.gameStageRefs[2].sha256) {
+    if (card.basis.productStagePath !== work.gameStageRefs[2].path) {
       throw new WorkflowError('技术方案卡片决定未绑定当前阶段 2 产品基线');
     }
     if (card?.basis?.globalDataDraftRef) checkRef(repo, card.basis.globalDataDraftRef, '阶段 3 已审阅的全局数据实体草案');
@@ -372,7 +370,7 @@ export function gameContentBrief(repo, work, resolvePlan) {
 function checkCurrentReturnApprovals(repo, work, phase, spec, camera) {
   const source = getWorkSource(work);
   if (!source) throw new WorkflowError('回退审阅缺少当前工作项来源');
-  const workKey = digest(fileIdentityKey(repo, source));
+  const workKey = projectReviewKey(repo, source);
   const approvals = phase === 1 ? [[spec.approval, 'stage1-concept-reviews', ''],
     ...(spec.finalApproval ? [[spec.finalApproval, 'stage1-concept-reviews', 'critical-decisions-']] : [])]
     : phase === 2 ? [[spec.approval, 'stage2-reviews', 'core-loop-'],
@@ -394,9 +392,9 @@ function checkCurrentReturnApprovals(repo, work, phase, spec, camera) {
       const record = decision && decode(decision.content, '盈利模式确认的工坊卡片决定');
       if (!ref || slot.schemaVersion !== VERSION || slot.workItemId !== work.workItemId
         || slot.projectId !== work.projectId || slot.stack !== work.stack
-        || slot.decisionRef?.path !== ref.path || slot.decisionRef?.sha256 !== ref.sha256
+        || slot.decisionRef?.path !== ref.path
         || slot.generation !== record?.generation || slot.reviewRef?.path !== approval.targetRef?.path
-        || slot.reviewRef?.sha256 !== approval.targetRef?.sha256) {
+        || slot.reviewRef?.text !== approval.targetRef?.text) {
         throw new WorkflowError('盈利模式已变化或重置后须重新确认当前决定');
       }
       continue;
@@ -408,7 +406,7 @@ function checkCurrentReturnApprovals(repo, work, phase, spec, camera) {
       throw new WorkflowError('游戏视角已变化或重置，须重新确认当前决定');
     }
     const revision = projectReviewRevision(work);
-    if (!ref?.path || slot.revision !== revision || slot.decisionRef?.sha256 !== ref.sha256
+    if (!ref?.path || slot.revision !== revision
       || slot.decisionRef?.path !== ref.path) {
       throw new WorkflowError(work.gameReturnReason ? '回退后须重新确认当前阶段的审阅卡' : '当前决定缺失或重置后须重新确认当前阶段的审阅卡');
     }
@@ -439,7 +437,7 @@ export async function advanceGameStage({ repo, workItem, specPath, returnTo, rea
         assertCurrentIdeas(repo, workItem, work);
         bindGameCameraSource(work, checked.camera?.summary);
       }
-      work.gameStageRefs[phase] = { path: file.relative, sha256: digest(bytes) };
+    work.gameStageRefs[phase] = { path: file.relative };
       work.stageId = PROJECT_STAGES[phase] ?? work.stageId;
       work.globalState = phase === PROJECT_STAGES.length ? 'COMPLETE' : 'INTAKE';
     }
@@ -449,7 +447,6 @@ export async function advanceGameStage({ repo, workItem, specPath, returnTo, rea
     if (returnTo !== undefined) work.gameReturnReason = reason;
     else if (phase === PROJECT_STAGES.length) {
       delete work.gameReturnReason;
-      reconcileProjectBaseline(repo, work);
     }
     await atomicWriteJson(repo, workItem, work);
     if (returnTo === undefined && phase < 3 && work.transitionHistory?.some(row => row.recheckStage)) {
@@ -484,8 +481,7 @@ function findWork(repo, match) {
 export function assertSameGameProject(repo, work, source, label) {
   const expected = work.gameProjectRef;
   const actual = source.gameProjectRef;
-  if (expected && (!actual || actual.sha256 !== expected.sha256 ||
-      fileIdentityKey(repo, actual.path) !== fileIdentityKey(repo, expected.path))) {
+  if (expected && (!actual || fileIdentityKey(repo, actual.path) !== fileIdentityKey(repo, expected.path))) {
     throw new WorkflowError(`${label}未绑定当前游戏阶段 1–3 的同一基线`);
   }
 }
@@ -508,7 +504,7 @@ export function bindGameArchitecture(repo, work, { source, mount }) {
   const project = matches[0].work;
   if (project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE') throw new WorkflowError('阶段 3 技术方案完成后才能绑定游戏工程');
   const { monetizationId, channels, languages, plan, camera } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
-  work.gameProjectRef = { path: repoPath(repo, matches[0].path, '游戏项目方案').relative, sha256: projectBindingHash(project, work) };
+  work.gameProjectRef = { path: repoPath(repo, matches[0].path, '游戏项目方案').relative };
   if (work.workItemType === 'FOUNDATION' && work.workflowMode === 'light') throw new WorkflowError('从零游戏的阶段 4 基础工程使用标准模式');
   if (work.workItemType === 'SCENE') {
     work.gameMount = mount ?? 'content';
@@ -559,7 +555,7 @@ function currentGameProject(repo, work) {
   if (matchesGameProject(work, project) && (project.stageId !== PROJECT_STAGES.at(-1) || project.globalState !== 'COMPLETE')) {
     throw new WorkflowError('当前工作项的阶段 3 方案尚未完成，请先完成项目审阅', 'UPSTREAM_PENDING');
   }
-  if (!matchesGameProject(work, project) || projectBindingHash(project, work) !== work.gameProjectRef.sha256) {
+  if (!matchesGameProject(work, project)) {
     throw new WorkflowError('当前工作项的阶段 1–3 基线已变更，请用 rebind-upstream 重新绑定', 'UPSTREAM_CHANGED');
   }
   const { monetizationId, channels, languages, plan, camera } = checkCompletedStages(repo, project, PROJECT_STAGES.length);
@@ -578,7 +574,7 @@ export function readGameRequirements(repo, work) {
   }
   if (!work.planningRef) return '';
   const plan = decode(checkRef(repo, work.planningRef, '实施计划').content, '实施计划');
-  return checkRef(repo, plan.systemCoverage?.requirementsRef, '产品需求').content.toString('utf8');
+  return readCoverageSource(repo, plan.systemCoverage?.requirementsRef, '产品需求').toString('utf8');
 }
 
 /** 检查阶段 4 原生回读是否覆盖固定入口、必需挂载点和空的弹窗、提示层。 */
@@ -636,7 +632,7 @@ export function assertGameMount(repo, work, evidence) {
 export function freezeGameGrilling(repo, work) {
   if (GAME_STACKS.includes(work.stack) && work.gameGrillingRef === undefined) {
     const path = work.grillingRef?.path ? requireFile(repo, work.grillingRef.path, 'V1 Grilling') : null;
-    work.gameGrillingRef = path ? { path, sha256: digest(readFileSync(repoPath(repo, path).absolute)) } : null;
+    work.gameGrillingRef = path ? { path } : null;
   }
 }
 

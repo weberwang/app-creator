@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readJson, fileIdentityKey } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { readRevisionImpact } from './change-assessment.mjs';
@@ -13,7 +12,7 @@ function currentAssessment(repo, preview, assessment) {
     const peer = byPath.get(fileIdentityKey(repo, decision.workItemPath));
     try {
       const current = readJson(repo, peer.workItemPath, '关联工作项');
-      return peer.sha256 === createHash('sha256').update(JSON.stringify(current)).digest('hex');
+      return current.workItemId === peer.workItemId && (current.revision ?? 0) === peer.revision;
     } catch {
       // 只撤回这条保留或复验建议。其他对象的已签署决定仍可独立回看。
       return false;
@@ -25,11 +24,11 @@ function currentAssessment(repo, preview, assessment) {
 /** 仅依据本轮仍生效的差异重建待办，不能采用计划文件或归档中自报的批准状态。 */
 export function currentImpactPlan(repo, work, stage) {
   const pending = (work.moduleChanges ?? []).filter(row => row.status === 'pending');
-  const refs = new Map(pending.map(row => [row.archiveRef.sha256, row.archiveRef]));
+  const refs = new Map(pending.map(row => [row.archiveRef.path, row.archiveRef]));
   if (work.moduleRevision && !work.moduleAcceptanceRef && !work.moduleVerificationRef && !work.invalidatedRefs?.some(row => row.path === work.moduleRevision.archiveRef.path)) {
     const revision = readRevisionImpact(repo, work);
-    if (revision && !work.transitionHistory?.some(event => event.moduleChangeRef?.sha256 === revision.archiveRef.sha256)) {
-      refs.set(revision.archiveRef.sha256, revision.archiveRef);
+    if (revision && !work.transitionHistory?.some(event => event.moduleChangeRef?.path === revision.archiveRef.path)) {
+      refs.set(revision.archiveRef.path, revision.archiveRef);
     }
   }
   if (!refs.size) return;
@@ -38,9 +37,9 @@ export function currentImpactPlan(repo, work, stage) {
     const archive = readJson(repo, productionIdentity(repo, ref, '变更影响归档'));
     const { preview, impact } = archive;
     if (work.workItemId !== archive.work.workItemId || work.projectId !== archive.work.projectId
-        || preview.basisSha256 !== impact.assessment.basisSha256 || !preview.groups) continue;
+        || preview.basisVersion !== impact.assessment.basisVersion || !preview.groups) continue;
     if (preview.route) {
-      const active = new Set(pending.filter(row => row.archiveRef.sha256 === ref.sha256).map(row => row.id));
+      const active = new Set(pending.filter(row => row.archiveRef.path === ref.path).map(row => row.id));
       preview.route.rows = preview.route.rows.filter(row => active.has(row.id));
       if (!preview.route.rows.length) continue;
       preview.route.phase = preview.route.rows.map(row => row.phase).sort()[0];

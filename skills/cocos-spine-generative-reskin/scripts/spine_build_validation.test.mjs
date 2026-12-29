@@ -15,7 +15,7 @@ async function packedFixture() {
   await writeFile(join(root, "skeleton.json"), JSON.stringify({ skeleton: { spine: "3.8.98" }, bones: [{ name: "root" }], slots: [{ name: "slot", bone: "root" }], skins: { default: { slot: { body: { type: "region", path: "body" } } } }, animations: { Idle: {} } }));
   await sharp({ create: { width: 2, height: 2, channels: 4, background: "red" } }).png().toFile(join(root, "page.png"));
   const parsed = await parseAtlas(atlasPath);
-  return { root, document: { target_runtime: "3.8", atlas: { pages: parsed.pages }, cells: parsed.cells, build: { output_atlas: "packed.atlas", output_skeleton: "skeleton.json", output_dir: ".", atlas_sha256: 17, skeleton_sha256: "stale", page_sha256: null } } };
+  return { root, document: { target_runtime: "3.8", atlas: { pages: parsed.pages }, cells: parsed.cells, build: { output_atlas: "packed.atlas", output_skeleton: "skeleton.json", output_dir: "." } } };
 }
 
 /** 解析清单内产物路径，与正式入口使用相同的相对路径规则。 */

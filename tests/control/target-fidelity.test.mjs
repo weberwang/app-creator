@@ -136,7 +136,7 @@ test('原稿字重、实测字库、文案、基线和语言边界用例均须�
   /** 固定基准，仅改变实测字段。 */
   const run = () => assertFidelity(fidelityChecks(baseline, components, stateId, 'V3', samples));
   assert.throws(() => fidelityChecks(baseline, components, stateId, 'V2.2'), /fontWeight/);
-  const style = { fontWeight: 700, fontRef: { path: 'font.ttf', sha256: 'a'.repeat(64) }, baseline: 20, maxLines: 1 };
+  const style = { fontWeight: 700, fontRef: { path: 'font.ttf' }, baseline: 20, maxLines: 1 };
   Object.assign(text, style, { cases: [{ id: 'long', value: 'Long title', language: 'en' }, { id: 'max', value: '100' }] });
   Object.assign(samples[1], style);
   assert.throws(run, /文字用例/);

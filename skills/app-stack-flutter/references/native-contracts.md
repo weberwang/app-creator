@@ -302,7 +302,7 @@ Produce:
 <a id="mode-flutter-quality-review--检查范围"></a>
 #### 检查范围
 
-- F1：范围、风险、验收追踪、输入指纹和 F0 证据；只选择实际触发的 Product、QA、technical、visual、Release 通道。
+- F1：范围、风险、验收追踪、输入和 F0 证据；只选择实际触发的 Product、QA、technical、visual、Release 通道。
 - F2：只读检查被分配的专业事实；UI 变化检查功能语义、已确认目标和适用资产与测量，Code Sketch 仅在选用时检查，完整同视口 parity 仅在 exact 时要求。
 - 依赖或插件变更触发 technical/QA 通道时，按[选型规范](plugin-selection.md)检查版本来源、平台准入、SDK owner、安全边界和真实验证范围；不为无关变更启动全插件审计。
 - F3：确认有效通道覆盖当前 snapshot、阻塞已关闭、平台证据与集成条件满足；不重做 F2。
@@ -314,7 +314,7 @@ Produce:
 
 F1 返回 snapshot、变化维度、通道和理由；F2 按[统一返回契约](../../flutter-implementation-plan/references/task-brief-template.md)返回发现、缺失证据和结论；F3 返回有效通道、关闭阻塞、剩余风险和最终 verdict。严重级别为 Critical、Important、Minor。
 
-只有 Controller 在需要持久记录时写 `docs/tasks/<task-id>/review.md`。修复后只重跑失败或受影响命令，只重开输入指纹变化的通道。Markdown 不驱动状态、合并或发布；真机验收、外部写入和发布需单独授权。
+只有 Controller 在需要持久记录时写 `docs/tasks/<task-id>/review.md`。修复后只重跑失败或受影响命令，只重开实际受影响的通道。Markdown 不驱动状态、合并或发布；真机验收、外部写入和发布需单独授权。
 <!-- native-source:flutter-quality-review:end -->
 
 <!-- native-source:flutter-ux-ui-quality:start -->
@@ -369,7 +369,7 @@ UX/UI Lead 负责页面语义与视觉输入，不写页面代码。
 2. sketch 阶段禁止写 `critical_alignments` 或 `parity_cases`，避免伪造未来证据。运行 `node scripts/validate-layout-spec.js <layout-spec.yaml>` 后才实现 Code Sketch。
 3. 在生产 Flutter 骨架中实现并执行实际 Widget 关系测试。文本断行与字号适配测试必须覆盖最长文案与大字号的组合，并按正文、标题/关键文案、控件标签和原子文本分别验证；结构门禁通过后才按风险生成截图，截图不能替代关系测试。
 4. 明确要求 exact 且目标已确认时，参考 [fidelity 模板](../../adaptive-layout-implementation/assets/layout-spec-fidelity-template.yaml) 升级同一文件，补充 target↔Flutter `critical_alignments` 与 `parity_cases`；默认可用性模式不强制完整矩阵。
-5. 每个 parity case 只绑定一个明确冻结的 viewport/state/orientation/target SHA 和 candidate code SHA；没有冻结目标的视口不得声称 parity。spec hash 由 Code Sketch Review、任务审阅或 Visual QA 外部记录，禁止写回 spec 造成自引用。
+5. 每个 parity case 只绑定一个明确冻结的 viewport/state/orientation/target SHA 和 candidate code SHA；没有冻结目标的视口不得声称 parity。spec 路径 由 Code Sketch Review、任务审阅或 Visual QA 外部记录，禁止写回 spec 造成自引用。
 6. 运行适用 validator 和实际 Widget 测量测试；截图由用户检查，未经明确授权不得自动分析。仅 exact 模式要求完整同视口 parity。validator 检查输入规格的字段、关系复算与证据元数据，不运行 Flutter、不证明实际测量或测试发生，也不证明视觉一致；完整执行边界见[布局规格](../../adaptive-layout-implementation/references/layout-spec.md)。
 
 <a id="mode-adaptive-layout-implementation--资源"></a>
@@ -500,7 +500,7 @@ Do not finish initialization until FVM commands work, selected dependencies matc
 <a id="mode-flutter-code-sketch--组织独立审阅"></a>
 #### 组织独立审阅
 
-1. 固定当前工作树 diff、`phase: sketch` 的 layout-spec、结构测试输出和截图哈希，并计算 `snapshot-id`；由任务审阅记录 spec hash，禁止把 spec 自身 SHA 写回 spec。
+1. 固定当前工作树 diff、`phase: sketch` 的 layout-spec、结构测试输出和截图路径，并登记 `snapshot-id`；由任务审阅记录 spec 路径，禁止把 spec 自身 SHA 写回 spec。
 2. 派发与 producer 不同的只读 Code Sketch Reviewer，按 [审阅 rubric](../../flutter-code-sketch/references/code-sketch-review-rubric.md) 检查语义、状态、导航、滚动、断点、无障碍和系统避让。
 3. 低保真截图供用户查看，正式源与关系测试提供结构事实；草图不约束已选设计的高保真几何。进入正式设计阶段后，草图 Golden 必须失效或被真实目标证据替换。
 4. 审阅不通过时回到同一生产骨架修复并重新计算 snapshot；不得由 producer 自审放行。
@@ -519,7 +519,7 @@ V1 确认页面语义，V2 按用户确认的主稿提取组件并推理布局�
 - 页面语义合同与 Code Sketch Level 决策。
 - `phase: sketch` 的同一个 `layout-spec.yaml` 及 validator 结果。
 - 生产 Flutter 骨架、Widget/关系测试与风险选择的截图证据。
-- 独立 Code Sketch Review：snapshot-id/diff、spec hash、截图 hash、结论与未决项。
+- 独立 Code Sketch Review：snapshot-id/diff、spec 路径、截图路径、结论与未决项。
 
 <a id="mode-flutter-code-sketch--ui-相对布局约束"></a>
 #### UI 相对布局约束
@@ -541,7 +541,7 @@ UI 布局与位置统一遵循[公共相对布局规范](../../app-ui-layout/ref
 <a id="mode-flutter-asset-atlas--流程"></a>
 #### 流程
 
-1. 验证冻结目标路径、candidate ID、SHA-256、用户确认、全局方向和页面决策。
+1. 验证冻结目标路径、candidate ID、用户确认、全局方向和页面决策。
 2. Asset planning agent 只读执行 ownership-first decomposition、全视觉覆盖审计与现有品牌/应用/共享资产复用检查。运行时 data 只记录 renderer、placeholder、loading 和 fallback。
 3. 逐项比较原生、独立图片、共享素材和动态内容；全原生或只需头像等结论必须由每项分析支持，文字及控件也不能一律切图。无 bitmap 时仍完成所有原生设计项的拆解、规格和确认。
 4. 复用组件或素材须以当前目标核对其结构、样式与状态；仅换 Theme、颜色或沿用默认控件不足以证明还原。原生项声明设计元素、尺寸、间距、字体、颜色、边框、形状、状态、实现源码及当前验证依据；不要求为原生文本或按钮制作图片。

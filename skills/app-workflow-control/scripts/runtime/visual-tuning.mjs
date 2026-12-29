@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { atomicWriteJson, repoPath, WorkflowError } from './io.mjs';
-import { currentDecision, digest, readReferenced, reviewStageRoot, slotPath } from './stage5-review-records.mjs';
+import { currentDecision, readReferenced, reviewStageRoot, slotPath } from './stage5-review-records.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import '../../assets/visual-tuner-core.js';
 
@@ -84,6 +84,16 @@ function sourceOf({ current, content, slot }, { itemId, comparison }) {
   return source.image;
 }
 
+/** V2 另存交稿图片，沿当前交稿记录回读同一条目的精调来源。 */
+function tuningSource(repo, manifest, item) {
+  if (manifest?.reviewId !== 'visual-target' || !manifest.recordRef) return item.image.path;
+  const record = JSON.parse(readReferenced(repo, manifest.recordRef, '精调交稿来源', 16 * 1024 * 1024).bytes);
+  const index = manifest.items.findIndex(row => row.id === item.id);
+  const source = index === 0 ? record : record.variants?.[index - 1];
+  if (source?.tuningRef?.path !== item.tuningRef.path) throw new WorkflowError('精调交稿来源不符');
+  return source.imageRef?.path;
+}
+
 /** 新版材料可带精调记录回签，校验它确实对应所展示的图，禁止拿运行试调图当设计或验收原件。 */
 export function verifyTuningReference(repo, work, item, manifest) {
   const draft = JSON.parse(readReferenced(repo, item.tuningRef, '精调记录', 256 * 1024).bytes);
@@ -92,11 +102,11 @@ export function verifyTuningReference(repo, work, item, manifest) {
   if (draft.schemaVersion !== '1.0' || ![draft.reviewVersion, draft.id].every(id => /^[a-f0-9-]{36}$/.test(id))
     || item.tuningRef.path !== base + '.json' || draft.imageRef?.path !== base + '.png'
     || draft.workItemId !== work.workItemId || draft.previewOnly !== false || !item.image
-    || draft.imageRef?.sha256 !== item.image.sha256) {
+    || draft.imageRef?.path !== tuningSource(repo, manifest, item)) {
     throw new WorkflowError('精调记录与本工作项设计稿不符或仅供预览');
   }
   // 返修可以覆盖同路径清单，仍须能从首次保存时的不可变副本还原原图和批次。
-  const origin = JSON.parse(readReferenced(repo, { path: base + '.source.json', sha256: draft.manifestRef?.sha256 },
+  const origin = JSON.parse(readReferenced(repo, { path: base + '.source.json' },
     '精调来源清单', 1024 * 1024).bytes);
   const prior = origin.items?.find(row => row.id === draft.itemId);
   const source = prior?.image;
@@ -110,15 +120,15 @@ export function verifyTuningReference(repo, work, item, manifest) {
     || item.id !== draft.itemId || item.stateId !== prior?.stateId || changedPage
     || Boolean(manifest.uiStandardsDecisionRef) !== Boolean(origin.uiStandardsDecisionRef)
     || ['briefRef', 'modulePlanRef', 'sketchDecisionRef', 'artDecisionRef', 'styleDecisionRef', 'baselineDecisionRef']
-      .some(key => origin[key]?.sha256 !== manifest[key]?.sha256))) {
+      .some(key => origin[key]?.path !== manifest[key]?.path))) {
     throw new WorkflowError('精调记录的图页或上游设计版本已变化');
   }
   if (origin.workItemId !== work.workItemId || origin.kind !== draft.kind || origin.reviewId !== draft.reviewId
-    || origin.stage !== draft.stage || source?.sha256 !== draft.sourceRef?.sha256 || source?.path !== draft.sourceRef?.path) {
+    || origin.stage !== draft.stage || source?.path !== draft.sourceRef?.path) {
     throw new WorkflowError('精调记录的原图、审阅批次或条目不符');
   }
   core.validate(draft.recipe);
-  // 控制器冻结 V2.1 时会另存同一份原图；核对两处原件摘要，不将复制误判为换稿。
+  // 同时核实调图结果和来源文件，原始记录须保留到正式交接。
   readReferenced(repo, draft.imageRef, '精调输出');
   readReferenced(repo, draft.sourceRef, '精调原图');
   return draft;
@@ -134,7 +144,7 @@ export async function saveVisualTuning(binding, args, boundState, signal) {
     const row = state.slot.tuningDrafts?.find(entry => entry.id === revision && entry.itemId === itemId && entry.comparison === comparison);
     if (!row || recipe || scope) throw new WorkflowError('请从本图的精调历史选择版本');
     const draft = JSON.parse(readReferenced(repo, row.ref, '精调历史', 256 * 1024).bytes);
-    if (draft.sourceRef.sha256 !== sourceRef.sha256 || draft.reviewVersion !== binding.generation) throw new WorkflowError('精调原图已变化');
+    if (draft.sourceRef.path !== sourceRef.path || draft.reviewVersion !== binding.generation) throw new WorkflowError('精调原图已变化');
     core.validate(draft.recipe);
     return { recipe: draft.recipe, scope: draft.scope };
   }
@@ -146,20 +156,20 @@ export async function saveVisualTuning(binding, args, boundState, signal) {
     signal?.throwIfAborted();
     const updated = boundState(binding);
     const currentImage = sourceOf(updated, args);
-    if (currentImage.sha256 !== sourceRef.sha256 || currentImage.path !== sourceRef.path) throw new WorkflowError('精调原图已变化');
+    if (currentImage.path !== sourceRef.path) throw new WorkflowError('精调原图已变化');
     const { current, slot } = updated;
     const id = randomUUID();
     const directory = current.evidenceRoot + '/visual-tuning/' + slot.generation;
     await mkdir(repoPath(repo, directory).absolute, { recursive: true });
     const base = directory + '/' + id;
-    const imageRef = { path: base + '.png', sha256: digest(output) };
+    const imageRef = { path: base + '.png' };
     const previewOnly = current.kind === 'runtime-acceptance';
     const summary = scopes[scope] + ' · ' + core.describe(recipe);
     const draft = { schemaVersion: '1.0', id, workItemId: current.workItemId, stage: current.stage, kind: current.kind,
       reviewId: current.reviewId, reviewVersion: slot.generation, manifestRef: current.manifestRef, itemId, scope, summary, previewOnly,
       sourceRef, imageRef, recipe, createdAt: new Date().toISOString() };
     const json = Buffer.from(JSON.stringify(draft) + '\n');
-    const ref = { path: base + '.json', sha256: digest(json) };
+    const ref = { path: base + '.json' };
     const origin = readReferenced(repo, current.manifestRef, '精调来源清单', 1024 * 1024);
     await writeFile(repoPath(repo, base + '.source.json').absolute, origin.bytes, { flag: 'wx' });
     await writeFile(repoPath(repo, imageRef.path).absolute, output, { flag: 'wx' });

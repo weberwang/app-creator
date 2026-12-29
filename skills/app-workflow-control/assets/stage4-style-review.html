@@ -147,7 +147,7 @@
 
     /** 验证方案引用，避免把另一份方案的决定显示为本次结果。 */
     function validRef(ref) {
-      return typeof ref?.path === 'string' && Boolean(ref.path.trim()) && /^[a-f0-9]{64}$/.test(ref.sha256 ?? '');
+      return typeof ref?.path === 'string' && Boolean(ref.path.trim());
     }
 
     /** 公开来源只接受可安全交给宿主打开的网页地址。 */
@@ -412,7 +412,7 @@
         const next = result?.structuredContent;
         const matches = validSnapshot(next) && next.token === snapshot.token && next.decision === decision
           && next.reviewVersion === snapshot.reviewVersion && (next.feedback ?? '') === feedback.trim()
-          && next.reviewRef.path === snapshot.reviewRef.path && next.reviewRef.sha256 === snapshot.reviewRef.sha256
+          && next.reviewRef.path === snapshot.reviewRef.path
           && next.recommendedId === snapshot.recommendedId && next.reason === snapshot.reason
           && next.projectPath === snapshot.projectPath && next.workItemPath === snapshot.workItemPath
           && next.customDirectionDraft === snapshot.customDirectionDraft
@@ -447,7 +447,7 @@
       try {
         if (!window.workshopCardClient) throw new Error('工坊交接组件不可用，请刷新后重试。');
         const context = { action: 'stage4-online-reference', projectPath: snapshot.projectPath, workItemPath: snapshot.workItemPath,
-          proposalPath: snapshot.reviewRef.path, proposalSha256: snapshot.reviewRef.sha256,
+          proposalPath: snapshot.reviewRef.path,
           styleId: snapshot.recommendedId,
           ...(snapshot.recommendedId === 'custom' ? { customDirection: snapshot.customDirectionDraft } : {}) };
         const text = `$app-creator-workshop:app-workflow-control 请按「卡片按需联网」处理 stage4-online-reference，只查当前方案缺口和相关参考，将结果更新后重新展示同阶段审阅卡，不自动确认或出稿。当前选择 ${JSON.stringify(context)}`;

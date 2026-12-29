@@ -23,7 +23,7 @@
 - 结果的 `files` 列仍存在的实际交付，删除通过可选 `deletedFiles` 单独申报，两者至少一类非空。删除必须属于单元所有权、具有实施前冻结的真实文件基线，且登记时确已不存在；有效结果后重新创建该路径将使结果失效。控制记录与证据保护规则不因清理而放宽。
 - [Evidence Manifest](../../app-workflow-control/schemas/evidence-manifest.schema.json) 逐项引用真实文件与 `PASS`/`FAIL`/`NOT_RUN`，须绑定当前 Work Item、技术栈、实施包和适用视觉阶段。机器控制器检查文件和业务关系，不证明它实际执行过命令，不自动判断运行画面、音质、手感或素材质量。
 
-领域参考中的 `baselineHash`、原生 Work Item、Implementation Package 或 Evidence 等字段只属于独立领域输入；按对应 `app-stack-<stack>/references/domain-validation.md` 准备，不得塞回当前公共 Work Item、实施包或 Evidence Schema，也不得据此建立第二套状态权威。已明确覆盖同一目标和动作的真实用户批准应复用原消息引用，不重复索要相同批准。
+领域参考中的 `baselineId`、原生 Work Item、Implementation Package 或 Evidence 等字段只属于独立领域输入；按对应 `app-stack-<stack>/references/domain-validation.md` 准备，不得塞回当前公共 Work Item、实施包或 Evidence Schema，也不得据此建立第二套状态权威。已明确覆盖同一目标和动作的真实用户批准应复用原消息引用，不重复索要相同批准。
 
 ## 状态、视觉与决定
 

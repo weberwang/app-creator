@@ -107,6 +107,7 @@ test('本地升级报告前后版本、真实记录路径及提示词，预演�
   assert.equal(report.targetVersion, previewReport.targetVersion);
   assert.equal(report.dryRun, false);
   assert.match(report.upgradePrompt, /\.workflow-control\/work-items\/module\.json/);
+  assert.match(report.upgradePrompt, /修改前追踪直接和间接引用.*同步修改所有受影响的现行文件.*逐项回查/);
   assert.ok(report.workItems[0].references.some(({ path }) => path === 'docs/plan.json'));
   assert.ok(report.changedSkills.some(({ path, action }) => path.endsWith('/app-creator-workflow') && action === 'replace'));
   assert.equal(readFileSync(workPath, 'utf8'), work);

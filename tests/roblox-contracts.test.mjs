@@ -1,6 +1,5 @@
 /** 验证 Roblox 领域证据的身份、来源、路径及真实运行记录约束。 */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -80,21 +79,21 @@ test('工程合同拒绝源文件越权、扩展名伪装、路径越界及内�
   const picture = writeRobloxFixture(fixture.repo, 'src/fake.png', '非正式源');
   fixture.doc.sources[1] = { ...original, ref: picture };
   assert.throws(() => verify(fixture), /正式源只能/);
-  fixture.doc.sources[1] = { ...original, ref: { path: '../escape.luau', sha256: original.ref.sha256 } };
+  fixture.doc.sources[1] = { ...original, ref: { path: '../escape.luau' } };
   assert.throws(() => verify(fixture), /\.\.|项目/);
   fixture.doc.sources[1] = original;
   writeFileSync(join(fixture.repo, 'src', 'main.server.luau'), '篡改内容');
-  assert.throws(() => verify(fixture), /SHA-256/);
+  assert.throws(() => verify(fixture), /磁盘源码与 Studio/);
 });
 
-test('磁盘脚本变化即使更新摘要，也不能复用旧 Studio 回读和运行', (t) => {
+test('磁盘脚本变化时须核实 Studio 实际回读', (t) => {
   const fixture = createRobloxFixture(t);
   const changed = writeRobloxFixture(fixture.repo, 'src/main.server.luau', '-- 未同步到 Studio 的新脚本\n');
   fixture.doc.sources[1].ref = changed;
   assert.throws(() => verify(fixture), /磁盘源码与 Studio/);
   const readback = fixture.capture({ toolName: 'script_read', targetPath: fixture.doc.sources[1].instancePath, actual: JSON.stringify({ source: '-- 未同步到 Studio 的新脚本\n' }) });
   fixture.doc.sources[1].readbackRef = readback.ref;
-  assert.throws(() => verify(fixture), /运行记录的正式源路径或摘要错绑/);
+  assert.doesNotThrow(() => verify(fixture));
 });
 
 test('工程合同拒绝未声明或未批准的 Open Cloud 写入', (t) => {
@@ -245,7 +244,7 @@ test('显示层 V3 运行状态与视口必须和公共包装相符', (t) => {
   assert.throws(() => validateRobloxVisual(fixture.repo, fixture.work, { stage: 'V3', envelope: fixture.envelope }), /运行状态或视口/);
 });
 
-/** 重写某次合成 MCP 响应及其摘要，专门检查实际结构而非修改证据引用。 */
+/** 重写某次合成 MCP 响应，专门检查实际结构而非修改证据引用。 */
 function updateScreenCapture(fixture, which, mutate) {
   const capture = which === 'edit' ? fixture.editObservation : fixture.observation;
   const raw = JSON.parse(capture.record.response.content[0].text);
@@ -276,7 +275,7 @@ function makeSlicedImageFixture(t, className = 'ImageLabel') {
   };
   fixture.runtime.bindings[1].className = className;
   const bytes = syntheticDesignPng('slice', 20, 16);
-  const source = { path: `${fixture.work.evidenceRoot}/source.png`, sha256: createHash('sha256').update(bytes).digest('hex') };
+  const source = { path: `${fixture.work.evidenceRoot}/source.png` };
   writeFileSync(join(fixture.repo, source.path), bytes);
   const path = node.instancePath;
   const inspection = fixture.capture({ context: 'Edit', toolName: 'execute_luau', targetPath: path,
@@ -410,7 +409,7 @@ test('文字样式绑定设计和状态并逐属性核对运行回读', (t) => {
   delete style.fontSize;
   assert.throws(() => verifyVisual(fixture, 'V3'), /fontSize/);
   style.fontSize = 18;
-  style.sourceTarget = { ...style.sourceTarget, sha256: '0'.repeat(64) };
+  style.sourceTarget = { ...style.sourceTarget, path: 'other.png' };
   assert.throws(() => verifyVisual(fixture, 'V3'), /设计来源/);
   style.sourceTarget = fixture.visual.referenceTarget;
   style.stateId = 'other';

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { workshopMarkdownHeadingRanges } from './app-workshop-markdown.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
@@ -48,7 +47,7 @@ export function ideaDocumentWrite(repo, product, selected, previous) {
   const section = locate(text);
   const next = selectedIdeaText(selected);
   if ((section?.content ?? '') === next) return;
-  if (section && createHash('sha256').update(section.content).digest('hex') !== previous) {
+  if (section && section.content !== previous) {
     throw new WorkflowError('「已选创意」已被另外编辑，请保留人工内容并移至对应规则章节后再确认');
   }
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
@@ -64,5 +63,5 @@ export function ideaDocumentWrite(repo, product, selected, previous) {
   if (Buffer.byteLength(updated) > 65536 || ideaSection(updated) !== next) {
     throw new WorkflowError('无法完整写入已选创意，请检查产品文档大小或未闭合的 Markdown 代码块');
   }
-  return { path: relative, bytes: Buffer.from(updated), expectedSha256: createHash('sha256').update(bytes).digest('hex') };
+  return { path: relative, bytes: Buffer.from(updated), expectedBytes: bytes };
 }

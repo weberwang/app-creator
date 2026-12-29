@@ -54,7 +54,7 @@ test('阶段 1–4 近期为空时不预读，显式分页、聚焦与附件均�
   const repo = await mkdtemp(join(tmpdir(), 'workshop-early-stages-'));
   t.after(() => rm(repo, { recursive: true, force: true }));
   const shared = await frozenReview(repo, await put(repo, 'reports/shared.md', '共用材料'));
-  /** 两项引用同一路径、同一摘要，验证附件身份仍与本页工作项绑定。 */
+  /** 两项引用同一路径，验证附件身份仍与本页工作项绑定。 */
   async function create(type, suffix, time, projectId = 'test', stack = 'phaser') {
     const id = type + '-' + suffix;
     const path = '.workflow-control/work-items/' + id + '.json';
@@ -100,6 +100,7 @@ test('阶段 1–4 近期为空时不预读，显式分页、聚焦与附件均�
       }
       const attachment = { ...args, view: 'attachment', attachmentId: second.outputs[0].attachmentId };
       assert.notEqual(data.outputs[0].attachmentId, attachment.attachmentId);
+      // 未指定页码时只允许访问首页，不能借共用路径读取第二页的附件。
       assert.throws(() => readAppWorkshopStage(repo, attachment), /附件/);
       for (const target of [{ offset: 1 }, { focusPath: older.path }]) {
         assert.equal(readAppWorkshopStage(repo, { ...attachment, ...target }).output.path, shared.path);
@@ -108,7 +109,7 @@ test('阶段 1–4 近期为空时不预读，显式分页、聚焦与附件均�
   }
 });
 
-test('阶段 6–8 目录、单项和附件独立读取，跨项请求和过期附件不可用', async t => {
+test('阶段 6–8 目录、单项和附件独立读取，拒绝跨项请求并沿用原路径读取附件', async t => {
   const { repo, rows } = await fixture(t);
   const workItemPath = rows[0].path;
   const cold = observe(t, '首次打开', () => readAppWorkshop(repo, { workItemPath }));
@@ -154,7 +155,7 @@ test('阶段 6–8 目录、单项和附件独立读取，跨项请求和过期�
     assert.ok(!result.paths.some(path => String(path).endsWith('.md')));
     const [{ attachmentId, html }] = result.data.outputs;
     assert.equal(html, undefined);
-    assert.match(attachmentId, /^[a-f0-9]{64}$/);
+    assert.match(attachmentId, /^[A-Za-z0-9_-]+$/);
     const attachment = { ...detail, view: 'attachment', attachmentId };
     const row = rows.find(x => x.path === ownerPath);
     const opened = observe(t, stageId + ' 附件', () => readAppWorkshopStage(repo, attachment));
@@ -162,7 +163,7 @@ test('阶段 6–8 目录、单项和附件独立读取，跨项请求和过期�
     assert.deepEqual(opened.paths.filter(path => String(path).endsWith('.md')), [join(repo, row.document)]);
     assert.throws(() => readAppWorkshopStage(repo, { ...attachment, ownerPath: other }), /附件/);
     await put(repo, row.document, '新版本');
-    assert.throws(() => readAppWorkshopStage(repo, attachment), /附件/);
+    assert.match(readAppWorkshopStage(repo, attachment).output.html, /新版本/);
   }
 });
 

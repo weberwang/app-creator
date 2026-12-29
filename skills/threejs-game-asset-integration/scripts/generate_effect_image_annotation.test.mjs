@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { deflateSync } from "node:zlib";
 import test from "node:test";
 import { main as generateAnnotation } from "./generate_effect_image_annotation.mjs";
-import { computeRegionDefinitionSha256, renderEffectImageAnnotation } from "./effect_image_annotation_core.mjs";
+import { normalizeVisualRegionDefinition, renderEffectImageAnnotation } from "./effect_image_annotation_core.mjs";
 import { annotationProductionContract, asciiGlyph, decodePngRgba, effectImageFontGlyph, encodePngRgba } from "./effect_image_raster.mjs";
 import { EFFECT_IMAGE_FONT_PROVENANCE } from "./effect_image_font.mjs";
 import { validateAnnotatedPng } from "./validate_visual_manifest.mjs";
@@ -95,7 +95,7 @@ test("生成独立效果图标注 PNG、右栏说明和绑定提案", async () =
   const backgroundElement = proposal.decomposition_elements.find((element) => element.element_id === "runtime-background");
   assert.deepEqual(backgroundElement.ui_layout, { grouping_basis: ["POSITION"], layout_owner: "SELF", size_policy: "STRETCH", overflow_policy: "KEEP_VISIBLE", safe_area_policy: "FULL_BLEED", interaction_policy: "NONE" });
   assert.deepEqual(proposal.decomposition_elements.find((element) => element.element_id === "layout-hero").nine_slice, panelNineSlice);
-  assert.equal(proposal.numbered_image_mime, "image/png"); assert.equal(proposal.numbered_image_sha256, sha256(pngBytes)); assert.deepEqual(proposal.region_ids, ["runtime-background", "hero", "badge"]); assert.deepEqual(proposal.layout_node_ids, ["runtime-background", "layout-hero", "layout-badge"]); assert.deepEqual(proposal.decomposition_elements.map((element) => element.element_id), ["runtime-background", "layout-hero", "layout-badge"]); assert.equal(proposal.target_sha256, targetSha); assert.equal(proposal.proposal_kind, "effect-image-decomposition-technical-analysis"); assert.deepEqual(proposal.canvas, { scene_id: "main", state_id: "default", width: 32, height: 24 }); assert.equal(proposal.visual_regions.find((region) => region.region_id === "hero").summary, "本次生成主角"); assert.deepEqual(decoded.metadata.regions.find((region) => region.region_id === "hero").layout_node_ids, ["layout-hero"]); assert.deepEqual(decoded.metadata.regions.find((region) => region.region_id === "hero").placement_layout_node_ids, [{ placement_id: "hero-placement", layout_node_id: "layout-hero" }]);
+  assert.equal(proposal.numbered_image_mime, "image/png"); assert.equal(proposal.numbered_image_file, proposal.annotation_file); assert.deepEqual(proposal.region_ids, ["runtime-background", "hero", "badge"]); assert.deepEqual(proposal.layout_node_ids, ["runtime-background", "layout-hero", "layout-badge"]); assert.deepEqual(proposal.decomposition_elements.map((element) => element.element_id), ["runtime-background", "layout-hero", "layout-badge"]); assert.equal(proposal.target_file, manifest.reference_target.original_file); assert.equal(proposal.proposal_kind, "effect-image-decomposition-technical-analysis"); assert.deepEqual(proposal.canvas, { scene_id: "main", state_id: "default", width: 32, height: 24 }); assert.equal(proposal.visual_regions.find((region) => region.region_id === "hero").summary, "本次生成主角"); assert.deepEqual(decoded.metadata.regions.find((region) => region.region_id === "hero").layout_node_ids, ["layout-hero"]); assert.deepEqual(decoded.metadata.regions.find((region) => region.region_id === "hero").placement_layout_node_ids, [{ placement_id: "hero-placement", layout_node_id: "layout-hero" }]);
   const technicalHero = proposal.technical_analysis.regions.find((region) => region.region_id === "hero"); assert.deepEqual(technicalHero.layout_node_ids, ["layout-hero"]); assert.equal(technicalHero.placements[0].layout_node_id, "layout-hero"); assert.deepEqual(technicalHero.bounds, manifest.coverage_audit.regions[1].bounds); assert.deepEqual(technicalHero.components[0].placements[0].bounds, manifest.coverage_audit.regions[1].component_inventory.components[0].placements[0].bounds); assert.equal(technicalHero.state_analysis.states.length, 9); assert.equal(technicalHero.production_contract.production_method, "authored-raster"); assert.equal(technicalHero.resource_mapping.asset_ids[0], "hero"); assert.equal(technicalHero.atomic_image_requirements[0].asset_id, "hero");
   assert.deepEqual(technicalHero.decomposition_elements[0].nine_slice, panelNineSlice);
   assert.deepEqual(technicalHero.component_inventory.components[0].nine_slice, panelNineSlice);
@@ -123,7 +123,7 @@ test("生成独立效果图标注 PNG、右栏说明和绑定提案", async () =
   const missingTechnical = structuredClone(proposal); delete missingTechnical.technical_analysis; const missingTechnicalErrors = []; validateAnnotatedPng(pngBytes, original, manifest.coverage_audit.regions, missingTechnical, "annotation", missingTechnicalErrors); assert(missingTechnicalErrors.some((item) => item.includes("technical_analysis")), "缺少 technical_analysis 必须拒绝正式标注");
 });
 
-test("复用来源缺失摘要时不得生成正式标注", async () => {
+test("复用来源依据真实路径和业务字段生成标注", async () => {
   const root = await mkdtemp(join(tmpdir(), "effect-annotation-stale-digests-"));
   const original = minimalPng(32, 24);
   const manifest = annotationManifest(sha256(original));
@@ -140,7 +140,7 @@ test("复用来源缺失摘要时不得生成正式标注", async () => {
   await writeFile(manifestPath, JSON.stringify(manifest));
 
   const code = await generateAnnotation([manifestPath, "--project-root", root, "--scene-id", "main", "--state-id", "default", "--output", "evidence/annotation.png", "--proposal", "evidence/annotation-proposal.json"]);
-  assert.equal(code, 1);
+  assert.equal(code, 0);
 });
 
 test("正式标注生成必须同时输出拆解分析技术文件", async () => {
@@ -249,12 +249,12 @@ test("右栏遇到未知生僻字在生成阶段明确失败，不绘制缺字�
 test("布局节点、placement 布局身份和 runtime 布局消费均参与区域定义 SHA", () => {
   const manifest = annotationManifest(sha256(minimalPng(32, 24)));
   const region = manifest.coverage_audit.regions[1];
-  const original = computeRegionDefinitionSha256(region);
+  const original = structuredClone(normalizeVisualRegionDefinition(region));
   region.layout_node_ids = ["layout-hero-v2"];
-  assert.notEqual(computeRegionDefinitionSha256(region), original, "区域布局节点变化必须使确认 SHA 失效");
+  assert.notDeepEqual(normalizeVisualRegionDefinition(region), original, "区域布局节点变化必须使确认的区域定义变化");
   region.component_inventory.components[0].placements[0].layout_node_id = "layout-hero-v3";
-  const placementChanged = computeRegionDefinitionSha256(region);
-  assert.notEqual(placementChanged, original, "placement 布局节点变化必须使确认 SHA 失效");
+  const placementChanged = structuredClone(normalizeVisualRegionDefinition(region));
+  assert.notEqual(placementChanged, original, "placement 布局节点变化必须使确认的区域定义变化");
   region.runtime_implementation = { kind: "runtime-program", integration_files: ["src/hero.mjs"], layout_node_ids: ["layout-hero-v3"] };
-  assert.notEqual(computeRegionDefinitionSha256(region), placementChanged, "runtime 布局消费变化必须使确认 SHA 失效");
+  assert.notDeepEqual(normalizeVisualRegionDefinition(region), placementChanged, "runtime 布局消费变化必须使确认的区域定义变化");
 });

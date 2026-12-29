@@ -65,7 +65,7 @@ test('单项、空场景、割裂样本、测试替代实测、缺动作和历�
   await assert.rejects(submit({ run: { executionMode: 'simulation' } }), /运行记录/);
   await assert.rejects(submit({ run: { entryRef: undefined } }), /运行记录/);
   await assert.rejects(submit({ run: { schemaVersion: '1.0' } }), /运行记录/);
-  await assert.rejects(submit({ run: { scopeSha256: '0'.repeat(64) } }), /范围/);
+  await assert.rejects(submit({ run: { scopeVersion: 'other-scope' } }), /范围/);
   await assert.rejects(submit({ tests: { ...automation, cases: automation.cases.slice(1) } }), /自动用例/);
   for (const id of ['function:exchange', 'state:ready', 'link:open→exchange', 'retry:open', 'combination:use']) {
     await assert.rejects(submit({ log: without(trace, id) }), /退回 V1/);
@@ -115,10 +115,18 @@ test('局部验证须有用户要求及专属授权，不能签成完整；原�
   const complete = await submit();
   assert.equal(diagnose(['--manifest', manifestPath], 0).status, 'PASS');
   assert.equal(complete.decision, 'PENDING');
+  assert.notEqual(complete.reviewVersion, partial.reviewVersion);
   assert.equal(complete.graybox.scores.length, 5);
   assert.equal(complete.graybox.scores.at(-1).value, '待验证');
   assert.ok(complete.graybox.metrics.every(row => row.passed === row.total));
+  // 原清单路径未变，局部授权令牌和决定也不能用于补齐后的完整试玩。
+  await assert.rejects(call('submit_stage5_review', { token: partial.token, decision: 'APPROVED', ...grayboxConsent }), /变化|版本/);
+  await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V2', decision: receipt.decisionRef.path }), /模块方案.*待用户确认/);
   await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V2' }), /灰盒|确认|审阅/);
+  const approved = await call('submit_stage5_review', { token: complete.token, decision: 'APPROVED', ...grayboxConsent });
+  assert.equal(approved.graybox.scores.at(-1).value, '用户试玩通过');
+  await advanceVisual({ repo, workItem: workPath, to: 'V2', decision: approved.decisionRef.path });
+  assert.equal((await readWork(repo, workPath)).visual.stage, 'V2');
 });
 
 test('跳过须明确未验内容与补验，决定由宿主绑定原文、范围、批次和实际用户来源', async t => {
@@ -139,12 +147,37 @@ test('跳过须明确未验内容与补验，决定由宿主绑定原文、范�
   assert.equal(result.graybox.scores.at(-1).value, '待验证');
 });
 
+test('灰盒范围轮次只随验收条件更新，长清单和普通说明修改不影响报告', async t => {
+  const { repo, work, scope, plan, submit } = await fixture(t);
+  const edited = { ...work, objective: '补充项目背景说明' };
+  assert.equal(grayboxScope(repo, edited).scopeVersion, scope.scopeVersion);
+  assert.equal(await freezeGrayboxScope(repo, edited, grayboxScope(repo, edited)), false);
+  // 目标编号和路径保持不变，验收要求改变时也不能沿用旧轨迹。
+  plan.entries.find(row => row.kind === 'function').acceptance = '获取后库存增加两件';
+  await putJson(repo, work.visual.modulePlanRef.path, plan);
+  const next = grayboxScope(repo, work);
+  assert.notEqual(next.scopeVersion, scope.scopeVersion);
+  assert.equal(grayboxScope(repo, work).scopeVersion, next.scopeVersion);
+  await assert.rejects(submit(), /已确认要求发生变化/);
+  assert.equal(await freezeGrayboxScope(repo, work, next), true);
+  assert.equal(grayboxScope(repo, work).scopeVersion, next.scopeVersion);
+  await assert.rejects(freezeGrayboxScope(repo, work, scope), /清单轮次已变化/);
+  await assert.rejects(submit(), /范围、入口或证据版本不一致/);
+  // 多个系统的验收项总长会超过运行记录单个文本字段的 2000 字限制。
+  plan.dependencies = Array.from({ length: 200 }, (_, i) => 'inventory-' + i);
+  await putJson(repo, work.visual.modulePlanRef.path, plan);
+  const expanded = grayboxScope(repo, work);
+  assert.ok(expanded.targets.length >= 200);
+  assert.notEqual(expanded.scopeVersion, next.scopeVersion);
+  assert.ok(expanded.scopeVersion.length <= 2000);
+});
+
 test('范围按全版而非本批提取，必要区域、顺序、组合和变化不可删减；纯美术不使玩法失效', async t => {
   const { work, scope, trace, automation, plan, repo } = await fixture(t);
   const art = { ...work, moduleChanges: [{ id: 'palette', kind: 'design', phase: 'V2', status: 'pending' }] };
-  assert.equal(grayboxScope(repo, art).scopeSha256, scope.scopeSha256);
+  assert.equal(grayboxScope(repo, art).scopeVersion, scope.scopeVersion);
   const changed = { ...work, moduleChanges: [{ id: 'input', phase: 'V1', after: '切换输入方式', status: 'pending', verification: ['复测关联操作'] }] };
-  assert.notEqual(grayboxScope(repo, changed).scopeSha256, scope.scopeSha256);
+  assert.notEqual(grayboxScope(repo, changed).scopeVersion, scope.scopeVersion);
   const { projectId, stack } = work;
   const production = { projectId, stack, scopeId: 'all', schemaVersion: '1.0',
     objects: [{ objectId: work.visual.objectId, workItemType: 'SCENE', targetIds: [...new Set(['user', ...(work.visual.targets ?? []).map(row => row.targetId)])] }],

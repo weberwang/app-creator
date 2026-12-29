@@ -39,7 +39,6 @@ export function unityLayoutFixture(write, target, { prefix, sceneId = target.sce
     sourceImage: { path: target.referenceTarget.path },
     items: [{ id: node.decompositionElementId, targetPrefabNodeIds: [node.id], stateVariants: [{ id: source.stateId }], visualRouteAnalysis: { elementType: withText ? 'text' : 'group' } }],
   });
-  source.splitPlanSha256 = splitRef.sha256;
   const plan = deriveUiLayoutPlan(source);
   const planRef = write(`${prefix}-layout.json`, plan);
   return { plan, planRef };
@@ -61,7 +60,7 @@ export function unityLayoutMeasurement(plan, planRef, { workItemId, candidateId,
     ...attribute, status: 'MEASURED', actualValue: expectedValue,
   }));
   return {
-    measurementSource: 'UNITY_EDITOR_LOADED_SCENE', taskId: workItemId, candidateId, layoutPlanSha256: planRef.sha256,
+    measurementSource: 'UNITY_EDITOR_LOADED_SCENE', taskId: workItemId, candidateId,
     outputPath, runId: 'synthetic-run', generatedAtUtc: '2026-11-20T00:00:00Z', frameCount: 1,
     includesComponentSnapshots: true, uiSystem: plan.uiSystem, coordinateSpace: plan.coordinateSpace, stateId: plan.stateId,
     scenePath: plan.scenePath, status: 'PASS', viewportRect: plan.roots.viewport, safeAreaRect: plan.roots['safe-area'],

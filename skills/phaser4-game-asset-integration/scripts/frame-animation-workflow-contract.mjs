@@ -30,7 +30,7 @@ import {
   checkImageFrameAnimationWorkflowFiles,
   validateImageFrameAnimationWorkflowContract,
 } from "./image-frame-animation-workflow-contract.mjs";
-export { isProjectRelativePath, sha256Bytes } from "./frame-atlas-contract-core.mjs";
+export { isProjectRelativePath } from "./frame-atlas-contract-core.mjs";
 
 /** 视频抽帧工作流 manifest 合同版本。 */
 export const FRAME_ANIMATION_WORKFLOW_SCHEMA = "phaser4-video-atlas-workflow/1";

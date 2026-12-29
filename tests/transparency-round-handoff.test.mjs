@@ -27,7 +27,7 @@ async function createRoundFixture(t, route) {
     generator: "fixture", generator_version: "1", raw_source_file: path(input), raw_source_has_alpha: true,
     source_file: source, source_has_alpha: true, source_background_mode: "opaque", final_background_mode: "transparent",
     full_prompt: direct ? "输出真实 Alpha，禁止棋盘格" : "完整绿底原图用于独立遮罩",
-    normalization_record: { source_file: source, source_sha256: round.output.sha256, output_file: runtime, output_sha256: round.output.sha256 },
+    normalization_record: { source_file: source, output_file: runtime },
   };
   prepareTransparencyFixture(generation, expectedAsset, { strategy: round.transparency_strategy, edgeProfile: "hair" });
   generation.transparency_preview = {
@@ -67,6 +67,6 @@ test("正式透明产物校验要求采用决定，并检查用户查看的双�
       assert.match(validate(final).join("\n"), /视觉验收/);
     }
     await writeFile(prepared.dark, "changed");
-    for (const validate of validators) assert.match(validate(args).join("\n"), /双底预览已变化/);
+    for (const validate of validators) assert.match(validate(args).join("\n"), /PNG/);
   }
 });

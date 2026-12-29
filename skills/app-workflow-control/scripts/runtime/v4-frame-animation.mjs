@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -8,23 +7,17 @@ import {
 } from '../../../app-domain-toolkit/scripts/animation/atlas-editor/workflow.mjs';
 import { repoPath, WorkflowError } from './io.mjs';
 
-const HASH = /^[a-f0-9]{64}$/;
 const TARGETS = new Set(['cocos', 'phaser', 'threejs', 'unity']);
 const ROTATING = new Set(['cocos', 'threejs']);
 const MAX_SOURCE_BYTES = 128 * 1024 * 1024;
 
-/** 把实际字节绑定到当前导出及其上游输入。 */
-function digest(bytes) {
-  return createHash('sha256').update(bytes).digest('hex');
-}
-
-/** 把输入引用限制为项目相对路径及实际 SHA-256。 */
+/** 只接收项目相对路径，不转发其他输入字段。 */
 function reference(value, label) {
   if (!value || typeof value !== 'object' || Array.isArray(value)
-    || typeof value.path !== 'string' || !value.path.trim() || !HASH.test(value.sha256 ?? '')) {
-    throw new WorkflowError(`${label}需要项目路径和 SHA-256`);
+    || typeof value.path !== 'string' || !value.path.trim()) {
+    throw new WorkflowError(`${label}需要项目路径`);
   }
-  return { path: value.path, sha256: value.sha256 };
+  return { path: value.path };
 }
 
 /** 规范化卡片的来源声明，避免把任意字段传给文件加载器。 */
@@ -38,14 +31,14 @@ export function normalizeV4Animation(value) {
     ...(value.sheet === undefined ? {} : { sheet: reference(value.sheet, '帧动画图集') }) };
 }
 
-/** 检查实际普通文件、摘要和大小；路径解析同时限制符号链接边界。 */
+/** 检查实际普通文件和大小；路径解析同时限制符号链接边界。 */
 async function readRef(repo, ref, label) {
   const path = repoPath(repo, ref.path, label);
   const stat = await lstat(path.absolute);
   if (!stat.isFile() || stat.size === 0 || stat.size > MAX_SOURCE_BYTES) throw new WorkflowError(`${label}不是允许大小的普通文件`);
   const bytes = await readFile(path.absolute);
-  if (!bytes.length || bytes.length > MAX_SOURCE_BYTES || digest(bytes) !== ref.sha256) {
-    throw new WorkflowError(`${label}内容已变化或超出允许大小`);
+  if (!bytes.length || bytes.length > MAX_SOURCE_BYTES) {
+    throw new WorkflowError(`${label}为空或超出允许大小`);
   }
   return bytes;
 }
@@ -60,12 +53,6 @@ export async function loadV4Animation(repo, declaration) {
     ...(input.sourceKind === 'source' ? { source: input.source.path } : { report: input.source.path }),
     ...(input.sheet ? { sheet: input.sheet.path } : {}) };
   const workflow = input.sourceKind === 'source' ? await loadSourceSequence(options) : await loadWorkflow(options);
-  // 加载器返回其实际读取版本，防止来源在预检和读取之间被替换。
-  const { sourceSha256, reportSha256, sheetSha256 } = workflow.project.origin;
-  if ((sourceSha256 ?? reportSha256) !== `sha256:${input.source.sha256}`
-    || (input.sheet && sheetSha256 !== `sha256:${input.sheet.sha256}`)) {
-    throw new WorkflowError('帧动画实际加载的来源与审阅清单不一致');
-  }
   return { ...workflow, v4Declaration: input, repo: root };
 }
 
@@ -146,7 +133,7 @@ export async function exportV4Animation(repo, workflow, edits, outputDir, contex
   async function add(name, bytes) {
     await mkdir(dirname(join(staging, name)), { recursive: true });
     await writeFile(join(staging, name), bytes, { flag: 'wx' });
-    files.push({ path: `${target.relative}/${name}`, sha256: digest(bytes) });
+    files.push({ path: `${target.relative}/${name}` });
   }
   try {
     for (const item of bundle.files) await add(item.file, item.bytes);
@@ -165,7 +152,7 @@ export async function exportV4Animation(repo, workflow, edits, outputDir, contex
     await loadV4Animation(root, current.v4Declaration);
     repoPath(root, outputDir, '动画导出目录');
     await rename(staging, target.absolute);
-    return { exportRef: { path: `${target.relative}/export.json`, sha256: digest(bytes) },
+    return { exportRef: { path: `${target.relative}/export.json` },
       files, target: record.target, frameCount: record.frameCount, rotatedCount: record.rotatedCount };
   } finally {
     // 暂存目录由本次调用唯一创建，成功移动后该路径已不存在。
@@ -209,7 +196,7 @@ export async function verifyV4AnimationExport(repo, exportRef, context) {
   if (!adapters.length) throw new WorkflowError('目标引擎缺少图集适配器');
   for (const adapter of adapters) {
     const exported = find(`adapter/${record.target}/${adapter.name}`);
-    if (!exported || exported.sha256 !== digest(await readFile(adapter.path))) {
+    if (!exported || !(await readRef(root, exported, '导出适配器')).equals(await readFile(adapter.path))) {
       throw new WorkflowError('动画导出缺少匹配的目标引擎适配器');
     }
   }

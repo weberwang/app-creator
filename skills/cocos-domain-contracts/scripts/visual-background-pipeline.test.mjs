@@ -44,7 +44,7 @@ test("公共去背记录可直接接入透明合同和 Sharp 归一化", async (
     const output = decodePngRgba(await readFile(runtimeFile));
     assert.equal(output.pixels[3], 0);
     assert.equal(output.pixels[5 * 4 + 3], 255);
-    assert.equal(normalization.source_sha256, removal.output_sha256);
+    assert.equal(normalization.source_file, sourceFile);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

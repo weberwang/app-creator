@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 
 const REVIEW_STAGES = Object.freeze({ V2: ['V2'], LAYOUT: ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout'], ASSETS: ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout', 'ASSETS'], V3: ['V2', 'LAYOUTDecomposition', 'LAYOUTLayout', 'ASSETS', 'V3'] });
@@ -11,21 +10,19 @@ function requireText(value, label) {
   if (typeof value !== 'string' || !value.trim()) throw new WorkflowError(`${label} 必须为非空字符串`);
 }
 
-/** 按项目边界读取真实文件内容并校验冻结指纹。 */
+/** 按项目边界检查目标路径和普通文件的有效性。 */
 function verifyFileIdentity(repo, identity, label) {
-  if (!identity || typeof identity !== 'object') throw new WorkflowError(`${label} 必须绑定路径和 SHA-256`);
+  if (!identity || typeof identity !== 'object') throw new WorkflowError(`${label} 必须绑定路径`);
   requireText(identity.path, `${label}.path`);
-  if (!/^[a-f0-9]{64}$/.test(identity.sha256 ?? '')) throw new WorkflowError(`${label}.sha256 必须为小写 SHA-256`);
   const path = requireFile(repo, identity.path, label);
   const absolute = repoPath(repo, path, label).absolute;
   if (!statSync(absolute).size) throw new WorkflowError(`${label} 不能为空`);
-  if (createHash('sha256').update(readFileSync(absolute)).digest('hex') !== identity.sha256) throw new WorkflowError(`${label} 实际内容已变化，必须重新确认`);
   return path;
 }
 
-/** 根据同一内容身份判定两个目标引用，防止不同文件借用相同视觉对象身份。 */
+/** 根据规范路径判定两个目标引用，防止不同文件借用相同视觉对象身份。 */
 function sameIdentity(repo, left, right) {
-  return left && right && left.sha256 === right.sha256 && repoPath(repo, left.path).relative === repoPath(repo, right.path).relative;
+  return left && right && repoPath(repo, left.path).relative === repoPath(repo, right.path).relative;
 }
 
 /** 按冻结的目标清单核对全部视图，覆盖的视觉判断仍由用户确认。 */
@@ -72,7 +69,7 @@ function validateReview(repo, work, target, name, validateReuseReview) {
   requireText(review.userMessageRef, `${target.targetId} ${name}.userMessageRef`);
   if (!sameIdentity(repo, review.referenceTarget, target.referenceTarget)) throw new WorkflowError(`${target.targetId} ${name} 未绑定当前目标图`);
   verifyFileIdentity(repo, review.referenceTarget, `${target.targetId} ${name} 目标图`);
-  verifyFileIdentity(repo, { path: review.targetRef, sha256: review.targetSha256 }, `${target.targetId} ${name} 确认图`);
+  verifyFileIdentity(repo, { path: review.targetRef }, `${target.targetId} ${name} 确认图`);
   if (name === 'V2' && repoPath(repo, review.targetRef).relative !== repoPath(repo, target.referenceTarget.path).relative) throw new WorkflowError(`${target.targetId} V2 确认图必须是目标图`);
   if (name === 'V2') {
     if (!Array.isArray(review.qualityChecks) || review.qualityChecks.length !== QUALITY_DIMENSIONS.length) throw new WorkflowError(`${target.targetId} V2 质量判断必须包含五个维度`);

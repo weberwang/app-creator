@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.IO;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text;
 using NUnit.Framework;
 using Project.UnityWorkflow.Core;
@@ -160,7 +159,7 @@ namespace Project.UnityWorkflow.Tests.Editor
             Assert.That(repeated.errorCode, Is.EqualTo(failed.errorCode));
         }
 
-        /// <summary>验证缓存复核同帧布局摘要，并拒绝同路径不同范围的请求。</summary>
+        /// <summary>验证缓存复核同帧布局读数，并拒绝同路径不同范围的请求。</summary>
         [Test]
         public void ExistingCapture_RequiresUnchangedPairedLayoutAndRequest()
         {
@@ -177,7 +176,8 @@ namespace Project.UnityWorkflow.Tests.Editor
             {
                 status = "PASS", measurementSource = "UNITY_EDITOR_LOADED_SCENE", includesComponentSnapshots = true,
                 taskId = taskId, candidateId = request.candidateId, scenePath = scenePath, outputPath = layoutPath,
-                runId = "batch-a", frameCount = 7
+                runId = "batch-a", frameCount = 7, stateId = "ready", layoutPlanPath = "Assets/layout.json",
+                measurements = new System.Collections.Generic.List<LayoutMeasurementItem> { new LayoutMeasurementItem { id = "target" } }
             };
             byte[] layoutBytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(layout));
             byte[] pngBytes = CreatePngFixture();
@@ -186,12 +186,11 @@ namespace Project.UnityWorkflow.Tests.Editor
             {
                 status = "PASS", taskId = taskId, candidateId = request.candidateId, scenePath = scenePath,
                 requestedOutputPath = outputPath, generatedAtUtc = timestamp, captureScope = "EDITOR_GAME_VIEW_END_OF_FRAME",
-                screenshot = new GameViewScreenshot { path = outputPath, sha256 = Digest(pngBytes), width = 2, height = 2, sizeBytes = pngBytes.Length,
+                screenshot = new GameViewScreenshot { path = outputPath, width = 2, height = 2, sizeBytes = pngBytes.Length,
                     capturedAtUtc = timestamp, frameCount = 7 },
                 uiCoverage = new GameViewUiCoverage { status = "NO_RUNTIME_UI_FOUND", scope = "FINAL_GAME_VIEW_FRAME",
                     pixelAnalysis = "NOT_PERFORMED", note = "自动测试仅检查文件身份。" },
-                layoutRequestSha256 = Digest(Encoding.UTF8.GetBytes(JsonUtility.ToJson(request.layoutMeasurement))),
-                layoutMeasurement = new GameViewLayoutMeasurement { path = layoutPath, sha256 = Digest(layoutBytes), runId = "batch-a", frameCount = 7 }
+                layoutMeasurement = new GameViewLayoutMeasurement { path = layoutPath, runId = "batch-a", frameCount = 7 }
             };
             Directory.CreateDirectory(Path.GetDirectoryName(absoluteOutputPath));
             File.WriteAllBytes(absoluteOutputPath, pngBytes);
@@ -202,9 +201,9 @@ namespace Project.UnityWorkflow.Tests.Editor
             request.layoutMeasurement.targets[0].id = "other";
             Assert.That(GameViewCaptureService.CaptureOrPoll(request).status, Is.EqualTo("FAIL"));
             request.layoutMeasurement.targets[0].id = "target";
-            // 同字节数的文件变化也不得复用已冻结截图。
+            // PNG 标识损坏时不得复用采集结果。
             byte[] changedPng = (byte[])pngBytes.Clone();
-            changedPng[changedPng.Length - 1] ^= 1;
+            changedPng[0] ^= 1;
             File.WriteAllBytes(absoluteOutputPath, changedPng);
             Assert.That(GameViewCaptureService.CaptureOrPoll(request).status, Is.EqualTo("FAIL"));
             File.WriteAllBytes(absoluteOutputPath, pngBytes);
@@ -229,15 +228,6 @@ namespace Project.UnityWorkflow.Tests.Editor
             Assert.That(File.ReadAllText(layoutFile), Is.EqualTo("原有报告"));
             Assert.That(File.Exists(absoluteOutputPath), Is.False);
             Assert.That(File.Exists(absoluteReportPath), Is.False);
-        }
-
-        /// <summary>为合成报告计算真实内容身份。</summary>
-        private static string Digest(byte[] bytes)
-        {
-            using (SHA256 algorithm = SHA256.Create())
-            {
-                return BitConverter.ToString(algorithm.ComputeHash(bytes)).Replace("-", string.Empty).ToLowerInvariant();
-            }
         }
 
         /// <summary>在已存在的可用 Game View 中验证同一 Job 的 PENDING 轮询与真实帧末 PASS。</summary>

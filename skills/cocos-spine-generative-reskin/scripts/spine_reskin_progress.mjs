@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { access, mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
@@ -9,7 +9,7 @@ import sharp from "../../cocos-domain-contracts/scripts/runtime/image-runtime.mj
 import { atlasText, parseAtlas, ReskinError } from "../../app-domain-toolkit/scripts/spine/spine_atlas.mjs";
 import { blankRgba, cropRgba, decodeRgba, encodePng, extractReferences, hasVisibleAlpha, normalizeCellImage, outputPageName, pasteRgba, prepareCellImage, validateCellImageDimensions } from "./spine_images.mjs";
 import { auditSkeleton, COCOS_SPINE_RUNTIME_DEFAULT } from "./spine_skeleton.mjs";
-import { acceptanceFingerprint, assertCurrentBatch, batchCells, validateEffectSequence } from "./spine_batch.mjs";
+import { verifyBatchArtifacts, assertCurrentBatch, batchCells, validateEffectSequence } from "./spine_batch.mjs";
 import { buildRuntimeBinding, readRuntimeReport, validateRuntimeReport, validateVerification, writeFinalReport } from "./spine_runtime.mjs";
 import { assertProductionReady, createBatchCommands } from "./spine_batch_commands.mjs";
 import { prepareSpineAsset } from "../../app-domain-toolkit/scripts/spine/spine_assets.mjs";
@@ -53,8 +53,6 @@ async function isFile(path) { try { return (await stat(path)).isFile(); } catch 
 /** 检查路径是否存在。 */
 async function exists(path) { try { await access(path, constants.F_OK); return true; } catch { return false; } }
 
-/** 计算文件 SHA-256，所有审计记录都基于文件字节而非图片解码结果。 */
-export async function sha256(path) { return createHash("sha256").update(await readFile(path)).digest("hex"); }
 
 /** 原子写入 JSON 清单，随机临时名避免并行进程碰撞。 */
 async function writeJsonAtomic(path, document) {
@@ -212,7 +210,7 @@ function assignOutputNames(pages) {
 async function sourceRecord(path, label) {
   const resolved = resolve(path);
   if (!await isFile(resolved)) throw new ReskinError(`${label} 文件不存在：${resolved}`);
-  return { path: resolved, sha256: await sha256(resolved) };
+  return { path: resolved };
 }
 
 /** 从 Atlas 建立完整初始 schema v3 清单，并核对 Skeleton、Page 与视觉合同输入。 */
@@ -227,7 +225,7 @@ export async function buildManifest(atlasPath, outputPath, styleReferences = [],
     let metadata;
     try { metadata = await sharp(source).metadata(); } catch (error) { throw new ReskinError(`无法读取 Page ${page.name}：${error.message}`); }
     if (metadata.width !== page.width || metadata.height !== page.height) throw new ReskinError(`Page ${page.name} 声明尺寸 ${page.width},${page.height} 与实际图片 ${metadata.width ?? 0},${metadata.height ?? 0} 不一致`);
-    pages.push({ ...page, source_path: source, sha256: await sha256(source) });
+    pages.push({ ...page, source_path: source });
   }
   assignOutputNames(pages);
   const skeletons = [];
@@ -250,7 +248,7 @@ export async function buildManifest(atlasPath, outputPath, styleReferences = [],
   const skeletonAudit = await auditSkeleton(skeletons[0].path, parsed, targetRuntime);
   if (skeletonAudit.missing_atlas_regions.length || skeletonAudit.unused_atlas_regions.length || skeletonAudit.duplicate_atlas_regions.length) throw new ReskinError(`Skeleton/Atlas Region 映射不完整：missing=${skeletonAudit.missing_atlas_regions.join(",") || "none"}；unused=${skeletonAudit.unused_atlas_regions.join(",") || "none"}；duplicate=${skeletonAudit.duplicate_atlas_regions.join(",") || "none"}`);
   const attachmentByPath = new Map();
-  for (const attachment of skeletonAudit.attachments) attachmentByPath.set(attachment.path, { ...(attachmentByPath.get(attachment.path) ?? attachment), is_mesh: Boolean(attachmentByPath.get(attachment.path)?.is_mesh || attachment.is_mesh), mesh_sha256: attachment.mesh_sha256 ?? attachmentByPath.get(attachment.path)?.mesh_sha256 ?? null });
+  for (const attachment of skeletonAudit.attachments) attachmentByPath.set(attachment.path, { ...(attachmentByPath.get(attachment.path) ?? attachment), is_mesh: Boolean(attachmentByPath.get(attachment.path)?.is_mesh || attachment.is_mesh) });
   const timestamp = now();
   const visualContract = {
     character: options.character ?? null,
@@ -271,7 +269,7 @@ export async function buildManifest(atlasPath, outputPath, styleReferences = [],
   };
   const cells = parsed.cells.map((cell) => {
     const attachment = attachmentByPath.get(cell.name);
-    return { ...cell, attachment_type: attachment?.is_mesh ? "mesh" : "region", mesh_sha256: attachment?.mesh_sha256 ?? null, alpha_lock: visualContract.strict_alpha || attachment?.is_mesh === true, status: "pending", mode: attachment?.is_mesh ? "mesh-safe" : "palette-refresh", batch_id: null, generated_image: null, result_sha256: null, attempts: 0, history: [], last_error: null, source_reference: null, source_reference_sha256: null, validation_evidence: [] };
+    return { ...cell, attachment_type: attachment?.is_mesh ? "mesh" : "region", alpha_lock: visualContract.strict_alpha || attachment?.is_mesh === true, status: "pending", mode: attachment?.is_mesh ? "mesh-safe" : "palette-refresh", batch_id: null, generated_image: null, attempts: 0, history: [], last_error: null, source_reference: null, validation_evidence: [] };
   });
   return {
     schema_version: SCHEMA_VERSION,
@@ -280,13 +278,13 @@ export async function buildManifest(atlasPath, outputPath, styleReferences = [],
     character: visualContract.character,
     target_runtime: targetRuntime,
     visual_contract: visualContract,
-    atlas: { path: resolve(atlasPath), sha256: await sha256(atlasPath), pages },
+    atlas: { path: resolve(atlasPath), pages },
     asset_input: options.assetInput ? { ...options.assetInput, source_dir: resolve(options.assetInput.source_dir ?? dirname(atlasPath)) } : { format: "independent", source_dir: dirname(resolve(atlasPath)), atlas_path: resolve(atlasPath), skeleton_path: skeletons[0].path },
     control_binding: options.controlBinding ?? null,
     skeletons,
     skeleton_audit: skeletonAudit,
     source_audit: skeletonAudit,
-    skeleton_upgrade: { status: skeletonAudit.requires_upgrade ? "REQUIRED" : "NOT_REQUIRED", source_sha256: skeletons[0].sha256, target_runtime: targetRuntime, candidate_path: null, candidate_sha256: null, comparison: null, runtime_parse_evidence: !skeletonAudit.requires_upgrade },
+    skeleton_upgrade: { status: skeletonAudit.requires_upgrade ? "REQUIRED" : "NOT_REQUIRED", target_runtime: targetRuntime, candidate_path: null, comparison: null, runtime_parse_evidence: !skeletonAudit.requires_upgrade },
     style_references: style,
     packing: { padding: 0, extrusion: 0 },
     build: null,
@@ -355,10 +353,10 @@ async function validateGeneratedPath(document, manifestPath, imagePath, allowPat
   return image;
 }
 
-/** 核对源 Atlas、Page、Skeleton 和风格参考可读取，不以摘要漂移阻断验收。 */
+/** 核对源 Atlas、Page、Skeleton 和风格参考可读取。 */
 export async function sourceIntegrityErrors(document, manifestPath) {
   const errors = [];
-  const sources = [{ label: "控制面 manifest", path: document.control_binding?.control_manifest_path, expected: document.control_binding?.control_manifest_sha256 }, ...(document.asset_input?.container_path ? [{ label: "原版资源容器", path: document.asset_input.container_path, expected: document.asset_input.source_container_sha256 }] : []), { label: "源 Atlas", path: document.atlas?.path, expected: document.atlas?.sha256 }, ...(document.atlas?.pages ?? []).map((page) => ({ label: `源 Page ${page.name}`, path: page.source_path, expected: page.sha256 })), ...(document.skeletons ?? []).map((item, index) => ({ label: `Skeleton ${index + 1}`, path: item.path, expected: item.sha256 })), ...(document.style_references ?? []).map((item, index) => ({ label: `style reference ${index + 1}`, path: typeof item === "string" ? item : item.path, expected: typeof item === "string" ? null : item.sha256 }))];
+  const sources = [{ label: "控制面 manifest", path: document.control_binding?.control_manifest_path }, ...(document.asset_input?.container_path ? [{ label: "原版资源容器", path: document.asset_input.container_path }] : []), { label: "源 Atlas", path: document.atlas?.path }, ...(document.atlas?.pages ?? []).map((page) => ({ label: `源 Page ${page.name}`, path: page.source_path })), ...(document.skeletons ?? []).map((item, index) => ({ label: `Skeleton ${index + 1}`, path: item.path })), ...(document.style_references ?? []).map((item, index) => ({ label: `style reference ${index + 1}`, path: typeof item === "string" ? item : item.path }))];
   for (const source of sources) {
     if (!source.path || !await isFile(resolve(source.path))) { errors.push(`${source.label} 不存在：${source.path ?? ""}`); continue; }
   }
@@ -409,7 +407,7 @@ async function commandInit(args) {
     const referenceDir = resolve(args.referenceDir ?? join(dirname(output), "source-cells"));
     const protectedSources = [manifest.atlas.path, ...manifest.atlas.pages.map((page) => page.source_path), ...manifest.skeletons.map((item) => item.path), manifest.asset_input?.container_path, controlBinding.control_manifest_path].filter(Boolean);
     if (protectedSources.some((source) => isWithin(referenceDir, source) || resolve(source) === referenceDir)) throw new ReskinError(`reference-dir 不能覆盖源文件：${referenceDir}`);
-    await extractReferences(manifest, output, referenceDir, sha256);
+    await extractReferences(manifest, output, referenceDir);
     await writeJsonAtomic(output, manifest);
     console.log(`已初始化 ${manifest.cells.length} 个 Cell、${manifest.atlas.pages.length} 个 Page：${output}`);
     return 0;
@@ -418,7 +416,7 @@ async function commandInit(args) {
 
 const assertSkeletonAuditIntegrity = createSkeletonAuditIntegrity({ isFile });
 
-const batchCommands = createBatchCommands({ withManifestLock, readManifest, writeJsonAtomic, sha256, now, touch, resolveArtifact, relativePath, isFile, isWithin, validateCellArtifact, transition, record, assertSkeletonAuditIntegrity, assertControlBinding: assertSpineControlBinding });
+const batchCommands = createBatchCommands({ withManifestLock, readManifest, writeJsonAtomic, now, touch, resolveArtifact, relativePath, isFile, isWithin, validateCellArtifact, transition, record, assertSkeletonAuditIntegrity, assertControlBinding: assertSpineControlBinding });
 const { commandUpgradeCheck, commandFreezeContract, commandPlanBatches, commandBatchPrepare, commandBatchReview, commandBatchAccept, commandBatchReopen } = batchCommands;
 
 /** 汇总状态数量。 */
@@ -479,7 +477,6 @@ async function commandMark(args) {
     if (args.status === "generated") {
       if (!image) throw new ReskinError("标记 generated 必须传入存在且位于候选目录内的 --image");
       cell.generated_image = relativePath(image, dirname(path));
-      cell.result_sha256 = await sha256(image);
     } else if (args.image) throw new ReskinError("只有 generated 状态可以传入 --image");
     if (args.status === "failed" && !args.error) throw new ReskinError("failed 状态必须提供 --error");
     transition(document, cell, args.status, args.error ?? null);
@@ -521,18 +518,18 @@ async function evidenceRecord(document, manifestPath, evidencePath, generatedPat
   if (!isWithin(await realOrResolved(candidateDir), actual)) throw new ReskinError(`证据不能通过符号链接逃出候选目录：${path}`);
   if (!await isEvidencePathAllowed(document, manifestPath, path)) throw new ReskinError(`证据不能引用源文件、生成图或已有受保护文件：${path}`);
   for (const generatedPath of generatedPaths) if (actual === await realOrResolved(generatedPath)) throw new ReskinError(`证据不能与生成图相同：${path}`);
-  return { path: relativePath(path, dirname(manifestPath)), sha256: await sha256(path) };
+  return { path: relativePath(path, dirname(manifestPath)) };
 }
 
 const assertAlphaContract = createAlphaContract(ALPHA_CONTRACT_THRESHOLDS);
 
-/** 校验单个 Cell 的尺寸、alpha、源参考、模式和生成哈希。 */
+/** 校验单个 Cell 的尺寸、alpha、源参考、模式和生成文件。 */
 async function validateCellArtifact(document, manifestPath, cell, padding) {
   if (!MODES.includes(cell.mode)) throw new ReskinError(`Cell ${cell.id} 缺少有效换皮模式`);
   if (cell.mode === "constrained-redraw" && cell.alpha_lock !== false) throw new ReskinError(`Cell ${cell.id} constrained-redraw 必须显式 alpha_lock=false`);
   if (cell.attachment_type === "mesh" && (cell.mode !== "mesh-safe" || cell.alpha_lock !== true)) throw new ReskinError(`Mesh Cell ${cell.id} 必须使用 mesh-safe 且 alpha_lock=true`);
   const imagePath = await validateGeneratedPath(document, manifestPath, resolveArtifact(manifestPath, cell.generated_image), resolveArtifact(manifestPath, cell.generated_image));
-  // 验收直接检查图片格式、尺寸和透明约束，摘要核对交给最终人工验收后处理。
+  // 验收直接检查图片格式、尺寸和透明约束。
   let metadata;
   try { metadata = await sharp(imagePath).metadata(); } catch (error) { throw new ReskinError(`Cell ${cell.id} 生成图无法读取：${error.message}`); }
   if (metadata.format !== "png") throw new ReskinError(`Cell ${cell.id} 生成图必须是实际 PNG`);
@@ -657,7 +654,7 @@ async function commandPack(args) {
     for (const batch of document.batches) {
       validateEffectSequence(batch, false);
       if (batch.acceptance?.decision !== "ACCEPTED" || !batch.review_board) throw new ReskinError(`批次 ${batch.id} 缺少正式接受回执`);
-      await acceptanceFingerprint(document, manifestPath, batch, batchCells(document, batch), batch.review_board, sha256, resolveArtifact);
+      await verifyBatchArtifacts(document, manifestPath, batch, batchCells(document, batch), batch.review_board, resolveArtifact);
     }
     const outputDir = resolve(args.outputDir);
     const protectedPaths = protectedArtifactPaths(document, manifestPath);
@@ -674,7 +671,6 @@ async function commandPack(args) {
     for (const cell of document.cells) transition(document, cell, "packing");
     await writeJsonAtomic(manifestPath, document);
     let stage = null;
-    const hashes = {};
     try {
       await mkdir(dirname(outputDir), { recursive: true });
       stage = await mkdtemp(join(dirname(outputDir), `.${outputDir.split(/[\\/]/).at(-1)}.stage-`));
@@ -697,7 +693,6 @@ async function commandPack(args) {
         page.output_name = name;
         const output = safeOutputPage(stage, name);
         await encodePng(pageImage, output);
-        hashes[name] = await sha256(output);
       }
       const atlasBase = sourceAtlasBase(document.atlas.path);
       const atlasName = (args.atlasName ?? `${atlasBase}.atlas`).replaceAll("\\", "/");
@@ -715,7 +710,7 @@ async function commandPack(args) {
       stage = null;
       const finalAtlas = join(outputDir, atlasName);
       const skeletonOutput = join(outputDir, skeletonName);
-      document.build = { status: "packed", output_dir: relativePath(outputDir, dirname(manifestPath)), output_atlas: relativePath(finalAtlas, dirname(manifestPath)), output_skeleton: relativePath(skeletonOutput, dirname(manifestPath)), atlas_sha256: await sha256(finalAtlas), page_sha256: hashes, skeleton_sha256: await sha256(skeletonOutput), batch_acceptance_fingerprints: document.batches.map((batch) => ({ id: batch.id, fingerprint: batch.acceptance.candidate_fingerprint })), packed_at: now() };
+      document.build = { status: "packed", output_dir: relativePath(outputDir, dirname(manifestPath)), output_atlas: relativePath(finalAtlas, dirname(manifestPath)), output_skeleton: relativePath(skeletonOutput, dirname(manifestPath)), pages: document.atlas.pages.map((page) => page.output_name), batches: document.batches.map(({ id, revision }) => ({ id, revision })), packed_at: now() };
       document.build.runtime_binding = buildRuntimeBinding(document.build);
       for (const cell of document.cells) transition(document, cell, "packed");
       await writeJsonAtomic(manifestPath, document);
@@ -752,12 +747,12 @@ async function commandRuntimeValidate(args) {
     if (document.runtime_validation?.validation_run_id && document.runtime_validation.validation_run_id === report.validation_run_id) throw new ReskinError("runtime 报告复用了已经验证过的 validation_run_id");
     await validateRuntimeReport(document, manifestPath, report, resolveArtifact);
     if (!await isWithin(dirname(manifestPath), reportPath) || !await isFile(reportPath)) throw new ReskinError("runtime 报告必须位于候选目录且为文件");
-    const runtimeEvidence = [{ path: relativePath(reportPath, dirname(manifestPath)), sha256: await sha256(reportPath), kind: "structured-runtime-report", validation_run_id: report.validation_run_id }];
-    for (const evidence of [report.screenshots.desktop, report.screenshots.mobile_390, report.browser_log, { path: report.target_runtime_parse.log_path, sha256: report.target_runtime_parse.log_sha256 }]) {
+    const runtimeEvidence = [{ path: relativePath(reportPath, dirname(manifestPath)), kind: "structured-runtime-report", validation_run_id: report.validation_run_id }];
+    for (const evidence of [report.screenshots.desktop, report.screenshots.mobile_390, report.browser_log, { path: report.target_runtime_parse.log_path }]) {
       const evidencePath = resolveArtifact(manifestPath, evidence.path);
-      runtimeEvidence.push({ path: relativePath(evidencePath, dirname(manifestPath)), sha256: await sha256(evidencePath), kind: "runtime-evidence", validation_run_id: report.validation_run_id });
+      runtimeEvidence.push({ path: relativePath(evidencePath, dirname(manifestPath)), kind: "runtime-evidence", validation_run_id: report.validation_run_id });
     }
-    document.runtime_validation = { status: "PASS", report_path: relativePath(reportPath, dirname(manifestPath)), report_sha256: await sha256(reportPath), validation_run_id: report.validation_run_id, checked_at: now(), url: report.url, animation_count: report.animations.length };
+    document.runtime_validation = { status: "PASS", report_path: relativePath(reportPath, dirname(manifestPath)), validation_run_id: report.validation_run_id, checked_at: now(), url: report.url, animation_count: report.animations.length };
     document.runtime_evidence = runtimeEvidence;
     document.build.runtime_validation = document.runtime_validation;
     touch(document);
@@ -796,7 +791,7 @@ async function commandFinalize(args) {
   });
 }
 
-/** 生成包含批次、完整性、升级、哈希、运行证据和交付模式的最终结构化报告。 */
+/** 生成包含批次、完整性、升级、文件路径、运行证据和交付模式的最终结构化报告。 */
 async function commandReport(args) {
   if (!args.manifest || !args.output || !args.verification) throw new ReskinError("report 需要 --manifest、--output 与 --verification");
   const manifestPath = resolve(args.manifest);
@@ -818,7 +813,7 @@ async function commandReport(args) {
     const verificationErrors = validateVerification(verification);
     if (verificationErrors.length) throw new ReskinError(`verification 未通过：${verificationErrors.join("；")}`);
     document.verification = verification;
-    const result = await writeFinalReport(outputPath, document, manifestPath, runtimeReport, sha256);
+    const result = await writeFinalReport(outputPath, document, manifestPath, runtimeReport);
     document.final_report = result;
     touch(document);
     await writeJsonAtomic(manifestPath, document);
@@ -837,7 +832,7 @@ export async function verifyDocument(document, manifestPath) {
     try {
       validateEffectSequence(batch, false);
       if (batch.acceptance?.decision !== "ACCEPTED" || !batch.review_board) throw new ReskinError(`批次 ${batch.id} 缺少正式接受回执`);
-      await acceptanceFingerprint(document, manifestPath, batch, batchCells(document, batch), batch.review_board, sha256, resolveArtifact);
+      await verifyBatchArtifacts(document, manifestPath, batch, batchCells(document, batch), batch.review_board, resolveArtifact);
     } catch (error) { errors.push(error.message); }
   }
   errors.push(...await sourceIntegrityErrors(document, manifestPath));
@@ -888,7 +883,7 @@ async function commandVerify(args) {
   return 0;
 }
 
-/** 独立执行原版资产审计，输出 Skeleton/Atlas 统计和 Mesh 结构哈希。 */
+/** 独立执行原版资产审计，输出 Skeleton/Atlas 统计和 Mesh 结构。 */
 async function commandInspect(args) {
   let atlasPath = args.atlas;
   let skeletonPath = args.skeleton?.[0] ?? args.skeleton;
@@ -906,7 +901,7 @@ async function commandInspect(args) {
 }
 
 const COMMANDS = { init: commandInit, inspect: commandInspect, "upgrade-check": commandUpgradeCheck, "freeze-contract": commandFreezeContract, "plan-batches": commandPlanBatches, "batch-prepare": commandBatchPrepare, "batch-review": commandBatchReview, "batch-accept": commandBatchAccept, "batch-reopen": commandBatchReopen, status: commandStatus, read: commandRead, recover: commandRecover, mark: commandMark, configure: commandConfigure, "set-mode": commandConfigure, validate: commandValidate, "cell-validate": commandValidate, verify: commandVerify, pack: commandPack, "runtime-validate": commandRuntimeValidate, finalize: commandFinalize, report: commandReport };
-const FLAG_MAP = { "--atlas": "atlas", "--asset-dir": "assetDir", "--normalized-dir": "normalizedDir", "--output": "output", "--reference-dir": "referenceDir", "--style-reference": "styleReference", "--skeleton": "skeleton", "--control-manifest": "controlManifest", "--manifest": "manifest", "--cell": "cell", "--status": "status", "--image": "image", "--error": "error", "--evidence": "evidence", "--output-dir": "outputDir", "--atlas-name": "atlasName", "--padding": "padding", "--extrusion": "extrusion", "--mode": "mode", "--alpha-lock": "alphaLock", "--target-runtime": "targetRuntime", "--character": "character", "--visual-direction": "visualDirection", "--primary-armor": "primaryArmor", "--secondary-structure": "secondaryStructure", "--dark-mechanical": "darkMechanical", "--glow": "glow", "--accent": "accent", "--effects": "effects", "--material-language": "materialLanguage", "--light-direction": "lightDirection", "--candidate-skeleton": "candidateSkeleton", "--runtime-evidence": "runtimeEvidence", "--contract": "contract", "--plan": "plan", "--batch": "batch", "--effect-report": "effectReport", "--user-text": "userText", "--review-sha": "reviewSha", "--fingerprint": "fingerprint", "--runtime-report": "runtimeReport", "--verification": "verification", "--delivery-mode": "deliveryMode" };
+const FLAG_MAP = { "--atlas": "atlas", "--asset-dir": "assetDir", "--normalized-dir": "normalizedDir", "--output": "output", "--reference-dir": "referenceDir", "--style-reference": "styleReference", "--skeleton": "skeleton", "--control-manifest": "controlManifest", "--manifest": "manifest", "--cell": "cell", "--status": "status", "--image": "image", "--error": "error", "--evidence": "evidence", "--output-dir": "outputDir", "--atlas-name": "atlasName", "--padding": "padding", "--extrusion": "extrusion", "--mode": "mode", "--alpha-lock": "alphaLock", "--target-runtime": "targetRuntime", "--character": "character", "--visual-direction": "visualDirection", "--primary-armor": "primaryArmor", "--secondary-structure": "secondaryStructure", "--dark-mechanical": "darkMechanical", "--glow": "glow", "--accent": "accent", "--effects": "effects", "--material-language": "materialLanguage", "--light-direction": "lightDirection", "--candidate-skeleton": "candidateSkeleton", "--runtime-evidence": "runtimeEvidence", "--contract": "contract", "--plan": "plan", "--batch": "batch", "--effect-report": "effectReport", "--user-text": "userText", "--runtime-report": "runtimeReport", "--verification": "verification", "--delivery-mode": "deliveryMode" };
 
 /** 解析子命令参数，支持可重复的 Skeleton、style reference 和 evidence。 */
 function parseArgs(argv) {

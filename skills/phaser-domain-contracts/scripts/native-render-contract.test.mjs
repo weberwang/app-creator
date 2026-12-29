@@ -8,7 +8,7 @@ import { validateProductionContract } from "./visual-production-contract.mjs";
 import { validateNativeRenderContract, validateNativeRuntimeEvidence } from "./native-render-contract.mjs";
 import { validateSceneVisualRouteAnalysis, validateSceneVisualRouteContract } from "./scene-visual-route-contract.mjs";
 import { nativeRenderContract, nativeRuntimeEvidence } from "./native-render-test-fixtures.mjs";
-import { computeRegionDefinitionSha256 } from "../../phaser4-game-asset-integration/scripts/effect_image_annotation_core.mjs";
+import { normalizeVisualRegionDefinition } from "../../phaser4-game-asset-integration/scripts/effect_image_annotation_core.mjs";
 
 const SHA = `sha256:${"a".repeat(64)}`;
 
@@ -103,12 +103,12 @@ test("冻结生成式图片合同在区域、coverage 和实施包绑定处均�
   }
 });
 
-test("人工确认哈希冻结原生参数，实际装配合同必须精确镜像", () => {
+test("人工确认范围冻结原生参数，实际装配合同必须精确镜像", () => {
   const region = nativeRegion();
   const bound = { id: region.region_id, production_method: "phaser-graphics", runtime_implementation: { kind: "phaser-graphics", integration_files: ["src/ui.mjs"], render_contract: nativeRenderContract() } };
-  const original = computeRegionDefinitionSha256(bound);
+  const original = structuredClone(normalizeVisualRegionDefinition(bound));
   bound.runtime_implementation.render_contract.line_width = 3;
-  assert.notEqual(computeRegionDefinitionSha256(bound), original);
+  assert.notDeepEqual(normalizeVisualRegionDefinition(bound), original);
   const errors = validateSceneVisualRouteContract({ coverage_regions: [region] }, { coverage_audit: { regions: [bound] } });
   assert(errors.some((error) => error.includes("精确镜像冻结原生参数")));
   const nested = { id: bound.id, production_contract: { production_method: bound.production_method, runtime_implementation: bound.runtime_implementation } };

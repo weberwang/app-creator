@@ -109,7 +109,7 @@ export function follows(upstream, row, manifest) {
     if (row.kind === 'formal-design') return upstream.reviewId === 'visual-target' && row.reviewId === 'content-design';
     if (row.kind === 'decomposition') {
       const source = manifest?.items?.find(item => item.id === 'approved-v2-source')?.image;
-      return Boolean(source?.sha256 && upstream.items?.some(item => item.image?.path === source.path && item.image.sha256 === source.sha256));
+      return Boolean(source?.path && upstream.items?.some(item => item.image?.path === source.path));
     }
   }
   if (row.kind === 'integration-review') {

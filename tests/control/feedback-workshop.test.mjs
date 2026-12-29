@@ -1,6 +1,7 @@
 /** 工坊沿用同一份 V2 反馈方案，后续阶段不能把方案当作运行证据或审阅决定。 */
 import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import test from 'node:test';
 import { callAppWorkshopTool } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { loadManifest } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
@@ -31,7 +32,7 @@ async function feedbackFixture(t, stack = 'phaser') {
       ] },
     ],
   };
-  /** 重新冻结修改过的生产材料，区分清单内容问题和引用失效。 */
+  /** 保存生产材料和工作项，供各阶段从同一相对路径读取。 */
   async function freeze() {
     work.productionGroupsRef = await frozenReview(repo, await putJson(repo, 'spec/groups.json', groups));
     await putJson(repo, workPath, work);
@@ -82,7 +83,7 @@ test('V2 至 V4 共用三条摘要并可展开全部事件，按阶段区分制�
   }
 });
 
-test('失效、改写、未冻结或未绑定当前工作项的生产清单均隐藏反馈方案', async (t) => {
+test('生产清单原地更新同步反馈，失效、缺失或归属不符时隐藏方案', async (t) => {
   const { repo, workPath, work, groups, freeze, preview } = await feedbackFixture(t);
   /** 生产和后续阶段分别校验同一份冻结清单。 */
   async function checkHidden() {
@@ -97,9 +98,8 @@ test('失效、改写、未冻结或未绑定当前工作项的生产清单均�
   await putJson(repo, workPath, work);
   groups.groups[0].feedbackEvents[0].juice = '落叶飞起';
   await putJson(repo, path, groups);
-  await checkHidden();
-  delete work.productionGroupsRef.sha256;
-  await putJson(repo, workPath, work);
+  for (const stage of ['V2', 'V3', 'V4']) assert.match(feedback(await preview(stage))[0].items[0], /落叶飞起/);
+  await rm(join(repo, path));
   await checkHidden();
   groups.workItemId = 'another';
   await freeze();
@@ -196,13 +196,11 @@ test('V1 只展示本对象的预期与完整行为链，V3 待观察项按功�
   await putJson(repo, workPath, work);
   await putJson(repo, path, { ...plan, objectId: 'another' });
   assert.deepEqual(feedback(await preview('V1')), []);
-  work.visual.modulePlanRef = await frozenReview(repo, path);
-  await putJson(repo, workPath, work);
+  await putJson(repo, path, { ...plan, workItemId: 'another' });
   assert.deepEqual(feedback(await preview('V1')), []);
+  plan.entries.find(entry => entry.kind === 'function').design.feedback = '空中保持当前朝向';
   await putJson(repo, path, plan);
-  delete work.visual.modulePlanRef.sha256;
-  await putJson(repo, workPath, work);
-  assert.deepEqual(feedback(await preview('V1')), []);
+  assert.match(feedback(await preview('V1'))[0].details.join(' '), /空中保持当前朝向/);
 });
 
 test('代表流程按登记顺序保留循环，跳过缺步的链并限制重复说明长度', async t => {
@@ -333,7 +331,7 @@ test('原卡只从当前材料计算可展开投影，保留原清单、摘要�
       const updated = await putJson(repo, 'review/trial-guide.json', { ...card, playtest });
       const result = loadManifest(repo, current, updated, kind);
       assert.match(result.items[0].descriptionHtml, /正式入口进入林场[\s\S]*工程核对[\s\S]*能否理解落水原因[\s\S]*原卡说明/);
-      assert.notEqual(result.ref.sha256, frozen.sha256);
+      assert.notEqual(result.ref.path, frozen.path);
       for (const focus of [[], ['同一问题', '同一问题'], ['A', 'B', 'C', 'D']]) {
         await putJson(repo, updated, { ...card, playtest: { ...playtest, focus } });
         assert.throws(() => loadManifest(repo, current, updated, kind), /试玩重点/);

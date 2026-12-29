@@ -1,7 +1,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 
-/** 校验编辑产物的引用形状和摘要，沿用技术栈的路径规则。 */
+/** 校验编辑产物的引用形状，沿用技术栈的路径规则。 */
 export function validateEditedAtlasDeclaration(value, label, validateArtifact) {
   const errors = [];
   if (!Object.hasOwn(value ?? {}, "edited_atlas")) return errors;
@@ -9,7 +9,6 @@ export function validateEditedAtlasDeclaration(value, label, validateArtifact) {
   for (const key of ["project", "runtime"]) {
     const path = `${label}.edited_atlas.${key}`;
     validateArtifact(edited?.[key], path, errors);
-    if (!/^sha256:[0-9a-f]{64}$/u.test(edited?.[key]?.sha256 ?? "")) errors.push(`${path}.sha256 必须是 sha256:<hex> 摘要`);
   }
   const projectFile = edited?.project?.file;
   const runtimeFile = edited?.runtime?.file;
@@ -34,13 +33,12 @@ export async function checkEditedAtlasFiles(asset, context, target) {
   const label = `${context.label ?? "asset.frame_animation"}.edited_atlas`;
   try {
     if (!context.projectRoot) throw new Error("必须提供 projectRoot");
-    const { digest, loadWorkflow, verifyWorkflowBundle, withinProject } = await import("./workflow.mjs");
+    const { loadWorkflow, verifyWorkflowBundle, withinProject } = await import("./workflow.mjs");
     const root = await realpath(context.projectRoot);
     /** 保留同一次读取的字节供解析，避免并发修改时两次读取不一致。 */
-    const loadFile = async ({ file, sha256 }) => {
+    const loadFile = async ({ file }) => {
       const safeFile = await withinProject(root, file);
       const bytes = await readFile(safeFile);
-      if (digest(bytes) !== sha256) throw new Error(`文件摘要不匹配：${file}`);
       return { file: safeFile, bytes };
     };
     const project = await loadFile(contract.edited_atlas.project);

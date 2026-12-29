@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -60,11 +59,6 @@ function run(fixture, collision = false) {
   });
 }
 
-/** 计算记录和图片的实际摘要。 */
-function sha256(bytes) {
-  return createHash('sha256').update(bytes).digest('hex');
-}
-
 /** 绕过准备器直接传提示词也必须先核实，驳回时不会产生交付文件。 */
 test('直接调用拒绝重复广告说明，修正清单后允许发送', { skip: process.platform !== 'win32' }, async () => {
   const fixture = await setup();
@@ -105,16 +99,14 @@ test('成功交付紧凑输出与可追溯的请求记录', { skip: process.plat
     assert.ok(processResult.stdout.length < 1200);
     const recordBytes = await readFile(result.requestRecordPath);
     const record = JSON.parse(recordBytes);
-    assert.equal(result.requestRecordSha256, sha256(recordBytes));
-    assert.equal(result.sha256, sha256(await readFile(fixture.destination)));
-    assert.equal(record.sha256, result.sha256);
+    assert.deepEqual(await readFile(fixture.destination), fixture.png);
+    assert.equal(record.path, result.path);
     assert.equal(record.threadId, threadId);
     assert.ok(record.submittedPrompt.includes(fixture.prompt));
     assert.match(record.submittedPrompt, /优先用图形.*只绘制图稿指定的文案和数值.*关键条件/);
     assert.match(record.submittedPrompt, /仅在新设计界面布局时.*同义图注.*按钮底板.*内边距/u);
     assert.match(record.submittedPrompt, /同组纵排按钮.*同宽同高.*图文整体居中.*组内净距.*四分之一.*编辑和还原遵守指定范围/u);
     assert.equal(record.submittedReferenceInputs[0].path, fixture.referencePath);
-    assert.equal(record.submittedReferenceInputs[0].sha256, sha256(fixture.png));
     await assert.rejects(readFile(fixture.original), { code: 'ENOENT' });
     const second = run(fixture);
     assert.notEqual(second.status, 0);
@@ -132,7 +124,7 @@ test('原图提交冲突时保留请求记录和会话缓存', { skip: process.p
     assert.equal(await readFile(fixture.destination, 'utf8'), '竞争文件');
     const record = JSON.parse(await readFile(`${fixture.destination}.request.json`, 'utf8'));
     assert.equal(record.threadId, threadId);
-    assert.equal(record.sha256, sha256(await readFile(fixture.original)));
+    assert.deepEqual(await readFile(fixture.original), fixture.png);
   } finally { await rm(fixture.root, { recursive: true, force: true }); }
 });
 

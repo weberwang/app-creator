@@ -27,7 +27,7 @@ test('历史只保留当轮公开对照信息，失效令牌不回退到清单�
   };
   const { content, assets } = await freezeReviewContent('.', {
     ...original, comparison: { ...comparison, views: comparison.views.map(view => ({
-      ...view, image: { path: 'forbidden.png', sha256: '1'.repeat(64) },
+      ...view, image: { path: 'forbidden.png' },
     })) },
   }, assert.fail);
   assert.deepEqual(assets, []);

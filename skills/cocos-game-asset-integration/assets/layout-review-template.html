@@ -127,11 +127,11 @@
           <div class="provenance-body">
             <dl>
               <div class="provenance-row"><dt>场景 / 状态</dt><dd id="scene-state"></dd></div>
-              <div class="provenance-row"><dt>参考图</dt><dd><span id="reference-file"></span><br><code id="reference-sha"></code></dd></div>
-              <div class="provenance-row"><dt>拆解提案</dt><dd><span id="proposal-file"></span><br><code id="proposal-sha"></code></dd></div>
-              <div class="provenance-row"><dt>布局决策</dt><dd><span id="decision-file"></span><br><code id="decision-sha"></code></dd></div>
-              <div class="provenance-row"><dt>节点数据</dt><dd><span id="nodes-file"></span><br><code id="nodes-sha"></code></dd></div>
-              <div class="provenance-row"><dt>标注图</dt><dd><span id="annotation-file"></span><br><code id="annotation-sha"></code></dd></div>
+              <div class="provenance-row"><dt>参考图</dt><dd><span id="reference-file"></span></dd></div>
+              <div class="provenance-row"><dt>拆解提案</dt><dd><span id="proposal-file"></span></dd></div>
+              <div class="provenance-row"><dt>布局决策</dt><dd><span id="decision-file"></span></dd></div>
+              <div class="provenance-row"><dt>节点数据</dt><dd><span id="nodes-file"></span></dd></div>
+              <div class="provenance-row"><dt>标注图</dt><dd><span id="annotation-file"></span></dd></div>
             </dl>
             <div class="downloads" aria-label="标准产物下载">
               <a id="annotation-link" href="__ANNOTATION_DATA_URL__" download="layout-annotation.png" target="_blank" rel="noopener">查看/下载标准布局标注 PNG</a>
@@ -362,11 +362,11 @@
     /** 把绑定文件身份放入详情区，便于人工核对审阅页版本。 */
     function renderProvenance() {
       const entries = [
-        ["reference-file", "reference", "file"], ["reference-sha", "reference", "sha256"],
-        ["proposal-file", "proposal", "file"], ["proposal-sha", "proposal", "sha256"],
-        ["decision-file", "decision", "file"], ["decision-sha", "decision", "sha256"],
-        ["nodes-file", "nodes", "file"], ["nodes-sha", "nodes", "sha256"],
-        ["annotation-file", "annotation", "file"], ["annotation-sha", "annotation", "sha256"]
+        ["reference-file", "reference", "file"],
+        ["proposal-file", "proposal", "file"],
+        ["decision-file", "decision", "file"],
+        ["nodes-file", "nodes", "file"],
+        ["annotation-file", "annotation", "file"]
       ];
       entries.forEach(([elementId, group, key]) => { document.getElementById(elementId).textContent = String(bindings[group]?.[key] ?? "—"); });
     }

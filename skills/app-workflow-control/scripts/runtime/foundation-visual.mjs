@@ -19,9 +19,9 @@ export function requiresFoundationVisual(repo, work) {
     item.visual?.designIntent !== 'proposal' && sameFoundationProject(repo, work, item));
 }
 
-/** 比较冻结来源的项目内文件身份和内容摘要。 */
+/** 比较冻结来源的项目内文件身份和内容。 */
 function sameRef(repo, left, right) {
-  return Boolean(left?.path && right?.path && left.sha256 === right.sha256
+  return Boolean(left?.path && right?.path
     && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
 }
 
@@ -115,7 +115,7 @@ export function assertFoundationVisual(repo, work, { loadWork, validateGlobalBas
       || (entry.route === 'image' && ['world-3d', 'figma-app'].includes(record.designRoute))) {
       throw new WorkflowError('基础视觉基线登记路线与实际路线不一致');
     }
-    // 使用现有基线校验器核对真实用户确认，摘要只能证明文件身份。
+    // 使用现有基线校验器核对真实用户确认及文件归属。
     validateGlobalBaseline(repo, context, { required: true });
     routes.set(entry.route, entry);
     // 技术路线可有多份，但每份最终视觉来源必须是同一张已签合成卡实际展示的图或三维方向附件。

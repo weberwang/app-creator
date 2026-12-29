@@ -5,7 +5,7 @@ import { advanceExpansion, expansionState, expansionStep } from '../../skills/ap
 
 /** 纯状态机用例每次克隆记录，模拟刷新以及不同窗口提交。 */
 function session(game = true) {
-  const source = { identity: 'a'.repeat(64), product: { path: 'requirements.md', sha256: 'c'.repeat(64) }, game };
+  const source = { identity: 'a'.repeat(64), product: { path: 'requirements.md' }, game };
   let record;
   /** 失败操作不污染下一次读取。 */
   function run(action, fields = {}) {

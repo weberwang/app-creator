@@ -13,7 +13,7 @@ test('只读复用按依赖闭包提取，拒绝空选择、未知和重复标�
   for (const ids of [[], ['missing'], ['base', 'base']]) assert.throws(() => selectProductionGroups({ groups }, ids));
 });
 
-test('跨模块复用不会继承人工决定，实际源变化后不再允许复用', async t => {
+test('跨模块复用不会继承人工决定，同路径更新后仍只提供复用依据', async t => {
   const context = await createFixture({ type: 'PAGE' });
   const { repo, workPath } = context;
   t.after(() => rm(repo, { recursive: true, force: true }));
@@ -36,5 +36,5 @@ test('跨模块复用不会继承人工决定，实际源变化后不再允许�
   assert.deepEqual(await readWork(repo, target), before);
   assert.equal(before.moduleAcceptanceRef, undefined);
   await put(repo, reused.metadata.groups[0].sourceRef.path, '源组件已修改');
-  await assert.rejects(reuseVisualReviews(args), /变化|摘要/);
+  assert.equal((await reuseVisualReviews(args)).changed, false);
 });

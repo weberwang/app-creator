@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildDecompositionElements } from "./decomposition-elements.mjs";
 import { validateAutomaticLayoutDecision } from "./automatic-layout-decision.mjs";
-import { deriveAutomaticLayoutFacts, deriveLayoutNodesFromDecompositionElements, computeLayoutNodeIdentitySha256, deriveLayoutAnnotationRows } from "./layout_annotation_contract.mjs";
+import { deriveAutomaticLayoutFacts, deriveLayoutNodesFromDecompositionElements, deriveLayoutAnnotationRows } from "./layout_annotation_contract.mjs";
 import { buildLayoutNodesDocument } from "./layout_review_bundle.mjs";
 import { validateReviewNodesDocument } from "./layout_review_page.mjs";
 import { validateEffectImageParentChildLayoutNodes } from "../../cocos-domain-contracts/scripts/layout-node-parent-geometry.mjs";
@@ -85,7 +85,7 @@ test("有理由的中心参照偏移进入身份和审阅说明，无理由补�
   const { elements, nodes, facts, document } = layout({ centerAlignment: policy });
   assert.deepEqual(nodes[1].target_bounds, { x: 90, y: 48, width: 24, height: 24 });
   assert.deepEqual(nodes[1].offset, { x: 2, y: 0 });
-  assert.notEqual(computeLayoutNodeIdentitySha256(nodes), computeLayoutNodeIdentitySha256(layout().nodes));
+  assert.notDeepEqual(nodes, layout().nodes);
   assert(deriveLayoutAnnotationRows(facts).some((row) => row.text.includes(policy.horizontal.reason)));
   delete document.elements[1].center_alignment.horizontal.reason;
   const errors = [];

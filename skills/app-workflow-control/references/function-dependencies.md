@@ -8,7 +8,7 @@
 
 SCENE、PAGE 或 DISPLAY_LAYER 在 V1 确认当前模块完整方案及其功能依赖，可按风险验证或复用已实现的共享功能。V3 验证依赖的真实结果与当前模块组合。一个共享功能可覆盖多个对象，依赖关系按实际来源规划，避免循环。
 
-对于共享功能，在显示对象的 `visual.functionDependencies` 中按行为范围登记来源工作项及证据。每项填写 `workItemRef.path`、`caseId` 和 `evidenceRef` 的 `{path,sha256}`；一个对象可依赖多个范围，各范围的 `caseId` 必须在该对象内唯一，可使用功能名前缀避免重名。来源必须是同项目、同技术栈、无视觉阶段且已通过的 MODULE 或 INTEGRATION，控制器严格检查它的工程证据和执行状态。
+对于共享功能，在显示对象的 `visual.functionDependencies` 中按行为范围登记来源工作项及证据。每项填写 `workItemRef.path`、`caseId` 和 `evidenceRef` 的 `{path}`；一个对象可依赖多个范围，各范围的 `caseId` 必须在该对象内唯一，可使用功能名前缀避免重名。来源必须是同项目、同技术栈、无视觉阶段且已通过的 MODULE 或 INTEGRATION，控制器严格检查它的工程证据和执行状态。
 
 引用的功能证据必须是来源 Evidence Manifest 中的 PASS 文件，内容包含 `schemaVersion: "1.0"`、来源 `workItemId`、`projectId`、`stack`、本行为 `caseId`、`status: "PASS"` 和非空 `objectIds`，其中包含当前显示对象 ID。证据由真实验证产生；SHA 用于检测变更，不能证明人为确认或功能体验已获用户认可。
 
@@ -38,7 +38,7 @@ SCENE、PAGE 或 DISPLAY_LAYER 在 V1 确认当前模块完整方案及其功能
 
 游戏与非游戏 App 的 `final` 均先执行[系统覆盖最终闭环](../../app-creator-workflow/references/system-module-coverage.md#最终集成的系统覆盖闭环)：范围必填 `systemCoverageMappings`，逐份来源包核对本批需求、模块和实际消费者，关联最终用例、单元与冻结验收命令。来源包括当前对象包、V1 原包、功能来源重验保留的旧包及共享／生产前批；独立模块用 `systemSources`，总范围中无依赖链的批次用 `productionSources`，不得遗漏已声明批次。开始实施前就严格重验来源，不能只凭 COMPLETE、V3 或同名 case 推断通过。
 
-没有绑定生产总范围的同场景或同页面增量，在 `productionSources` 显式登记需要保留的前批 `{workItemRef:{path,sha256},objectIds:[实际对象ID]}`。历史来源和当前来源须属于同项目、同技术栈、同对象和同类型（`SCENE` 或 `PAGE`）。历史来源须是未绑定总范围、达到 `COMPLETE` 的 V3 工作项，且与当前来源是不同工作项。每个来源只关联自身对象并登记一次。旧包和 V1 来源需求逐项映射到当前最终用例和真实命令。历史材料按冻结版本检查，最新对象和整体验证使用当前版本。原有范围审查核对前批是否登记齐全，`systemSources` 继续承载非视觉系统。
+没有绑定生产总范围的同场景或同页面增量，在 `productionSources` 显式登记需要保留的前批 `{workItemRef:{path},objectIds:[实际对象ID]}`。历史来源和当前来源须属于同项目、同技术栈、同对象和同类型（`SCENE` 或 `PAGE`）。历史来源须是未绑定总范围、达到 `COMPLETE` 的 V3 工作项，且与当前来源是不同工作项。每个来源只关联自身对象并登记一次。旧包和 V1 来源需求逐项映射到当前最终用例和真实命令。历史材料按冻结版本检查，最新对象和整体验证使用当前版本。原有范围审查核对前批是否登记齐全，`systemSources` 继续承载非视觉系统。
 
 前批页面的原生合同若仍直接冻结正式源码或资源，需要保留可核验的旧版本。原版本不可用时，在当前 `systemCoverage` 中累计需要保留的前批需求，并在当前候选重验，沿现有最终映射关联新证据。
 
@@ -46,12 +46,12 @@ Node.js 无界面服务器采用独立的[模块最终集成证据](../../app-st
 
 `INTEGRATION` 以 `integrationPurpose` 区分用途：`feature` 可验证早期共享功能，并在 V3 明确复用其真实证据；`final` 是正式组合后的跨对象回归。初始化最终集成时使用 `--integration-purpose final`，默认用途为 `feature`。
 
-最终集成在开始实施前通过 `integrationScopeRef: {path,sha256}` 固定预期范围：范围文件包含 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack`、`objects: [{objectId,workItemRef:{path,sha256},functionBaselineRef:{path,sha256}}]` 和 `cases: [{caseId,objectIds}]`，对象与行为覆盖均非空且唯一。每个来源必须是当前项目和技术栈已完成 V4 的实际对象，功能基线引用与来源一致。执行状态冻结范围引用，实施后不能静默缩小范围或换绑其他对象版本。
+最终集成在开始实施前通过 `integrationScopeRef: {path}` 固定预期范围：范围文件包含 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack`、`objects: [{objectId,workItemRef:{path},functionBaselineRef:{path}}]` 和 `cases: [{caseId,objectIds}]`，对象与行为覆盖均非空且唯一。每个来源必须是当前项目和技术栈已完成 V4 的实际对象，功能基线引用与来源一致。执行状态冻结范围引用，实施后不能静默缩小范围或换绑其他对象版本。
 
 - **跨场景背景音乐**。项目有跨场景共用的背景音乐时，必须将本项纳入全局集成验收，并在 `integrationScopeRef` 的 `cases` 中登记。在同一正式运行候选中覆盖跨场景切换、返回原场景和重开场景。对每条路径记录前后的曲目、播放进度及播放实例，确认同一首背景音乐从原进度继续，期间始终只有一个背景音乐实例发声。缺少任一路径的运行证据时，本项不得记为通过。
 
-最终集成通过 `integrationEvidenceRef: {path,sha256}` 绑定本工作项 PASS 清单中的回归总记录。总记录包含 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack`、`status: "PASS"`、`objects` 和 `cases`，对象及各行为覆盖必须与预先冻结的范围一致。每个对象记录 `objectId`、已完成 V4 的 `workItemRef: {path,sha256}` 和当前 `functionBaselineRef: {path,sha256}`；每个行为记录 `caseId`、`objectIds`、独立实际验证文件 `evidenceRef: {path,sha256}`。行为文件也必须列入本工作项 PASS 清单，并绑定同一工作项、项目、技术栈、行为及对象范围。完成前严格重验每个参与对象及其已冻结功能范围；对象、功能基线或回归证据改变时重新验证受影响范围。
+最终集成通过 `integrationEvidenceRef: {path}` 绑定本工作项 PASS 清单中的回归总记录。总记录包含 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack`、`status: "PASS"`、`objects` 和 `cases`，对象及各行为覆盖必须与预先冻结的范围一致。每个对象记录 `objectId`、已完成 V4 的 `workItemRef: {path}` 和当前 `functionBaselineRef: {path}`；每个行为记录 `caseId`、`objectIds`、独立实际验证文件 `evidenceRef: {path}`。行为文件也必须列入本工作项 PASS 清单，并绑定同一工作项、项目、技术栈、行为及对象范围。完成前严格重验每个参与对象及其已冻结功能范围；对象、功能基线或回归证据改变时重新验证受影响范围。
 
 每份行为实际记录同时保存 `unitId`、准确 `command`、`exitCode:0` 与冻结 `outputRef`，并与该单元结果的真实 `commandOutputs.outputFile` 一致；独立日志或未关联的 PASS 文件不能代替。最终范围的来源与需求／设计文件属于保留输入，不能在本次任务中改写或作为结果覆盖。实施后删除范围或改为 `feature` 也会被冻结执行状态阻断。
 
-V4 修改前按[影响评估](change-impact.md)执行 `assess-change`，核对所有使用方，区分同步实施和仅复验后使用 `revise-module` 登记。仅实现变化回到 V3，生产内容变化回到 V2，已确认的功能范围发生变化时通过 RETURN 回到 V1。重新实施并验证后再由用户确认。不得通过重新计算旧摘要冒充新的功能验证。
+V4 修改前按[影响评估](change-impact.md)执行 `assess-change`，核对所有使用方，区分同步实施和仅复验后使用 `revise-module` 登记。仅实现变化回到 V3，生产内容变化回到 V2，已确认的功能范围发生变化时通过 RETURN 回到 V1。重新实施并验证后再由用户确认。不得通过更新旧引用冒充新的功能验证。

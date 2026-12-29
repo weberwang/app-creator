@@ -108,7 +108,6 @@ test('原样回读动态容器，允许仅增加逻辑组，拒绝变更模板�
   const layout = loadTargetLayout(repo, work, plan, brief, design, copied, baseline);
   data.groups.push({ id: 'logic', kind: 'logic', stateIds: ['ready'], feedbackEvents: [{ channels: ['audio'] }] });
   panel.dependsOn.push('logic');
-  panel.sourceRef.sha256 = 'a'.repeat(64);
   data.states[0].groupIds.splice(1, 0, 'logic');
   assert.doesNotThrow(() => checkComponentCoverage(data, layout));
   assert.doesNotThrow(() => checkLayoutChange(repo, work, brief, data, layout));
@@ -188,7 +187,7 @@ test('已有工程沿用真实导入报告，运行截图类别、失败结论�
   await assert.rejects(check({ tasksRef, groupsRef, assets: [{ componentId: 'leaf', assetRef }] }), /原始素材清单/);
 });
 
-test('即使手动更新摘要也拒绝损坏的 PNG 数据和倒序制作的旧文件', async t => {
+test('拒绝损坏的 PNG 数据和倒序制作的旧文件', async t => {
   const { repo, brief, assetRef } = await original(t);
   const bytes = syntheticDesignPng('截断测试', 32, 32);
   bytes[bytes.length - 18] ^= 1;

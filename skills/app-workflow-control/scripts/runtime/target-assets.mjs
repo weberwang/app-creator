@@ -17,7 +17,7 @@ import { assertProducedAfter, readTargetJson, requireEqual, saveTargetJson, save
 
 /** 同一母稿可能被数十个组件沿用。核对一次原始清单和分组，缓存只在本次检查内有效。 */
 function loadOrigin(repo, ref, sources, label) {
-  const key = JSON.stringify([ref?.path, ref?.sha256]);
+  const key = ref?.path;
   if (sources.has(key)) return sources.get(key);
   const proof = readTargetJson(repo, ref, label + ' 原始素材来源');
   const origin = { proof };
@@ -43,7 +43,7 @@ function loadOrigin(repo, ref, sources, label) {
 function checkReuse(repo, record, task, sources, inherited) {
   const seen = new Set();
   while (record.kind === 'asset-reuse') {
-    const key = JSON.stringify([record.sourceRef?.sha256, record.componentId]);
+    const key = JSON.stringify([record.sourceRef?.path, record.componentId]);
     if (seen.has(key)) throw new WorkflowError(task.name + ' 素材复用来源循环');
     seen.add(key);
     const upstream = priorAsset(repo, record, task, sources, inherited);
@@ -55,19 +55,19 @@ function checkReuse(repo, record, task, sources, inherited) {
   checkProductionRecord(repo, record, task, false);
 }
 
-/** 历史资产可迁入新目录，原始任务、生产记录与消费组仍须指向同一份资产。 */
+/** 原始任务、生产记录与消费组仍须指向同一份资产。 */
 function priorAsset(repo, record, task, sources, inherited) {
   requireText(record.reason, task.name + ' 复用适配依据');
   const { proof, tasks, groups, workItemId } = loadOrigin(repo, record.sourceRef, sources, task.name);
-  const hash = record.assetRef.sha256;
+  const assetPath = record.assetRef.path;
   if (!tasks) {
-    if (!proof.outputs.some(ref => ref?.path && ref.sha256 === hash)) {
+    if (!proof.outputs.some(ref => ref?.path && ref.path === assetPath)) {
       throw new WorkflowError(task.name + ' 不属于所引用的原始素材导入清单');
     }
     return;
   }
-  // 同一图集可能供多个组件使用。整稿继承须核实同一组件的选帧，不能取命中摘要的第一行。
-  const prior = proof.assets.find(item => item?.assetRef?.sha256 === hash && (!inherited || item.componentId === task.componentId));
+  // 同一图集可供多个组件使用，整稿继承须同时核实组件及选帧。
+  const prior = proof.assets.find(item => item?.assetRef?.path === assetPath && (!inherited || item.componentId === task.componentId));
   const job = tasks.get(prior?.componentId);
   const art = groups.get(job?.groupId)?.art?.find(row => row.target === job.artTarget && row.kind === 'asset');
   if (!prior || !job || !art) throw new WorkflowError(task.name + ' 原始素材没有对应的任务和消费组');
@@ -122,7 +122,7 @@ function checkRecord(repo, work, tasksRef, task, row, { historical, registering,
       const prior = proof.assets.find(item => item.componentId === task.componentId);
       if (!prior) throw new WorkflowError(task.name + ' 未在修订前清单登记');
       requireEqual(row, { ...prior, recordRef: row.recordRef }, task.name + ' 未重制的原始素材及装配');
-      if (prior.recordRef.sha256 !== row.recordRef.sha256) requireEqual(record.sourceRef, origin.manifestRef, task.name + ' 修订前清单');
+      if (prior.recordRef.path !== row.recordRef.path) requireEqual(record.sourceRef, origin.manifestRef, task.name + ' 修订前清单');
     }
     checkReuse(repo, record, task, sources, inherited);
   } else {
@@ -148,8 +148,8 @@ export function checkTargetAssets(repo, work, data, layout, tasksRef, rows, opti
     const art = groups.get(task.groupId)?.art?.find(entry => entry.target === task.artTarget);
     if (art?.kind !== 'asset') throw new WorkflowError('素材缺少唯一对应的显示组件 ' + task.componentId);
     requireEqual(row.assetRef, art.assetRef, task.name + ' 正式组的素材');
-    if (row.assetRef.sha256 === task.masterRef.sha256 || row.assetRef.sha256 === task.region.imageRef.sha256
-        || task.references?.some(ref => ref.imageRef.sha256 === row.assetRef.sha256)) {
+    if (row.assetRef.path === task.masterRef.path || row.assetRef.path === task.region.imageRef.path
+        || task.references?.some(ref => ref.imageRef.path === row.assetRef.path)) {
       throw new WorkflowError('禁止整张效果图充当独立组件 ' + task.name);
     }
     if (!options.historical) productionIdentity(repo, row.assetRef, task.name + ' 正式素材');

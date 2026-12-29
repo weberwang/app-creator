@@ -1,7 +1,7 @@
 import { WorkflowError } from './io.mjs';
 import { regionKey } from './target-measurements.mjs';
 import { requireEqual, saveTargetPng, targetPng } from './target-records.mjs';
-import { digest } from './stage5-review-records.mjs';
+import { recordKey } from './reference-keys.mjs';
 import { requireText } from './validation.mjs';
 
 /** 用户只补充视觉取舍，组件、状态、原图与附件均由冻结记录确定。 */
@@ -85,10 +85,10 @@ export function planReferenceEdit(task, baseline, sourceSize) {
   return { ...task, production: { ...production, referenceEdit }, editPrompt, references };
 }
 
-/** 路径由原图、状态、组件、取景和实际字节共同决定，防止同尺寸的相邻组件串图。 */
-function derivativeName(task, row, sha256) {
-  const key = JSON.stringify([task.componentId, task.region, row.id, row.bounds, sha256]);
-  return row.id + '-' + digest(key).slice(0, 24) + '.png';
+/** 本轮目录区分原稿，组件和裁区区分相邻部件的派生附件。 */
+function derivativeName(task, row) {
+  const { x, y, width, height } = row.bounds;
+  return row.id + '-' + recordKey(task.componentId, x, y, width, height) + '.png';
 }
 
 /** 在原件副本上标出框外四条边，碰到画布边缘时只绘制仍可见的部分。 */
@@ -129,7 +129,7 @@ export async function saveReferenceImages(repo, directory, tasks, inherited) {
         else image.composite(locatorLines(row.bounds, { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }));
         const png = await image.png().toBuffer();
         if (png.length > 16 * 1024 * 1024) throw new WorkflowError(task.name + ' 参考附件超出单图 16 MiB 限制');
-        const path = directory + '/assets/references/' + derivativeName(task, row, digest(png));
+        const path = directory + '/assets/references/' + derivativeName(task, row);
         row.imageRef = await saveTargetPng(repo, path, png);
       }
       row.ref = row.imageRef.path;
@@ -143,7 +143,7 @@ export function checkReferenceImages(repo, task, stored) {
   for (const [index, row] of task.references.entries()) {
     if (!row.imageRef) {
       const ref = stored?.references?.[index]?.imageRef;
-      if (typeof ref?.path !== 'string' || !ref.path.endsWith('/assets/references/' + derivativeName(task, row, ref.sha256))) {
+      if (typeof ref?.path !== 'string' || !ref.path.endsWith('/assets/references/' + derivativeName(task, row))) {
         throw new WorkflowError(task.name + ' 参考附件未绑定本轮状态和原稿区域');
       }
       targetPng(repo, ref, task.name + ' 参考附件', row.id === 'crop' ? row.bounds : undefined);
@@ -166,7 +166,7 @@ export function checkEditReceipt(task, receipt, sourceRef) {
     requireEqual(Array.isArray(input) && input.map(row => row?.ref), task.references.map(row => row.ref),
       task.componentId + ' 生图任务参考顺序');
   }
-  if (task.references.some(row => row.imageRef.sha256 === sourceRef?.sha256)) {
+  if (task.references.some(row => row.imageRef.path === sourceRef?.path)) {
     throw new WorkflowError(task.componentId + ' 不能用参考附件代替制作原件');
   }
 }

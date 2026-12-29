@@ -15,7 +15,7 @@ function requireText(value, label) {
 
 /** 绑定两份文件引用的路径和内容身份，防止替换后沿用确认。 */
 function sameRef(repo, actual, expected, label, identity) {
-  if (identity(repo, actual, label) !== identity(repo, expected, label) || actual.sha256 !== expected.sha256) {
+  if (identity(repo, actual, label) !== identity(repo, expected, label)) {
     throw new WorkflowError(`Expo ${label} 未绑定当前文件`);
   }
 }

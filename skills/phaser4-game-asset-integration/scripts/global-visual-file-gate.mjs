@@ -52,7 +52,7 @@ export function collectManifestFileEvidenceEntries(data) {
   if (isObject(layoutConfirmation)) {
     for (const field of ["layout_annotation_file", "layout_review_file", "layout_nodes_file", "layout_decision_file", "decision_record_file", "user_decision_receipt_file"]) if (nonEmptyString(layoutConfirmation[field])) entries.push([`scene_reconstruction_contract.layout_decomposition.layout_annotation_confirmation.${field}`, layoutConfirmation[field]]);
   }
-  // 同一路径只检查一次；摘要字段保留为可选记录，不参与文件门通过判定。
+  // 同一路径只检查一次，避免重复打开大文件。
   const uniqueEntries = new Map();
   for (const entry of entries) {
     const key = entry[1];

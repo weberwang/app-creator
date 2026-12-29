@@ -7,7 +7,7 @@ import { advanceExpansion, expansionState } from '../../skills/app-workflow-cont
 const script = await readFile(new URL('../../skills/app-workflow-control/assets/workshop-expansion.js', import.meta.url), 'utf8');
 const current = { projectId: 'game', path: 'project.json', type: 'PROJECT', stageId: 'requirements-scope', state: 'ACTIVE' };
 const scope = { projectPath: 'D:/game', projectId: current.projectId, workItemPath: current.path };
-const source = { identity: 'a'.repeat(64), product: { sha256: 'c'.repeat(64) }, game: true };
+const source = { identity: 'a'.repeat(64), product: { path: 'initial.json' }, game: true };
 const input = '锁链锁住，倒计时\n锁定方向';
 
 /** 在真实的版本校验和草稿规则上驱动界面，覆盖跨组依赖、乱序父子和核心冲突。 */
@@ -471,7 +471,7 @@ test('版本冲突保留本地勾选，显式放弃后重读；切换批准稿�
   assert.equal(field('锁链锁住').checked, false);
   await type('输入关键词或一段描述', '原批准稿的想法');
   service.record = undefined;
-  service.source = { identity: 'b'.repeat(64), product: { sha256: 'd'.repeat(64) }, game: false };
+  service.source = { identity: 'b'.repeat(64), product: { path: 'updated.json' }, game: false };
   await mount();
   assert.equal(field('输入关键词或一段描述').value, '');
   assert.doesNotMatch(content(), /锁链锁住|倒计时/);

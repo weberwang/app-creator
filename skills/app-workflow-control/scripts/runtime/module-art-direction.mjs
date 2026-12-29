@@ -77,14 +77,14 @@ function verifyBatch(repo, work, rows, manifest) {
   }
   requireEqual(manifest.modulePlanRef, work.visual.modulePlanRef, 'V2.0 模块方案');
   requireEqual(manifest.globalVisualBaselineRef, work.globalVisualBaselineRef, 'V2.0 全局视觉基线');
-  const hashes = new Set(rows.map(row => row.source?.imageRef?.sha256).filter(Boolean));
+  const imagePaths = new Set(rows.map(row => row.source?.imageRef?.path).filter(Boolean));
   for (const item of manifest.items) {
     if (!pending.delete(item?.id)) throw new WorkflowError('V2.0 设定 id 重复或不在本轮待审范围');
     requireText(item.description, '专项设定 ' + item.id + ' 说明');
     if (item.tuningRef) verifyTuningReference(repo, work, item);
     imageType(readReferenced(repo, item.image, 'V2.0 设定原图 ' + item.id, 15 * 1024 * 1024).bytes);
-    if (hashes.has(item.image.sha256)) throw new WorkflowError('V2.0 不得将已确认原图或重复图片作为新设定');
-    hashes.add(item.image.sha256);
+    if (imagePaths.has(item.image.path)) throw new WorkflowError('V2.0 不得将已确认原图或重复图片作为新设定');
+    imagePaths.add(item.image.path);
     for (const ref of item.artifacts ?? []) readReferenced(repo, ref, 'V2.0 源文件');
   }
   assertIndependentModuleDrafts(repo, work, manifest.items.map(item => item.image));
@@ -123,7 +123,7 @@ function sourceVersion(repo, source, ref) {
 function resolveSource(repo, work, row, cache) {
   const { workItemPath, decisionRef, imageRef } = row.source;
   const path = repoPath(repo, workItemPath, '专项设定来源工作项').relative;
-  const key = JSON.stringify([path, decisionRef?.path, decisionRef?.sha256]);
+  const key = JSON.stringify([path, decisionRef?.path]);
   if (!cache.has(key)) {
     const peer = bindWorkSource(readJson(repo, path, '专项设定来源工作项'), path);
     if (peer.projectId !== work.projectId || peer.stack !== work.stack) throw new WorkflowError('专项设定须引用同一项目和技术栈的批准版本');

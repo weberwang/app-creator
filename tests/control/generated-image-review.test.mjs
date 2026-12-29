@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +10,7 @@ test('统一历史生图决议只采用实际提示词，保留附件、部件�
   const repo = mkdtempSync(join(tmpdir(), 'generated-image-review-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const target = minimalPng(64, 64);
-  const source = { path: 'target.png', sha256: createHash('sha256').update(target).digest('hex') };
+  const source = { path: 'target.png' };
   writeFileSync(join(repo, source.path), target);
   writeFileSync(join(repo, 'runtime.png'), minimalPng(32, 24));
   const asset = { assetId: 'picture', output: 'runtime.png', designItemIds: ['panel'] };
@@ -26,11 +25,11 @@ test('统一历史生图决议只采用实际提示词，保留附件、部件�
   const options = { candidateId: 'candidate', approvedSources: [source],
     /** 项目文件仍需以实际内容核对，授权不能替换附件身份。 */
     verifyFile(ref) {
-      assert.equal(createHash('sha256').update(readFileSync(join(repo, ref.path))).digest('hex'), ref.sha256);
+    assert.ok(readFileSync(join(repo, ref.path)).length);
       return ref.path;
     } };
   assert.throws(() => validateGeneratedImageReview(repo, record, asset, options), /提示词遗漏/);
-  const approved = { ...options, historicalPromptSha256: createHash('sha256').update(record.prompt).digest('hex') };
+  const approved = { ...options, historicalPrompt: record.prompt };
   assert.doesNotThrow(() => validateGeneratedImageReview(repo, record, asset, approved));
   assert.throws(() => validateGeneratedImageReview(repo, { ...record, prompt: '改写的原文' }, asset, approved), /提示词原文/);
   assert.throws(() => validateGeneratedImageReview(repo, { ...record, actualReferenceInputs: [] }, asset, approved), /附件清单/);

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -14,11 +13,11 @@ const svgPath = 'art/hero-reconstruction.svg';
 const svgSource = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 96"><path d="M8 7H55V89H8Z" fill="#da7e44"/></svg>';
 const converter = fileURLToPath(new URL('../skills/app-domain-toolkit/scripts/visual/svg-rasterization.mjs', import.meta.url));
 
-/** 写入真实冻结资料并返回可核对路径和摘要。 */
+/** 写入真实冻结资料并返回可核对路径。 */
 async function writeRef(root, path, value) {
   const bytes = JSON.stringify(value);
   await writeFile(join(root, path), bytes);
-  return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { path };
 }
 
 /** 构建机器冻结记录并绑定本次实际 SVG 字节和素材身份。 */
@@ -26,7 +25,6 @@ async function svgReview(root, sourcePath, source, { assetId, workItemId, candid
   return writeRef(root, 'svg-review.json', {
     schemaVersion: '1.0', stage: 'ASSETS', purpose: 'svg-source', status: 'PASS',
     objectId: assetId, workItemId, candidateId, targetRef: sourcePath,
-    targetSha256: createHash('sha256').update(source).digest('hex'),
   });
 }
 
@@ -137,7 +135,6 @@ for (const stack of ['cocos', 'phaser4', 'threejs']) {
     const receipt = JSON.parse(production.stdout);
     const png = await rasterizeSvg(Buffer.from(svgSource), { width: 64, height: 96, alpha: 'transparent' });
     await writeFile(join(root, expected.source_file), png);
-    asset.sha256 = receipt.output_sha256;
     const options = { stage: 'ASSETS', projectRoot: root, checkFiles: true };
     assert.match(validateManifest(manifest, options).join('\n'), /缺少.*svg_rasterization/);
     asset.svg_rasterization = receipt;
@@ -192,7 +189,6 @@ for (const stack of ['cocos', 'phaser4', 'threejs']) {
     const otherPng = await rasterizeSvg(Buffer.from(svgSource.replace('#da7e44', '#32a7a3')), { width: 64, height: 96, alpha: 'transparent' });
     await writeFile(join(root, expected.runtime_file), otherPng);
     await writeFile(join(root, expected.source_file), otherPng);
-    receipt.output_sha256 = createHash('sha256').update(otherPng).digest('hex');
     assert.match((await checkManifestFiles(manifest, root, finalOptions)).join('\n'), /正式 PNG 与冻结 SVG 的转换结果不一致/);
   });
 }

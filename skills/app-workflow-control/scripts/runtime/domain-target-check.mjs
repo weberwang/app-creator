@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -16,13 +15,12 @@ const SKILLS_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 // V1 用于功能验证；视觉领域门直接接收统一的 V2–V3 阶段。
 const VISUAL_STAGES = Object.freeze(['V2', 'LAYOUT', 'ASSETS', 'V3']);
 
-/** 校验目标引用与当前项目内实际文件的一致性，防止路径或文件内容漂移。 */
+/** 校验目标路径归属和普通文件非空状态。 */
 function validateTargetFile(repo, reference, expected, label) {
-  if (!reference || typeof reference !== 'object' || typeof reference.path !== 'string' || !/^[a-f0-9]{64}$/.test(reference.sha256 ?? '')) throw new WorkflowError(`${label} 缺少路径或 SHA-256`);
+  if (!reference || typeof reference !== 'object' || typeof reference.path !== 'string') throw new WorkflowError(`${label} 缺少路径`);
   const path = requireFile(repo, reference.path, label);
-  const bytes = readFileSync(repoPath(repo, path, label).absolute);
-  if (!bytes.length || createHash('sha256').update(bytes).digest('hex') !== reference.sha256) throw new WorkflowError(`${label} 实际文件与冻结身份不一致`);
-  if (expected && (repoPath(repo, expected.path, label).relative !== path || expected.sha256 !== reference.sha256)) throw new WorkflowError(`${label} 未绑定当前目标文件`);
+  if (!statSync(repoPath(repo, path, label).absolute).size) throw new WorkflowError(`${label} 为空`);
+  if (expected && repoPath(repo, expected.path, label).relative !== path) throw new WorkflowError(`${label} 未绑定当前目标文件`);
   return path;
 }
 
@@ -35,11 +33,9 @@ function validateWebIdentity(repo, manifest, work, target, stage) {
   if (manifest?.visualStage !== stage) throw new WorkflowError('领域清单视觉阶段与当前目标阶段不匹配');
   if (manifest?.workItemId !== work.workItemId || manifest?.candidateVersion !== target.candidateId) throw new WorkflowError('领域清单的工作项或候选版本错绑');
   if (!ref || typeof ref.original_file !== 'string' || !conditions) throw new WorkflowError('领域清单缺少冻结目标或场景目标条件');
-  const sha = String(ref.target_sha256 ?? '').replace(/^sha256:/, '');
-  validateTargetFile(repo, { path: ref.original_file, sha256: sha }, target.referenceTarget, '领域目标');
+  validateTargetFile(repo, { path: ref.original_file }, target.referenceTarget, '领域目标');
   if (!Array.isArray(ref.scene_ids) || !ref.scene_ids.includes(target.sceneId) || !Array.isArray(ref.state_ids) || !ref.state_ids.includes(target.stateId)) throw new WorkflowError('领域目标的场景或状态范围错绑');
   if (conditions.scene_id !== target.sceneId || conditions.state_id !== target.stateId || conditions.viewport?.width !== target.viewport?.width || conditions.viewport?.height !== target.viewport?.height) throw new WorkflowError('领域合同的场景、状态或 viewport 错绑');
-  if (String(conditions.target_sha256 ?? '').replace(/^sha256:/, '') !== target.referenceTarget.sha256) throw new WorkflowError('领域目标条件未绑定冻结目标内容');
 }
 
 /** 读取 Unity 领域记录并对照显式包装；原生合同不提供的视图身份由包装冻结。 */

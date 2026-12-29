@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { imageType } from './stage5-review-records.mjs';
 
@@ -50,8 +49,8 @@ function artifactText(artifacts) {
     const description = typeof item?.html === 'string' ? item.html
       .replace(/<\/?(?:p|br|div|li|tr|h[1-6])\b[^>]*>/giu, '\n').replace(/<[^>]*>/gu, '')
       .replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&amp;', '&').trim() : '';
-    return { ...(description && { description }), ...(/^[a-f0-9]{64}$/u.test(item?.sha256) && { sha256: item.sha256 }) };
-  }).filter((item) => item.description || item.sha256);
+    return { description };
+  }).filter((item) => item.description);
 }
 
 /** 以纯数据保留逐级章节、实体属性和视图布局，原型源码只能作为文本展示。 */
@@ -100,11 +99,10 @@ export function cameraHistorySelection(selection, { asEvent = false } = {}) {
   return result;
 }
 
-/** 摘要和签名必须来自同一份卡内图件，不能因原文件已更新而展示新图。 */
+/** 归档仅使用卡内已展示的图件，不能因原文件已更新而展示新图。 */
 function diagramImage(diagram) {
   const bytes = Buffer.from(diagram.previewData, 'base64');
-  if (bytes.length > 2 * 1024 * 1024 || imageType(bytes) !== 'image/png'
-    || createHash('sha256').update(bytes).digest('hex') !== diagram.previewRef?.sha256) throw new Error('图件摘要不一致');
+  if (bytes.length > 2 * 1024 * 1024 || imageType(bytes) !== 'image/png') throw new Error('图件格式无效');
   return { bytes, mimeType: 'image/png' };
 }
 
@@ -125,7 +123,7 @@ async function styleAtlas({ presets, recommendedId, presentations }) {
   return { bytes, mimeType: imageType(bytes) };
 }
 
-/** 复用原卡只读工具，在令牌绑定的项目、轮次和条目内校验摘要，不从历史快照接收文件路径。 */
+/** 复用原卡只读工具，在令牌绑定的项目、轮次和条目内校验归属，不从历史快照接收文件路径。 */
 async function media(repo, snapshot, name, args) {
   if (!snapshot.token || snapshot.projectPath !== repo) throw new Error('缺少本轮审阅凭据');
   // 仅多媒体归档时导入，避免在送审模块初始化时反向加载整个工具注册表。

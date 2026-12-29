@@ -334,7 +334,6 @@ test("已有透明像素可显式复用且不要求重新指定背景颜色", as
     assert.equal(record.source_has_transparent_pixels, true);
     assert.equal(record.source_has_alpha, true);
     assert.equal(record.background_removal_attempt, undefined);
-    assert.equal(record.output_sha256.startsWith("sha256:"), true);
     assert.deepEqual(decodePngRgba(await readFile(record.output_file)).pixels, image.pixels);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -354,8 +353,6 @@ test("API 拒绝原地覆盖，成功记录保留原尺寸和输入输出哈希"
     assert.equal(record.source_height, 4);
     assert.equal(record.output_width, 4);
     assert.equal(record.output_height, 4);
-    assert.match(record.source_sha256, /^sha256:[a-f0-9]{64}$/);
-    assert.match(record.output_sha256, /^sha256:[a-f0-9]{64}$/);
     assert.equal(record.source_has_alpha, true);
     assert.equal(record.output_has_alpha, true);
     assert.equal(record.background_removal_attempt.status, "completed");
@@ -401,7 +398,7 @@ test("CLI 输出记录、可选深浅底预览并对失败状态返回非零码"
     assert.equal(cliRecord.transparency_preview.light.file.endsWith("output.light.png"), true);
     assert.equal((await readFile(cliRecord.transparency_preview.light.file)).length > 0, true);
     assert.equal((await readFile(cliRecord.transparency_preview.dark.file)).length > 0, true);
-    assert.match(collector.warnings[0], /未绑定 workflow candidate_sha256/);
+    assert.deepEqual(collector.warnings, []);
 
     const failedCollector = outputCollector();
     const failedOutput = join(root, "failed.png");

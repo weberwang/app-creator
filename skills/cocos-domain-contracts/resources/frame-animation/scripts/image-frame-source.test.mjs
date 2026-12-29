@@ -113,7 +113,6 @@ test("接受乱序来源并返回已读取的文件字节", async (t) => {
   const loaded = await readImageFrameSource(fixture.manifestFile, { projectRoot: fixture.projectRoot });
   assert.equal(loaded.source.frames[0].index, 1, "读取结果保留来源清单次序，调用方可按 index 排序");
   assert.equal(loaded.manifestPath, fixture.manifestFile);
-  assert.equal(loaded.manifestSha256, digest(await readFile(fixture.manifestFile)));
   assert.ok(loaded.files instanceof Map);
   assert.ok(loaded.files.has("records/0.json"));
   const loadedImage = loaded.files.get("art/0.png");

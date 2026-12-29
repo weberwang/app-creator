@@ -63,7 +63,7 @@ test('中断后从暂存恢复，第三版出现时保持冲突', async (t) => {
   await rename(target, join(f.repo, record.pending.stash));
   record.pending.from.base64 = Buffer.from('伪造').toString('base64');
   await writeFile(path, JSON.stringify(record));
-  await assert.rejects(recoverChanges(f.repo, { ...f, id }), /中断恢复记录无效/);
+  await assert.rejects(recoverChanges(f.repo, { ...f, id }), /中断记录与冻结版本不匹配/);
   record.pending.from = record.files[0].after;
   await writeFile(path, JSON.stringify(record));
   await writeFile(target, '后续版本');
@@ -129,7 +129,7 @@ test('保护控制目录、硬链接、范围外路径与损坏记录', async (t
   await sealChanges(f.repo, { ...f, id });
   const path = join(f.repo, '.workflow-control', 'work-item-changes', `${id}.json`);
   const record = JSON.parse(await readFile(path, 'utf8'));
-  record.files[0].before.base64 = Buffer.from('伪造').toString('base64');
+  record.files[0].before.base64 = '无效的编码!';
   await writeFile(path, JSON.stringify(record));
   assert.throws(() => previewChanges(f.repo, { ...f, id, direction: 'undo' }), /记录内容/);
 });

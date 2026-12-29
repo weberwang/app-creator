@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { closeSync, constants, fchmodSync, fstatSync, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setImmediate as yieldToSignals } from 'node:timers/promises';
@@ -35,7 +35,7 @@ function ownedPath(repo, work, value, internal = false) {
   return path;
 }
 
-/** 读取稳定普通文件，保存真实摘要与内容；不存在使用 null 表示。 */
+/** 读取稳定普通文件，保存文件状态与原文；不存在使用 null 表示。 */
 function capture(repo, work, path, internal = false) {
   const name = ownedPath(repo, work, path, internal);
   const target = repoPath(repo, name).absolute;
@@ -52,7 +52,7 @@ function capture(repo, work, path, internal = false) {
       || after.nlink !== 1 || after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) {
       throw new WorkflowError(`读取时文件发生变化：${name}`);
     }
-    return { sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length, mode: opened.mode & 0o777, base64: bytes.toString('base64') };
+    return { size: bytes.length, mode: opened.mode & 0o777, base64: bytes.toString('base64') };
   } finally { closeSync(fd); }
 }
 
@@ -62,15 +62,15 @@ function recordPath(id) {
   return `.workflow-control/work-item-changes/${id}.json`;
 }
 
-/** 校验快照内容与摘要，防止损坏的恢复记录被当成实际文件。 */
+/** 校验快照编码与字节数，防止损坏的恢复记录被当成实际文件。 */
 function validSnapshot(snapshot) {
   if (snapshot === null) return true;
-  if (!snapshot || typeof snapshot.base64 !== 'string' || !/^[a-f0-9]{64}$/.test(snapshot.sha256)
+  if (!snapshot || typeof snapshot.base64 !== 'string'
     || !Number.isInteger(snapshot.size) || snapshot.size < 0 || snapshot.size > MAX_FILE
     || !Number.isInteger(snapshot.mode) || snapshot.mode < 0 || snapshot.mode > 0o777) return false;
   const bytes = Buffer.from(snapshot.base64, 'base64');
   return bytes.toString('base64') === snapshot.base64 && bytes.length === snapshot.size
-    && createHash('sha256').update(bytes).digest('hex') === snapshot.sha256;
+    && bytes.toString('base64') === snapshot.base64;
 }
 
 /** 加载绑定工作项的记录，并校验每一份快照及文件身份。 */
@@ -93,16 +93,16 @@ function readRecord(repo, workItemPath, id) {
 
 /** 判断当前内容是否与某一冻结版本一致。 */
 function equalSnapshot(left, right) {
-  return left === null ? right === null : right !== null && left.sha256 === right.sha256 && left.size === right.size && left.mode === right.mode;
+  return left === null ? right === null : right !== null && left.base64 === right.base64 && left.size === right.size && left.mode === right.mode;
 }
 
-/** 生成有界文本预览，二进制文件只显示摘要和大小。 */
+/** 生成有界文本预览，二进制文件只显示路径和大小。 */
 function describe(snapshot) {
   if (!snapshot) return { exists: false };
   const bytes = Buffer.from(snapshot.base64, 'base64');
   const decoded = bytes.toString('utf8');
   const text = !bytes.includes(0) && Buffer.from(decoded, 'utf8').equals(bytes);
-  return { exists: true, sha256: snapshot.sha256, size: snapshot.size, mode: snapshot.mode, type: text ? 'text' : 'binary',
+  return { exists: true, size: snapshot.size, mode: snapshot.mode, type: text ? 'text' : 'binary',
     ...(text && { preview: decoded.slice(0, 4096), truncated: decoded.length > 4096 }) };
 }
 
@@ -129,7 +129,7 @@ export async function beginChanges(repo, { workItemPath, paths }, signal) {
   });
 }
 
-/** 实施完成后冻结实际内容，不接受调用者虚构的文件摘要。 */
+/** 实施完成后冻结实际内容，不接受调用者虚构的文件路径。 */
 export async function sealChanges(repo, { workItemPath, id }, signal) {
   return withWorkLock(repo, workItemPath, async () => {
     checkCancellation(signal);
@@ -182,7 +182,7 @@ function createExclusive(repo, path, snapshot) {
   } finally { closeSync(fd); }
 }
 
-/** 恢复中断时按当前文件实际摘要判断完成、回退或冲突。 */
+/** 恢复中断时按当前文件实际状态判断完成、回退或冲突。 */
 export async function recoverChanges(repo, { workItemPath, id }, signal) {
   return withWorkLock(repo, workItemPath, async () => {
     checkCancellation(signal);

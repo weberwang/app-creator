@@ -14,7 +14,7 @@ import { routeFixture, routeGoal } from './stage3-route-fixture.mjs';
 
 /** 送审材料放在同一子目录，确保链接相对于方案解析。 */
 const architecturePath = 'docs/architecture.md';
-/** 独立改动候选文件也应让已确认版本失效。 */
+/** 候选文件与方案分开存放，以便单独校验所选路线。 */
 const definitionPath = 'docs/routes.json';
 
 /** 测试只从原卡的公开快照读取令牌和选择版本。 */
@@ -39,7 +39,7 @@ async function assertHistory(repo, scope, recordId, card) {
 }
 
 for (const stack of ['flutter', 'phaser']) {
-  test(stack + ' 的路线改选只确认一次，同步完整后自动冻结实际材料并绑定阶段 4', async (t) => {
+  test(stack + ' 的路线改选只确认一次，同步完整后阶段 4 按路径核验真实选择', async (t) => {
     const { repo, workPath, scope, advance } = await routeFixture(t, stack);
     const target = { ...scope, architecturePath };
     /** 使用真实基础工程初始化入口检查门禁，避免只检查项目卡片状态。 */
@@ -112,32 +112,41 @@ for (const stack of ['flutter', 'phaser']) {
     await assertHistory(repo, scope, first.historyId, selected);
     await assertHistory(repo, scope, approved.historyId, approved);
 
-    // 最终文件仍然完好时，原始授权丢失或被修改同样不能冻结。
-    const original = await readFile(join(repo, selected.decisionRef.path), 'utf8');
-    await put(repo, selected.decisionRef.path, original + ' ');
+    // 原始授权必须来自本工作项、对应实际选择，重新排版 JSON 不改变授权。
+    const original = await readWork(repo, selected.decisionRef.path);
+    await putJson(repo, selected.decisionRef.path, { ...original, workItemId: 'other' });
     await assert.rejects(advance(approved));
-    await put(repo, selected.decisionRef.path, original);
+    const forged = structuredClone(original);
+    forged.selectionDetails.technicalRoutes[0].optionId = 'local';
+    await putJson(repo, selected.decisionRef.path, forged);
+    await assert.rejects(advance(approved));
+    await put(repo, selected.decisionRef.path, JSON.stringify(original, null, 2) + '\n');
 
-    // 先分别破坏候选和方案，再恢复原始字节，避免两个失效原因互相掩盖。
+    // 分别验证所选候选和正文决定被改写时的门禁，普通说明可原地完善。
+    const conflict = structuredClone(definition);
+    conflict.technicalRoutes[0].options[1].title = '本地读取';
+    await putJson(repo, definitionPath, conflict);
+    await assert.rejects(advance(approved));
     const changed = { technicalRoutes: [{ ...goal, recommendationReason: '假设网络环境已变化' }, secondary] };
     await putJson(repo, definitionPath, changed);
+    const wrongChoice = final.replace('按需下载', '随包交付');
+    await put(repo, architecturePath, wrongChoice);
     await assert.rejects(advance(approved));
-    await putJson(repo, definitionPath, definition);
-    await put(repo, architecturePath, final.replace('下载后校验摘要', '免校验'));
-    await assert.rejects(advance(approved));
-    await put(repo, architecturePath, final);
+    await put(repo, architecturePath, final.replace('下载后校验摘要', '下载后验证完整性'));
     await advance(approved);
     assert.equal(loadWork(repo, workPath).globalState, 'COMPLETE');
     const created = await foundation('ready');
     const work = loadWork(repo, created.metadata.workItemPath);
     assert.doesNotThrow(() => assertProjectReady(repo, work));
-    await putJson(repo, definitionPath, changed);
+    await putJson(repo, definitionPath, conflict);
     assert.throws(() => assertProjectReady(repo, work));
     await assert.rejects(foundation('stale'));
     await putJson(repo, definitionPath, definition);
     assert.doesNotThrow(() => assertProjectReady(repo, work));
-    await put(repo, architecturePath, final.replace('下载后校验摘要', '免校验'));
+    await put(repo, architecturePath, wrongChoice);
     assert.throws(() => assertProjectReady(repo, work));
+    await put(repo, architecturePath, final.replace('下载后校验摘要', '下载后验证完整性'));
+    assert.doesNotThrow(() => assertProjectReady(repo, work));
     await assertHistory(repo, scope, approved.historyId, approved);
   });
 }

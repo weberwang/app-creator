@@ -1,6 +1,6 @@
 [
   {
-    "sourcePackageRef": {"path": ".workflow-control/implementation-packages/replace-source.json", "sha256": "replace-with-real-sha256"},
+    "sourcePackageRef": {"path": ".workflow-control/implementation-packages/replace-source.json"},
     "requirementId": "replace-source-current-requirement",
     "moduleIds": ["replace-source-module"],
     "objectIds": ["replace-consumer-object"],

@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { recordKey, recordPath } from './reference-keys.mjs';
+
 import { existsSync } from 'node:fs';
 import { atomicWriteJson, fileIdentityKey, readJson, readReference, repoPath, WorkflowError } from './io.mjs';
 import { normalizeQuality } from './workshop-scoring.mjs';
@@ -93,15 +94,14 @@ function inspectProductionAnalysis(plan) {
 
 /** 概览、文档及方案检查复用同一份分析，待验证事实只进入工作版。 */
 export function currentProductionAnalysis(repo, work, plan, options = {}) {
-  const { plan: projected, delta, facts } = projectAnalysis(repo, work, plan, options);
+  const { plan: projected, delta } = projectAnalysis(repo, work, plan, options);
   const analysis = inspectProductionAnalysis(projected);
   if (!delta) return analysis;
-  const analysisBasis = createHash('sha256').update(JSON.stringify([
-    work.projectId, work.stack, work.workItemId, analysis.rows, delta.removedIds, facts,
-    delta.items.map(({ status, ...item }) => item),
-  ])).digest('hex');
+  // 评分随变更编号而非正文保存。交付时沿用同一条变更，不另建版本副本。
+  const analysisBasis = recordKey(work.workItemId, work.productionBatchId, work.moduleChanges?.filter(row =>
+    ['pending', 'effective'].includes(row.status)).map(row => row.revision).sort((a, b) => a - b).at(-1));
   if (delta.qualityStale) delete analysis.quality;
-  // 专项评分按分析内容单独保存。登记转为生效不换分，撤回或修改后只读匹配的依据。
+  // 同一变更从登记转为生效时沿用评分，撤回时恢复到上一条有效变更。
   const path = ratingPath(analysisBasis);
   if (!options.localOnly && analysis.status === 'ready' && existsSync(repoPath(repo, path).absolute)) {
     try {
@@ -117,9 +117,9 @@ export function currentProductionAnalysis(repo, work, plan, options = {}) {
   return { ...analysis, delta, analysisBasis };
 }
 
-/** 存储位置只由内部计算的摘要决定，不允许评分请求指定输出路径。 */
+/** 存储位置只由内部确定的业务标识决定，不允许评分请求指定输出路径。 */
 function ratingPath(basis) {
-  return '.workflow-control/production-analysis/' + basis + '.json';
+  return '.workflow-control/production-analysis/' + recordPath(basis) + '.json';
 }
 
 /** 仅登记 AI 对当前增量的评分，不触碰方案、工作项、批准记录或验收状态。 */
@@ -180,7 +180,7 @@ export function readProductionAnalysis(repo, work, options = {}) {
       return { ...empty, status: 'missing', issues: ['请先填写生产分析并绑定模块方案 modulePlanRef。'] };
     }
     const invalidated = new Set((work.invalidatedRefs ?? []).map(item => fileIdentityKey(repo, item.path)));
-    const file = ref.sha256 && readReference(repo, ref, invalidated);
+    const file = readReference(repo, ref, invalidated);
     if (!file) return stale;
     const plan = JSON.parse(file.bytes.toString('utf8').replace(/^\uFEFF/, ''));
     if ((plan.workItemId !== undefined && plan.workItemId !== work.workItemId)
@@ -193,10 +193,8 @@ export function readProductionAnalysis(repo, work, options = {}) {
       return { ...stale, issues: ['生产分析超出卡片容量，请精简说明后重新绑定。'] };
     }
     if (analysis.quality) {
-      const qualityKey = createHash('sha256').update(JSON.stringify([
-        work.projectId, work.workItemId, file.path, ref.sha256, analysis.analysisBasis, analysis.quality,
-      ])).digest('hex');
-      Object.assign(analysis.quality, { sourceVersion: ref.sha256, qualityKey });
+      const qualityKey = recordKey(work.workItemId, work.productionBatchId, analysis.analysisBasis, work.revision);
+      Object.assign(analysis.quality, { sourceVersion: file.path, qualityKey });
     }
     const editable = stage === 'V1' && !work.modulePlanDecisionRef && !work.moduleIncrementRef
       && ['INTAKE', 'BASELINE', 'PROPOSAL', 'REVIEW'].includes(work.globalState);

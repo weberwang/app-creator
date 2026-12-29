@@ -1,6 +1,5 @@
 import { formalIntegrationFixture } from './asset-formal-integration-fixture.mjs';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -12,7 +11,7 @@ function freezeTarget(freeze, target, manifest, rootComponentPath, entryPath = '
   const frozen = structuredClone(manifest);
   frozen.visualStage = 'LAYOUT';
   frozen.candidateVersion = target.candidateId;
-  frozen.reference_target = { original_file: target.referenceTarget.path, target_sha256: target.referenceTarget.sha256 };
+  frozen.reference_target = { original_file: target.referenceTarget.path };
   frozen.scene_reconstruction_contract.target_conditions = { scene_id: target.sceneId, state_id: target.stateId };
   frozen.formalTarget = { entryPath, rootComponentPath };
   const layoutSpecRef = freeze('v3-target.json', frozen);
@@ -26,10 +25,10 @@ test('Web ASSETS 文字试装使用资源评审冻结的实际文件', (t) => {
   function freeze(path, value) {
     const bytes = JSON.stringify(value);
     writeFileSync(join(repo, path), bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
   const work = { workItemType: 'SCENE', workItemId: 'work', stack: 'cocos' };
-  const target = { candidateId: 'current', sceneId: 'shop', stateId: 'loaded', referenceTarget: { path: 'target.png', sha256: 'a'.repeat(64) } };
+  const target = { candidateId: 'current', sceneId: 'shop', stateId: 'loaded', referenceTarget: { path: 'target.png' } };
   const scene = { scene_reconstruction_contract: { text_decomposition: { text_nodes: [{ text_node_id: 'price', layout_node_id: 'price-label' }] } } };
   freezeTarget(freeze, target, scene, 'Panel');
   /** 从试装阶段读取已有文字依据，供后续独立运行对照。 */
@@ -55,7 +54,7 @@ test('Web ASSETS 文字试装使用资源评审冻结的实际文件', (t) => {
   assert.deepEqual(read().textReadbackIdentity.runtimeEvidenceRef, trialRef);
   assert.equal(readFinal().textTrialRunId, trial.runId);
   freeze('trial.json', { visualStage: 'ASSETS', runId: 'replaced-trial' });
-  assert.throws(read, /textRestorationRef.*冻结摘要不符/);
+  assert.throws(read, /textRestorationRef|JSON|缺少/);
   recordTrial({ formalIntegration: trial.formalIntegration });
   assert.throws(readFinal, /试装未绑定/);
   recordTrial({ ...trial, stateId: 'wrong' });
@@ -91,7 +90,7 @@ function numberStyle() {
 test('同一布局的命名样式逐属性一致，语言与状态变体独立冻结', (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'web-style-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
-  const target = { sceneId: 'shop', stateId: 'ready', candidateId: 'current', referenceTarget: { path: 'target.png', sha256: '0'.repeat(64) } };
+  const target = { sceneId: 'shop', stateId: 'ready', candidateId: 'current', referenceTarget: { path: 'target.png' } };
   const nodes = [
     { text_node_id: 'price', semantic_role: 'price', typography_target: { ...numberStyle(), alignment: 'right' } },
     { text_node_id: 'amount', semantic_role: 'quantity', typography_target: { ...numberStyle(), alignment: 'center' } },
@@ -101,7 +100,7 @@ test('同一布局的命名样式逐属性一致，语言与状态变体独立�
   function freeze(path, value) {
     const bytes = JSON.stringify(value);
     writeFileSync(join(repo, path), bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
   /** 读取真实确认引用，模拟同一目标后续的阶段检查。 */
   const check = () => validateWebTextStage(repo, scene, target.reviews.LAYOUTLayout, target);
@@ -139,11 +138,11 @@ test('同一布局的命名样式逐属性一致，语言与状态变体独立�
 test('Web V3 文字使用 LAYOUT 冻结目标，实际读数不能重定义预期样式', (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'web-text-stage-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
-  const target = { sceneId: 'shop', stateId: 'loaded', candidateId: 'current', referenceTarget: { path: 'target.png', sha256: '0'.repeat(64) } };
+  const target = { sceneId: 'shop', stateId: 'loaded', candidateId: 'current', referenceTarget: { path: 'target.png' } };
   const design = {
     visualStage: 'LAYOUT', candidateVersion: target.candidateId,
     formalTarget: { entryPath: 'assets/scene.scene', rootComponentPath: 'Canvas' },
-    reference_target: { original_file: target.referenceTarget.path, target_sha256: target.referenceTarget.sha256 },
+    reference_target: { original_file: target.referenceTarget.path },
     scene_reconstruction_contract: {
       target_conditions: { scene_id: target.sceneId, state_id: target.stateId },
       text_decomposition: { text_nodes: [{ text_node_id: 'timer', typography_target: { font_size: 24, fill: '#FFFFFFFF' } }] },
@@ -151,7 +150,7 @@ test('Web V3 文字使用 LAYOUT 冻结目标，实际读数不能重定义预�
   };
   const bytes = JSON.stringify(design);
   writeFileSync(join(repo, 'v3.json'), bytes);
-  writeFileSync(join(repo, 'review.json'), JSON.stringify({ layoutSpecRef: { path: 'v3.json', sha256: createHash('sha256').update(bytes).digest('hex') } }));
+  writeFileSync(join(repo, 'review.json'), JSON.stringify({ layoutSpecRef: { path: 'v3.json' } }));
   const current = structuredClone(design);
   current.visualStage = 'V3';
   const nodes = current.scene_reconstruction_contract.text_decomposition.text_nodes;
@@ -169,11 +168,11 @@ test('Web V3 文字使用 LAYOUT 冻结目标，实际读数不能重定义预�
 test('Cocos 文字决议必须绑定已确认截图、资源评审及同批原生试装', (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'approved-text-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
-  /** 固定测试文件的真实路径和摘要。 */
+  /** 固定测试文件的真实路径。 */
   function freeze(path, value) {
     const bytes = typeof value === 'string' ? value : JSON.stringify(value);
     writeFileSync(join(repo, path), bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
   const screenshot = freeze('screen.png', '实际截图');
   const referenceTarget = freeze('target.png', '参考图');
@@ -181,7 +180,7 @@ test('Cocos 文字决议必须绑定已确认截图、资源评审及同批原�
   const target = { targetId: 'view', candidateId: 'candidate', sceneId: 'scene', stateId: 'ready', referenceTarget };
   const review = { schemaVersion: '1.0', workItemId: 'work', objectId: 'scene', targetId: 'view', candidateId: 'candidate', stage: 'ASSETS',
     purpose: 'imported-assets', decision: 'APPROVED', userMessageRef: 'chat:1/message:2', referenceTarget,
-    targetRef: screenshot.path, targetSha256: screenshot.sha256 };
+    targetRef: screenshot.path };
   target.reviews = { ASSETS: freeze('review.json', review) };
   const contentSource = { key: 'price' };
   const contentCases = [{ case_id: 'price', locale: 'zh-CN', inputs: { value: 10 }, expected_content: '10', content_source: contentSource }];
@@ -256,7 +255,7 @@ for (const stack of ['phaser', 'threejs']) {
       const bytes = typeof value === 'string' ? value : JSON.stringify(value);
       mkdirSync(dirname(join(repo, path)), { recursive: true });
       writeFileSync(join(repo, path), bytes);
-      return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+      return { path };
     }
     const screenshot = freeze('screen.png', '实际截图');
     const referenceTarget = freeze('target.png', '参考图');
@@ -265,7 +264,7 @@ for (const stack of ['phaser', 'threejs']) {
     const identity = { stack, workItemId: work.workItemId, targetId: target.targetId, sceneId: target.sceneId,
       stateId: target.stateId, candidateId: target.candidateId, referenceTarget };
     const review = { schemaVersion: '1.0', ...identity, objectId: 'scene', stage: 'ASSETS', purpose: 'imported-assets',
-      decision: 'APPROVED', userMessageRef: 'chat:1/message:2', targetRef: screenshot.path, targetSha256: screenshot.sha256 };
+      decision: 'APPROVED', userMessageRef: 'chat:1/message:2', targetRef: screenshot.path };
     target.reviews = { ASSETS: freeze('review.json', review) };
     const contentSource = { key: 'price' };
     const contentCases = [{ case_id: 'price', locale: 'zh-CN', inputs: { value: 10 }, expected_content: '10', content_source: contentSource }];
@@ -295,7 +294,7 @@ for (const stack of ['phaser', 'threejs']) {
       reviewRef: target.reviews.ASSETS, textRestorationRef: reportRef, acceptedScreenshot: screenshot, ruleApprovalRef: freeze('rule.json', consent) };
     const asset = { schemaVersion: '1.0', visualStage: 'ASSETS', stack, workItemId: work.workItemId, candidateId: target.candidateId,
       userMessageRef: review.userMessageRef, technicalStatus: 'PASS', humanStatus: 'PASS', assets: [{ assetId: 'scene', assetType: 'native-component', output: entryPath }], textRestorationRef: reportRef };
-    /** 重算决议和资源评审摘要，以测试字段身份而非仅测试文件篡改。 */
+  /** 重写决议和资源评审，单独验证字段绑定。 */
     function bind() {
       asset.textRestorationRef = reportRef;
       acceptance.textRestorationRef = reportRef;

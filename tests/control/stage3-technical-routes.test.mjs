@@ -103,7 +103,7 @@ test('候选必须完整且同级唯一，路径、待选标记、声明和影�
   assert.equal((await show()).technicalRoutes.length, 1);
 });
 
-test('推荐预选不会写正文或生成决定，实际确认后冻结展示过的 UTF-8 预览及定义摘要', async (t) => {
+test('预选不改正文，确认后原路径保存 UTF-8 预览，校验实际选择与候选定义', async (t) => {
   const text = '\uFEFF' + (source + '- 待选路线：delivery\n').replaceAll('\n', '\r\n');
   const { repo, workPath, scope, show, read, submit } = await project(t, [routeGoal()], text);
   const card = await show();
@@ -115,7 +115,8 @@ test('推荐预选不会写正文或生成决定，实际确认后冻结展示�
   assert.equal((await read()).approval, undefined);
   assert.equal(await readFile(join(repo, architecturePath), 'utf8'), text);
   assert.match(card.reviewText, /技术路线决定[\s\S]*首次运行没有网络/);
-  assert.notEqual(card.reviewRef.sha256, card.routePreviewRef.sha256);
+  assert.deepEqual(card.reviewRef, { path: architecturePath });
+  assert.deepEqual(card.routePreviewRef, card.reviewRef);
   assert.deepEqual((await show()).reviewVersion, card.reviewVersion);
   const approved = await submit(card);
   assert.deepEqual(approved.approval.targetRef, card.routePreviewRef);
@@ -137,9 +138,15 @@ test('推荐预选不会写正文或生成决定，实际确认后冻结展示�
   assert.throws(() => assertTechnicalRouteApproval(repo, record, card.reviewText), /不一致/);
   await putJson(repo, definitionPath, { technicalRoutes: [{ ...routeGoal(), description: '增加离线要求' }] });
   const work = loadWork(repo, workPath);
-  const rows = listProjectWorkshopReviewResults(repo, workPath, work).filter((row) => row.kind === 'technical-plan');
+  /** 说明文字原地修订后复用原决定，实际选项与已写入的决定冲突才要求处理。 */
+  const results = () => listProjectWorkshopReviewResults(repo, workPath, work).filter((row) => row.kind === 'technical-plan');
+  assert.equal(results()[0].currentDecision, true);
+  const conflict = routeGoal();
+  conflict.options[0].title = '改为远程交付';
+  await putJson(repo, definitionPath, { technicalRoutes: [conflict] });
+  const rows = results();
   assert.equal(rows[0].sourceChanged, true);
-  assert.match(reviewRecheck(repo, work, workPath, rows[0], rows).key, /^[a-f0-9]{64}$/);
+  assert.match(reviewRecheck(repo, work, workPath, rows[0], rows).key, /^[A-Za-z0-9_-]+$/);
 });
 
 test('目标独立选择，非法选项、漏选、重复、伪造确认、空自定义及草稿外输入不能绕过提交', async (t) => {
@@ -188,6 +195,11 @@ test('工作项被占用期间可以无锁恢复原卡路线，仍须核对本�
     assert.deepEqual(restored.selectionDetails, selectionDetails);
     assert.equal(restored.routeDraftVersion, 0);
     await put(repo, architecturePath, source + '新增章节说明');
+    const refreshed = await callStage3ReviewTool(repo, 'save_stage3_route_draft', { token });
+    assert.match(refreshed.reviewText, /新增章节说明/);
+    assert.deepEqual(refreshed.selectionDetails, selectionDetails);
+    await put(repo, architecturePath, source.replace('./候选.json', './其他候选.json'));
+    await putJson(repo, 'docs/其他候选.json', { technicalRoutes: [routeGoal()] });
     await assert.rejects(callStage3ReviewTool(repo, 'save_stage3_route_draft', { token }), /变化/);
   });
 });
@@ -215,7 +227,7 @@ test('并发窗口共享版本，旧草稿、重复点击和不同决定不能�
   assert.equal(files.filter((name) => name.startsWith('decision-')).length, 1);
 });
 
-test('过期令牌不能读写草稿或提交，换票后恢复本轮选择，正文或定义换版时旧票失效', async (t) => {
+test('过期令牌不能读写或提交，换票后恢复选择，无关正文修订保留轮次，候选变化使旧票失效', async (t) => {
   const { repo, show, save, submit } = await project(t);
   const selected = [{ targetId: 'delivery', optionId: 'remote' }];
   const old = await save(await show(), selected);
@@ -228,9 +240,9 @@ test('过期令牌不能读写草稿或提交，换票后恢复本轮选择，�
   assert.notEqual(fresh.token, old.token);
   assert.deepEqual(fresh.selectionDetails.technicalRoutes, selected);
   await put(repo, architecturePath, source.replace('按版本检查', '按周检查'));
-  await assert.rejects(submit(fresh), /变化/);
   const next = await show();
-  assert.notEqual(next.reviewVersion, fresh.reviewVersion);
+  assert.equal(next.reviewVersion, fresh.reviewVersion);
+  assert.match(next.reviewText, /按周检查/);
   assert.deepEqual(next.selectionDetails.technicalRoutes, selected);
   await putJson(repo, definitionPath, { technicalRoutes: [{ ...routeGoal(), recommendedId: 'remote' }] });
   await assert.rejects(submit(next), /变化/);

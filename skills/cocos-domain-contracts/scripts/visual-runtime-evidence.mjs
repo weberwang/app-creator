@@ -28,7 +28,7 @@ export function safeProjectPath(projectRoot, value) {
   return candidate;
 }
 
-/** 校验证据来源文件和可用的显式版本身份；摘要只作为可选记录。 */
+/** 校验证据来源文件与显式版本身份。 */
 export function validateEvidenceIdentity(evidence, context, identity = {}, options = {}) {
   const errors = [];
   const error = (message, missing = '') => errors.push(productionContractError(context, message, { missing }));
@@ -38,7 +38,7 @@ export function validateEvidenceIdentity(evidence, context, identity = {}, optio
     const path = safeProjectPath(options.projectRoot, evidence.evidence);
     if (!path || !existsSync(path) || !statSync(path).isFile()) error(`证据文件不存在：${evidence.evidence}`, 'evidence');
   }
-  // 有显式 ID 时仍核对归属；摘要字段缺失、格式错误或过期不改变验收结果。
+  // 有显式 ID 时逐项核对归属，防止不同任务混用运行证据。
   for (const [field, expected] of [['workItemId', identity.workItemId], ['candidateId', identity.candidateId], ['candidateVersion', identity.candidateVersion], ['sceneId', identity.sceneId], ['stateId', identity.stateId]]) {
     const observed = evidence[field] ?? evidence[field.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)];
     if (nonEmptyString(expected) && nonEmptyString(observed) && observed !== expected) error(`证据 ${field} 与当前工作身份不一致`, field);

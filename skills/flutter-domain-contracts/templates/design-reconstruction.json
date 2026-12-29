@@ -4,8 +4,7 @@
   "objectId": "replace-page",
   "candidateId": "replace-confirmed-candidate",
   "referenceTarget": {
-    "path": "design/confirmed.png",
-    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    "path": "design/confirmed.png"
   },
   "conditions": [
     {
@@ -35,8 +34,7 @@
       "id": "heading",
       "label": "请替换为源图实际元素并穷尽当前设计",
       "targetRef": {
-        "path": "design/confirmed.png",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        "path": "design/confirmed.png"
       },
       "region": {
         "x": 16,

@@ -1,8 +1,9 @@
 import { workshopResourceUri } from './workshop-ui.mjs';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { recordKey } from './reference-keys.mjs';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 import { buildSketchLabels, needsSketchReview } from './v2-sketch-labels.mjs';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { readDisplayPlanForReview } from './display-plan-review.mjs';
@@ -16,7 +17,7 @@ import { productionIdentity } from './production-scope.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
 import { recordWorkshopHistory } from './workshop-history.mjs';
-import { historyDigest, historyRows, historyScope } from './workshop-history-store.mjs';
+import { historyRows, historyScope } from './workshop-history-store.mjs';
 import { guardExistingChatDecision, isReviewDecisionIdentity, newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
 import { markReviewPhase, scheduleReviewCleanup } from './review-submission.mjs';
 import { reviewRoots } from './project-review-cleanup.mjs';
@@ -106,27 +107,24 @@ function requireReviewWork(repo, path) {
   return work;
 }
 
-/** 固定输出当前轮次、工作项和草图的摘要，杜绝使用客户端指定的证据路径。 */
-function bindingDigest(binding) {
-  return createHash('sha256').update(JSON.stringify({
-    repo: binding.repo, workItemPath: binding.workItemPath, workItemId: binding.workItemId,
-    objectId: binding.objectId, evidenceRoot: binding.evidenceRoot, planRef: binding.planRef, draftRevision: binding.draftRevision,
-  })).digest('hex');
+/** 轮次和草图登记序号共同标识历史稿，证据目录另由控制器限定。 */
+function sketchVersion(binding) {
+  return recordKey(binding.evidenceRoot, binding.draftRevision);
 }
 
-/** 复核已保存的本轮人工决定及其文件摘要，未绑定记录视为待审。 */
+/** 核对已保存的本轮人工决定，未绑定记录视为待审。 */
 function activeDecision(repo, work, binding) {
   const reviewRef = work.visual.displayPlanReviewRef;
   if (!reviewRef) return null;
   const path = productionIdentity(repo, reviewRef, 'V2 草图审阅记录');
-  const expectedPrefix = `${binding.evidenceRoot}/v2-sketch-review/${bindingDigest(binding)}-`;
+  const expectedPrefix = `${binding.evidenceRoot}/v2-sketch-review/${binding.draftRevision}-`;
   if (!path.startsWith(expectedPrefix)) throw new WorkflowError('V2 草图审阅记录不属于当前轮次');
   const review = readJson(repo, path, 'V2 草图审阅记录');
   if (review.schemaVersion !== '1.0' || review.workItemId !== binding.workItemId
     || review.objectId !== binding.objectId || review.stage !== 'V2' || review.purpose !== 'display-plan'
     || !['APPROVED', 'REJECTED'].includes(review.decision)
     || !isReviewDecisionIdentity(review)
-    || !samePlanRef(repo, { path: review.targetRef, sha256: review.targetSha256 }, binding.planRef)) {
+    || !samePlanRef(repo, { path: review.targetRef }, binding.planRef)) {
     throw new WorkflowError('V2 草图审阅记录与当前草图不匹配');
   }
   return review;
@@ -159,7 +157,7 @@ function recordSketchHistory(panel, plan, binding) {
   return recordWorkshopHistory(binding.repo, {
     workItemPath: binding.workItemPath, kind: 'display-plan', visualStage: 'V2',
     title: needsSketchReview(plan) ? '多状态草图审阅' : '单状态草图审阅',
-    version: bindingDigest(binding), decision, feedback, decisionSource: panel.decisionSource,
+    version: sketchVersion(binding), decision, feedback, decisionSource: panel.decisionSource,
     // 只归档审阅内容。操作令牌、续作信息和实时工作项引用不属于历史稿。
     snapshot: { title, designSummary, sketches, sketchLabels, referenceResearch, reviewVersion, entities: plan.entities },
   });
@@ -186,7 +184,7 @@ function readBinding(token) {
   if (binding?.schemaVersion !== '1.0' || typeof binding.repo !== 'string' || !isAbsolute(binding.repo)
     || typeof binding.workItemPath !== 'string' || typeof binding.workItemId !== 'string'
     || typeof binding.objectId !== 'string' || typeof binding.evidenceRoot !== 'string' || !Number.isSafeInteger(binding.draftRevision)
-    || typeof binding.planRef?.path !== 'string' || !/^[a-f0-9]{64}$/.test(binding.planRef?.sha256 ?? '')) {
+    || typeof binding.planRef?.path !== 'string') {
     throw new WorkflowError('草图审阅令牌记录无效');
   }
   return binding;
@@ -207,8 +205,8 @@ export function reopenV2SketchReview(repo, workItemPath) {
   if (activeDecision(root, work, binding)) throw new WorkflowError('草图已有审阅决定，请刷新工坊');
   const panel = panelState(saveMemoryReviewToken(binding), work, plan, null, binding);
   if (panel.decision !== 'PENDING') throw new WorkflowError('当前草图无需审阅');
-  // 草图的可见序号只在本轮内唯一。重连时按原始绑定摘要查回评分，不能跨轮借用同序号的历史稿。
-  const revision = historyDigest(bindingDigest(binding));
+  // 草图可见序号仅在本轮唯一，重连时不能借用其他轮次的历史稿。
+  const revision = sketchVersion(binding);
   const saved = historyRows(historyScope(root, path)).find(row => row.current && row.kind === 'display-plan'
     && row.status === 'PENDING' && row.revision === revision && row.qualityRef);
   if (saved) panel.historyId = saved.id;
@@ -232,11 +230,13 @@ async function show(repo, args, signal) {
     };
     // 返工改变 evidenceRoot 后，即使草图字节相同，也要开始新一轮审阅。
     const reviewPath = work.visual.displayPlanReviewRef?.path;
-    const currentPrefix = `${binding.evidenceRoot}/v2-sketch-review/${bindingDigest(binding)}-`;
-    const isCurrent = sameDraft && (!reviewPath || reviewPath.startsWith(currentPrefix));
-    // 即使切回字节相同的旧稿，也要区分这次重新登记的卡片和先前已作废的卡片。
+    const currentPrefix = `${binding.evidenceRoot}/v2-sketch-review/${binding.draftRevision}-`;
+    const sameRound = sameDraft && (!reviewPath || reviewPath.startsWith(currentPrefix));
+    const prior = sameRound ? activeDecision(root, work, binding) : null;
+    // 被退回后再次送审即开启新轮次，原路径修订也不能继承先前的退回决定。
+    const isCurrent = sameRound && prior?.decision !== 'REJECTED';
     if (!isCurrent) binding.draftRevision = work.revision + 1;
-    const review = isCurrent ? activeDecision(root, work, binding) : null;
+    const review = isCurrent ? prior : null;
     const token = await saveBinding(binding);
     signal?.throwIfAborted();
     if (!isCurrent) {
@@ -292,15 +292,14 @@ async function submit(args, signal) {
     const review = {
       schemaVersion: '1.0', workItemId: binding.workItemId, objectId: binding.objectId,
       stage: 'V2', purpose: 'display-plan', decision: args.decision,
-      ...newReviewDecisionIdentity(), targetRef: ref.path, targetSha256: ref.sha256,
+      ...newReviewDecisionIdentity(), targetRef: ref.path,
       ...(args.decision === 'REJECTED' ? { feedback } : {}),
     };
-    const reviewPath = `${binding.evidenceRoot}/v2-sketch-review/${bindingDigest(binding)}-${randomUUID()}.json`;
+    const reviewPath = `${binding.evidenceRoot}/v2-sketch-review/${binding.draftRevision}-${randomUUID()}.json`;
     markReviewPhase('validateMs');
     await atomicWriteJson(root, reviewPath, review);
     signal?.throwIfAborted();
-    const reviewBytes = readFileSync(repoPath(root, reviewPath).absolute);
-    work.visual.displayPlanReviewRef = { path: reviewPath, sha256: createHash('sha256').update(reviewBytes).digest('hex') };
+    work.visual.displayPlanReviewRef = { path: reviewPath };
     work.revision += 1;
     await atomicWriteJson(root, workItemPath, work);
     const panel = panelState(args.token, work, plan, review, binding);

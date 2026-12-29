@@ -24,12 +24,12 @@ export function validateReusePlanRelation(region, label, errors) {
   if (mode === "reuse-existing" && method !== "reuse") errors.push(`${label} annotation_number=${region?.annotation_number ?? "?"} region_id=${region?.id ?? "?"} implementation_plan.mode=reuse-existing 必须绑定 production_method=reuse`);
 }
 
-/** 校验人工确认的结构字段；实际内容与适配关系由文件门检查，SHA 仅作可选记录。 */
+/** 校验人工确认的结构字段，实际内容与适配关系由文件门检查。 */
 export function validateManualConfirmationEvidence(confirmation, label, errors) {
   if (confirmation?.confirmation_schema !== "visual-decomposition-confirmation/1.0") errors.push(`${label}.confirmation.confirmation_schema 必须为 visual-decomposition-confirmation/1.0`);
   if (confirmation?.status !== "accepted") errors.push(`${label}.confirmation.status 必须为 accepted`);
   if (confirmation?.confirmation_mode !== "manual" || Object.hasOwn(confirmation ?? {}, "mode")) errors.push(`${label}.confirmation_mode 必须为 manual accepted，禁止 AUTO/旧 mode`);
-  // 必须保留人工决定、scene/state、区域、工作项与候选版本身份；摘要不参与通过判定。
+  // 必须保留人工决定、scene/state、区域、工作项与候选版本身份。
   for (const field of ["confirmation_id", "proposal_id", "scene_id", "state_id", "annotation_number", "region_id", "production_origin", "production_method", "delivery_kind", "production_label", "component_ids", "state_ids", "asset_requirement_ids", "asset_ids", "user_original_text", "accepted_at", "work_item_id", "candidate_version"]) if (!Object.hasOwn(confirmation ?? {}, field)) errors.push(`${label}.confirmation.${field} 必须绑定人工确认身份`);
   for (const field of ["proposal_file", "annotation_file", "decision_record_file", "user_decision_receipt_file"]) if (!nonEmptyString(confirmation?.[field])) errors.push(`${label}.confirmation.${field} 必须绑定可读取的人工确认文件`);
   for (const field of ["annotation_width", "annotation_height", "annotation_schema", "annotation_layout"]) if (!Object.hasOwn(confirmation ?? {}, field) || (typeof confirmation[field] === "string" && !nonEmptyString(confirmation[field]))) errors.push(`${label}.confirmation.${field} 必须绑定实际标注结构`);
@@ -83,10 +83,9 @@ export function confirmationAuthorityBase(data, projectRoot, options = {}, group
   const authority = isObject(groupAuthority) ? groupAuthority : (isObject(configured) ? configured : {});
   const receipt = authority.userDecisionReceipt ?? authority.receipt ?? authority.user_decision_receipt ?? authority;
   const camelFields = {
-    target_sha256: "targetSha", target_frozen_at: "targetFrozenAt", work_item_id: "workItemId",
-    candidate_version: "candidateVersion", candidate_sha256: "candidateSha",
-    annotation_width: "annotationWidth", annotation_height: "annotationHeight", annotation_schema: "annotationSchema",
-    annotation_layout: "annotationLayout", annotation_metadata_sha256: "annotationMetadataSha256", annotation_identity_sha256: "annotationIdentitySha256",
+    target_frozen_at: "targetFrozenAt", work_item_id: "workItemId",
+    candidate_version: "candidateVersion", annotation_width: "annotationWidth", annotation_height: "annotationHeight", annotation_schema: "annotationSchema",
+    annotation_layout: "annotationLayout",
   };
   const read = (field, fallback = undefined) => authority[field] ?? authority[camelFields[field]] ?? configured?.[field] ?? configured?.[camelFields[field]] ?? fallback;
   return {
@@ -95,21 +94,15 @@ export function confirmationAuthorityBase(data, projectRoot, options = {}, group
     authority: configured,
     projectRoot,
     checkFiles: true,
-    targetSha: read("target_sha256", data.reference_target?.target_sha256),
-    targetSha256: read("target_sha256", data.reference_target?.target_sha256),
     targetFrozenAt: read("target_frozen_at", data.reference_target?.frozen_at),
     // 只有 preflight authority 或显式调用方可以提供 Work Item/candidate 身份。
     workItemId: options.workItemId ?? read("work_item_id"),
     candidateVersion: options.candidateVersion ?? read("candidate_version"),
-    candidateSha: options.candidateSha ?? read("candidate_sha256"),
-    candidateSha256: options.candidateSha ?? read("candidate_sha256"),
     userDecisionReceipt: receipt,
     annotationWidth: read("annotation_width"),
     annotationHeight: read("annotation_height"),
     annotationSchema: read("annotation_schema"),
     annotationLayout: read("annotation_layout"),
-    annotationMetadataSha256: read("annotation_metadata_sha256"),
-    annotationIdentitySha256: read("annotation_identity_sha256"),
   };
 }
 
@@ -129,7 +122,7 @@ export function validateConfirmationGroups(data, options = {}) {
     // 一个场景还原合同只描述一个目标状态，不能拿它的布局确认去校验其他拆解组。
     if (isObject(layoutConfirmation) && group.sceneId === layoutTarget?.scene_id && group.stateId === layoutTarget?.state_id) {
       const decompositionConfirmation = data.scene_reconstruction_contract?.visual_decomposition_confirmation ?? first;
-      validateLayoutAnnotationConfirmation(layoutConfirmation, { projectRoot: options.projectRoot, checkFiles: options.checkFiles === true, targetSha256: data.reference_target?.target_sha256, sceneId: group.sceneId, stateId: group.stateId, viewport: layoutTarget?.viewport, referenceFile: data.reference_target?.original_file, proposalFile: decompositionConfirmation?.proposal_file, decompositionConfirmationId: decompositionConfirmation?.confirmation_id, decompositionConfirmationSha256: decompositionConfirmation?.confirmation_sha256, proposalSha256: decompositionConfirmation?.proposal_sha256, layoutNodes: decomposition?.layout_nodes }, errors, `scene_reconstruction_contract.layout_decomposition.layout_annotation_confirmation[${group.sceneId}/${group.stateId}]`);
+      validateLayoutAnnotationConfirmation(layoutConfirmation, { projectRoot: options.projectRoot, checkFiles: options.checkFiles === true, sceneId: group.sceneId, stateId: group.stateId, viewport: layoutTarget?.viewport, referenceFile: data.reference_target?.original_file, proposalFile: decompositionConfirmation?.proposal_file, decompositionConfirmationId: decompositionConfirmation?.confirmation_id, layoutNodes: decomposition?.layout_nodes }, errors, `scene_reconstruction_contract.layout_decomposition.layout_annotation_confirmation[${group.sceneId}/${group.stateId}]`);
     }
     if (!isObject(first)) continue;
     for (const field of ["confirmation_id", "proposal_id", "proposal_file", "annotation_file", "decision_record_file", "user_decision_receipt_file"]) {

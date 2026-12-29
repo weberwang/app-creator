@@ -1,6 +1,5 @@
 /** 用合成场景验证关卡方案与拆解交接，运行结果仍以正式宿主为准。 */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -22,7 +21,7 @@ function fixture(t) {
     const absolute = join(repo, path);
     mkdirSync(dirname(absolute), { recursive: true });
     writeFileSync(absolute, typeof value === 'string' ? value : JSON.stringify(value));
-    return { path, sha256: createHash('sha256').update(readFileSync(absolute)).digest('hex') };
+    return { path };
   };
   const work = { workItemId: 'level', visual: { objectId: 'world', designRoute: 'world-2d', levelAssemblyRequired: true, stage: 'V2' } };
   const plan = { levelAssembly: {
@@ -84,19 +83,19 @@ test('V2 同一部件可有多个摆放，未制作的新部件可登记目标�
 });
 
 test('V3 必须读取同一工作项冻结的 V2 交接', (t) => {
-  const { repo, work, plan, handoff, write, bind } = fixture(t);
+  const { repo, work, plan, handoff, write } = fixture(t);
   work.visual.levelAssemblySnapshotRef = write('spec/archive.json', {
     visualStage: 'V2', levelAssemblyWorkItemId: work.workItemId, levelAssemblyObjectId: work.visual.objectId,
     levelAssemblyRef: work.visual.levelAssemblyRef,
   });
   work.visual.stage = 'V3';
   assert.doesNotThrow(() => assertLevelAssemblyHandoff(repo, work, plan));
-  bind({ ...handoff, placements: [{ placementId: 'replacement', partId: 'wall' }] });
+  work.visual.levelAssemblyRef = write('spec/another-handoff.json', handoff);
   assert.throws(() => assertLevelAssemblyHandoff(repo, work, plan), /冻结|变化/);
 });
 
 test('HUD 返工后的 V2 继续核对世界装配快照，拒绝重新绑定', (t) => {
-  const { repo, work, plan, handoff, write, bind } = fixture(t);
+  const { repo, work, plan, handoff, write } = fixture(t);
   work.visual.designRoute = 'world-3d';
   work.returnRecord = { affectedScope: 'hud:V2' };
   work.visual.levelAssemblySnapshotRef = write('spec/hud-archive.json', {
@@ -104,7 +103,7 @@ test('HUD 返工后的 V2 继续核对世界装配快照，拒绝重新绑定', 
     levelAssemblyRef: work.visual.levelAssemblyRef,
   });
   assert.doesNotThrow(() => assertLevelAssemblyHandoff(repo, work, plan));
-  bind({ ...handoff, placements: [{ placementId: 'replaced', partId: 'wall' }] });
+  work.visual.levelAssemblyRef = write('spec/another-handoff.json', handoff);
   assert.throws(() => assertLevelAssemblyHandoff(repo, work, plan), /冻结|变化/);
 });
 

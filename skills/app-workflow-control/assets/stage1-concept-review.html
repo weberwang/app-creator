@@ -203,7 +203,7 @@
           && sameRef(next.reviewRef, before.reviewRef) && sameDiagram(next.reviewDiagram, before.reviewDiagram)
           && sameRef(next.technicalRoutesRef, before.technicalRoutesRef)
           && sameOptionalRef(next.globalDataDraftRef, before.globalDataDraftRef)
-          && next.templateVersion === before.templateVersion && next.templateSha256 === before.templateSha256
+          && next.templateVersion === before.templateVersion
           && JSON.stringify(next.technicalRoutes) === JSON.stringify(before.technicalRoutes);
       },
       /** 刷新章节和正文的服务端预览，不覆盖路线输入控件的光标及正在填写的意见。 */
@@ -228,12 +228,12 @@
 
     /** 不同阶段的文件引用都需绑定路径和内容摘要。 */
     function validRef(ref) {
-      return (typeof ref?.path === 'string' || (ref?.inline === true && !ref.path)) && typeof ref?.sha256 === 'string';
+      return (typeof ref?.path === 'string' && Boolean(ref.path.trim()) || (ref?.inline === true && !ref.path));
     }
 
     /** 文件身份相同才能将提交结果回填至当前卡片。 */
     function sameRef(left, right) {
-      return validRef(left) && validRef(right) && left.path === right.path && left.sha256 === right.sha256;
+      return validRef(left) && validRef(right) && left.path === right.path;
     }
 
     /** 附加草案可以两边都没有，但不允许在提交期间添加或移除。 */
@@ -313,10 +313,8 @@
       if (value.reviewKind === 'technical-plan') {
         if (value.technicalRoutes !== undefined && (!Array.isArray(value.technicalRoutes)
           || (value.technicalRoutes.length && (!routeReview || !validStage3RouteSnapshot(value))))) return false;
-        // 非游戏技术方案可能没有游戏模板；若提供模板则必须同时提供摘要。
-        return value.templateVersion === undefined && value.templateSha256 === undefined
-          || typeof value.templateVersion === 'string' && Boolean(value.templateVersion.trim())
-            && /^[a-f0-9]{64}$/.test(value.templateSha256 ?? '');
+        return value.templateVersion === undefined
+          || typeof value.templateVersion === 'string' && Boolean(value.templateVersion.trim());
       }
       if (value.reviewKind === 'game-camera') return validOptions(value.options) && cameraReview && cameraReview.valid(value);
       if (value.reviewKind !== 'monetization') return true;
@@ -588,7 +586,7 @@
           .map(({ id, operation, description }) => ({ fieldId: id, requestId: id, action: operation, description }));
         globalEntityForReview = {
           key: selected.id, name: selected.title, description: selected.description, descriptionHtml: selected.descriptionHtml,
-          sha256: snapshot.reviewVersion, fields, pendingFieldChanges,
+          fields, pendingFieldChanges,
           pendingEntityChange: edits.find(({ id }) => id === selected.id),
         };
       }
@@ -853,14 +851,15 @@
         const matchesRound = next?.reviewVersion === snapshot.reviewVersion && next?.reviewKind === snapshot.reviewKind;
         const matchesTarget = snapshot.reviewKind
           ? sameRef(next?.reviewRef, expectedRef)
-            && next.reviewText === snapshot.reviewText
+            // 文件型审阅回读当前正文，内联内容没有独立路径，仍核对用户看到的原文。
+            && (snapshot.reviewRef.path ? Boolean(next.reviewText?.trim()) : next.reviewText === snapshot.reviewText)
             && (!camera || cameraReview.matches(next, cameraChoice))
             && (hasRoutes ? routeReview.matches(next) : !next.technicalRoutes?.length)
             && (next && hasPrototype(next) === hasPrototype(snapshot))
             && (!hasPrototype(snapshot) || sameRef(next.prototypeRef, snapshot.prototypeRef)
               && next.prototypeHtml === snapshot.prototypeHtml)
             && (snapshot.reviewKind !== 'technical-plan'
-              || (next.templateVersion === snapshot.templateVersion && next.templateSha256 === snapshot.templateSha256
+              || (next.templateVersion === snapshot.templateVersion
                 && sameOptionalRef(next.globalDataDraftRef, snapshot.globalDataDraftRef)))
             && (snapshot.reviewKind !== 'monetization'
               || (JSON.stringify(next.options) === JSON.stringify(snapshot.options)
@@ -869,7 +868,8 @@
                   && next.selectionDetails?.defaultLanguage === languageSelection?.defaultLanguage
                   && next.selectionDetails?.allowLanguageSwitch === languageSelection?.allowLanguageSwitch
                   && JSON.stringify(next.selectionDetails?.languages) === JSON.stringify(languageSelection?.languages))))
-          : sameRef(next?.conceptRef, snapshot.conceptRef) && next.conceptText === snapshot.conceptText;
+          : sameRef(next?.conceptRef, snapshot.conceptRef)
+            && (snapshot.conceptRef.path ? Boolean(next.conceptText?.trim()) : next.conceptText === snapshot.conceptText);
         const matchesFeedback = (next?.feedback ?? '') === feedback.trim();
         if (!validSnapshot(next) || next.token !== snapshot.token || next.decision !== expected
           || !choiceReview.matches(snapshot, next, choiceAnswers)

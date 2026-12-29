@@ -91,7 +91,7 @@ export function assertNodeResultObject(repo, actual, expected, { sameIdentity })
     if (!sameIdentity(repo, actual?.[field], expected[field])) throw new WorkflowError(`Node.js 集成对象 ${expected.objectId} 的 ${field} 与冻结范围不一致`);
   }
   if (!Array.isArray(actual.deliverableRefs) || actual.deliverableRefs.length !== expected.deliverableRefs.length) throw new WorkflowError('Node.js 集成交付文件与冻结范围不一致');
-  const ordered = (refs) => refs.map((ref) => `${pathKey(repo, ref.path)}:${ref.sha256}`).sort();
+  const ordered = (refs) => refs.map((ref) => pathKey(repo, ref.path)).sort();
   if (JSON.stringify(ordered(actual.deliverableRefs)) !== JSON.stringify(ordered(expected.deliverableRefs))) throw new WorkflowError('Node.js 集成交付文件与冻结范围不一致');
 }
 

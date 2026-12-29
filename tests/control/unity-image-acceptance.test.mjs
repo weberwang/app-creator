@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -9,7 +8,7 @@ import { loadHistoricalPromptApprovals } from '../../skills/app-workflow-control
 import { deriveUiLayoutPlan } from '../../skills/unity-development-workflow/scripts/layout-plan-derive.mjs';
 import { unityGameViewCaptureFixture } from './unity-text-fixture.mjs';
 
-/** 为 Unity 图片验收生成真实摘要文件和模拟的原生布局快照。 */
+/** 为 Unity 图片验收生成真实项目文件和模拟的原生布局快照。 */
 function fixture(t, uiSystem) {
   const repo = mkdtempSync(join(tmpdir(), 'unity-image-acceptance-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
@@ -19,7 +18,7 @@ function fixture(t, uiSystem) {
     const bytes = Buffer.from(typeof value === 'string' ? value : JSON.stringify(value));
     mkdirSync(dirname(absolute), { recursive: true });
     writeFileSync(absolute, bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
   const screenshot = save('review/confirmed.png', '用户确认截图');
   const referenceTarget = save('review/reference.png', '冻结参考');
@@ -66,7 +65,7 @@ function fixture(t, uiSystem) {
   }
   const componentPath = uiSystem === 'UGUI' ? 'Canvas/SafeArea/Panel' : 'Panel';
   const report = { measurementSource: 'UNITY_EDITOR_LOADED_SCENE', taskId: work.workItemId, candidateId: target.candidateId,
-    layoutPlanSha256: planRef.sha256, outputPath: 'evidence/trial/layout.json', runId: 'trial',
+    outputPath: 'evidence/trial/layout.json', runId: 'trial',
     generatedAtUtc: '2026-11-20T00:00:00Z', frameCount: 1, includesComponentSnapshots: true,
     uiSystem: plan.uiSystem, coordinateSpace: plan.coordinateSpace, stateId: plan.stateId, scenePath: plan.scenePath,
     status: 'PASS', viewportRect: plan.roots.viewport, safeAreaRect: plan.roots['safe-area'],
@@ -79,7 +78,7 @@ function fixture(t, uiSystem) {
     nativeLayoutRef: save(report.outputPath, report), formalIntegration: { entryRef,
       rootComponentPath: uiSystem === 'UGUI' ? 'Canvas' : 'Canvas/SafeArea/Panel', images: [placement] } };
   const review = { assets: [{ assetId: 'picture', assetType: 'image', output: image.path }] };
-  /** 重写冻结封套，使负例检验字段绑定而不是仅检验摘要。 */
+  /** 重写冻结封套，使负例检验字段绑定。 */
   function bind({ refreshGameView = true } = {}) {
     capture.nativeLayoutRef = save(report.outputPath, report);
     if (refreshGameView) capture.gameViewCaptureRef = unityGameViewCaptureFixture(save, screenshot, capture.nativeLayoutRef, report,
@@ -145,7 +144,7 @@ for (const uiSystem of ['UGUI', 'UI_TOOLKIT']) {
     f.rebind({ refreshGameView: false });
     assert.throws(() => f.check(), /截图.*同一帧/);
     gameView.screenshot.frameCount = f.report.frameCount;
-    gameView.screenshot.sha256 = '0'.repeat(64);
+    gameView.screenshot.path = 'other-shot.png';
     f.capture.gameViewCaptureRef = f.save(captureRef.path, gameView);
     f.rebind({ refreshGameView: false });
     assert.throws(() => f.check(), /截图.*同一帧/);
@@ -186,7 +185,7 @@ for (const uiSystem of ['UGUI', 'UI_TOOLKIT']) {
     const userMessageRef = 'chat:thread/message:review';
     target.reviews.ASSETS = save('review/review.json', { schemaVersion: '1.0', ...identity, objectId: target.sceneId,
       stage: 'ASSETS', purpose: 'imported-assets', decision: 'APPROVED', userMessageRef,
-      targetRef: screenshot.path, targetSha256: screenshot.sha256 });
+      targetRef: screenshot.path });
     const consent = { schemaVersion: '1.0', stack: 'unity', workItemId: work.workItemId, targetId: target.targetId,
       candidateId: target.candidateId, reviewRef: target.reviews.ASSETS, decision: 'APPROVED',
       scope: 'verify-asset-original-prompts', userMessageRef: 'chat:thread/message:rule' };
@@ -211,7 +210,6 @@ for (const uiSystem of ['UGUI', 'UI_TOOLKIT']) {
     function bind() {
       const ref = save('review/generation.json', generation);
       record.assets[0].generationRecord = ref.path;
-      record.assets[0].generationRecordSha256 = ref.sha256;
       decision.assets[0].receiptRefs = generation.receiptRefs;
       record.promptAcceptanceRef = save('review/decision.json', decision);
       target.assetReviewRef = save('review/assets.json', record);

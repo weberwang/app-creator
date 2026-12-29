@@ -11,6 +11,7 @@ import { isStandardFoundation } from './foundation-handoff.mjs';
 import { currentDocuments } from './current-documents.mjs';
 import { sameSharedBaseline } from './module-shared-data.mjs';
 import { assertModuleGlobalData } from './foundation-data.mjs';
+import { currentDocumentSources, readCoverageSource } from './system-coverage.mjs';
 
 /** 独立增量也可明确绑定已完成的基础工程，不能按目录顺序猜测它使用哪一份。 */
 function currentFoundation(repo, work, loadWork, verifyFoundation, dataSource) {
@@ -64,7 +65,7 @@ function readPlan(repo, source) {
   assertModuleDecision(repo, source, 'V1', 'module-plan', source.modulePlanDecisionRef);
   if (source.moduleVerificationRef) assertModuleDecision(repo, source, 'V4', 'runtime-acceptance');
   const plan = modulePlan(repo, source, { historical: true });
-  // 历史方案不重跑当前布局规划，数据契约仍须核对实际提供方与字段摘要。
+  // 历史方案不重跑当前布局规划，数据契约仍须核对实际提供方与字段定义。
   assertModuleGlobalData(repo, source, plan, { historical: true });
   return plan;
 }
@@ -133,6 +134,15 @@ export function currentRequirements(repo, workItem, loadWork, verifyFoundation) 
     if (plan || delivered.effective.length || source === work) inputs.push(delivered);
     const nextPlan = pending && readPlan(repo, source);
     const current = pending ? moduleInput(source, nextPlan ?? plan, rows, pending, nextPlan ? source : previous) : delivered;
+    // 续作尚未冻结新计划时仍能定位上一批的日常规则，不将可编辑正文复制进交付证据。
+    const packPath = source.implementationPackageRef?.path ?? previous.implementationPackageRef?.path;
+    if (packPath) {
+      const pack = readJson(repo, packPath, '当前需求的实施包');
+      if (pack.workItemId !== source.workItemId) throw new WorkflowError('当前需求的实施包不属于该工作项');
+      const documents = currentDocumentSources(repo, pack.systemCoverage);
+      for (const { path } of documents) readCoverageSource(repo, { path }, '当前规则文档');
+      if (documents.length) current.summary.documents = documents;
+    }
     // 业务变更不撤销原版视觉，差异仅以文字列示，未验收分组不得冒充定稿。
     current.designSource = previous;
     if (current.plan || rows.length || source === work) working.push(current);

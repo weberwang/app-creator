@@ -29,7 +29,6 @@ namespace Project.UnityWorkflow.VisualQA
     public sealed class GameViewLayoutMeasurement
     {
         public string path = string.Empty;
-        public string sha256 = string.Empty;
         public string runId = string.Empty;
         public int frameCount;
     }
@@ -39,8 +38,6 @@ namespace Project.UnityWorkflow.VisualQA
     public sealed class GameViewScreenshot
     {
         public string path = string.Empty;
-        /// <summary>绑定实际写入的截图字节，允许重新读取时验证同一图像。</summary>
-        public string sha256;
         public int width;
         public int height;
         public long sizeBytes;
@@ -81,7 +78,6 @@ namespace Project.UnityWorkflow.VisualQA
         public GameViewScreenshot screenshot;
         public GameViewUiCoverage uiCoverage;
         public GameViewLayoutMeasurement layoutMeasurement;
-        public string layoutRequestSha256;
     }
 
     /// <summary>
@@ -330,7 +326,6 @@ namespace Project.UnityWorkflow.VisualQA
                     result.screenshot = new GameViewScreenshot
                     {
                         path = Normalize(state.request.outputPath),
-                        sha256 = GameViewCaptureArtifacts.HashBytes(pngBytes),
                         width = texture.width,
                         height = texture.height,
                         sizeBytes = pngBytes.LongLength,
@@ -344,11 +339,9 @@ namespace Project.UnityWorkflow.VisualQA
                         result.layoutMeasurement = new GameViewLayoutMeasurement
                         {
                             path = Normalize(state.request.layoutMeasurement.outputPath),
-                            sha256 = GameViewCaptureArtifacts.HashBytes(layoutBytes),
                             runId = layout.runId,
                             frameCount = layout.frameCount
                         };
-                        result.layoutRequestSha256 = GameViewCaptureArtifacts.HashLayoutRequest(state.request.layoutMeasurement);
                     }
                     GameViewCaptureArtifacts.WriteEvidencePair(state.request, state.reportPath, result, pngBytes, layoutBytes);
                     FinishState(state, result, runner);
@@ -620,8 +613,8 @@ namespace Project.UnityWorkflow.VisualQA
                    string.Equals(left.candidateId, right.candidateId, StringComparison.Ordinal) &&
                    string.Equals(Normalize(left.scenePath), Normalize(right.scenePath), StringComparison.Ordinal) &&
                    string.Equals(Normalize(left.outputPath), Normalize(right.outputPath), StringComparison.Ordinal) &&
-                   string.Equals(GameViewCaptureArtifacts.HashLayoutRequest(left.layoutMeasurement),
-                       GameViewCaptureArtifacts.HashLayoutRequest(right.layoutMeasurement), StringComparison.Ordinal);
+                   string.Equals(GameViewCaptureArtifacts.HasLayoutRequest(left.layoutMeasurement) ? JsonUtility.ToJson(left.layoutMeasurement) : null,
+                       GameViewCaptureArtifacts.HasLayoutRequest(right.layoutMeasurement) ? JsonUtility.ToJson(right.layoutMeasurement) : null, StringComparison.Ordinal);
         }
 
         /// <summary>复制 Pipeline Job 请求，避免调用方改写在途身份。</summary>
@@ -644,8 +637,6 @@ namespace Project.UnityWorkflow.VisualQA
             GameViewCaptureResult copy = JsonUtility.FromJson<GameViewCaptureResult>(JsonUtility.ToJson(result));
             // Unity 的内联反序列化可能把缺失的引用恢复成空对象，显式还原可选字段。
             if (result.layoutMeasurement == null || string.IsNullOrEmpty(result.layoutMeasurement.path)) copy.layoutMeasurement = null;
-            if (string.IsNullOrEmpty(result.layoutRequestSha256)) copy.layoutRequestSha256 = null;
-            if (copy.screenshot != null && string.IsNullOrEmpty(copy.screenshot.sha256)) copy.screenshot.sha256 = null;
             return copy;
         }
 

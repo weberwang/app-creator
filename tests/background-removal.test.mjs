@@ -183,7 +183,7 @@ test("严格纯色模式输出透明 PNG、记录和深浅底预览", async () =
     assert.equal(record.solid_background_check.status, "passed");
     assert.equal(record.removed_pixels, 24);
     assert.equal(record.foreground_pixels, 1);
-    assert.match(record.output_sha256, /^sha256:[a-f0-9]{64}$/);
+    assert.ok(record.output_file);
     assert.equal(decodePngRgba(await readFile(output)).pixels[3], 0);
     assert.equal(JSON.parse(await readFile(recordFile, "utf8")).schema, "background-removal-local/1");
     await access(record.preview_files.light);

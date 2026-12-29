@@ -74,7 +74,7 @@ function setting(row, category) {
   return { kind, scope, category: group.category, values, summary: group.label + ' · ' + parts.join('、') };
 }
 
-/** 清单与批准共用同一解析器，始终从精调原件计算摘要，不信任提交方填写的描述。 */
+/** 清单与批准共用同一解析器，始终读取精调原件，不信任提交方填写的描述。 */
 export function visualSettings(repo, work, manifest, item) {
   if (item.visualSettings === undefined && item.tuningRef === undefined && item.visualCategory === undefined) return [];
   if (!kinds.has(manifest.kind) || (!item.image && !item.model)) throw new WorkflowError('只有正式图稿或模型能确认视觉规范，运行截图只可预览');

@@ -13,7 +13,7 @@ export function sceneOwner(work) {
 
 /** 核实卡片原图属于真实交接范围，避免用相同文件名或同图副本冒充。 */
 function sameRef(repo, a, b) {
-  return Boolean(a?.path && b?.path && a.sha256 === b.sha256 && fileIdentityKey(repo, a.path) === fileIdentityKey(repo, b.path));
+  return Boolean(a?.path && b?.path && fileIdentityKey(repo, a.path) === fileIdentityKey(repo, b.path));
 }
 
 /** 三维机位图只供搭景参考。只有已登记的 HUD 目标或独立二维稿可进入界面卡。 */

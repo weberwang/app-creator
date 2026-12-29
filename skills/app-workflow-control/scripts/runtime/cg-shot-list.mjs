@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { isDirectEntry } from '../../../app-skill-runtime/direct-entry.mjs';
 import { parseFlags } from '../../../app-domain-toolkit/scripts/verification/file-identities.mjs';
 import { fileIdentityKey, WorkflowError } from './io.mjs';
-import { GENERATION_DIGEST, inspectGenerationFile } from './generation-files.mjs';
+import { inspectGenerationFile } from './generation-files.mjs';
 
 const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
@@ -53,9 +53,8 @@ function validateShots(data, speakers, references) {
 }
 
 /** 核对 CG 镜头单和实际参考文件内容，供独立预检与回执首次提交共用。 */
-export function preflightCgShotList(repo, path, expectedSha256) {
+export function preflightCgShotList(repo, path) {
   const input = inspectGenerationFile(repo, path, { maxBytes: MAX_MANIFEST_BYTES, keepBytes: true });
-  if (expectedSha256 !== undefined && input.sha256 !== expectedSha256) throw new WorkflowError('生成输入摘要不匹配');
   let data;
   try {
     data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(input.bytes));
@@ -72,18 +71,15 @@ export function preflightCgShotList(repo, path, expectedSha256) {
   const paths = new Set([fileIdentityKey(repo, input.path)]);
   for (const reference of references) {
     addId(ids, reference?.id, '参考 ID');
-    if (!GENERATION_DIGEST.test(reference.sha256 ?? '')) throw new WorkflowError(`参考 ${reference.id} 需要 SHA-256`);
     const key = fileIdentityKey(repo, reference.path);
     if (paths.has(key)) throw new WorkflowError(`参考文件路径重复或指向镜头单：${reference.path}`);
     paths.add(key);
   }
   const shotCount = validateShots(data, speakers, ids);
   for (const reference of references) {
-    if (inspectGenerationFile(repo, reference.path).sha256 !== reference.sha256) {
-      throw new WorkflowError(`参考 ${reference.id} 的文件摘要不匹配：${reference.path}`);
-    }
+    inspectGenerationFile(repo, reference.path);
   }
-  return { schemaVersion: data.schemaVersion, inputPath: input.path, inputSha256: input.sha256,
+  return { schemaVersion: data.schemaVersion, inputPath: input.path,
     durationMs: data.durationMs, shotCount, referenceCount: references.length };
 }
 

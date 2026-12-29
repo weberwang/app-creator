@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { recordKey } from './reference-keys.mjs';
 import { readJson, WorkflowError } from './io.mjs';
 import { workshopLevelPlan } from './app-workshop-preview-summary.mjs';
 import { workshopDesignStatus } from './app-workshop-state.mjs';
@@ -17,12 +17,12 @@ function repairKeyFor(work, visualStage, rejected) {
   // 通用卡的已提交版本通过历史身份和独立决定路径区分，草图卡另有工作项登记的版本。
   const decisions = rejected.map((row) => JSON.stringify([
     row.id, row.kind, row.historyId, row.reviewVersion, row.reviewPath, row.batchId,
-    row.kind === 'display-plan' ? [work.visual?.displayPlanDraftRevision, work.visual?.displayPlanReviewRef?.sha256] : null,
+    row.kind === 'display-plan' ? [work.visual?.displayPlanDraftRevision, work.visual?.displayPlanReviewRef?.path] : null,
   ])).sort();
-  return createHash('sha256').update(JSON.stringify([
+  return recordKey(
     work.projectId, work.workItemId, work.revision, work.stageId, visualStage, work.globalState,
-    work.evidenceRoot, work.returnRecord, decisions,
-  ])).digest('hex');
+    work.evidenceRoot, work.returnRecord?.createdAt, decisions,
+  );
 }
 
 /** 概览和详情共用本次已核验的审阅，旧阶段的决定只能回看。 */
@@ -55,7 +55,7 @@ export function moduleRepair(item, work, visualStage, reviews, batchId) {
   return { ...identity, repairKey: repairKeyFor(work, visualStage, rejected) };
 }
 
-/** 登记、投递与领取均重新核对实际工作项，客户端只能指定已展示的指纹和可选批次。 */
+/** 登记、投递与领取均重新核对实际工作项，客户端只能指定已展示的返修轮次和可选批次。 */
 export function verifyModuleRepair(root, workItemPath, work, repairKey, batchId, options) {
   if (work.stageId !== 'scene-production' || getWorkSource(work) !== workItemPath) {
     throw new WorkflowError('返修消息须绑定阶段 5 的原工作项');

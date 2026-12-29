@@ -102,13 +102,19 @@ for (const stack of ['phaser', 'flutter']) {
     assert.match(review.reviewText, /## 已选创意[\s\S]*保留人工修改/);
     await run({ action: 'reopen' });
     await assert.rejects(show(), /创意拓展/);
+    // 显式重开取消创意确认，尚未完成时也不能通过旧卡提交。
+    const submission = { token: review.token, decision: 'APPROVED' };
+    await assert.rejects(callStage2ReviewTool(repo, 'submit_stage2_review', submission), /创意拓展/);
     await run({ action: 'draft', draft: { edits: [{ id: 'first', description: '补充后的规则' }] } });
     await run({ action: 'confirm', userMessageRef: '重新确认创意' });
     const updated = await readFile(join(repo, briefPath), 'utf8');
     assert.equal(updated.match(/## 已选创意/gu).length, 1);
     assert.match(updated, /补充后的规则/);
     assert.doesNotMatch(updated, /保留人工修改/);
-    await assert.rejects(callStage2ReviewTool(repo, 'submit_stage2_review', { token: review.token, decision: 'APPROVED' }));
+    const submitted = await callStage2ReviewTool(repo, 'submit_stage2_review', submission);
+    assert.equal(submitted.decision, 'APPROVED');
+    assert.equal(submitted.reviewVersion, review.reviewVersion);
+    assert.match(submitted.reviewText, /补充后的规则/);
     await put(repo, briefPath, updated.replace('补充后的规则', '未确认的改写'));
     await assert.rejects(show(), /已选创意/);
     await run({ action: 'reopen' });
@@ -136,7 +142,7 @@ test('真实工坊可直接跳过，跳过不改产品原稿，不能直接覆�
   assert.ok((await show()).token);
 });
 
-test('并发编辑按版本串行，旧版档案不作为新输入，产品定位漂移阻止继续生成', async t => {
+test('并发编辑按版本串行，旧档案不作为输入，原地修订保留请求，换路径隔离请求', async t => {
   const { run, repo, briefPath, approve } = await setup(t, 'phaser');
   const source = { identity: (await run()).sourceId };
   const path = '.workflow-control/product-expansion/' + source.identity + '.json';
@@ -149,16 +155,19 @@ test('并发编辑按版本串行，旧版档案不作为新输入，产品定�
   assert.equal(requests.filter(row => row.status === 'fulfilled').length, 1);
   assert.deepEqual(await readFile(join(repo, path)), original);
   const document = await readFile(join(repo, briefPath), 'utf8');
-  await put(repo, briefPath, document.replace('产品定位与体验目标的具体方案', '新的定位'));
-  await assert.rejects(run(), /产品定位/);
-  await approve(2, { kind: 'gdd-positioning', briefPath }, miningChoice);
+  const revised = document.replace('产品定位与体验目标的具体方案', '新的定位');
+  const pending = await run();
+  await put(repo, briefPath, revised);
+  assert.deepEqual(await run(), pending);
+  const otherPath = await put(repo, 'docs/other-product.md', revised);
+  await approve(2, { kind: 'gdd-positioning', briefPath: otherPath }, miningChoice);
   const changed = await run();
   assert.notEqual(changed.sourceId, start.sourceId);
   assert.equal(changed.request, undefined);
 });
 
-test('同一 PRD 改定位后保留勾选，重新确认前阻止送审，旧窗口不能覆盖新决定', async t => {
-  const { run, repo, briefPath, approve, show } = await setup(t, 'flutter');
+test('同一 PRD 原地修订保留创意决定，显式重开后阻止送审和旧窗口覆盖', async t => {
+  const { run, repo, briefPath, show } = await setup(t, 'flutter');
   await run({ action: 'request', request: { mode: 'free' } });
   await run({ action: 'generate', groups: [{ id: 'lists', title: '清单管理' }], ideas: [
     { id: 'sort', groupId: 'lists', title: '清单排序', description: '按日期排列清单。', source: 'ai' },
@@ -167,8 +176,9 @@ test('同一 PRD 改定位后保留勾选，重新确认前阻止送审，旧窗
   const old = await run({ action: 'confirm', userMessageRef: '同意共享清单' });
   const document = await readFile(join(repo, briefPath), 'utf8');
   await put(repo, briefPath, document.replace('处理待办', '协同处理家庭待办'));
-  await approve(2, { kind: 'prd-positioning', briefPath });
-  const draft = await run();
+  assert.deepEqual(await run(), old);
+  assert.match((await show()).reviewText, /共享清单/);
+  const draft = await run({ action: 'reopen' });
   assert.equal(draft.status, 'review');
   assert.equal(draft.replacing, true);
   const shared = draft.ideas.find(idea => idea.title === '共享清单');
@@ -213,8 +223,8 @@ test('阶段 3 与 V0 只读正式需求和模块职责，不依赖创意草稿�
   /** 每次按实际版本写入，确保错误来自归属判断。 */
   async function update(row, scope = 'module') {
     const current = await exploreRequirements({ ...args, scope });
-    const basisSha256 = current.metadata.requirementExploration[scope].basisSha256;
-    const spec = await putJson(repo, 'fixtures/module-only.json', { ...row, basisSha256 });
+    const basisVersion = current.metadata.requirementExploration[scope].basisVersion;
+    const spec = await putJson(repo, 'fixtures/module-only.json', { ...row, basisVersion });
     return (await exploreRequirements({ ...args, scope, spec })).metadata.requirementExploration;
   }
   const initial = init.metadata.requirementExploration;

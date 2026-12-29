@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { linkSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -149,9 +149,8 @@ export async function main(argv = process.argv.slice(2)) {
     throw new Error('SVG 源必须是非空且不超过 4 MiB 的普通文件');
   }
   const source = readFileSync(sourcePath.absolute);
-  const sourceSha256 = createHash('sha256').update(source).digest('hex');
   // 只渲染用户已审阅的这份 SVG 字节，未确认时不创建正式 PNG 或输出目录。
-  const reviewRef = readSvgSourceReview(projectRoot, args['--source-review'], { sourcePath: sourcePath.relative, sourceSha256 });
+  const reviewRef = readSvgSourceReview(projectRoot, args['--source-review'], { sourcePath: sourcePath.relative });
   const width = Number(args['--width']); const height = Number(args['--height']); const alpha = args['--alpha'];
   const png = await rasterizeSvg(source, { width, height, alpha });
   mkdirSync(dirname(outputPath), { recursive: true });
@@ -170,8 +169,8 @@ export async function main(argv = process.argv.slice(2)) {
     }
   }
   finally { rmSync(temp, { force: true }); }
-  return { schema_version: SVG_RASTERIZATION_VERSION, source_file: sourcePath.relative, source_sha256: sourceSha256, source_review_ref: reviewRef,
-    output_file: output.relative, output_sha256: createHash('sha256').update(png).digest('hex'), width, height, alpha,
+  return { schema_version: SVG_RASTERIZATION_VERSION, source_file: sourcePath.relative, source_review_ref: reviewRef,
+    output_file: output.relative, width, height, alpha,
     renderer: 'sharp', renderer_version: svgRasterizerVersion() };
 }
 

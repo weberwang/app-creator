@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -118,7 +117,7 @@ function assertSketches(sketches, modulePlan, baseline, designRoute) {
   }
 }
 
-/** 参考说明属于用户可见的草图内容，限制数量和长度以便审阅并绑定原方案摘要。 */
+/** 参考说明属于用户可见的草图内容，限制数量和长度以便审阅并绑定原方案。 */
 function assertReferenceNotes(notes, baseline) {
   if (notes === undefined) return;
   if (!Array.isArray(notes) || notes.length > 12) throw new WorkflowError('V2 参考说明须为不超过 12 项的数组');
@@ -135,7 +134,7 @@ function assertReferenceNotes(notes, baseline) {
   }
 }
 
-/** 同一份内容用于预览和摘要，确认只覆盖用户实际看到的方案。 */
+/** 预览与确认读取同一份方案，按路径和轮次追溯决定。 */
 export function readDisplayPlanForReview(repo, work, file, { requireSketches = true } = {}) {
   const { visual, globalVisualBaselineRef, workItemId } = work;
   const path = requireFile(repo, file, 'V2 文字设计方案');
@@ -153,7 +152,7 @@ export function readDisplayPlanForReview(repo, work, file, { requireSketches = t
   }
   onlyFields(plan, ['schemaVersion', 'workItemId', 'objectId', 'modulePlanRef', 'designSummary',
     'referenceNotes', 'entities', 'noDisplayEntitiesReason', 'sketches'], 'V2 显示清单');
-  onlyFields(plan.modulePlanRef, ['path', 'sha256'], 'V1 模块方案引用');
+  onlyFields(plan.modulePlanRef, ['path'], 'V1 模块方案引用');
   requireText(plan.designSummary, 'V2 文字设计方案.designSummary');
   assertTextSource(plan.designSummary, globalVisualBaselineRef);
   assertReferenceNotes(plan.referenceNotes, globalVisualBaselineRef);
@@ -175,5 +174,5 @@ export function readDisplayPlanForReview(repo, work, file, { requireSketches = t
     assertSketches(plan.sketches, modulePlan, globalVisualBaselineRef, visual.designRoute);
     if (visual.stage === 'V2') assertGameSketchStates(repo, work, plan.sketches);
   }
-  return { ref: { path, sha256: createHash('sha256').update(bytes).digest('hex') }, plan };
+  return { ref: { path }, plan };
 }

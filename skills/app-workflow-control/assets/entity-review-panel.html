@@ -218,8 +218,8 @@
       const state = result?.structuredContent;
       const token = state?.token;
       const validToken = typeof token === 'string' && /^[A-Za-z0-9_-]{32}$/.test(token);
-      const validState = typeof state?.planSha256 === 'string'
-        && (Array.isArray(state.entities) || typeof state.entity?.sha256 === 'string');
+      const validState = typeof state?.reviewVersion === 'string'
+        && (Array.isArray(state.entities) || typeof state.entity?.key === 'string');
       elements.connection.hidden = true;
       elements.panel.hidden = false;
       if (result?.isError || !validToken || !validState) {
@@ -276,19 +276,19 @@
     async function submitAction(action, extra = {}, onSuccess = () => {}) {
       if (busy || !currentState || !selectedToken) return;
       const token = selectedToken;
-      const { planSha256, entities, canFinalize } = currentState;
+      const { reviewVersion, entities, canFinalize } = currentState;
       const entity = selectedEntity();
       const modulePanel = Array.isArray(entities);
       if (action === 'finalize' ? !canFinalize || elements.finalize.disabled : !entity) return;
       // 整卡确认绑定方案摘要，单实体操作还绑定实体摘要。
       const target = modulePanel && action === 'finalize' ? {}
-        : { ...(modulePanel ? { key: entity.key } : {}), sha256: entity.sha256 };
+        : modulePanel ? { key: entity.key } : {};
       busy = true;
       let handoff = false;
       render();
       try {
         const state = await callTool('submit_v1_entity_panel', {
-          token, planSha256, action, ...target, ...extra,
+          token, reviewVersion, action, ...target, ...extra,
         });
         if (token !== selectedToken) return;
         onSuccess();

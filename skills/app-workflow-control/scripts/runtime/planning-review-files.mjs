@@ -47,7 +47,7 @@ export function assertPlanningArtFiles(repo, work, name) {
         || draft.reviewVersion !== group.name || draft.workItemId !== work.workItemId || !EVIDENCE_SELECTIONS.has(draft.kind)
         || draft.imageRef?.path !== prefix + id + '.png') throw reject();
       readReferenced(repo, draft.imageRef, '精调附件原图');
-      readReferenced(repo, { path: prefix + id + '.source.json', sha256: draft.manifestRef?.sha256 }, '精调来源清单');
+      readReferenced(repo, { path: prefix + id + '.source.json' }, '精调来源清单');
     }
   }
 }
@@ -63,7 +63,7 @@ export function assertPlanningReviewFiles(repo, workItemPath, work) {
   const names = new Set(entries.map(({ name }) => name));
   if (!names.size) throw reject();
   for (const entry of entries) {
-    const match = /^([a-f0-9]{64})(-[0-9a-f-]{36})?\.json$/.exec(entry.name);
+    const match = /^([a-zA-Z0-9_-]+?)(-[0-9a-f-]{36})?\.json$/.exec(entry.name);
     if (!entry.isFile() || !match || !names.has(match[1] + '.json')) throw reject();
     const value = readJson(repo, directory + '/' + entry.name, '计划前审阅记录');
     if (value?.schemaVersion !== '1.0' || value.slotKey !== match[1] || !/^[0-9a-f-]{36}$/.test(value.generation ?? '')) throw reject();

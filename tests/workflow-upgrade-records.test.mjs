@@ -38,14 +38,14 @@ test('盘点进行中与历史工作项的已声明引用，保护原记录和�
   const current = {
     workItemId: 'current', globalState: 'IMPLEMENTING',
     objective: '此正文不应出现在盘点结果',
-    planningRef: { path: 'plans/work.json', sha256: 'fixture' },
+    planningRef: { path: 'plans/work.json' },
     implementationPackageRef: { path: 'plans/package.json' },
     visual: {
       moduleDesignRef: { path: 'design/goal.json' },
       confirmedTargets: [{ evidenceRef: { path: 'evidence/check.json' } }],
       designSource: { userMessageRef: '用户私密信息' },
     },
-    gameStageRefs: { 1: { path: 'plans/stage.json', sha256: 'fixture' } },
+    gameStageRefs: { 1: { path: 'plans/stage.json' } },
   };
   write(root, file, JSON.stringify(current));
   write(root, '.workflow-control/work-items/done.json', JSON.stringify({ workItemId: 'done', globalState: 'COMPLETE', evidenceRef: { path: 'evidence/archived.json' } }));
@@ -123,7 +123,7 @@ test('RETURN 工作项保留当前规划引用，作废清单和历史记录不�
 test('按四阶段合同收集模块记录、目标和原生任务，并忽略无关对象中的 path', (t) => {
   const root = fixture(t);
   /** 构造盘点所需的路径身份，摘要由运行时校验。 */
-  const identity = (path) => ({ path, sha256: 'fixture' });
+  const identity = (path) => ({ path });
   const moduleRefs = ['modulePlanDecisionRef', 'productionGroupsRef', 'moduleRunRef', 'moduleAcceptanceRef'];
   const visualRefs = ['modulePlanRef', 'versionDesignSnapshotRef', 'moduleRuntimeRef'];
   write(root, '.workflow-control/work-items/visual.json', JSON.stringify({

@@ -14,13 +14,11 @@ import {
 } from "./image-frame-animation-workflow-contract.mjs";
 import {
   checkFrameAnimationWorkflowFiles,
-  sha256Bytes,
   validateFrameAnimationWorkflowContract,
 } from "./frame-animation-workflow-contract.mjs";
 import { checkManifestFiles, validateManifest } from "./validate_visual_manifest.mjs";
 import { imagesToAtlas } from "../../cocos-domain-contracts/resources/frame-animation/scripts/images-to-atlas.mjs";
 
-const FINGERPRINT = sha256Bytes(Buffer.from("fixture"));
 const WORK_ITEM = "work-item-image-atlas";
 const CANDIDATE = "candidate-image-atlas";
 
@@ -120,7 +118,7 @@ async function writeFixtureFile(root, file, bytes) {
   const absolutePath = join(root, file);
   await mkdir(dirname(absolutePath), { recursive: true });
   await writeFile(absolutePath, bytes);
-  return { file, sha256: sha256Bytes(bytes) };
+  return { file };
 }
 
 /** 生成默认静态图集合同；dynamicResources=true 才切换到 resources 动态加载目录。 */
@@ -138,7 +136,7 @@ async function createFixtureRoot({ sourceWidth = 4, sourceHeight = 4, cellWidth 
   const writeGenerationRecord = async (index, outputImage, parents) => {
     const value = {
       prompt: `本地测试生成第 ${index} 帧`,
-      reference_images: parents.map(({ file, sha256 }) => ({ file, sha256 })),
+      reference_images: parents.map(({ file, sha256 }) => ({ file })),
       output_image: outputImage,
     };
     return writeFixtureFile(root, `records/frame-${index}.json`, Buffer.from(`${JSON.stringify(value, null, 2)}\n`, "utf8"));
@@ -194,7 +192,7 @@ async function createFixtureRoot({ sourceWidth = 4, sourceHeight = 4, cellWidth 
     await mkdir(dirname(join(root, sheetFile)), { recursive: true });
     await writeFile(join(root, sheetFile), sheetBytes);
     previewBytes = Buffer.from(
-      `<!doctype html><html><head><meta name="cocos-atlas-sha256" content="${sha256Bytes(sheetBytes)}"></head><body>local preview</body></html>\n`,
+      `<!doctype html><html><head></head><body>local preview</body></html>\n`,
       "utf8",
     );
     await mkdir(dirname(join(root, previewFile)), { recursive: true });
@@ -241,7 +239,7 @@ async function createFixtureRoot({ sourceWidth = 4, sourceHeight = 4, cellWidth 
     sheetBytes = await readFile(join(root, sheetFile));
     previewBytes = await readFile(join(root, previewFile));
   }
-  const artifact = (file, bytes, extra = {}) => ({ file, sha256: sha256Bytes(bytes), ...extra });
+  const artifact = (file, bytes, extra = {}) => ({ file, ...extra });
   const animation = { key: "hero-loop", texture_key: "hero-loop-texture", frame_rate: 2, loop: true };
   const cc = creatorContract(animation, { width: cellWidth, height: cellHeight, target_anchor: targetAnchor }, 2, creatorResourcePath);
   const contract = {
@@ -269,7 +267,6 @@ async function createFixtureRoot({ sourceWidth = 4, sourceHeight = 4, cellWidth 
     consistency_evidence: ["evidence/consistency.txt"],
     visual_baseline_id: "test-baseline",
     visual_baseline_version: "1.0.0",
-    style_fingerprint: FINGERPRINT,
     frame_animation: contract,
   };
   const report = actualReport ?? {
@@ -278,7 +275,6 @@ async function createFixtureRoot({ sourceWidth = 4, sourceHeight = 4, cellWidth 
     tool: { name: "images-to-atlas", version: "test" },
     input: {
       source_manifest_path: join(root, sourceManifestFile),
-      source_manifest_sha256: contract.source_manifest.sha256,
       display_width: sourceWidth,
       display_height: sourceHeight,
       fps: 2,
@@ -313,7 +309,7 @@ async function createFixtureRoot({ sourceWidth = 4, sourceHeight = 4, cellWidth 
     animation,
     cc,
     artifacts: {
-      sheet: { file: join(root, sheetFile), width: cellWidth * 2, height: cellHeight, sha256: sha256Bytes(sheetBytes) },
+      sheet: { file: join(root, sheetFile), width: cellWidth * 2, height: cellHeight },
       preview: { file: join(root, previewFile) },
       report: { file: join(root, "reports/image-atlas.json") },
     },
@@ -329,8 +325,6 @@ async function createFixtureRoot({ sourceWidth = 4, sourceHeight = 4, cellWidth 
   }
   const anchorBytes = await createPng(1, 1);
   const baselineBytes = Buffer.from("local baseline fixture\n", "utf8");
-  const styleFingerprint = sha256Bytes(baselineBytes);
-  asset.style_fingerprint = styleFingerprint;
   await mkdir(join(root, "evidence"), { recursive: true });
   await writeFile(join(root, "evidence/anchor.png"), anchorBytes);
   await mkdir(join(root, "docs"), { recursive: true });
@@ -345,10 +339,9 @@ async function createFixtureRoot({ sourceWidth = 4, sourceHeight = 4, cellWidth 
     visual_baseline: {
       id: "test-baseline",
       version: "1.0.0",
-      style_fingerprint: styleFingerprint,
       document: GLOBAL_VISUAL_BASELINE_DOCUMENT,
       status: "global-static-baseline-frozen",
-      anchor_evidence: [{ path: "evidence/anchor.png", sha256: sha256Bytes(anchorBytes) }],
+      anchor_evidence: [{ path: "evidence/anchor.png" }],
     },
     budgets: {
       max_texture_size: 1024,
@@ -368,15 +361,12 @@ async function createFixtureRoot({ sourceWidth = 4, sourceHeight = 4, cellWidth 
 async function rewriteReport(fixture) {
   const bytes = Buffer.from(`${JSON.stringify(fixture.report, null, 2)}\n`, "utf8");
   await writeFile(join(fixture.root, fixture.reportFile), bytes);
-  fixture.contract.quality_report.sha256 = sha256Bytes(bytes);
 }
 
 /** 重写来源清单并同步报告与 accepted SHA，验证底层来源语义仍会复核。 */
 async function rewriteSource(fixture) {
   const bytes = Buffer.from(`${JSON.stringify(fixture.source, null, 2)}\n`, "utf8");
   await writeFile(join(fixture.root, fixture.sourceManifestFile), bytes);
-  fixture.contract.source_manifest.sha256 = sha256Bytes(bytes);
-  fixture.report.input.source_manifest_sha256 = fixture.contract.source_manifest.sha256;
   await rewriteReport(fixture);
 }
 
@@ -394,7 +384,7 @@ async function withFixture(callback, options) {
 
 /** 构造用于静态入口测试的图片合同，不生成或读取本地资源。 */
 function imageContract() {
-  const artifact = (file, extra = {}) => ({ file, sha256: FINGERPRINT, ...extra });
+  const artifact = (file, extra = {}) => ({ file, ...extra });
   return {
     schema: IMAGE_FRAME_ANIMATION_WORKFLOW_SCHEMA,
     status: "accepted",
@@ -434,7 +424,7 @@ test("图片 accepted 合同拒绝错误候选、缺失工件和伪造视频字�
   assert(validateImageFrameAnimationWorkflowContract(missing).some((item) => item.includes("source_manifest")));
 
   const mixed = imageContract();
-  mixed.source_video = { file: "input/fake.mp4", sha256: FINGERPRINT };
+  mixed.source_video = { file: "input/fake.mp4" };
   assert(validateImageFrameAnimationWorkflowContract(mixed).some((item) => item.includes("不得包含视频字段")));
 });
 
@@ -539,7 +529,6 @@ test("图片合同的报告工件经 junction 指向项目外时文件门拒绝�
       fixture.report.artifacts.report.file = outsideReport;
       const bytes = Buffer.from(`${JSON.stringify(fixture.report, null, 2)}\n`, "utf8");
       await writeFile(outsideReport, bytes);
-      fixture.contract.quality_report.sha256 = sha256Bytes(bytes);
       const errors = await checkImageFrameAnimationWorkflowFiles(fixture.asset, {
         projectRoot: fixture.root,
         resolvePath: (file) => join(fixture.root, file),
@@ -581,7 +570,7 @@ test("替换来源图像或生成记录后不以摘要复算阻断", async () =>
 test("源父图与修图链身份被重新声明后，来源合同仍拒绝错误证据", async () => {
   await withFixture(async (fixture) => {
     const frame = fixture.source.frames.find(({ index }) => index === 1);
-    frame.parents[0] = { index: 0, file: "art/frame-1.png", sha256: frame.image.sha256 };
+    frame.parents[0] = { index: 0, file: "art/frame-1.png" };
     await rewriteSource(fixture);
     const errors = await checkImageFrameAnimationWorkflowFiles(fixture.asset, { projectRoot: fixture.root });
     assert(errors.some((item) => item.includes("父图") || item.includes("reference") || item.includes("parent")));
@@ -612,7 +601,6 @@ test("报告游戏时间仍与真实来源绑定且来源清单摘要不构成�
   });
 
   await withFixture(async (fixture) => {
-    fixture.report.input.source_manifest_sha256 = "stale-source-summary";
     await rewriteReport(fixture);
     const errors = await checkImageFrameAnimationWorkflowFiles(fixture.asset, { projectRoot: fixture.root });
     assert.deepEqual(errors, []);

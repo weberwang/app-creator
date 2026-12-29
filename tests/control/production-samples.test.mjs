@@ -3,7 +3,7 @@ import { prepareImplementation } from './module-phase-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import assert from 'node:assert/strict';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
-import { existsSync, linkSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
@@ -44,7 +44,7 @@ function imageTarget(f) {
   const objectId = f.work.visual.objectId;
   const referenceTarget = f.write('reviews/reference-target.txt', '仅供测试的目标内容');
   const target = { targetId: 'ui-target', candidateId: 'ui-candidate', sceneId: objectId, stateId: 'default', scope: '当前 UI', viewport: { width: 1280, height: 720 }, referenceTarget, reviews: {} };
-  const common = { schemaVersion: '1.0', workItemId: f.work.workItemId, objectId, targetId: target.targetId, candidateId: target.candidateId, decision: 'APPROVED', userMessageRef: 'test-only://ui-review', targetRef: referenceTarget.path, targetSha256: referenceTarget.sha256, referenceTarget };
+  const common = { schemaVersion: '1.0', workItemId: f.work.workItemId, objectId, targetId: target.targetId, candidateId: target.candidateId, decision: 'APPROVED', userMessageRef: 'test-only://ui-review', targetRef: referenceTarget.path, referenceTarget };
   const qualityChecks = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'].map((dimension) => ({ dimension, status: 'PASS', evidenceRef: f.write(`reviews/quality-${dimension}.txt`, '合成质量记录').path }));
   target.reviews.V2 = f.write('reviews/ui-V2.json', { ...common, stage: 'V2', purpose: 'target', qualityChecks });
   target.reviews.LAYOUTDecomposition = f.write('reviews/ui-decomposition.json', { ...common, stage: 'LAYOUT', purpose: 'decomposition' });
@@ -69,7 +69,7 @@ function imageBaseline(f, target) {
   const selectionReviewRef = f.write('reviews/ui-baseline-selection.json', {
     schemaVersion: '1.0', objectId: 'image-baseline', stage: 'BASELINE', purpose: 'visual-baseline',
     candidateId: 'a', decision: 'APPROVED', userMessageRef: 'test-only://baseline-selection',
-    targetRef: selected.path, targetSha256: selected.sha256, qualityChecks,
+    targetRef: selected.path, qualityChecks,
   });
   return f.write('reviews/ui-global-baseline.json', { schemaVersion: '1.0', baselineId: 'image-baseline', projectId: f.work.projectId, stack: f.work.stack, visualResearchRef: visualResearchFixture(f.repo, f.work.projectId, f.work.stack), candidates, selectedCandidateId: 'a', selectionReviewRef });
 }
@@ -93,7 +93,7 @@ function trial(f, { producer = f.work.workItemId, scopeIds = ['building-a'], dec
     schemaVersion: '1.0', workItemId: producer, objectId: f.work.visual.objectId, stage: 'ASSETS',
     purpose: 'representative-sample', decision, userMessageRef: 'test-only://sample-confirmation',
     scope: { kind: 'representative-sample', designItemIds: scopeIds, conditionIds: [] },
-    targetRef: displayRef.path, targetSha256: displayRef.sha256, runtimeContextRef: runRef,
+    targetRef: displayRef.path, runtimeContextRef: runRef,
   };
   const humanDecisionRef = includeDecision ? f.write(`${root}/sample-review.json`, review) : undefined;
   const sample = {
@@ -149,7 +149,7 @@ test('低风险模型正常导入，高风险不能把扩批写成无依赖普�
   assert.doesNotThrow(() => validateSamplePlan(low.repo, low.work, normal));
   assert.throws(() => validateSamplePlan(low.repo, low.work, low.pack), /低风险导入/);
   low.write(low.modelSpecRef.path, '计划前原地替换规格');
-  assert.throws(() => validateSamplePlan(low.repo, low.work, normal), /模型规格.*内容已变化/);
+  assert.throws(() => validateSamplePlan(low.repo, low.work, normal), /模型规格不是有效 JSON/);
   // 已在 ASSETS 的低风险任务也可能仍持有缺少路线的冻结规格。
   const missing = createWorld3DFixture(t, { productionRisk: 'low' });
   const v3 = attachWorld3DPhase(missing, 'LAYOUT');
@@ -246,7 +246,7 @@ test('计划和执行报告 Schema 保留样本声明并拒绝缺失必要字段
   ajv.addSchema(schema('system-coverage'));
   const plan = ajv.compile(schema('work-plan'));
   const report = ajv.compile(schema('execution-report'));
-  const source = { executionUnits: [{ unitId: 'sample', owner: 'test', paths: ['src/a.ts'], acceptanceCommands: ['node --version'], sampleRole: 'sample', sampleScopeIds: ['a'], sampleBasisRef: { path: 'spec/a.json', sha256: 'a'.repeat(64) }, sampleDecisionRequired: true }] };
+  const source = { executionUnits: [{ unitId: 'sample', owner: 'test', paths: ['src/a.ts'], acceptanceCommands: ['node --version'], sampleRole: 'sample', sampleScopeIds: ['a'], sampleBasisRef: { path: 'spec/a.json' }, sampleDecisionRequired: true }] };
   const f = createWorld3DFixture(t);
   source.systemCoverage = createSystemCoverage(f.repo, { stack: 'unity', workItemId: 'schema' }, source.executionUnits);
   assert.equal(plan(source), true);
@@ -257,13 +257,13 @@ test('计划和执行报告 Schema 保留样本声明并拒绝缺失必要字段
   assert.equal(plan({ ...source, productionAnalysis }), false);
   delete source.executionUnits[0].sampleDecisionRequired;
   assert.equal(plan(source), false);
-  const input = { files: ['src/a.ts'], commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile: 'evidence/out.log' }], evidence: [], sampleEvidenceRef: { path: 'evidence/sample.json', sha256: 'b'.repeat(64) } };
+  const input = { files: ['src/a.ts'], commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile: 'evidence/out.log' }], evidence: [], sampleEvidenceRef: { path: 'evidence/sample.json' } };
   assert.equal(report(input), true);
-  input.sampleEvidenceRef.sha256 = 'wrong';
+  input.sampleEvidenceRef.path = '';
   assert.equal(report(input), false);
 });
 
-test('公开计划入口拒绝同路径摘要已更新但确认错宿主的二维布局', async (t) => {
+test('公开计划入口拒绝确认错宿主的二维布局', async (t) => {
   const f = createWorld3DFixture(t);
   const result = await initializeWork({ repo: f.repo, args: { id: f.context.workItemId, stack: f.context.stack, type: 'SCENE', objective: '验证图片布局来源', 'project-id': f.context.projectId, 'object-id': f.context.objectId, 'design-route': 'world-2d' } });
   let work = await readWork(f.repo, result.metadata.workItemPath);
@@ -321,15 +321,30 @@ test('公开计划入口拒绝同路径摘要已更新但确认错宿主的二�
   assert.equal(prepared.status, 'PASS');
 });
 
-test('样本真实依据与人工决定绑定后冻结，任一后续内容变化均阻断', async (t) => {
+test('样本依据和人工决定允许原地编辑，缺失路径或拒绝决定仍阻断', async (t) => {
   for (const field of ['sourceRef', 'runtimeRef', 'humanDecisionRef', 'displayRef', 'result']) await t.test(field, (st) => {
     const f = fixture(st);
     const data = trial(f);
     const snapshot = freezeSampleResult(f.repo, f.work, f.unit, data.result);
-    assert.doesNotThrow(() => assertSampleResult(f.repo, f.work, f.unit, data.result, { sampleSnapshot: snapshot }));
+    /** 单元结果由调用方读取，关联的来源和审阅决定由样本校验器重新读取。 */
+    const check = () => assertSampleResult(f.repo, f.work, f.unit, f.read(snapshot.resultRef), { sampleSnapshot: snapshot });
+    assert.doesNotThrow(check);
     const path = field === 'result' ? f.unit.resultPath : data[field].path;
-    writeFileSync(join(f.repo, ...path.split('/')), '内容被修改');
-    assert.throws(() => assertSampleResult(f.repo, f.work, f.unit, data.result, { sampleSnapshot: snapshot }), /变化|无效|冻结/);
+    const updated = field === 'humanDecisionRef' ? { ...f.read(data.humanDecisionRef), note: '补充展示说明' }
+      : field === 'result' ? { ...data.result, note: '补充执行说明' } : '补充当前样本内容';
+    f.write(path, updated);
+    assert.doesNotThrow(check);
+    if (field === 'humanDecisionRef') {
+      f.write(path, { ...updated, decision: 'REJECTED' });
+      assert.throws(check, /人工判断未通过/);
+    } else if (field === 'result') {
+      const sampleEvidenceRef = f.write(`${data.root}/other-contract.json`, data.sample);
+      f.write(path, { sampleEvidenceRef });
+      assert.throws(check, /样本结果或其冻结依据已变化/);
+    } else {
+      unlinkSync(join(f.repo, path));
+      assert.throws(check, /不存在/);
+    }
   });
 });
 
@@ -357,7 +372,7 @@ test('有效旧样本复用同一对象与当前依据，不依赖旧工作项 C
   assert.throws(() => validateSampleResult(f.repo, f.work, f.unit, data.result), /已作废/);
 });
 
-test('三维已有结构化试接可补充元数据复用，运行观测仍逐项冻结', (t) => {
+test('三维已有结构化试接可补充元数据复用，运行观测仍逐项核验', (t) => {
   const f = fixture(t);
   const data = trial(f);
   const sceneRef = f.write('src/game/sample-scene.ts', '// 合成试接场景');
@@ -380,7 +395,11 @@ test('三维已有结构化试接可补充元数据复用，运行观测仍逐�
   assert(snapshot.references.some((ref) => ref.path === runRef.path));
   assert(snapshot.references.some((ref) => ref.path === data.runtimeRef.path));
   writeFileSync(join(f.repo, ...data.runtimeRef.path.split('/')), '原始运行输出已更改');
-  assert.throws(() => assertSampleResult(f.repo, f.work, f.unit, data.result, { sampleSnapshot: snapshot }), /变化/);
+  assert.doesNotThrow(() => assertSampleResult(f.repo, f.work, f.unit, data.result, { sampleSnapshot: snapshot }));
+  const run = f.read(runRef);
+  run.checks.find(check => check.id === 'camera').status = 'FAIL';
+  f.write(runRef.path, run);
+  assert.throws(() => assertSampleResult(f.repo, f.work, f.unit, data.result, { sampleSnapshot: snapshot }), /camera 尚未通过/);
 });
 
 test('控制引用与真实原始日志分别收集，计划快照冻结样本声明', (t) => {
@@ -469,14 +488,14 @@ test('公开计划、记录与单元检查先冻结样本，再开放覆盖相�
   const state = JSON.parse(readFileSync(statePath, 'utf8'));
   assert.deepEqual(state.activeBatch, ['batch']);
   assert(state.units[0].sampleSnapshot.references.some((ref) => ref.path === data.runtimeRef.path));
-  const bytes = readFileSync(join(repo, ...data.sourceRef.path.split('/')));
-  writeFileSync(join(repo, ...data.sourceRef.path.split('/')), '样本被替换');
+  // 批量生产仍需有效的样本来源，在原路径补回新内容后无需重新登记。
+  unlinkSync(join(repo, data.sourceRef.path));
   await put(repo, 'src/game/batch-production.ts', '// 合成批量结果');
   const batchOutput = `${work.evidenceRoot}/batch-command.log`;
   await put(repo, batchOutput, '合成批量命令输出');
   await putJson(repo, 'spec/batch-report.json', { files: ['src/game/batch-production.ts'], commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile: batchOutput }], evidence: [] });
-  await assert.rejects(recordWorkResult({ repo, workItem: workPath, unitId: 'batch', reportPath: 'spec/batch-report.json' }), /变化|样本|Execution State/);
-  writeFileSync(join(repo, ...data.sourceRef.path.split('/')), bytes);
+  await assert.rejects(recordWorkResult({ repo, workItem: workPath, unitId: 'batch', reportPath: 'spec/batch-report.json' }), /样本来源或产物.*不存在/);
+  f.write(data.sourceRef.path, '更新后的合成样本');
   await recordWorkResult({ repo, workItem: workPath, unitId: 'batch', reportPath: 'spec/batch-report.json' });
   await completeUnit({ repo, workItem: workPath, resultPath: pack.executionUnits[1].resultPath });
   assert.deepEqual(JSON.parse(readFileSync(statePath, 'utf8')).activeBatch, []);

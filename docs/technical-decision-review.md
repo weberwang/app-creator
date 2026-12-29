@@ -56,7 +56,7 @@
 | D09 | 仅由当前模块负责且需独立建模 | 补充 | 共享契约改变时回阶段 4 重新冻结。只更新引用了变更实体的模块，目录或排版变化不触发全量复核。 | [查看判定](../skills/app-creator-workflow/references/workflow.md#module-entity-ownership) |
 | D10 | 标准 FOUNDATION 走查数据 | 补充 | 补 schemaVersion=1.0、scope=global、objectId 与 workItemId 均指向当前基础工程。独立 light 修复不重建。 | [查看判定](../skills/app-workflow-control/references/foundation-data.md#foundation-data-walkthrough) · [全局校验](../skills/app-workflow-control/scripts/runtime/foundation-data.mjs) validateContract |
 | D11 | 全局实体非空 | 保留 | 消费者按去首尾空白后的值查重，verification 是 checkedFlows 中的流程 ID。 | [查看判定](../skills/app-workflow-control/references/foundation-data.md#global-entity-completeness) · [全局校验](../skills/app-workflow-control/scripts/runtime/foundation-data.mjs) validateContract |
-| D12 | 模块实际使用全局实体 | 补充 | 无共享依赖省略 globalData。引用按每个实体的 id 和 sha256 核对，本地不得重定义来源中已有的实体 ID。控制器不会推断漏报的依赖。 | [查看判定](../skills/app-workflow-control/references/foundation-data.md#module-global-data) · [全局校验](../skills/app-workflow-control/scripts/runtime/foundation-data.mjs) assertModuleGlobalData |
+| D12 | 模块实际使用全局实体 | 补充 | 无共享依赖省略 globalData。引用按每个实体的 id 和实际字段 核对，本地不得重定义来源中已有的实体 ID。控制器不会推断漏报的依赖。 | [查看判定](../skills/app-workflow-control/references/foundation-data.md#module-global-data) · [全局校验](../skills/app-workflow-control/scripts/runtime/foundation-data.mjs) assertModuleGlobalData |
 | D13 | 模块需要独立实体 | 补充 | verification 由 kind 和 id 联合定位，不能套用全局流程 ID 的字符串写法。身份依据与登记 ID 分开核对。 | [查看判定](../skills/app-creator-workflow/references/module-entity-review.md#module-entity-completeness) · [模块校验](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) assertModuleDomain |
 | D14 | 定义实体属性 | 保留 | 属性 ID 在单个实体内按去首尾空白后查重。显示名变化沿用原标识。 | [查看判定](../skills/app-creator-workflow/references/module-entity-review.md#entity-field-definition) · [模块校验](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) assertRecordFields |
 | D15 | V1 属性填写 constraints、update 或 impacts | 修正 | 三个字段按业务需要分别填写，填写其中一个不强制另两个。只有提供 impacts 时才要求非空、目标已登记且 effect 明确。 | [查看判定](../skills/app-creator-workflow/references/module-entity-review.md#field-rules-and-impacts) · [模块校验](../skills/app-workflow-control/scripts/runtime/module-plan-rules.mjs) assertRecordFields |
@@ -64,7 +64,7 @@
 | D17 | 同一模块有多个本地实体 | 保留 | 单卡包含全部本地定义，待确认集合只含新增、变更或缺有效决定的条目。 | [查看判定](../skills/app-creator-workflow/references/module-entity-review.md#module-entity-incremental-review) |
 | D18 | 新增、修改或删除属性 | 补充 | 回写后按 requestId 和实际受影响的 keys 结清，新增属性另交 fieldIds，再由用户复核。 | [查看判定](../skills/app-creator-workflow/references/module-entity-review.md#entity-field-changes) |
 | D19 | 要求删除实体 | 补充 | 第一次确认只交接影响分析。待批准前保留原定义，按 cancelImpactIds 取消专属项，共用设计与验收保留。 | [查看判定](../skills/app-creator-workflow/references/module-entity-review.md#entity-deletion-impact) |
-| D20 | 变更完成或删至零项 | 补充 | 数据反馈后封存 finalizationDesignSha256，重新计算 modulePlanRef 摘要，再运行 V1 检查。 | [查看判定](../skills/app-creator-workflow/references/module-entity-review.md#entity-review-finalization) |
+| D20 | 变更完成或删至零项 | 补充 | 数据反馈后封存 实体确认记录，核对 modulePlanRef 路径，再运行 V1 检查。 | [查看判定](../skills/app-creator-workflow/references/module-entity-review.md#entity-review-finalization) |
 
 <a id="audit-a"></a>
 
@@ -99,7 +99,7 @@
 | B06 | 游戏循环原型定稿 | 补充 | 失败、退出及局间变化按实际玩法覆盖，避免为不适用分支虚构功能。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b06) |
 | B07 | 非游戏产品定义 | 保留 | PRD 先确认用户问题与产品价值，再审阅流程与功能，最后确认交付范围与验收。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b07) |
 | B08 | 主路径与技术交接图 | 补充 | 首次或实质改变主路径时明确提交成对的 .drawio 与 PNG。技术图按真实交接需求提供。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b08) |
-| B09 | 检查审阅图件 | 保留 | 配对与摘要只能检查图件身份，实际流程内容仍需审阅。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b09) · [图件检查](../skills/app-workflow-control/scripts/runtime/project-review-diagram.mjs) project-review-diagram |
+| B09 | 检查审阅图件 | 保留 | 配对与来源路径只能检查图件身份，实际流程内容仍需审阅。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b09) · [图件检查](../skills/app-workflow-control/scripts/runtime/project-review-diagram.mjs) project-review-diagram |
 | B10 | 划分本批与后续需求 | 保留 | 后置与排除保留依据，避免本批缺口被移走。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b10) |
 | B11 | 非游戏工程的项目基线 | 补充 | 限适用的工程入口。RELEASE prepare 的初始化有例外，不能要求全部项目先通过阶段 1–3。 | [查看判定](../skills/app-creator-workflow/references/decision-b.md#decision-b11) · [初始化例外](../skills/app-workflow-control/scripts/runtime/work-initialization.mjs) RELEASE |
 
@@ -173,7 +173,7 @@
 | G03 | 应用确定稿件来源 | 保留 | 直接使用 Figma 需有对应范围与来源，不按路线名推导。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g03) |
 | G04 | 准备 V2 输入 | 保留 | 可沿用功能约束，不能照搬原型画面。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g04) |
 | G05 | 核对 V2 覆盖 | 保留 | 对照 V1 的要素、步骤、状态及转换登记生产组和实际来源。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g05) |
-| G06 | 二维场景包含多个目标 | 保留 | 逐目标核对身份、范围和摘要，避免一项替代全部。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g06) |
+| G06 | 二维场景包含多个目标 | 保留 | 逐目标核对身份、范围和原件，避免一项替代全部。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g06) |
 | G07 | 判断是否需要出稿 | 修正 | 新增或修改显示物体先出设计稿，主稿未覆盖的变化补差异图。只有显示完全不变时才沿用原确认。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g07) |
 | G08 | V2 图片拆解后进入布局 | 补充 | 还原外部图片时将实际图稿绑定到对应组件组，按同一来源核对结构、相对布局和适配。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g08) |
 | G09 | 拆解后无保留元素 | 保留 | 空拆解需理由，布局范围同步为空。 | [查看判定](../skills/app-creator-workflow/references/decision-g.md#decision-g09) |
@@ -245,7 +245,7 @@
 | J08 | 声音需求分流 | 保留 | 按实际功能检查权限与生命周期，单纯播放无需额外引入录音。 | [查看判定](../skills/app-creator-workflow/references/decision-j.md#decision-j08) |
 | J09 | Three.js 扩展能力 | 保留 | Three.js 扩展按需选择。缺失或初始化失败需有诊断和降级路径。 | [查看判定](../skills/app-creator-workflow/references/decision-j.md#decision-j09) |
 | J10 | 定位性能问题 | 保留 | 围绕同场景、同负载比较。无授权设备可用时保留采样缺口。 | [查看判定](../skills/app-creator-workflow/references/decision-j.md#decision-j10) |
-| J11 | 静态图片压缩 | 补充 | 静态图固定先做 256 色感知量化再按原格式编码，保留原件。压缩授权不覆盖转格式、缩放、裁切或重排图集。 | [查看判定](../skills/app-creator-workflow/references/decision-j.md#decision-j11) |
+| J11 | 静态图片压缩 | 补充 | 静态图默认量化后按原格式编码，明确指定 WebP 时可直接有损或无损编码，保留原件。压缩授权不覆盖转格式、缩放、裁切或重排图集。 | [查看判定](../skills/app-creator-workflow/references/decision-j.md#decision-j11) |
 
 <a id="audit-k"></a>
 
@@ -345,5 +345,5 @@
 | P03 | 选择发布前优化 | 补充 | 未决定的性能或图集专项只暂停相关工作，独立本地准备继续。 | [查看判定](../skills/app-creator-workflow/references/decision-p.md#decision-p03) |
 | P04 | 清理候选与临时产物 | 保留 | 先查引用与重建能力，改变构建输入后重建对应候选。 | [查看判定](../skills/app-creator-workflow/references/decision-p.md#decision-p04) |
 | P05 | 登记发布准备结果 | 修正 | 此检查核对唯一 PASS 项、工作项、栈、阶段和独立材料。平台范围与项目绑定须另按适用流程查证。 | [查看判定](../skills/app-creator-workflow/references/decision-p.md#decision-p05) · [产物检查](../skills/app-workflow-control/scripts/runtime/artifacts.mjs) assertReleasePreparation |
-| P06 | 执行实际发布 | 补充 | 有 finalIntegrationRef 时授权还须匹配最终集成摘要，不能只核对动作和目标。 | [查看判定](../skills/app-creator-workflow/references/decision-p.md#decision-p06) · [产物检查](../skills/app-workflow-control/scripts/runtime/artifacts.mjs) assertReleaseResult |
-| P07 | 报告发布结果 | 补充 | 结果也须绑定适用的最终集成摘要，核实实际发布动作与目标一致。 | [查看判定](../skills/app-creator-workflow/references/decision-p.md#decision-p07) · [产物检查](../skills/app-workflow-control/scripts/runtime/artifacts.mjs) assertReleaseResult |
+| P06 | 执行实际发布 | 补充 | 有 finalIntegrationRef 时授权还须匹配最终集成路径，不能只核对动作和目标。 | [查看判定](../skills/app-creator-workflow/references/decision-p.md#decision-p06) · [产物检查](../skills/app-workflow-control/scripts/runtime/artifacts.mjs) assertReleaseResult |
+| P07 | 报告发布结果 | 补充 | 结果也须绑定适用的最终集成路径，核实实际发布动作与目标一致。 | [查看判定](../skills/app-creator-workflow/references/decision-p.md#decision-p07) · [产物检查](../skills/app-workflow-control/scripts/runtime/artifacts.mjs) assertReleaseResult |

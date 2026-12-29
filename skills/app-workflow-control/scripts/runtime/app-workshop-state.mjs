@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { recordKey } from './reference-keys.mjs';
 import { realpathSync } from 'node:fs';
 import { basename } from 'node:path';
 import { STAGES, STAGE_LABELS } from './constants.mjs';
@@ -85,7 +85,7 @@ function itemSnapshot(repo, path, { file, work }, directory) {
   if (!work) throw new WorkflowError('工作项无法读取或格式不符合控制器规范');
   // 项目重置后可能仍停留在同一阶段和状态。入口沿用送审时的版本，其他工作项按证据目录区分轮次。
   const basis = work.workItemType === 'PROJECT' ? projectReviewRevision(work) : work.evidenceRoot;
-  const reviewRound = createHash('sha256').update(JSON.stringify([work.workItemId, basis])).digest('hex');
+  const reviewRound = recordKey(work.workItemId, basis);
   // 回退后下游原决定仍待复核，直到重新进入对应阶段。它们不再是已完成的上游阻塞项。
   const waiting = STAGES.slice(STAGES.indexOf(work.stageId) + 1, 3).filter((stage) => {
     const reset = work.transitionHistory?.findLast(row => row.resetProductStages?.includes(stage));

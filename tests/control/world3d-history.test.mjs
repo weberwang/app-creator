@@ -48,19 +48,19 @@ test('低空间风险场景不生成灰模即可走完 V3，模型高风险首�
   assert.equal(work.visual.stage, 'V4');
   assert.equal(fixture.paths.some((path) => path.includes('blockout')), false);
   const contract = fixture.read(work.visual.domainEvidenceRef);
-  assert.ok(contract.sampleRef?.sha256);
+  assert.ok(contract.sampleRef?.path);
   assert.equal(fixture.read(contract.formalRunRef).phase, 'formal');
   // 直接制作只免去灰模步骤，已完成的正式运行证据被改写时仍须阻断。
   fixture.write(contract.formalRunRef.path, { phase: 'formal' });
-  assert.throws(() => validateWorld3DStage(fixture.repo, work, 'V3', syntheticCallbacks(fixture)), /内容已变化|SHA/);
+  assert.throws(() => validateWorld3DStage(fixture.repo, work, 'V3', syntheticCallbacks(fixture)), /运行|场景/);
 });
 
-test('同一路径更新灰模后，仅历史上下文可以验证真实 V1 版本', async (t) => {
+test('当前灰模清空后，仅历史上下文可以验证真实 V1 版本', async (t) => {
   const fixture = createWorld3DFixture(t, { stack: 'unity' });
   stateFixture(fixture);
   await captureWorld3DFileSnapshots(fixture.repo, fixture.work);
-  fixture.write(fixture.contract.blockoutRef.path, '后续阶段的正式场景');
-  assert.throws(() => validateWorld3DStage(fixture.repo, fixture.work, 'V1'), /内容已变化/);
+  fixture.write(fixture.contract.blockoutRef.path, '');
+  assert.throws(() => validateWorld3DStage(fixture.repo, fixture.work, 'V1'), /为空/);
   assert.doesNotThrow(() => withWorld3DFileSnapshots(fixture.repo, fixture.work, { historical: true, stages: ['V1'] },
     () => validateWorld3DStage(fixture.repo, fixture.work, 'V1')));
 });
@@ -90,28 +90,28 @@ test('复用先前生产者的首件时，V3 可使用已验收的本批 ASSETS 
   assert.doesNotThrow(() => validateWorld3DStage(fixture.repo, fixture.work, 'V3', syntheticCallbacks(fixture)));
 });
 
-test('正式场景与模型更新后，旧 V3 仍核验当时版本而当前 V3 必须失败', async (t) => {
+test('正式场景与模型清空后，旧 V3 仍核验当时版本而当前 V3 必须失败', async (t) => {
   for (const target of ['scene', 'model']) {
     const fixture = await completedFixture(t);
     assert.doesNotThrow(() => validateWorld3DStage(fixture.repo, fixture.work, 'V3', syntheticCallbacks(fixture)));
     const path = target === 'scene' ? fixture.contract.formalSceneRef.path : fixture.model.output;
-    fixture.write(path, `后批更新的${target}`);
-    assert.throws(() => validateWorld3DStage(fixture.repo, fixture.work, 'V3', syntheticCallbacks(fixture)), /内容已变化/);
+    fixture.write(path, '');
+    assert.throws(() => validateWorld3DStage(fixture.repo, fixture.work, 'V3', syntheticCallbacks(fixture)), /为空/);
     assert.doesNotThrow(() => withWorld3DFileSnapshots(fixture.repo, fixture.work, { historical: true, stages: ['V1', 'ASSETS', 'V3'] },
       () => validateWorld3DStage(fixture.repo, fixture.work, 'V3', syntheticCallbacks(fixture))));
   }
 });
 
-test('快照丢失或篡改及审批记录变化均阻断历史检查', async (t) => {
+test('快照丢失或为空及审批记录变化均阻断历史检查', async (t) => {
   for (const failure of ['missing', 'tampered', 'approval']) {
     const fixture = await completedFixture(t);
     const state = fixture.read({ path: `${fixture.work.evidenceRoot}/execution-state.json` });
     const snapshotPath = state.world3dFileSnapshots.V3[0].snapshotPath;
     if (failure === 'missing') unlinkSync(resolve(fixture.repo, snapshotPath));
-    if (failure === 'tampered') writeFileSync(resolve(fixture.repo, snapshotPath), '被篡改的快照');
+    if (failure === 'tampered') writeFileSync(resolve(fixture.repo, snapshotPath), '');
     if (failure === 'approval') fixture.write(fixture.contract.spaceApprovalRef.path, '被篡改的审批');
     assert.throws(() => withWorld3DFileSnapshots(fixture.repo, fixture.work, { historical: true, stages: ['V1', 'ASSETS', 'V3'] },
-      () => validateWorld3DStage(fixture.repo, fixture.work, 'V3', syntheticCallbacks(fixture))), /快照|内容已变化/);
+      () => validateWorld3DStage(fixture.repo, fixture.work, 'V3', syntheticCallbacks(fixture))), /快照|JSON/);
   }
 });
 
@@ -122,11 +122,11 @@ test('另一工作项不能借用当前历史上下文的同路径旧文件', as
   const ref = structuredClone(fixture.contract.blockoutRef);
   const other = structuredClone(fixture.work);
   other.workItemId = 'other-work';
-  fixture.write(ref.path, '其他工作项的当前场景');
+  fixture.write(ref.path, '');
   assert.doesNotThrow(() => withWorld3DFileSnapshots(fixture.repo, fixture.work, { historical: true, stages: ['V1'] },
     () => world3dFile(fixture.repo, ref, '本工作项灰模', fixture.work)));
   assert.throws(() => withWorld3DFileSnapshots(fixture.repo, fixture.work, { historical: true, stages: ['V1'] },
-    () => world3dFile(fixture.repo, ref, '其他工作项灰模', other)), /内容已变化/);
+    () => world3dFile(fixture.repo, ref, '其他工作项灰模', other)), /为空/);
 });
 
 test('不能向执行状态注入审批或原始日志快照掩盖历史记录变化', async (t) => {
@@ -135,7 +135,7 @@ test('不能向执行状态注入审批或原始日志快照掩盖历史记录�
     const ref = target === 'approval' ? fixture.contract.spaceApprovalRef : fixture.logs.command;
     const statePath = `${fixture.work.evidenceRoot}/execution-state.json`;
     const state = fixture.read({ path: statePath });
-    const snapshotPath = `${fixture.work.evidenceRoot}/world3d-file-snapshots/${ref.sha256}`;
+    const snapshotPath = `${fixture.work.evidenceRoot}/world3d-file-snapshots/V3/${ref.path}`;
     fixture.write(snapshotPath, readFileSync(resolve(fixture.repo, ref.path)));
     state.world3dFileSnapshots.V3.push({ ...ref, snapshotPath });
     fixture.write(statePath, state);
@@ -215,9 +215,9 @@ test('同一检查链缓存已验证清单，后续独立检查和快照字节�
     fixture.write(statePath, state);
     assert.doesNotThrow(() => withWorld3DFileSnapshots(fixture.repo, fixture.work, { historical: true, stages: ['V1'] },
       () => world3dFile(fixture.repo, fixture.contract.blockoutRef, '灰模', fixture.work)));
-    writeFileSync(resolve(fixture.repo, snapshotPath), '损坏的快照');
+    writeFileSync(resolve(fixture.repo, snapshotPath), '');
     assert.throws(() => withWorld3DFileSnapshots(fixture.repo, fixture.work, { historical: true, stages: ['V1'] },
-      () => world3dFile(fixture.repo, fixture.contract.blockoutRef, '灰模', fixture.work)), /内容已变化/);
+      () => world3dFile(fixture.repo, fixture.contract.blockoutRef, '灰模', fixture.work)), /为空/);
     writeFileSync(resolve(fixture.repo, snapshotPath), snapshotBytes);
   });
   fixture.work.globalState = 'PASSED';
@@ -230,8 +230,8 @@ test('发布冲突失败后只清理本次临时文件，修复冲突可重试',
   await captureWorld3DFileSnapshots(fixture.repo, fixture.work);
   const state = fixture.read({ path: `${fixture.work.evidenceRoot}/execution-state.json` });
   const snapshot = state.world3dFileSnapshots.V1[0].snapshotPath;
-  writeFileSync(resolve(fixture.repo, snapshot), '已损坏的既有副本');
-  await assert.rejects(captureWorld3DFileSnapshots(fixture.repo, fixture.work), /内容已变化/);
+  writeFileSync(resolve(fixture.repo, snapshot), '');
+  await assert.rejects(captureWorld3DFileSnapshots(fixture.repo, fixture.work), /为空/);
   assert.ok(readdirSync(resolve(fixture.repo, fixture.work.evidenceRoot, 'world3d-file-snapshots')).every((name) => !name.endsWith('.tmp')));
   unlinkSync(resolve(fixture.repo, snapshot));
   await captureWorld3DFileSnapshots(fixture.repo, fixture.work);

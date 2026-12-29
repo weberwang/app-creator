@@ -119,7 +119,7 @@ export function visualWorkshopTargets(repo, work, policy) {
   }
   return tasks.map(({ componentId, name, artTarget, stateIds, groupId, masterRef, region, production, globalVisualBaselineRef,
     layering, references, editPrompt }) => withVisualStandards({
-    id: 'visual:asset:' + tasksRef.sha256 + ':' + componentId, label: name, productionStep: 'assets',
+    id: 'visual:asset:' + steps.layout.revision + ':' + componentId, label: name, productionStep: 'assets',
     method: 'direct-image-generation', workItemId: work.workItemId, assetId: componentId, componentId, artTarget,
     groupId, stateIds, tasksRef, masterRef, region, production, references, editPrompt, ...(layering && { layering }),
     basis: [tasksRef, ...references.map(row => row.imageRef)],

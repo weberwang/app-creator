@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from 'node:util';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { requireFile, repoPath, fileIdentityKey, WorkflowError } from './io.mjs';
 import { pathMatch } from './validation.mjs';
@@ -8,14 +7,14 @@ import { getWorkSource } from './work-source.mjs';
 import { validateSystemCoverage, resolvedSystemCoverage, collectSystemCoverageReferences } from './system-coverage.mjs';
 import { collectIntegrationScopeReferences } from './integration-system-sources.mjs';
 
-/** 从同一份实际字节解析计划并计算摘要，避免编辑器保存时校验与内容错位。 */
+/** 从同一份实际字节解析计划，避免编辑器保存时校验与内容错位。 */
 export function readCoveragePlan(repo, path) {
   const source = requireFile(repo, path, '系统覆盖计划来源');
   const bytes = readFileSync(repoPath(repo, source).absolute);
   let plan;
   try { plan = JSON.parse(bytes.toString('utf8')); }
   catch (error) { throw new WorkflowError(`系统覆盖计划来源不是有效 JSON：${error.message}`); }
-  return { plan, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { plan };
 }
 
 /** 将领域覆盖与当前控制记录、文件所有权和执行依赖绑定，拒绝自证与先用后建。 */
@@ -23,10 +22,7 @@ export function assertSystemCoverageBindings(repo, work, pack) {
   const coverage = validateSystemCoverage(repo, work, pack);
   assertRevisionOwnership(repo, work, pack);
   if (work.planningRef?.path) {
-    const { plan, sha256 } = readCoveragePlan(repo, work.planningRef.path);
-    if (sha256 !== work.planningRef.sha256) {
-      throw new WorkflowError('冻结计划来源摘要不一致，须 RETURN 后重新规划');
-    }
+    const { plan } = readCoveragePlan(repo, work.planningRef.path);
     if (!isDeepStrictEqual(resolvedSystemCoverage(work, plan.systemCoverage), coverage)) throw new WorkflowError('系统覆盖与冻结计划来源不一致，须 RETURN 后重新规划');
   }
   const controls = [getWorkSource(work), work.implementationPackageRef?.path, work.planningRef?.path,

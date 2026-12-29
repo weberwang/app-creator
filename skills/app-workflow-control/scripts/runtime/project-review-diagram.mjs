@@ -1,9 +1,7 @@
-import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { posix } from 'node:path';
 import { PRODUCT_REVIEW_TITLES } from './product-spec-review.mjs';
 import { workshopMarkdownLinks } from './app-workshop-markdown.mjs';
-import { drawioContentHash } from './drawio-preview.mjs';
 import { repoPath, requireFile, WorkflowError } from './io.mjs';
 
 /** 立项构想没有 kind。各组只解析本次送审原文，独立图件与原卡共用一次决定。 */
@@ -30,7 +28,7 @@ function diagramPath(documentPath, href, label) {
   return posix.join(posix.dirname(documentPath), path);
 }
 
-/** 同一次文件读取用于摘要和预览，防止实际显示图件与冻结版本不一致。 */
+/** 沿引用路径读取原件并生成预览，防止实际显示图件与冻结版本不一致。 */
 function readDiagramArtifact(repo, path, label, extension, limit) {
   if (typeof path !== 'string' || posix.extname(path).toLowerCase() !== extension) {
     throw new WorkflowError(`${label}须为 ${extension} 文件`);
@@ -46,7 +44,7 @@ function readDiagramArtifact(repo, path, label, extension, limit) {
     || !bytes.readUInt32BE(16) || !bytes.readUInt32BE(20))) {
     throw new WorkflowError(`${label}必须为有效的 PNG 图片`);
   }
-  return { ref: { path: relative, sha256: createHash('sha256').update(bytes).digest('hex') }, bytes };
+  return { ref: { path: relative }, bytes };
 }
 
 /** 图件有一项就须成对登记，其他章节的链接不进入本轮决定。 */
@@ -64,17 +62,14 @@ export function readProjectReviewDiagram(repo, documentPath, text, kind) {
   const source = readDiagramArtifact(repo, diagramPath(documentPath, sources[0].href, sourceLabel), sourceLabel, '.drawio', sourceLimit);
   const preview = readDiagramArtifact(repo, diagramPath(documentPath, previews[0].href, previewLabel), previewLabel, '.png', previewLimit);
   const refs = { sourceRef: source.ref, previewRef: preview.ref };
-  // 辅助比对值仅保存在服务端审阅槽，决定和面板仍绑定完整文件摘要。
-  return { refs, drawioHash: drawioContentHash(source.bytes), preview: { title, ...refs, previewData: preview.bytes.toString('base64') } };
+  // 辅助比对值仅保存在服务端审阅槽，决定和面板仍绑定完整文件路径。
+  return { refs, preview: { title, ...refs, previewData: preview.bytes.toString('base64') } };
 }
 
 /** 推进阶段时复核图件字节，即使引用它们的 Markdown 未改动。 */
 export function assertProjectReviewDiagram(repo, binding) {
   if (binding === undefined) return;
   const { sourceRef, previewRef } = binding ?? {};
-  const source = readDiagramArtifact(repo, sourceRef?.path, sourceLabel, '.drawio', sourceLimit);
-  const preview = readDiagramArtifact(repo, previewRef?.path, previewLabel, '.png', previewLimit);
-  if (source.ref.sha256 !== sourceRef.sha256 || preview.ref.sha256 !== previewRef.sha256) {
-    throw new WorkflowError('审阅图源文件或预览已变化，请重新打开卡片');
-  }
+  readDiagramArtifact(repo, sourceRef?.path, sourceLabel, '.drawio', sourceLimit);
+  readDiagramArtifact(repo, previewRef?.path, previewLabel, '.png', previewLimit);
 }

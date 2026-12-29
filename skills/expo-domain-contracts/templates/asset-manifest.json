@@ -2,12 +2,10 @@
   "schemaVersion": "1.0",
   "objectId": "REPLACE",
   "platformProfileRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "layoutSpecRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "items": [],
   "nativeOnlyReason": "REPLACE"

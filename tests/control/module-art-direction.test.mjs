@@ -86,7 +86,7 @@ test('V2.0 只审实际增量，退回、漏项、替换依据或复用阶段四
   await assert.rejects(targetBrief(binding), /V2.0/);
 });
 
-test('已批设定有序进入简报、工坊任务、交稿及冻结读回，原图被替换后停止复用', async t => {
+test('已批设定有序进入简报、工坊任务、交稿及冻结读回，原图损坏后停止复用', async t => {
   const binding = await fixture(t, [hero, tower]);
   const { repo, work, workItem, plan } = binding;
   const card = await artCard(binding, [tower, hero]);
@@ -125,7 +125,7 @@ test('已批设定有序进入简报、工坊任务、交稿及冻结读回，�
   const frozen = loadWork(repo, workItem);
   assert.doesNotThrow(() => readProduction(repo, frozen));
   await put(repo, expected[1].imageRef.path, '已被替换');
-  assert.throws(() => readProduction(repo, frozen), /设定原图.*已变化/);
+  assert.throws(() => readProduction(repo, frozen), /审阅图片必须是 PNG/);
 });
 
 test('同项目按范围继承规范，未引用的对象、仅原模块参数和异项目不外流', async t => {
@@ -183,7 +183,7 @@ test('跨模块直接复用无需再审，换版只确认差异且覆盖全部�
   assert.deepEqual(moduleArtStatus(repo, consumer.work).references[0].decisionRef, decisionRef);
   assert.equal(listProjectArt(repo, consumer.work).length, 2);
   await put(repo, source.imageRef.path, '原始设定已改变');
-  assert.throws(() => moduleArtStatus(repo, consumer.work), /设定原图.*已变化/);
+  assert.throws(() => moduleArtStatus(repo, consumer.work), /审阅图片必须是 PNG/);
 });
 
 test('无专项无需新增确认，声明必须具备唯一资产标识和实际用途', () => {

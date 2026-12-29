@@ -2,7 +2,6 @@ import { readWorkshopHistory } from '../../skills/app-workflow-control/scripts/r
 import { waitForReviewCleanup } from '../../skills/app-workflow-control/scripts/runtime/review-submission.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -151,9 +150,13 @@ test('展示真实构想，拒绝后保留意见，修订后只允许新卡片�
   await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, { token: card.token, decision: 'APPROVED' }), /已有审阅决定/);
 
   await writeFile(join(repo, conceptPath), `${conceptText}\n抛弃部分矿物可加速撤离。`);
-  await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, { token: card.token, decision: 'APPROVED' }), /稿|构想/);
-  assert.equal(callStage1ConceptReviewTool(repo, READ, target).decision, 'PENDING');
+  // 原地修订不能改写已退回的决定。显式送审后才开始下一轮。
+  await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, { token: card.token, decision: 'APPROVED' }), /已有审阅决定/);
+  assert.equal(callStage1ConceptReviewTool(repo, READ, target).decision, 'REJECTED');
   card = await callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, target);
+  assert.equal(card.decision, 'PENDING');
+  assert.match(card.conceptText, /抛弃部分矿物/);
+  await assert.rejects(callStage1ConceptReviewTool(repo, SUBMIT, rejected), /轮次已变化/);
   const approved = await callStage1ConceptReviewTool(repo, SUBMIT, { token: card.token, decision: 'APPROVED' });
   assert.equal(approved.approval.userText, '确认立项构想');
   assert.deepEqual(approved.approval.targetRef, card.conceptRef);
@@ -177,7 +180,7 @@ test('真实 Markdown 章节按标题层级投影，围栏内标题保留为正�
   assert.equal(new Set([card.items[0].id, card.items[1].id, ...card.items[0].children.map(({ id }) => id)]).size, 4);
 });
 
-test('阶段提交校验卡片凭据和 Grilling，最终构想变更后需要再次确认', async (t) => {
+test('阶段提交校验卡片凭据和 Grilling，最终构想改用另一份文件时需要再次确认', async (t) => {
   const { repo, workItemPath, conceptPath } = await fixture(t);
 
   /** 模拟宿主卡片的用户点击，保留真实文件绑定供控制器检查。 */
@@ -190,7 +193,7 @@ test('阶段提交校验卡片凭据和 Grilling，最终构想变更后需要�
     return (await callStage1ConceptReviewTool(repo, SUBMIT, { token: card.token, decision: 'APPROVED' })).approval;
   }
 
-  /** 走正式阶段入口，使用同一工作项和真实冻结引用。 */
+  /** 走正式阶段入口，使用同一工作项和真实文件路径。 */
   async function advance(spec) {
     const specPath = 'stage1.json';
     await writeFile(join(repo, specPath), JSON.stringify({
@@ -209,7 +212,7 @@ test('阶段提交校验卡片凭据和 Grilling，最终构想变更后需要�
     decisions: [{ question: '提前撤离的取舍是什么？', answer: '减少本轮可带回的矿物', userMessageRef: 'user:grilling' }],
   });
   await writeFile(join(repo, 'grilling.json'), round);
-  const grillingRef = { path: 'grilling.json', sha256: createHash('sha256').update(round).digest('hex') };
+  const grillingRef = { path: 'grilling.json' };
   const kind = 'critical-decisions';
   for (const conceptText of ['## 修订后的构想\n开采后撤离', '## 关键决定\n撤离\n## 修订后的构想\n',
     '## 关键决定\n撤离\n## 修订后的构想\n修改\n## 修订后的构想\n重复']) {
@@ -281,7 +284,7 @@ test('历史按送审轮次保留原文和独立状态，换稿、重开和来�
   /** 从历史入口读取，不打开审阅或重发令牌。 */
   const history = (query = {}) => readWorkshopHistory({ projectPath: repo, workItemPath, ...query });
   /** 同一来源的多次送审由真实卡片分配代次。 */
-  const show = () => callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { workItemPath, conceptPath });
+  const show = (path = conceptPath) => callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { workItemPath, conceptPath: path });
   const first = await show();
   await show();
   assert.equal((await history()).total, 1);
@@ -289,14 +292,22 @@ test('历史按送审轮次保留原文和独立状态，换稿、重开和来�
   await callStage1ConceptReviewTool(repo, SUBMIT, rejected);
   await callStage1ConceptReviewTool(repo, SUBMIT, rejected);
   await writeFile(join(repo, conceptPath), '第二稿');
-  await show();
-  await writeFile(join(repo, conceptPath), '第三稿');
-  const final = await show();
+  const second = await show();
+  await writeFile(join(repo, conceptPath), '第二稿补充');
+  const refreshed = await show();
+  assert.equal(refreshed.reviewVersion, second.reviewVersion);
+  assert.equal(refreshed.conceptText, '第二稿补充');
+  // 更换实际来源路径才替代未决定的一轮，保留两份相互独立的历史。
+  const finalPath = 'final-concept.md';
+  await writeFile(join(repo, finalPath), '第三稿');
+  const final = await show(finalPath);
+  assert.notEqual(final.reviewVersion, second.reviewVersion);
   await callStage1ConceptReviewTool(repo, SUBMIT, { token: final.token, decision: 'APPROVED' });
   const page = await history({ limit: 2 });
   assert.equal(page.total, 3);
   assert.deepEqual(page.records.map((row) => row.status), ['APPROVED', 'SUPERSEDED']);
   const [old] = (await history({ offset: 2 })).records;
+  await rm(join(repo, finalPath));
   await rm(join(repo, conceptPath));
   const { record } = await history({ recordId: old.id });
   assert.equal(record.status, 'REJECTED');

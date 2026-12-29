@@ -125,7 +125,7 @@ export function createReviewIndex() {
           const snapshot = rows.get(entry.id).session.snapshot;
           if (entry.kind === 'style-source' && !records.some((row) => row.kind === 'global-style')) reviewEntries.push(entry);
           if (entry.kind === 'local-reference' && snapshot.reviewVersion === work.visual?.displayPlanDraftRevision
-            && snapshot.researchContext?.planRef?.sha256 === work.visual?.displayPlanDraftRef?.sha256) reviewEntries.push(entry);
+            && snapshot.researchContext?.planRef?.path === work.visual?.displayPlanDraftRef?.path) reviewEntries.push(entry);
         }
         for (const record of records) {
           if (record.recheck || record.decision === 'NOT_REQUIRED' || record.openable === false) continue;

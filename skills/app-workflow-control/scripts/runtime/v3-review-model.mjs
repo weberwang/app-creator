@@ -5,7 +5,6 @@ import { normalizeAssembly } from './v3-dynamic-content.mjs';
 const MAX_NODES = 300;
 const MAX_DIMENSION = 1000000;
 const MAX_CHANGE_BYTES = 900 * 1024;
-const HASH = /^[a-f0-9]{64}$/;
 
 /** 检查结构对象并过滤掉未声明的字段。 */
 function object(value, label) {
@@ -112,7 +111,6 @@ function decomposition(value) {
   if (value.revisionImage !== undefined) {
     const revision = object(value.revisionImage, '拆解修订图');
     text(revision.path, '拆解修订图路径', 2000);
-    if (!HASH.test(revision.sha256 ?? '')) throw new WorkflowError('拆解修订图须提供 SHA-256 摘要');
     if (!rootCanvas) throw new WorkflowError('拆解修订图须提供画布尺寸');
   }
   return { elements, ...(rootCanvas === undefined ? {} : { canvas: rootCanvas }),
@@ -256,7 +254,6 @@ function layout(value, engine) {
   if (value.revisionImage !== undefined) throw new WorkflowError('布局沿用已确认的拆解图，换图请先重新送审拆解');
   const review = object(value.decompositionReview, '拆解清单引用');
   const path = text(review.path, '拆解清单路径', 2000);
-  if (!HASH.test(review.sha256 ?? '')) throw new WorkflowError('拆解清单摘要必须为 64 位小写 SHA-256');
   const rootCanvas = canvas(value.canvas);
   const ids = new Set();
   const nodes = list(value.nodes, '布局节点').map((node) => {
@@ -274,7 +271,7 @@ function layout(value, engine) {
     };
   });
   validateTree(nodes, rootCanvas);
-  return { decompositionReview: { path, sha256: review.sha256 }, canvas: rootCanvas, nodes,
+  return { decompositionReview: { path }, canvas: rootCanvas, nodes,
     ...(engine === undefined ? {} : { engine }) };
 }
 

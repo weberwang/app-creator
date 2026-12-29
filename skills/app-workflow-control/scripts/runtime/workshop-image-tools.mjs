@@ -39,11 +39,10 @@ export const workshopImageTools = [
       assetId: { type: 'string' }, candidateId: { type: 'string' }, provider: { type: 'string' },
       configVersion: { type: 'string' }, inputPath: { type: 'string' },
       inputKind: { type: 'string', enum: ['cg-shot-list'], description: 'CG 镜头单使用此类型，首次提交前核对镜头与实际参考素材。' },
-      inputSha256: { type: 'string', pattern: '^[a-f0-9]{64}$' },
       taskId: { type: 'string' }, resultId: { type: 'string' },
-      artifactPath: { type: 'string' }, artifactSha256: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+      artifactPath: { type: 'string' },
     }, required: ['projectPath', 'workItemPath', 'action', 'assetId', 'candidateId', 'provider',
-      'configVersion', 'inputPath', 'inputSha256'] },
+      'configVersion', 'inputPath'] },
   },
 ];
 

@@ -409,7 +409,7 @@ test("透明归一化 CLI 生成预览且不要求 workflow 候选摘要", async
     const record = JSON.parse(logs[0]);
     assert.equal(Object.hasOwn(record.transparency_preview, "candidate_sha256"), false);
     assert.equal(record.transparency_preview.inspection.status, "pending");
-    assert.match(record.transparency_preview.source_sha256, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(record.transparency_preview.source_file, record.output_file);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

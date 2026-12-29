@@ -200,7 +200,6 @@ function validateShared(node, parentId) {
   text(node.sharedReason, '共享定位的原生能力限制');
   object(node.sharedSourceRef, '共享定位正式脚本引用');
   text(node.sharedSourceRef.path, '共享定位正式脚本路径');
-  if (!/^[a-f0-9]{64}$/.test(node.sharedSourceRef.sha256 ?? '')) throw new WorkflowError('共享定位正式脚本缺少 SHA-256');
   object(node.sharedDocking, '共享定位双轴约束');
   for (const axis of ['horizontal', 'vertical']) {
     const relation = object(node.sharedDocking[axis], `共享定位 ${axis}`);
@@ -458,7 +457,7 @@ export function validateScreenReadback(repo, layout, nodes, capture, { runtime =
     }
     if (node.positionWriters[0] === 'SHARED') {
       fileIdentity(repo, node.sharedSourceRef, '共享定位正式脚本');
-      if (!Array.isArray(sources) || !sources.some((source) => source.ref?.path === node.sharedSourceRef.path && source.ref?.sha256 === node.sharedSourceRef.sha256 && /\.luau$/i.test(source.ref.path))) throw new WorkflowError('共享定位脚本未绑定当前正式源');
+      if (!Array.isArray(sources) || !sources.some((source) => source.ref?.path === node.sharedSourceRef.path && /\.luau$/i.test(source.ref.path))) throw new WorkflowError('共享定位脚本未绑定当前正式源');
     }
   }
   if (runtime) for (const node of screen) if (node.positionWriters?.[0] === 'SHARED') {

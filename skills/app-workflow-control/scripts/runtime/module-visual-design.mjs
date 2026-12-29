@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { requireEqual, targetPng } from './target-records.mjs';
@@ -9,9 +9,9 @@ import { isFigmaApp } from './figma-app-contract.mjs';
 import { world3dFile } from './world3d-contract.mjs';
 import { withWorld3DFileSnapshots, world3DFileIdentity } from './world3d-file-snapshots.mjs';
 
-/** 比较冻结文件的路径和摘要，路径的大小写规则与项目控制面一致。 */
+/** 比较冻结文件的路径，路径的大小写规则与项目控制面一致。 */
 function sameRef(repo, left, right) {
-  return Boolean(left?.path && right?.path && left.sha256 === right.sha256
+  return Boolean(left?.path && right?.path
     && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
 }
 
@@ -33,7 +33,7 @@ function approvedDesigns(repo, work, worldContract, manifest) {
     const world = [worldContract.directionRef, worldContract.spatialSpecRef].filter(Boolean)
       .map((targetRef) => ({ targetRef, world: true }));
     const hud = (visual.hud?.targets ?? []).map((target) => ({ targetRef: target.referenceTarget }));
-    // 整组 V2 用户确认已绑定清单摘要，同一文件兼作 HUD 与场景二维稿时登记一个目标即可。
+    // 整组 V2 用户确认已绑定清单路径，同一文件兼作 HUD 与场景二维稿时登记一个目标即可。
     const scene2d = (manifest.scene2dDesignRefs ?? [])
       .filter((ref) => !hud.some(({ targetRef }) => sameRef(repo, ref, targetRef)))
       .map((targetRef) => ({ targetRef }));
@@ -128,9 +128,9 @@ function assertWorldDesigns(repo, work, contract, design) {
   const hudByState = new Map();
   const pendingScopes = new Set(contract.scopeIds);
   // 同一 HUD 或方向稿另存为新文件仍然不能代替世界稿。
-  const reservedHashes = new Set([...controlRefs, ...scene2dDesignRefs, hudSourceRef,
+  const reservedPaths = new Set([...controlRefs, ...scene2dDesignRefs, hudSourceRef,
     ...(design.artReferences ?? []).map(row => row.imageRef),
-    ...hudTargets.map((target) => target.referenceTarget)].map((ref) => ref?.sha256).filter(Boolean));
+    ...hudTargets.map((target) => target.referenceTarget)].map((ref) => ref?.path).filter(Boolean));
   for (const view of worldViews) {
     const { viewId, camera, scopeIds, stateId, viewport, designRef, hudTargetId } = view ?? {};
     if (typeof viewId !== 'string' || !viewId.trim() || viewIds.has(viewId)) throw new WorkflowError('三维机位 viewId 必须非空且唯一');
@@ -147,9 +147,17 @@ function assertWorldDesigns(repo, work, contract, design) {
     }
     const label = `三维机位 ${viewId} 设计稿`;
     assertIndependentWorldDesign(repo, designRef, label, reservedFiles);
-    if (reservedHashes.has(designRef.sha256)) throw new WorkflowError(`${label}须绑定独立设计稿，不能使用其他稿件的副本`);
-    targetPng(repo, designRef, label);
-    reservedHashes.add(designRef.sha256);
+    if (reservedPaths.has(designRef.path)) throw new WorkflowError(`${label}须绑定独立设计稿，不能使用其他稿件的副本`);
+    const bytes = targetPng(repo, designRef, label);
+    // 文件改名不能让 HUD 冒充世界稿。只检查本轮同时使用且等长的原件，不保存内容身份。
+    for (const path of reservedPaths) {
+      const { absolute } = repoPath(repo, path);
+      const stat = statSync(absolute, { throwIfNoEntry: false });
+      if (stat?.isFile() && stat.size === bytes.length && bytes.equals(readFileSync(absolute))) {
+        throw new WorkflowError(`${label}须绑定独立设计稿，不能使用其他稿件的副本`);
+      }
+    }
+    reservedPaths.add(designRef.path);
     // 一个可达视角可以同时表达多个对象，多个机位也可以覆盖同一个范围。
     for (const id of scopeIds) pendingScopes.delete(id);
     if (!hud) {

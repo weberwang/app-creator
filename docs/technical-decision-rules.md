@@ -72,7 +72,7 @@
 | B06 | 审 | [游戏循环原型定稿](../skills/app-creator-workflow/references/decision-b.md#decision-b06) | 在 GDD 定稿后，最后送审自包含 HTML 原型。用户实际操作入口、行动、判定、反馈、结算与适用的继续或重开。 | 按玩法覆盖关键失败、退出和局间变化。原型只证明实际试玩的路径，正式工程另验。 |
 | B07 | 审 | [非游戏产品定义](../skills/app-creator-workflow/references/decision-b.md#decision-b07) | 确认「产品方案」后，先勾选确认创意或跳过，再审阅「用户流程与功能设计」「交付范围与验收」。用户问题与产品价值随产品方案确认，可在末组附上交互原型。 | 指出哪个用户在哪一步获得什么价值，以及如何观察验证。以当前 PRD 的最后一项决定推进技术方案。 |
 | B08 | 判 | [主路径与技术交接图](../skills/app-creator-workflow/references/decision-b.md#decision-b08) | 首次设计或实质调整主要路径时，在 GDD 的完整游戏循环或 PRD 的完整用户流程中配对提交可编辑 .drawio 和 PNG。技术方案按实际交接需要提供架构图或时序图。 | 沿入口、决策、反馈、结果及适用的失败、退出和恢复走查。纯文字调整可复用仍有效的图件。 |
-| B09 | 验 | [检查审阅图件](../skills/app-creator-workflow/references/decision-b.md#decision-b09) | 在项目内配对保存 .drawio 源图和同一画布导出的完整 PNG，按正文相对路径同时引用两份文件。检查文件内容、路径、摘要和当前审阅轮次。 | 源图不超过 16 MiB，预览不超过 2 MiB。配对校验不能替代用户核对图中业务路径。 |
+| B09 | 验 | [检查审阅图件](../skills/app-creator-workflow/references/decision-b.md#decision-b09) | 在项目内配对保存 .drawio 源图和同一画布导出的完整 PNG，按正文相对路径同时引用两份文件。检查文件内容、路径和当前审阅轮次。 | 源图不超过 16 MiB，预览不超过 2 MiB。配对校验不能替代用户核对图中业务路径。 |
 | B10 | 判 | [划分本批与后续需求](../skills/app-creator-workflow/references/decision-b.md#decision-b10) | 按 current、later、excluded 标明本批、后续或排除范围及理由。界定本批必须验收的状态、受众、目标端和异常分支。 | 从原始目标追到活跃模块和实际验收，保留未完成项与范围变更依据。 |
 | B11 | 验 | [非游戏工程的项目基线](../skills/app-creator-workflow/references/decision-b.md#decision-b11) | 在需要绑定项目的工程入口查找同项目同栈的唯一 PROJECT，复核适用的立项、PRD 与技术方案决定。多个来源先明确唯一项目，已绑定的来源丢失时不能当作未登记。 | 未登记 PROJECT 的既有工程可按增量范围进入。RELEASE 的 prepare 初始化跳过产品项目绑定，实际发布另查前置。 |
 
@@ -90,7 +90,7 @@
 | C04 | 判 | [两个实例有差异](../skills/app-creator-workflow/references/readable-functional-prototype.md#instance-variation) | 按实例差异判定区分稳定机制、配置或业务数据、独立制作源。分别识别制作期复用、运行时切换、用户自由组合。 | 仅开放组合时核对合法组合和组合操作 |
 | C05 | 判 | [存在网络同步或多人会话](../skills/app-architecture/references/game-multiplayer.md#session-state-authority) | 按会话状态权威逐类确定写入权、客户端可预测范围、冲突裁决、断线恢复和验证环境。 | 不能把本地展示当作多人权威 |
 | C06 | 判 | [同一批有多模块依赖](../skills/app-creator-workflow/references/system-module-coverage.md#module-disposition) | 按模块实施状态区分 implement、reuse、defer、exclude、pending。本批需求关联的全部模块及其各级前置均须活跃。 | 复用也要验证当前适用性 |
-| C07 | 审 | [游戏确认技术方案](../skills/app-creator-workflow/references/game-architecture.md#architecture-approval) | 按技术方案确认与版本冻结绑定实际产品决定、技术路线、方案文件与本栈模板版本和摘要，明确入口、显示宿主、数据权威与跨模块接口。受影响章节在原卡复审通过后方可冻结。 | 全局宿主或权威归属改变时回本阶段 |
+| C07 | 审 | [游戏确认技术方案](../skills/app-creator-workflow/references/game-architecture.md#architecture-approval) | 按技术方案确认与版本冻结绑定实际产品决定、技术路线、方案文件与本栈模板版本和来源路径，明确入口、显示宿主、数据权威与跨模块接口。受影响章节在原卡复审通过后方可冻结。 | 全局宿主或权威归属改变时回本阶段 |
 | C08 | 判 | [涉及性能目标](../skills/app-domain-toolkit/references/performance-optimization.md#performance-budget-decision) | 按性能目标与停止条件选定平台、关键路径、负载和预算来源。没有预算先测基线，保留待定指标。 | 相对改善不能证明达标，缺少目标环境时注明未验证 |
 
 <a id="rules-d"></a>
@@ -112,7 +112,7 @@
 | D09 | 判 | [仅由当前模块负责且需独立建模](../skills/app-creator-workflow/references/workflow.md#module-entity-ownership) | V1 登记本轮新增、变更和同一工作项仍有效的定义。纯依赖只引用。 | 共享契约发生实质变化回阶段 4 |
 | D10 | 验 | [标准 FOUNDATION 走查数据](../skills/app-workflow-control/references/foundation-data.md#foundation-data-walkthrough) | 至少一条 checkedFlows，有流程 ID 和说明。global-data.json 绑定项目、基础工程和栈。 | 空清单也要说明走查依据。独立 light 修复沿用原有依据。 |
 | D11 | 验 | [全局实体非空](../skills/app-workflow-control/references/foundation-data.md#global-entity-completeness) | 逐件检查 id、meaning、identity、owner、source、access、persistence、lifecycle、consumers、fields、verification。 | 消费者非空且不重复，验收引用已走查流程 |
-| D12 | 验 | [模块实际使用全局实体](../skills/app-workflow-control/references/foundation-data.md#module-global-data) | dataLayer.globalData 绑定已完成的同项目同栈基础工程、所用 ID 与冻结摘要。 | 仅列使用的实体 ID 和各自摘要。无共享依赖时省略引用，存在基础视觉来源时须同源。 |
+| D12 | 验 | [模块实际使用全局实体](../skills/app-workflow-control/references/foundation-data.md#module-global-data) | dataLayer.globalData 绑定已完成的同项目同栈基础工程、所用实体 ID 与实际来源。 | 仅列使用的实体 ID 和对应路径。无共享依赖时省略引用，存在基础视觉来源时须同源。 |
 | D13 | 验 | [模块需要独立实体](../skills/app-creator-workflow/references/module-entity-review.md#module-entity-completeness) | 核对唯一 id、meaning、identity、owner、fields、verification。验收按 kind 和 id 联合定位已登记的方案条目。 | 来源、读写、持久化和生命周期按需给出，填写后须有效 |
 | D14 | 验 | [定义实体属性](../skills/app-creator-workflow/references/module-entity-review.md#entity-field-definition) | fields 非空，属性 ID 在所属实体内唯一，类型和含义明确。 | 名称用于展示，避免随改名换 ID |
 | D15 | 验 | [V1 属性填写 constraints、update 或 impacts](../skills/app-creator-workflow/references/module-entity-review.md#field-rules-and-impacts) | 三项按需独立填写。已填约束和更新规则须明确。 | 仅在提供 impacts 时要求非空，逐项引用已登记条目或依赖并写明 effect。 |
@@ -120,7 +120,7 @@
 | D17 | 审 | [同一模块有多个本地实体](../skills/app-creator-workflow/references/module-entity-review.md#module-entity-incremental-review) | 一张卡展示全部实体，仅补确认新增、变更或缺有效决定的条目。 | 逐项决定可复用时仍须核对整卡封存，空清单见 D16。 |
 | D18 | 审 | [新增、修改或删除属性](../skills/app-creator-workflow/references/module-entity-review.md#entity-field-changes) | 按属性变更与影响判定核对规则、消费者与验收，回写后逐条结清请求。 | 属性请求的 keys 只含原实体键，仅新增属性提供 fieldIds。回原卡复核。 |
 | D19 | 审 | [要求删除实体](../skills/app-creator-workflow/references/module-entity-review.md#entity-deletion-impact) | 首次确认只交接影响分析。用户批准计划后迁移职责，仅移除 cancelImpactIds 明确取消的功能及专属条目。 | 保留共用条目，结清前复查验收引用。删除定义不授权清除真实数据。 |
-| D20 | 验 | [变更完成或删至零项](../skills/app-creator-workflow/references/module-entity-review.md#entity-review-finalization) | 结清请求与草稿，按当前版本统一确认与封存，有数据反馈时绑定完整设计，回执写入后更新文件摘要。 | 旧审批不能覆盖新定义 |
+| D20 | 验 | [变更完成或删至零项](../skills/app-creator-workflow/references/module-entity-review.md#entity-review-finalization) | 结清请求与草稿，按当前版本统一确认与封存，有数据反馈时绑定完整设计，回执写入后核对当前文件。 | 旧审批不能覆盖新定义 |
 
 <a id="rules-e"></a>
 
@@ -177,7 +177,7 @@
 | G03 | 审 | [应用确定稿件来源](../skills/app-creator-workflow/references/decision-g.md#decision-g03) | App 默认使用 imagegen，直接采用 Figma 设计时记录用户明确决定、实际范围和来源。 | 设计路线名称本身不能推导稿件由 Figma 制作。 |
 | G04 | 判 | [准备 V2 输入](../skills/app-creator-workflow/references/decision-g.md#decision-g04) | 从已确认的 V1 行为独立形成文字方案及视觉设计。阶段 4 全局稿仅作美术参考，不能作为正式候选、编辑底稿或模块确认依据。 | 发现影响业务规则或数据实体的遗漏时回 V1。 |
 | G05 | 验 | [核对 V2 覆盖](../skills/app-creator-workflow/references/decision-g.md#decision-g05) | 对照 V1 的要素、步骤、状态及转换登记生产组和实际来源。 | 多状态核对 groups 和 states 的使用关系，同一组只维护一份结构。 |
-| G06 | 验 | [二维场景包含多个目标](../skills/app-creator-workflow/references/decision-g.md#decision-g06) | 逐个登记唯一 targetId 和 candidateId，并关联场景、状态、视口、范围及目标图的实际摘要。 | 覆盖清单须确认全部目标，单个目标的证据不能代替其余目标。 |
+| G06 | 验 | [二维场景包含多个目标](../skills/app-creator-workflow/references/decision-g.md#decision-g06) | 逐个登记唯一 targetId 和 candidateId，并关联场景、状态、视口、范围及目标图的实际文件。 | 覆盖清单须确认全部目标，单个目标的证据不能代替其余目标。 |
 | G07 | 审 | [判断是否需要出稿](../skills/app-creator-workflow/references/decision-g.md#decision-g07) | V2 正式二维首制、独立页面或弹窗、整体布局和画风调整须先做完整主稿。新增或修改任何显示物体都要先出设计稿。局部修改可在原稿上改，只为未覆盖的变化补差异图。新稿和未经确认的旧稿在 V2.1 整卡送审。 | 用户一次确认主稿与必要差异稿后再拆解。原样复用已确认稿免重审。所有状态均有生产组及真实来源。 |
 | G08 | 验 | [V2 图片拆解后进入布局](../skills/app-creator-workflow/references/decision-g.md#decision-g08) | 正式二维从已确认的完整主稿推理父级、定位参照、停靠、尺寸和适配。可复用 Figma 节点及其约束，导出同一完整视觉目标，公共结构只拆一次。 | 已选 Figma 节点充分表达结构时沿用其合同，避免重复要求图片拆解。 |
 | G09 | 验 | [拆解后无保留元素](../skills/app-creator-workflow/references/decision-g.md#decision-g09) | 仅可选的辅助拆解记录允许用空 elements 和 noElementsReason 解释无保留项。正式二维主稿必须覆盖 V1 可见对象，组件和布局节点不能为空。 | 空清单必须有实际记录和理由，缺记录不能等同于空清单。 |
@@ -249,7 +249,7 @@
 | J08 | 判 | [声音需求分流](../skills/app-creator-workflow/references/decision-j.md#decision-j08) | 区分声音素材制作、播放、录音和实时语音，按实际能力确定触发、停止、音量、前后台行为及适用权限。 | 单纯播放不自动增加录音权限，分别报告资源交付、试听和目标平台验证。 |
 | J09 | 判 | [Three.js 扩展能力](../skills/app-creator-workflow/references/decision-j.md#decision-j09) | 针对实际物理查询、导航、解码或后处理需求核对已有扩展的版本、初始化、调用入口和运行成本，再决定是否新增能力。 | 检查加载失败、降级、更新和释放，不能以插件安装成功代替实际消费验证。 |
 | J10 | 判 | [定位性能问题](../skills/app-creator-workflow/references/decision-j.md#decision-j10) | 明确目标平台、关键场景、负载和指标，先建立基线并量测瓶颈，再选择有依据的优化及同条件复测。 | 明确预算时达到目标并完成必要回归后停止，缺少预算或目标环境时记录待定指标和未验证项。 |
-| J11 | 判 | [静态图片压缩](../skills/app-creator-workflow/references/decision-j.md#decision-j11) | 明确要求压缩时盘点格式、像素尺寸、透明通道与用途。适用的静态图固定先做一次 256 色感知量化，再按原格式编码，仅在体积缩小时采用候选并保留原件。 | 压缩授权不包含转格式、缩放、裁切或重排图集，视觉效果由用户人工检查。 |
+| J11 | 判 | [静态图片压缩](../skills/app-creator-workflow/references/decision-j.md#decision-j11) | 明确要求压缩时盘点格式、像素尺寸、透明通道与用途。适用的静态图默认做一次 256 色感知量化并按原格式编码。明确选择 WebP 时跳过量化，直接做有损或无损编码。仅在体积缩小时采用候选并保留原件。 | 压缩授权不包含转格式、缩放、裁切或重排图集，视觉效果由用户人工检查。 |
 
 <a id="rules-k"></a>
 
@@ -275,7 +275,7 @@
 
 | 编号 | 类型 | 触发条件 | 判定与处理 | 边界或验收 |
 | --- | --- | --- | --- | --- |
-| L01 | 验 | [准备执行包](../skills/app-creator-workflow/references/decision-l.md#decision-l01) | 逐项关联本批需求、活跃模块、设计来源、实施或复用单元及验收命令，冻结对应来源摘要。 | 当前需求和各级必要前置均须有真实覆盖，实施后不得通过删项或后置缩小冻结范围。 |
+| L01 | 验 | [准备执行包](../skills/app-creator-workflow/references/decision-l.md#decision-l01) | 逐项关联本批需求、活跃模块、设计来源、实施或复用单元及验收命令，冻结对应来源路径。 | 当前需求和各级必要前置均须有真实覆盖，实施后不得通过删项或后置缩小冻结范围。 |
 | L02 | 验 | [安排执行顺序](../skills/app-creator-workflow/references/decision-l.md#decision-l02) | 按实际前置安排单元数组，序号从 1 连续递增，依赖只能指向已安排的更早批次。 | 控制器只按数组组织和校验批次，不自动拓扑排序或启动命令进程。 |
 | L03 | 验 | [尝试并行](../skills/app-creator-workflow/references/decision-l.md#decision-l03) | 只有依赖已满足且写入范围互斥时才安排并行组，同组单元连续出现并至少包含两项。 | 无并行组时各单元串行，共享、集成和发布单元保持串行。 |
 | L04 | 验 | [核定文件所有权](../skills/app-creator-workflow/references/decision-l.md#decision-l04) | 为并行单元指定互不重叠的具体路径，检查父子关系、大小写及文件系统链接别名。 | 并行所有权不接受通配符、符号链接祖先或硬链接别名，不同串行批次可复用公共路径。 |
@@ -300,7 +300,7 @@
 | M04 | 验 | [纳入独立非视觉模块](../skills/app-creator-workflow/references/decision-m.md#decision-m04) | 使用 systemSources 登记实际独立模块或集成工作项，核对项目、技术栈、来源版本及证据。 | 非视觉模块使用真实工作项和实施包，不创建虚构页面占位。 |
 | M05 | 验 | [冻结最终范围](../skills/app-creator-workflow/references/decision-m.md#decision-m05) | 实施前冻结对象及用例，核对项目、技术栈、版本和所需生产范围。 | 对象和用例集合非空且标识唯一，状态和步骤按实际登记的生产范围判断。 |
 | M06 | 验 | [建立最终覆盖映射](../skills/app-creator-workflow/references/decision-m.md#decision-m06) | 逐来源将本批需求及完整模块集合映射到最终用例、执行单元和冻结验收命令。 | 纳入实际功能基线、共享模块、跨模块及前批来源，按来源版本双向追溯。 |
-| M07 | 验 | [证明最终用例已执行](../skills/app-creator-workflow/references/decision-m.md#decision-m07) | 最终用例指向指定执行单元实际登记的同一命令输出，并绑定当前候选与冻结摘要。 | 仅有相同命令文字，或拼接其他版本的输出，不能证明本次用例通过。 |
+| M07 | 验 | [证明最终用例已执行](../skills/app-creator-workflow/references/decision-m.md#decision-m07) | 最终用例指向指定执行单元实际登记的同一命令输出，并绑定当前候选与原路径。 | 仅有相同命令文字，或拼接其他版本的输出，不能证明本次用例通过。 |
 | M08 | 判 | [验证完整体验](../skills/app-creator-workflow/references/decision-m.md#decision-m08) | 沿游戏适用的学习、挑战、结算和重试路径，或应用产品目标及恢复路径，检查实际组合。 | 分列自动验证、实际观察和待用户确认部分，避免扩大已验证范围。 |
 
 <a id="rules-n"></a>
@@ -349,8 +349,8 @@
 | P03 | 审 | [选择发布前优化](../skills/app-creator-workflow/references/decision-p.md#decision-p03) | 额外性能检查、性能优化和图集处理按用户已有选择分别执行。 | 尚未决定的专项只暂停相关工作，独立本地准备可继续，准备任务不自动授权改写资源。 |
 | P04 | 判 | [清理候选与临时产物](../skills/app-creator-workflow/references/decision-p.md#decision-p04) | 先核对实际引用、正式输入、运行依赖、冻结证据和可再生产物，再按授权范围清理。 | 删除或修改构建输入后须重建受影响候选并复验，仍被引用或归属不明的材料保留。 |
 | P05 | 验 | [登记发布准备结果](../skills/app-creator-workflow/references/decision-p.md#decision-p05) | 准备工作项登记唯一 PASS 的 release-preparation，核对工作项、技术栈、阶段和独立非空材料。 | 平台范围和项目绑定还须按适用平台流程核实，准备结果不能作为实际发布凭证。 |
-| P06 | 审 | [执行实际发布](../skills/app-creator-workflow/references/decision-p.md#decision-p06) | 实际发布前逐项核对 F4 中已批准的动作、目标和真实用户消息，再进入发布状态。 | 已绑定最终集成时，批准还须匹配 finalIntegrationRef 的摘要，签名、上传与发布分别检查授权范围。 |
-| P07 | 验 | [报告发布结果](../skills/app-creator-workflow/references/decision-p.md#decision-p07) | 检查 release-result 与已批准的动作、目标、用户消息和实际执行材料一致，并绑定适用的最终集成摘要。 | 分别报告准备完成、实际发布完成及受阻平台，缺少真实结果不能标记已上线。 |
+| P06 | 审 | [执行实际发布](../skills/app-creator-workflow/references/decision-p.md#decision-p06) | 实际发布前逐项核对 F4 中已批准的动作、目标和真实用户消息，再进入发布状态。 | 已绑定最终集成时，批准还须匹配 finalIntegrationRef 的路径，签名、上传与发布分别检查授权范围。 |
+| P07 | 验 | [报告发布结果](../skills/app-creator-workflow/references/decision-p.md#decision-p07) | 检查 release-result 与已批准的动作、目标、用户消息和实际执行材料一致，并绑定适用的最终集成路径。 | 分别报告准备完成、实际发布完成及受阻平台，缺少真实结果不能标记已上线。 |
 
 ## 需要结合具体项目定案的边界
 

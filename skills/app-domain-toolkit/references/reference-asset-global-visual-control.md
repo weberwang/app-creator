@@ -18,7 +18,7 @@
 
 选择根证据的顶层 `workItemId` 永久表示创建候选图和人工决定的生产者 Work Item。各候选的 generation record、唯一人工决定文件和根证据必须继续绑定同一生产者，不能因为场景 Work Item 消费该基线而改写这些文件的所有者。消费者只保存 `globalVisualBaselineSelectionRef` 的不可变 `path`；引用中的可选 `workItemId` 也只能复述生产者身份，不能填写或要求等于当前消费者 Work Item。这样同一冻结根证据可以被多个场景、显示层或基础模块 Work Item 复用，同时仍由文件门校验生产者链和每个实际文件。
 
-## 基线身份与风格指纹
+## 基线身份与版本
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -30,7 +30,6 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-- 风格指纹：可选追踪记录，不检查格式或与文件比对；实际基线 ID、版本和视觉内容仍需满足要求；
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -46,7 +45,7 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-基线 ID 表达视觉系统身份，版本表达已批准规则集合，风格指纹只计算 `docs/visual-baseline.md` 完整文件字节。不得把摘要或 V2–V4 留痕写回被哈希正文；阶段证据追加到 `visual-design.md`。规则实际变化时更新版本并重验受影响部分；摘要变化不影响验收。`--check-files` 重新计算冻结正文 SHA-256。
+基线 ID 标识视觉系统，版本对应已批准的规则。用 `docs/visual-baseline.md` 保存正文，阶段证据追加到 `visual-design.md`。规则实际变化时更新版本并重验受影响部分。
 
 <a id="game-visual-freeze"></a>
 
@@ -62,7 +61,7 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-先按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确认画法，再出三张分别探索配色、光影和氛围的草图。各稿沿用同一 brief、目标视口、任务内容、代表状态、示例数值和可比制作预算，同屏交用户查看。各图按[候选定义](../../app-asset-workflow/references/style-and-production.md#game-visual-selection)明确可比较的画面取舍，用户可在草图卡直接选稿确认或提出调整意见。选中图确定配色、光影和氛围。保留原稿和修订记录。专项卡确认适用设定，有 UI 时同卡三选一，再以所选 UI 原图为主参考单独确认[公共 UI 规范](../../app-workflow-control/references/global-ui-standards.md)。适用的提前角色也在专项后确认。待完整合成稿经用户确认，才以此稿作为冻结的代表稿。候选必须关联实际图片和 generated generation record 文件，不要求摘要。`global-visual-baseline-selection/1.1` 证据还必须绑定生产者 Work Item、brief、generation batch、唯一候选 ID、唯一 `SINGLE_HUMAN`/`CONFIRMED` 选择、selectedCandidateId、决定记录文件、确认时间和用户原文。候选生成记录仍使用 `global-visual-baseline-candidate-generation/1.0`；决定文件使用 `global-visual-baseline-selection-decision/1.1`。
+先按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)确认画法，再出三张分别探索配色、光影和氛围的草图。各稿沿用同一 brief、目标视口、任务内容、代表状态、示例数值和可比制作预算，同屏交用户查看。各图按[候选定义](../../app-asset-workflow/references/style-and-production.md#game-visual-selection)明确可比较的画面取舍，用户可在草图卡直接选稿确认或提出调整意见。选中图确定配色、光影和氛围。保留原稿和修订记录。专项卡确认适用设定，有 UI 时同卡三选一，再以所选 UI 原图为主参考单独确认[公共 UI 规范](../../app-workflow-control/references/global-ui-standards.md)。适用的提前角色也在专项后确认。待完整合成稿经用户确认，才以此稿作为冻结的代表稿。候选必须关联实际图片和 generated generation record 文件。`global-visual-baseline-selection/1.1` 证据还必须绑定生产者 Work Item、brief、generation batch、唯一候选 ID、唯一 `SINGLE_HUMAN`/`CONFIRMED` 选择、selectedCandidateId、决定记录文件、确认时间和用户原文。候选生成记录仍使用 `global-visual-baseline-candidate-generation/1.0`；决定文件使用 `global-visual-baseline-selection-decision/1.1`。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -74,16 +73,16 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-人工确认完成前，`visual_baseline.status` 和 Work Item `globalStaticBaselineState` 只能保持 draft/pending，不能写入 `global-static-baseline-frozen`。确认后冻结身份必须同时绑定 baseline ID/version、`docs/visual-baseline.md`、冻结正文实际文件、primary anchor 和 selected candidate；候选、决定、brief、正文或锚点实际内容变化时按影响验证，单纯摘要变化不使引用失效或重新选稿。该全局人工选择是独立硬门，不能替代各场景 V2 的生产分组与来源核对。
+人工确认完成前，`visual_baseline.status` 和 Work Item `globalStaticBaselineState` 只能保持 draft/pending，不能写入 `global-static-baseline-frozen`。确认后冻结身份必须同时绑定 baseline ID/version、`docs/visual-baseline.md`、冻结正文实际文件、primary anchor 和 selected candidate；候选、决定、brief、正文或锚点实际内容变化时按影响验证。该全局人工选择是独立硬门，不能替代各场景 V2 的生产分组与来源核对。
 
 > 适用技术栈：cocos、phaser、threejs。
 
 | 阶段 | 必须产物 | 允许状态 | 禁止旁路 |
 | --- | --- | --- | --- |
-| brief | 结构化 brief JSON、项目主题/受众/体验、三层刺激预算、generation batch；摘要仅可选追踪 | draft/in-progress | 空白方向、普通文本冒充结构化 brief、直接冻结 |
-| 候选生成 | 至少一张 `origin=generated` PNG/JPEG 效果图及各自 generation record、可选图片/记录 SHA（文件门检查真实魔数） | generated | 空候选、provided、重复 ID、扩展名伪装 |
+| brief | 结构化 brief JSON、项目主题/受众/体验、三层刺激预算、generation batch | draft/in-progress | 空白方向、普通文本冒充结构化 brief、直接冻结 |
+| 候选生成 | 至少一张 `origin=generated` PNG/JPEG 效果图及各自 generation record（文件门检查真实魔数） | generated | 空候选、provided、重复 ID、扩展名伪装 |
 | 人工选择 | 三张草图及实际修订稿、五项逐候选人工结果、唯一 `SINGLE_HUMAN`/`CONFIRMED` 决定文件、selectedCandidateId、用户原文 | pending → confirmed | AUTO、pending、代写评价、选中失败或未验证候选 |
-| 正式冻结 | `globalVisualBaselineSelectionRef`、冻结正文、真实风格指纹、primary anchor/selected candidate | global-static-baseline-frozen | 只写状态字段 |
+| 正式冻结 | `globalVisualBaselineSelectionRef`、冻结正文、primary anchor/selected candidate | global-static-baseline-frozen | 只写状态字段 |
 
 ## 全局视觉冻结表
 
@@ -174,7 +173,7 @@ V3 为每个生产包提交多资源联系表，并至少生成一张同屏组�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-| 资源 ID | 基线 ID/版本/指纹 | 主锚点 | 分系统锚点 | 同屏对象 | 形状/比例 | 材质/光源/描边 | 色彩/密度 | 允许变量 | 偏差与结论 |
+| 资源 ID | 基线 ID/版本 | 主锚点 | 分系统锚点 | 同屏对象 | 形状/比例 | 材质/光源/描边 | 色彩/密度 | 允许变量 | 偏差与结论 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
 > 适用技术栈：cocos、phaser、threejs。
@@ -189,7 +188,7 @@ V3 为每个生产包提交多资源联系表，并至少生成一张同屏组�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-- 资源未绑定当前基线 ID、版本、风格指纹或适用锚点；
+- 资源未绑定当前基线 ID、版本或适用锚点；
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -235,7 +234,7 @@ V3 为每个生产包提交多资源联系表，并至少生成一张同屏组�
 # 全局视觉一致性审核
 
 - 审核 ID / 候选版本：
-- 基线 ID / 版本 / 风格指纹 / 状态：
+- 基线 ID / 版本 / 状态：
 - 基线文档：
 - 主锚点与分系统锚点：
 - 机器验证器版本与运行标识：
@@ -268,12 +267,12 @@ V3 为每个生产包提交多资源联系表，并至少生成一张同屏组�
 
 | 记录 | 必填生成身份 | 全局锚点 | 实际提示词 | 输出/证据 | 失效条件 |
 | --- | --- | --- | --- | --- | --- |
-| generated | baseline 四元组、`origin`、`style_drift_policy=forbid` | 全部 `style_reference_inputs` 实际路径，SHA 可省略 | `global_visual_consistency_prompt` + `full_prompt`，并证明实际发送 | `consistency_status=passed`、证据路径，SHA 可省略 | 基线/锚点/目标/提示词/证据身份变化 |
+| generated | baseline 四元组、`origin`、`style_drift_policy=forbid` | 全部 `style_reference_inputs` 实际路径 | `global_visual_consistency_prompt` + `full_prompt`，并证明实际发送 | `consistency_status=passed`、证据路径 | 基线/锚点/目标/提示词/证据身份变化 |
 | provided | 仅 `origin=provided` | 不伪造生成输入 | 不要求生成记录 | 外部文件按普通文件门核验 | 实际文件内容或路径不再满足要求 |
 
 > 适用技术栈：cocos、phaser、threejs。
 
-原子资产仍以完整冻结效果图作为主参考，全局锚点只作为额外强制 style references。文件门会读取基线正文、锚点、实际目标、输出和一致性证据；不复算或比较验收摘要；记录或路径问题先原地修复，候选未变的证据更新只重验当前门，冻结身份真实漂移时才返回最早受影响阶段。
+原子资产仍以完整冻结效果图作为主参考，全局锚点只作为额外强制 style references。文件门会读取基线正文、锚点、实际目标、输出和一致性证据；记录或路径问题先原地修复，候选未变的证据更新只重验当前门，冻结身份真实漂移时才返回最早受影响阶段。
 
 > 适用技术栈：cocos、phaser、threejs。
 

@@ -4,7 +4,6 @@ import { layoutRuntimeFixture } from "../../threejs-game-ui-layout/scripts/layou
 import assert from "node:assert/strict";
 import { nativeRenderContract, nativeRuntimeEvidence } from "../../threejs-domain-contracts/scripts/native-render-test-fixtures.mjs";
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { deflateSync } from "node:zlib";
 import { tmpdir } from "node:os";
@@ -12,20 +11,20 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { registerVisualManifestUsabilityCases } from "./visual-manifest-usability-cases.mjs";
 import { technicalRegionSnapshot } from "./generate_effect_image_annotation.mjs";
-import { checkManifestFiles as runManifestFileCheck, computeRegionDefinitionSha256, main, readPngDimensions, validateManifest } from "./validate_visual_manifest.mjs";
+import { checkManifestFiles as runManifestFileCheck, main, readPngDimensions, validateManifest } from "./validate_visual_manifest.mjs";
 import { annotationProductionContract, decodePngRgba } from "./effect_image_raster.mjs";
 import { renderEffectImageAnnotation } from "./effect_image_annotation_core.mjs"; import { buildDecompositionElements } from "./decomposition-elements.mjs";
 import { deriveAtomicImageRequirements } from "../../threejs-domain-contracts/scripts/visual-atomic-contract.mjs";
 import { buildEffectImageAssetPrompt, buildEffectImageFullPrompt, EFFECT_IMAGE_GLOBAL_PROMPT_PREFIX, EFFECT_IMAGE_NEGATIVE_PROMPT, resolveProductionContract } from "../../threejs-domain-contracts/scripts/visual-production-contract.mjs";
 import { configureManifestTransparentFixture, writeManifestTransparentFixtures } from "./visual-manifest-transparent-fixtures.mjs";
 import { IMAGE_PRODUCTION_DPR } from "../../threejs-domain-contracts/scripts/workflow-dpr-contract.mjs";
-import { loadVisualConfirmationAuthority } from "../../threejs-domain-contracts/scripts/visual-confirmation-authority.mjs"; import { computeLayoutAnnotationConfirmationSha256, computeLayoutUserMessageSha256 } from "../../threejs-domain-contracts/scripts/layout_annotation_confirmation.mjs"; import { writeLayoutReviewFixtureArtifacts } from "./layout-review-fixtures.mjs";
+import { loadVisualConfirmationAuthority } from "../../threejs-domain-contracts/scripts/visual-confirmation-authority.mjs"; import { writeLayoutReviewFixtureArtifacts } from "./layout-review-fixtures.mjs";
 import { CORE_TEMPLATES, OPTIONAL_TEMPLATES } from "../../app-stack-threejs/scripts/project_doc_templates.mjs";
 
 const EMPTY_DOCUMENT_FINGERPRINT = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const STRUCTURAL_FILE_GATE_OPTIONS = { checkFiles: true, projectRoot: "fixture-project" };
 /** 为测试清单构造完整的“状态先行、单部件单图”合同。 */
-function visualComponentContract(componentId, assetId, sourceFile = assetId === "hero-idle" ? "art/hero.png" : `art/${assetId}.png`, runtimeFile = assetId === "hero-idle" ? "public/assets/hero.png" : `public/assets/${assetId}.png`, referenceTargetSha = EMPTY_DOCUMENT_FINGERPRINT) {
+function visualComponentContract(componentId, assetId, sourceFile = assetId === "hero-idle" ? "art/hero.png" : `art/${assetId}.png`, runtimeFile = assetId === "hero-idle" ? "public/assets/hero.png" : `public/assets/${assetId}.png`) {
   const regionBounds = assetId === "hero-idle" ? { x: 10, y: 20, width: 64, height: 96 } : { x: 0, y: 0, width: 64, height: 64 };
   const states = [
     { state_id: "default", requirement: "required", reason: "普通可见状态" },
@@ -34,7 +33,7 @@ function visualComponentContract(componentId, assetId, sourceFile = assetId === 
   const component = { component_id: componentId, atomic_visual_key: `${componentId}-atomic`, role: "visual-component", reusable: true, state_coverage: states, placements: [{ placement_id: `${componentId}-placement-1`, layout_node_id: `${componentId}-layout-node`, bounds: regionBounds, interaction_required: false }] };
   const contract = {
     state_analysis: {
-      status: "complete", phase: "before-component-splitting", evidence: "evidence/coverage/state-analysis.md", evidence_sha256: EMPTY_DOCUMENT_FINGERPRINT, reference_target_sha256: referenceTargetSha, analysis_id: "analysis-hero-1", completed_at: "2026-08-15T00:00:00Z",
+      status: "complete", phase: "before-component-splitting", evidence: "evidence/coverage/state-analysis.md", analysis_id: "analysis-hero-1", completed_at: "2026-08-15T00:00:00Z",
       states,
     },
     component_inventory: { granularity: "single-component", component_count: 1, visible_instance_count: 1, delivery_mode: "individual", atlas_allowed: false, created_at: "2026-08-15T00:01:00Z", components: [component] },
@@ -64,8 +63,7 @@ function addManualConfirmationRecords(manifest) {
     const requirements = deriveAtomicImageRequirements(region); const assetIds = (Array.isArray(region.asset_ids) ? region.asset_ids : [region.asset_id]).filter(nonEmptyString).sort();
     const text = `确认 ${sceneId}/${stateId} 效果图拆解、生产标签与全部编号定义。`;
     region.confirmation = {
-      confirmation_schema: "visual-decomposition-confirmation/1.0", confirmation_id: confirmationId, confirmation_sha256: EMPTY_DOCUMENT_FINGERPRINT, status: "accepted", confirmation_mode: "manual", ...shared, proposal_sha256: EMPTY_DOCUMENT_FINGERPRINT, annotation_sha256: EMPTY_DOCUMENT_FINGERPRINT, decision_record_sha256: EMPTY_DOCUMENT_FINGERPRINT, user_decision_receipt_sha256: EMPTY_DOCUMENT_FINGERPRINT, annotation_width: 0, annotation_height: 0, annotation_schema: "effect-image-annotation/png/1", annotation_layout: "image-plus-right-panel", annotation_metadata_sha256: EMPTY_DOCUMENT_FINGERPRINT, annotation_identity_sha256: EMPTY_DOCUMENT_FINGERPRINT,
-      target_sha256: target, scene_id: region.scene_id, state_id: region.state_id, annotation_number: region.annotation_number, region_id: region.id, region_definition_sha256: computeRegionDefinitionSha256(region), production_origin: region.production_origin ?? null, production_method: region.production_method ?? "", delivery_kind: region.delivery_kind ?? "", production_label: region.implementation_plan.mode === "reuse-existing" ? "复用现有图片" : region.implementation_plan.mode === "runtime-program" ? "程序绘制或动态逻辑" : "新建图片资产", component_ids: components.map((component) => component.component_id).sort(), state_ids: states, asset_requirement_ids: requirements.map((item) => item.requirement_id).sort(), asset_ids: assetIds, user_original_text: text, user_message_sha256: sha256Bytes(Buffer.from(text)), accepted_at: "2026-08-15T00:20:00Z", work_item_id: manifest.workItemId, candidate_version: manifest.candidateVersion, candidate_sha256: candidate,
+      confirmation_schema: "visual-decomposition-confirmation/1.0", confirmation_id: confirmationId, status: "accepted", confirmation_mode: "manual", ...shared, annotation_width: 0, annotation_height: 0, annotation_schema: "effect-image-annotation/png/1", annotation_layout: "image-plus-right-panel", scene_id: region.scene_id, state_id: region.state_id, annotation_number: region.annotation_number, region_id: region.id, production_origin: region.production_origin ?? null, production_method: region.production_method ?? "", delivery_kind: region.delivery_kind ?? "", production_label: region.implementation_plan.mode === "reuse-existing" ? "复用现有图片" : region.implementation_plan.mode === "runtime-program" ? "程序绘制或动态逻辑" : "新建图片资产", component_ids: components.map((component) => component.component_id).sort(), state_ids: states, asset_requirement_ids: requirements.map((item) => item.requirement_id).sort(), asset_ids: assetIds, user_original_text: text, accepted_at: "2026-08-15T00:20:00Z", work_item_id: manifest.workItemId, candidate_version: manifest.candidateVersion,
     };
   }
   }
@@ -80,13 +78,11 @@ function imageNormalizationRecord({ sourceFile, outputFile, width, height, alpha
     status: "passed",
     operation: "not-required",
     source_file: sourceFile,
-    source_sha256: sha256,
     source_width: width,
     source_height: height,
     target_width: width,
     target_height: height,
     output_file: outputFile,
-    output_sha256: sha256,
     output_width: width,
     output_height: height,
     preserve_alpha: alpha === true,
@@ -98,9 +94,6 @@ function imageNormalizationRecord({ sourceFile, outputFile, width, height, alpha
 
 /** 构造包含一个已验收资源的有效清单。 */
 function validManifest() {
-  const targetSha = sha256Bytes(minimalPng(390, 844));
-  const candidateSha = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
-  const heroPngSha = sha256Bytes(minimalPng(64, 96));
   const manifest = {
     schema_version: "1.5",
     visual_validation: { mode: "exact" },
@@ -109,42 +102,36 @@ function validManifest() {
     visualStageState: "v3-runtime-integration-candidate",
     workItemId: "work-item-1",
     candidateVersion: "candidate-1",
-    baseline_sha256: EMPTY_DOCUMENT_FINGERPRINT,
     effect_image_reconstruction: { applicability: "effect-image", lifecycle: "runtime-complete" },
-    visual_baseline: { id: "fox-world", version: "1.0.0", style_fingerprint: EMPTY_DOCUMENT_FINGERPRINT, document: "docs/visual-baseline.md", status: "global-static-baseline-frozen", anchor_evidence: [{ path: "evidence/visual/main-anchor.png", sha256: EMPTY_DOCUMENT_FINGERPRINT }] },
-    reference_target: { candidate_id: "mockup-a", original_file: "evidence/visual/mockup.png", target_sha256: targetSha, frozen_at: "2026-08-15T00:00:00Z", status: "reference-target-frozen", scene_ids: ["main-gameplay"], state_ids: ["default"], origin: "provided" },
-    candidate_identity: { kind: "git", sha256: candidateSha, diff_fingerprint: "diff-1" },
+    visual_baseline: { id: "fox-world", version: "1.0.0", document: "docs/visual-baseline.md", status: "global-static-baseline-frozen", anchor_evidence: [{ path: "evidence/visual/main-anchor.png" }] },
+    reference_target: { candidate_id: "mockup-a", original_file: "evidence/visual/mockup.png", frozen_at: "2026-08-15T00:00:00Z", status: "reference-target-frozen", scene_ids: ["main-gameplay"], state_ids: ["default"], origin: "provided" },
+    candidate_identity: { kind: "git" },
     contract_reconciliation: {
-      decision_id: "reconcile-1", reconciled_at: "2026-08-15T00:10:00Z", target_sha256: targetSha, candidate_sha256: candidateSha, status: "passed", rollback: "V2/module-audit",
+      decision_id: "reconcile-1", reconciled_at: "2026-08-15T00:10:00Z", status: "passed", rollback: "V2/module-audit",
       bindings: { gdd: "docs/GDD.md#v1", tdd: "docs/TDD.md#v1", gameplay_visual_contract: "visual-contract:v1", gameplay_function_contract: "function-contract:v1", layout_contract: "layout:v1", module_scene_ownership: "ownership:v1", budget_baseline: "budget:v1" },
       checks: ["scope", "state-machine", "input", "collision", "module-scene-ownership", "coordinate-space", "layout", "budget"].map((domain) => ({ domain, status: "passed", evidence: `evidence/reconcile/${domain}.md` })),
     },
-  coverage_audit: { version: "1", reference_target_sha256: targetSha, canvases: [{ scene_id: "main-gameplay", state_id: "default", width: 390, height: 844 }], summaries: [{ scene_id: "main-gameplay", state_id: "default", coverage_ratio: 1, uncovered: [], status: "passed", evidence: "evidence/coverage/summary.md" }], regions: [{ id: "region-background", scene_id: "main-gameplay", state_id: "default", layout_node_ids: ["layout-background"], layer: "background", bounds: { x: 0, y: 0, width: 390, height: 844 }, owner_type: "runtime-rendered", owner_id: "scene-background", production_method: "runtime-program", delivery_kind: "runtime-program", confirmation: { mode: "AUTO", reasons: [], evidence: "evidence/coverage/region-background.md" } }, { id: "region-hero", scene_id: "main-gameplay", state_id: "default", layout_node_ids: ["hero-component-layout-node"], layer: "actors", bounds: { x: 10, y: 20, width: 64, height: 96 }, owner_type: "fixed-production-visual", production_origin: "independent-production", production_method: "authored-raster", delivery_kind: "raster-image", image_generation_required: false, generation_record_required: false, substitution_policy: "forbid", ...visualComponentContract("hero-component", "hero-idle", "art/hero.png", "public/assets/hero.png", targetSha), owner_id: "asset-pipeline", asset_id: "hero-idle", confirmation: { mode: "AUTO", reasons: [], evidence: "evidence/coverage/region-hero.md" } }, { id: "region-score", scene_id: "main-gameplay", state_id: "default", layout_node_ids: ["layout-score"], layer: "hud", bounds: { x: 300, y: 10, width: 70, height: 30 }, owner_type: "runtime-data", owner_id: "score-state", production_method: "runtime-program", delivery_kind: "runtime-program", confirmation: { mode: "AUTO", reasons: [], evidence: "evidence/coverage/region-score.md" } }] },
-    fidelity_cases: [{ id: "main-default", target_sha256: targetSha, candidate_sha256: candidateSha, scene_id: "main-gameplay", state_id: "default", viewport: { width: 390, height: 844 }, dpr: 2, language: "zh-CN", random_seed: 42, input_trace: "traces/main-default.json", animation_sample: "stable-frame:120", layout_contract_version: "1.1.0", visual_baseline_version: "1.0.0", reference_evidence: ["evidence/visual/reference.png"], candidate_evidence: ["evidence/visual/candidate.png"], tolerance: { unit: "logical-px", value: 2 }, exception_ids: [], conclusion: "passed" }],
+  coverage_audit: { version: "1", canvases: [{ scene_id: "main-gameplay", state_id: "default", width: 390, height: 844 }], summaries: [{ scene_id: "main-gameplay", state_id: "default", coverage_ratio: 1, uncovered: [], status: "passed", evidence: "evidence/coverage/summary.md" }], regions: [{ id: "region-background", scene_id: "main-gameplay", state_id: "default", layout_node_ids: ["layout-background"], layer: "background", bounds: { x: 0, y: 0, width: 390, height: 844 }, owner_type: "runtime-rendered", owner_id: "scene-background", production_method: "runtime-program", delivery_kind: "runtime-program", confirmation: { mode: "AUTO", reasons: [], evidence: "evidence/coverage/region-background.md" } }, { id: "region-hero", scene_id: "main-gameplay", state_id: "default", layout_node_ids: ["hero-component-layout-node"], layer: "actors", bounds: { x: 10, y: 20, width: 64, height: 96 }, owner_type: "fixed-production-visual", production_origin: "independent-production", production_method: "authored-raster", delivery_kind: "raster-image", image_generation_required: false, generation_record_required: false, substitution_policy: "forbid", ...visualComponentContract("hero-component", "hero-idle", "art/hero.png", "public/assets/hero.png"), owner_id: "asset-pipeline", asset_id: "hero-idle", confirmation: { mode: "AUTO", reasons: [], evidence: "evidence/coverage/region-hero.md" } }, { id: "region-score", scene_id: "main-gameplay", state_id: "default", layout_node_ids: ["layout-score"], layer: "hud", bounds: { x: 300, y: 10, width: 70, height: 30 }, owner_type: "runtime-data", owner_id: "score-state", production_method: "runtime-program", delivery_kind: "runtime-program", confirmation: { mode: "AUTO", reasons: [], evidence: "evidence/coverage/region-score.md" } }] },
+    fidelity_cases: [{ id: "main-default", scene_id: "main-gameplay", state_id: "default", viewport: { width: 390, height: 844 }, dpr: 2, language: "zh-CN", random_seed: 42, input_trace: "traces/main-default.json", animation_sample: "stable-frame:120", layout_contract_version: "1.1.0", visual_baseline_version: "1.0.0", reference_evidence: ["evidence/visual/reference.png"], candidate_evidence: ["evidence/visual/candidate.png"], tolerance: { unit: "logical-px", value: 2 }, exception_ids: [], conclusion: "passed" }],
     budgets: { max_texture_size: 4096, texture_memory_mb: 64, max_atlases: 8, max_frames: 512, animation_sample_fps: 24, max_overdraw: 3, max_draw_calls: 100 },
-    assets: [{ id: "hero-idle", texture_key: "hero-idle", origin: "provided", ownership_type: "fixed-production-visual", coverage_region_ids: ["region-hero"], scene_id: "main-gameplay", route: "pixel-art", status: "accepted", production_origin: "independent-production", production_method: "authored-raster", delivery_kind: "raster-image", image_generation_required: false, generation_record_required: false, substitution_policy: "forbid", ...visualComponentContract("hero-component", "hero-idle", "art/hero.png", "public/assets/hero.png", targetSha), visual_baseline_id: "fox-world", visual_baseline_version: "1.0.0", style_fingerprint: EMPTY_DOCUMENT_FINGERPRINT, source_file: "art/hero.png", license_record: "docs/license.md", runtime_outputs: ["public/assets/hero.png"], sha256: heroPngSha, threejs_evidence: "evidence/threejs.png", gameplay_visual_evidence: "evidence/gameplay.mp4", consistency_evidence: ["evidence/visual/hero-consistency.png"] }],
+    assets: [{ id: "hero-idle", texture_key: "hero-idle", origin: "provided", ownership_type: "fixed-production-visual", coverage_region_ids: ["region-hero"], scene_id: "main-gameplay", route: "pixel-art", status: "accepted", production_origin: "independent-production", production_method: "authored-raster", delivery_kind: "raster-image", image_generation_required: false, generation_record_required: false, substitution_policy: "forbid", ...visualComponentContract("hero-component", "hero-idle", "art/hero.png", "public/assets/hero.png"), visual_baseline_id: "fox-world", visual_baseline_version: "1.0.0", source_file: "art/hero.png", license_record: "docs/license.md", runtime_outputs: ["public/assets/hero.png"], threejs_evidence: "evidence/threejs.png", gameplay_visual_evidence: "evidence/gameplay.mp4", consistency_evidence: ["evidence/visual/hero-consistency.png"] }],
   };
-  const evidenceIdentity = { evidence_sha256: EMPTY_DOCUMENT_FINGERPRINT, candidate_sha256: candidateSha, target_sha256: targetSha, baseline_sha256: EMPTY_DOCUMENT_FINGERPRINT, diff_fingerprint: "diff-1" };
-  const componentUsage = [{ component_id: "hero-component", state_id: "default", asset_id: "hero-idle", placement_ids: ["hero-component-placement-1"], runtime_file: "public/assets/hero.png", runtime_sha256: heroPngSha, status: "passed" }];
-  manifest.assets[0].runtime_consumption = { status: "passed", evidence: "evidence/runtime/hero.json", ...evidenceIdentity, component_usages: componentUsage };
+  const componentUsage = [{ component_id: "hero-component", state_id: "default", asset_id: "hero-idle", placement_ids: ["hero-component-placement-1"], runtime_file: "public/assets/hero.png", status: "passed" }];
+  manifest.assets[0].runtime_consumption = { status: "passed", evidence: "evidence/runtime/hero.json", component_usages: componentUsage };
   const heroRegion = manifest.coverage_audit.regions[1];
   const heroExpected = heroRegion.expected_assets[0];
-  manifest.production_contract_audit = { status: "passed", candidate_version: manifest.candidateVersion, target_sha256: targetSha, audited_at: "2026-08-15T00:30:00Z", units: [{ annotation_number: 2, region_id: "region-hero", observed_method: "authored-raster", observed_delivery_kind: "raster-image", status: "passed", expected_assets: [{ ...heroExpected }], atomic_image_requirements: heroRegion.atomic_image_requirements, actual_assets: [{ asset_id: "hero-idle", file: "public/assets/hero.png", component_id: "hero-component", state_id: "default", asset_scope: "atomic-component", atomic_visual_key: heroExpected.atomic_visual_key, mime_type: "image/png", width: 64, height: 96, alpha: true, sha256: heroPngSha }], runtime_consumption: { status: "passed", evidence: "evidence/runtime/hero.json", ...evidenceIdentity, component_usages: componentUsage } }] };
+  manifest.production_contract_audit = { status: "passed", candidate_version: manifest.candidateVersion, audited_at: "2026-08-15T00:30:00Z", units: [{ annotation_number: 2, region_id: "region-hero", observed_method: "authored-raster", observed_delivery_kind: "raster-image", status: "passed", expected_assets: [{ ...heroExpected }], atomic_image_requirements: heroRegion.atomic_image_requirements, actual_assets: [{ asset_id: "hero-idle", file: "public/assets/hero.png", component_id: "hero-component", state_id: "default", asset_scope: "atomic-component", atomic_visual_key: heroExpected.atomic_visual_key, mime_type: "image/png", width: 64, height: 96, alpha: true }], runtime_consumption: { status: "passed", evidence: "evidence/runtime/hero.json", component_usages: componentUsage } }] };
   // LAYOUT 人工确认后，F2 只记录可重算的机器验证事实，不再嵌套任何 reviewer 或二次复核工件。
-  manifest.visual_production_gate = { status: "passed", layout_status: "passed", assets_status: "passed", implementation_package_status: "passed", runtime_status: "passed", f2_status: "passed", f2_machine_validation: { status: "passed", validationMode: "MACHINE", evidence: "evidence/f2/machine.json", baselineHash: EMPTY_DOCUMENT_FINGERPRINT, diffFingerprint: "diff-1" }, f3_status: "passed", runtime_replay: { status: "passed", evidence: "evidence/f3/replay.json", ...evidenceIdentity }, fidelity_cases: [{ candidate_sha256: candidateSha, created_at: "2026-08-15T00:31:00Z", freshness_bound: true, evidence: "evidence/fidelity/main.json", ...evidenceIdentity }], candidate_sha256: candidateSha, target_sha256: targetSha, runtime_consumption: { status: "passed", evidence: "evidence/runtime/hero.json", ...evidenceIdentity, component_usages: componentUsage }, unapproved_substitution: false };
+  manifest.visual_production_gate = { status: "passed", layout_status: "passed", assets_status: "passed", implementation_package_status: "passed", runtime_status: "passed", f2_status: "passed", f2_machine_validation: { status: "passed", validationMode: "MACHINE", evidence: "evidence/f2/machine.json" }, f3_status: "passed", runtime_replay: { status: "passed", evidence: "evidence/f3/replay.json" }, fidelity_cases: [{ created_at: "2026-08-15T00:31:00Z", freshness_bound: true, evidence: "evidence/fidelity/main.json" }], runtime_consumption: { status: "passed", evidence: "evidence/runtime/hero.json", component_usages: componentUsage }, unapproved_substitution: false };
   manifest.coverage_audit.regions.forEach((region, index) => { region.annotation_number = index + 1; region.ownership_evidence = `evidence/coverage/${region.id}.md`; region.implementation_plan = region.owner_type === "fixed-production-visual" ? { mode: "generate-now", summary: `生成区域 ${region.id}` } : { mode: "runtime-program", summary: `程序实现区域 ${region.id}` }; if (region.owner_type !== "fixed-production-visual") region.runtime_implementation = { kind: "runtime-program", integration_files: [`src/${region.id}.mjs`], layout_node_ids: region.layout_node_ids }; });
   addManualConfirmationRecords(manifest);
-  manifest.coverage_audit.regions[1].confirmation.region_definition_sha256 = computeRegionDefinitionSha256(manifest.coverage_audit.regions[1]);
   attachSceneReconstructionContract(manifest);
   return manifest;
 }
 
 /** 为旧有基础夹具补齐新版场景合同，保证所有 effect-image 回归都走同一套强制门。 */
 function attachSceneReconstructionContract(manifest) {
-  const targetSha = manifest.reference_target.target_sha256;
-  const candidateSha = manifest.candidate_identity.sha256;
   // 夹具同时覆盖静态原生框体和动态数据，并绑定布局身份，避免路线门再次以静态为由强制产图。
-  const layoutContractSha = `sha256:${"3".repeat(64)}`;
   const layoutDecompositionVersion = "1.0.0";
   const regionFacts = manifest.coverage_audit.regions.map((region) => {
     const runtimeOwner = region.owner_type === "fixed-production-visual" ? region.owner_type : region.owner_type;
@@ -180,7 +167,7 @@ function attachSceneReconstructionContract(manifest) {
         implementation_plan_mode: "runtime-program",
         production_method: "runtime-program", delivery_kind: "runtime-program",
       };
-    if (runtimeOwner.startsWith("runtime")) { region.runtime_implementation.render_contract = visualRouteAnalysis.native_suitability.render_contract; region.confirmation.region_definition_sha256 = computeRegionDefinitionSha256(region); }
+    if (runtimeOwner.startsWith("runtime")) region.runtime_implementation.render_contract = visualRouteAnalysis.native_suitability.render_contract;
     return {
       annotation_number: region.annotation_number,
       region_id: region.id,
@@ -206,7 +193,7 @@ function attachSceneReconstructionContract(manifest) {
       implementation_owner: runtimeOwner,
       implementation_plan: region.implementation_plan,
       assembly_analysis: { strategy: "atomic-scene-composition", uses_full_screen_capture: false, allows_atomic_image_assets: true, evidence: [`evidence/route/${region.id}-assembly.json`] },
-      visual_route_analysis: visualRouteAnalysis, ...(runtimeOwner.startsWith("runtime") ? { native_runtime_evidence: nativeRuntimeEvidence(visualRouteAnalysis, { candidate: candidateSha, target: targetSha, baseline: manifest.visual_baseline.style_fingerprint, diff: "diff-1" }) } : {}),
+      visual_route_analysis: visualRouteAnalysis, ...(runtimeOwner.startsWith("runtime") ? { native_runtime_evidence: nativeRuntimeEvidence(visualRouteAnalysis) } : {}),
       applicable_states: [region.state_id],
       evidence: [region.ownership_evidence],
       tolerance_reference: "layout-tolerance",
@@ -253,15 +240,14 @@ function attachSceneReconstructionContract(manifest) {
   manifest.scene_reconstruction_contract = {
     contract_version: "1.0",
     reference_technical_conflicts: [],
-    decomposition_annotation: { file: "evidence/v2/decomposition-annotation.png", sha256: EMPTY_DOCUMENT_FINGERPRINT },
-    technical_decomposition: { file: "evidence/v2/technical-decomposition.json", sha256: EMPTY_DOCUMENT_FINGERPRINT },
+    decomposition_annotation: { file: "evidence/v2/decomposition-annotation.png" },
+    technical_decomposition: { file: "evidence/v2/technical-decomposition.json" },
     text_decomposition: { applicability: "not-applicable", reason: "当前测试目标不包含需要独立还原的文本节点" },
-    visual_decomposition_confirmation: { confirmation_id: "v2-confirmation", confirmation_sha256: EMPTY_DOCUMENT_FINGERPRINT, confirmation_mode: "manual", status: "passed", proposal_id: "v2-proposal", proposal_sha256: EMPTY_DOCUMENT_FINGERPRINT, annotation_file: "evidence/v2/decomposition-annotation.png", annotation_sha256: EMPTY_DOCUMENT_FINGERPRINT, target_sha256: targetSha, candidate_identity: { sha256: candidateSha, diff_fingerprint: manifest.candidate_identity.diff_fingerprint } },
+    visual_decomposition_confirmation: { confirmation_id: "v2-confirmation", confirmation_mode: "manual", status: "passed", proposal_id: "v2-proposal", annotation_file: "evidence/v2/decomposition-annotation.png", candidate_identity: { } },
     visual_production_contract: { contract_id: "visual-production-contract-1" },
     visual_production_units: [{ unit_id: "region-hero", region_id: "region-hero", owner: "fixed-production-visual" }],
     coverage_audit: { regions: manifest.coverage_audit.regions.map((region) => ({ id: region.id })) },
     target_conditions: {
-      target_sha256: targetSha,
       original_pixel_size: { width: 390, height: 844 },
       scene_id: "main-gameplay",
       state_id: "default",
@@ -273,11 +259,10 @@ function attachSceneReconstructionContract(manifest) {
       animation_sample: "stable-frame:120",
       visual_baseline_version: manifest.visual_baseline.version,
       layout_contract_version: "1.1.0",
-      layout_contract_sha256: layoutContractSha,
       layout_decomposition_version: layoutDecompositionVersion,
     },
     coverage_regions: regionFacts,
-    layout_decomposition: { layout_binding: { target_sha256: targetSha, scene_id: "main-gameplay", state_id: "default", visual_baseline_version: manifest.visual_baseline.version, viewport: { width: 390, height: 844 }, layout_contract_version: "1.1.0", layout_contract_sha256: layoutContractSha, layout_decomposition_version: layoutDecompositionVersion }, layout_nodes: layoutNodes, layout_annotation: { layout_annotation_file: "evidence/v2/layout-annotation.png", layout_annotation_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_annotation_width: 390, layout_annotation_height: 844, layout_annotation_schema: "layout-annotation/png/1", layout_annotation_layout: "image-plus-right-panel", layout_annotation_metadata_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_annotation_identity_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_review_file: "evidence/v2/layout-review.html", layout_review_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_review_identity_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_nodes_file: "evidence/v2/layout-nodes.json", layout_nodes_sha256: EMPTY_DOCUMENT_FINGERPRINT, decomposition_confirmation_id: "v2-confirmation", decomposition_confirmation_sha256: EMPTY_DOCUMENT_FINGERPRINT, proposal_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_decision_file: "evidence/v2/automatic-layout-decision.json", layout_decision_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_decision_id: "layout-decision-1", target_sha256: targetSha, scene_id: "main-gameplay", state_id: "default", layout_node_ids: layoutNodes.map((node) => node.layout_node_id) }, layout_annotation_confirmation: (() => { const record = { confirmation_schema: "layout-annotation-confirmation/1.0", confirmation_id: "v2-layout-confirmation", status: "accepted", confirmation_mode: "manual", layout_annotation_file: "evidence/v2/layout-annotation.png", layout_annotation_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_annotation_width: 390, layout_annotation_height: 844, layout_annotation_schema: "layout-annotation/png/1", layout_annotation_layout: "image-plus-right-panel", layout_annotation_metadata_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_annotation_identity_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_review_file: "evidence/v2/layout-review.html", layout_review_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_review_identity_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_nodes_file: "evidence/v2/layout-nodes.json", layout_nodes_sha256: EMPTY_DOCUMENT_FINGERPRINT, decomposition_confirmation_id: "v2-confirmation", decomposition_confirmation_sha256: EMPTY_DOCUMENT_FINGERPRINT, proposal_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_decision_file: "evidence/v2/automatic-layout-decision.json", layout_decision_sha256: EMPTY_DOCUMENT_FINGERPRINT, layout_decision_id: "layout-decision-1", target_sha256: targetSha, scene_id: "main-gameplay", state_id: "default", user_original_text: "确认布局标注", user_message_sha256: computeLayoutUserMessageSha256("确认布局标注"), decision_record_file: "evidence/v2/layout-decision.json", decision_record_sha256: EMPTY_DOCUMENT_FINGERPRINT, user_decision_receipt_file: "evidence/v2/layout-receipt.json", user_decision_receipt_sha256: EMPTY_DOCUMENT_FINGERPRINT, accepted_at: "2026-01-01T00:00:00Z" }; return { ...record, confirmation_sha256: computeLayoutAnnotationConfirmationSha256(record) }; })() },
+    layout_decomposition: { layout_binding: { scene_id: "main-gameplay", state_id: "default", visual_baseline_version: manifest.visual_baseline.version, viewport: { width: 390, height: 844 }, layout_contract_version: "1.1.0", layout_decomposition_version: layoutDecompositionVersion }, layout_nodes: layoutNodes, layout_annotation: { layout_annotation_file: "evidence/v2/layout-annotation.png", layout_annotation_width: 390, layout_annotation_height: 844, layout_annotation_schema: "layout-annotation/png/1", layout_annotation_layout: "image-plus-right-panel", layout_review_file: "evidence/v2/layout-review.html", layout_nodes_file: "evidence/v2/layout-nodes.json", decomposition_confirmation_id: "v2-confirmation", layout_decision_file: "evidence/v2/automatic-layout-decision.json", layout_decision_id: "layout-decision-1", scene_id: "main-gameplay", state_id: "default", layout_node_ids: layoutNodes.map((node) => node.layout_node_id) }, layout_annotation_confirmation: (() => { const record = { confirmation_schema: "layout-annotation-confirmation/1.0", confirmation_id: "v2-layout-confirmation", status: "accepted", confirmation_mode: "manual", layout_annotation_file: "evidence/v2/layout-annotation.png", layout_annotation_width: 390, layout_annotation_height: 844, layout_annotation_schema: "layout-annotation/png/1", layout_annotation_layout: "image-plus-right-panel", layout_review_file: "evidence/v2/layout-review.html", layout_nodes_file: "evidence/v2/layout-nodes.json", decomposition_confirmation_id: "v2-confirmation", layout_decision_file: "evidence/v2/automatic-layout-decision.json", layout_decision_id: "layout-decision-1", scene_id: "main-gameplay", state_id: "default", user_original_text: "确认布局标注", decision_record_file: "evidence/v2/layout-decision.json", user_decision_receipt_file: "evidence/v2/layout-receipt.json", accepted_at: "2026-01-01T00:00:00Z" }; return { ...record }; })() },
     composition: {
       vertical_order: ["region-background", "region-hero", "region-score"],
       inter_region_spacing: { declared: true },
@@ -292,21 +277,21 @@ function attachSceneReconstructionContract(manifest) {
       target_viewport: { width: 390, height: 844 },
       other_viewports: [{ width: 393, height: 852, expected: "preserve-relative-anchors" }],
       relationship_invariants: ["scene order remains stable", "target-bound anchors remain stable"],
-      layout_contract_binding: { target_sha256: targetSha, scene_id: "main-gameplay", state_id: "default", visual_baseline_version: manifest.visual_baseline.version, viewport: { width: 390, height: 844 }, layout_contract_version: "1.1.0", layout_contract_sha256: layoutContractSha, layout_decomposition_version: layoutDecompositionVersion, reconstruction_contract_version: "1.0" },
+      layout_contract_binding: { scene_id: "main-gameplay", state_id: "default", visual_baseline_version: manifest.visual_baseline.version, viewport: { width: 390, height: 844 }, layout_contract_version: "1.1.0", layout_decomposition_version: layoutDecompositionVersion, reconstruction_contract_version: "1.0" },
     },
     predeclared_tolerances: [{ id: "layout-tolerance", rules: { geometry: { unit: "logical-px", value: 2 } } }],
     implementation_plan: { resources: ["hero-idle"], layout: ["target-bound-layout"], runtime_objects: ["scene-background", "score-state"], composition: ["main-gameplay-scene"] },
     display_layer_planning: {
       version: "1.0",
-      scene_master: { scene_id: "main-gameplay", state_id: "default", target_sha256: targetSha, origin: "provided", viewport: { width: 390, height: 844 }, persistent_layer_ids: ["score-hud"] },
-      inventory: [{ layer_id: "score-hud", type: "hud", host_scene_id: "main-gameplay", target_sha256: targetSha, persistence: "persistent", states: [{ state_id: "default", required: true }], in_scene_master: true, trigger: { event: "scene-ready" }, dismiss: { event: "scene-exit" }, input_blocking: false, z_order: 10, backdrop: { mode: "none" }, focus_restore: { mode: "preserve" }, responsive: { rule: "safe-area" }, relations: { mutually_exclusive_layer_ids: [], coexists_with_layer_ids: [] } }],
+      scene_master: { scene_id: "main-gameplay", state_id: "default", origin: "provided", viewport: { width: 390, height: 844 }, persistent_layer_ids: ["score-hud"] },
+      inventory: [{ layer_id: "score-hud", type: "hud", host_scene_id: "main-gameplay", persistence: "persistent", states: [{ state_id: "default", required: true }], in_scene_master: true, trigger: { event: "scene-ready" }, dismiss: { event: "scene-exit" }, input_blocking: false, z_order: 10, backdrop: { mode: "none" }, focus_restore: { mode: "preserve" }, responsive: { rule: "safe-area" }, relations: { mutually_exclusive_layer_ids: [], coexists_with_layer_ids: [] } }],
     },
-    combination_preacceptance: { status: "passed", formal_scene_structure: "MainGameplayScene/ContainerGraph", formal_assets: manifest.assets.map((asset) => asset.id), formal_layout_structure: "MainGameplayScene/ContainerGraph", layout_geometry: layoutGeometry, visual_fidelity: { contour: "passed", proportion: "passed", pose: "passed", icon_semantics: "passed", full_scene_composition: "passed" }, redesign_check: "none", layout_calculation_identity: "layout:main-gameplay:1", evidence: ["evidence/visual/combined.png"], target_sha256: targetSha, candidate_sha256: candidateSha, diff_fingerprint: manifest.candidate_identity.diff_fingerprint },
+    combination_preacceptance: { status: "passed", formal_scene_structure: "MainGameplayScene/ContainerGraph", formal_assets: manifest.assets.map((asset) => asset.id), formal_layout_structure: "MainGameplayScene/ContainerGraph", layout_geometry: layoutGeometry, visual_fidelity: { contour: "passed", proportion: "passed", pose: "passed", icon_semantics: "passed", full_scene_composition: "passed" }, redesign_check: "none", layout_calculation_identity: "layout:main-gameplay:1", evidence: ["evidence/visual/combined.png"] },
   };
   const fidelity = manifest.fidelity_cases[0];
   Object.assign(fidelity, {
-    target_identity: { sha256: targetSha },
-    candidate_identity: { sha256: manifest.candidate_identity.sha256, diff_fingerprint: manifest.candidate_identity.diff_fingerprint },
+    target_identity: { },
+    candidate_identity: { },
     original_target_size: { width: 390, height: 844 },
     original_candidate_size: { width: 390, height: 844 },
     normalization_transform: { type: "identity", scale_x: 1, scale_y: 1 },
@@ -338,27 +323,25 @@ function validOrdinaryManifest() {
 
 /** 构造包含完整生成包的 AI 合成栅格清单。 */
 function validAiManifest() {
-  const manifest = validManifest(); const asset = manifest.assets[0]; const region = manifest.coverage_audit.regions[1]; const width = 64; const height = 96; region.expected_assets[0].width = width; region.expected_assets[0].height = height; asset.expected_assets[0].width = width; asset.expected_assets[0].height = height; manifest.production_contract_audit.units[0].expected_assets[0].width = width; manifest.production_contract_audit.units[0].expected_assets[0].height = height; manifest.production_contract_audit.units[0].actual_assets[0].width = width; manifest.production_contract_audit.units[0].actual_assets[0].height = height; asset.route = "ai-composite-raster"; asset.production_method = "image-generation"; asset.delivery_kind = "raster-image"; asset.image_generation_required = true; asset.generation_record_required = true; asset.source_file = "art/hero-cutout.png"; region.expected_assets[0].source_file = "art/hero-cutout.png"; asset.expected_assets[0].source_file = "art/hero-cutout.png"; asset.output_file = "public/assets/hero.png"; asset.mime_type = "image/png"; asset.width = width; asset.height = height; asset.alpha = true; asset.sha256 = sha256Bytes(minimalPng(width, height)); region.expected_assets[0].alpha = true; asset.expected_assets[0].alpha = true; manifest.production_contract_audit.units[0].expected_assets[0].alpha = true; region.expected_assets[0].sha256 = asset.sha256; asset.expected_assets[0].sha256 = asset.sha256; manifest.production_contract_audit.units[0].expected_assets[0].sha256 = asset.sha256; asset.normalization_record = imageNormalizationRecord({ sourceFile: asset.source_file, outputFile: asset.output_file, width, height, alpha: asset.alpha, sha256: asset.sha256 }); asset.runtime_consumption.runtime_sha256 = asset.sha256; asset.runtime_consumption.component_usages[0].runtime_sha256 = asset.sha256; manifest.production_contract_audit.units[0].actual_assets[0].sha256 = asset.sha256;
+  const manifest = validManifest(); const asset = manifest.assets[0]; const region = manifest.coverage_audit.regions[1]; const width = 64; const height = 96; region.expected_assets[0].width = width; region.expected_assets[0].height = height; asset.expected_assets[0].width = width; asset.expected_assets[0].height = height; manifest.production_contract_audit.units[0].expected_assets[0].width = width; manifest.production_contract_audit.units[0].expected_assets[0].height = height; manifest.production_contract_audit.units[0].actual_assets[0].width = width; manifest.production_contract_audit.units[0].actual_assets[0].height = height; asset.route = "ai-composite-raster"; asset.production_method = "image-generation"; asset.delivery_kind = "raster-image"; asset.image_generation_required = true; asset.generation_record_required = true; asset.source_file = "art/hero-cutout.png"; region.expected_assets[0].source_file = "art/hero-cutout.png"; asset.expected_assets[0].source_file = "art/hero-cutout.png"; asset.output_file = "public/assets/hero.png"; asset.mime_type = "image/png"; asset.width = width; asset.height = height; asset.alpha = true; region.expected_assets[0].alpha = true; asset.expected_assets[0].alpha = true; manifest.production_contract_audit.units[0].expected_assets[0].alpha = true; asset.normalization_record = imageNormalizationRecord({ sourceFile: asset.source_file, outputFile: asset.output_file, width, height, alpha: asset.alpha });
   region.expected_assets[0].mime_type = "image/png"; asset.expected_assets[0].mime_type = "image/png"; manifest.production_contract_audit.units[0].expected_assets[0].mime_type = "image/png"; manifest.production_contract_audit.units[0].expected_assets[0].source_file = "art/hero-cutout.png";
   const promptRegion = manifest.scene_reconstruction_contract.coverage_regions.find((item) => item.region_id === "region-hero");
   const assetPrompt = buildEffectImageAssetPrompt({ region: promptRegion, component: promptRegion ? { component_id: "hero-component", role: "visual-component", atomic_visual_key: "hero-component-atomic" } : undefined, state: "default" }).prompt;
   const statePrompt = "状态段：default；严格保持冻结区域状态，不新增文字、数值或运行时热区。";
   const fullPrompt = buildEffectImageFullPrompt({ assetPrompt, statePrompt, expectedAlpha: true, transparencyStrategy: "direct-alpha", edgeProfile: "hard-edge", capability: { supports_true_alpha: true, verified_edge_profiles: ["hard-edge"] } });
-  asset.generation_record = { record_id: "gen-hero-1", generator: "image-generation", generator_version: "1", created_at: "2026-08-15T00:00:00Z", command_or_recipe: "fixture: preserve a verified true-alpha PNG through normalization", input_sources: ["prompt:hero-idle"], parameters: { size: `${width}x${height}` }, reconstruction_mode: "reference-faithful", reference_input_mode: "full-reference-guidance", pixel_reuse_policy: "forbid-output-reuse", source_background_mode: "transparent", final_background_mode: "transparent", transparency_strategy: "direct-alpha", global_prompt_prefix: EFFECT_IMAGE_GLOBAL_PROMPT_PREFIX, asset_prompt: assetPrompt, state_prompt: statePrompt, negative_prompt: EFFECT_IMAGE_NEGATIVE_PROMPT, full_prompt: fullPrompt, raw_source_file: "art/hero-cutout.png", raw_source_has_alpha: true, source_file: "art/hero-cutout.png", source_has_alpha: true, runtime_file: "public/assets/hero.png", output_file: "public/assets/hero.png", model: "image-model", model_version: "1", seed: 42, reference_inputs: [manifest.reference_target.original_file], style_reference_inputs: ["evidence/visual/ai-reference.png"], postprocess: [], annotation_number: 2, region_id: "region-hero", component_id: "hero-component", state_id: "default", asset_id: "hero-idle", target_sha256: manifest.reference_target.target_sha256, candidate_sha256: manifest.candidate_identity.sha256, diff_fingerprint: manifest.candidate_identity.diff_fingerprint, candidate_version: manifest.candidateVersion, normalization_record: asset.normalization_record };
+  asset.generation_record = { record_id: "gen-hero-1", generator: "image-generation", generator_version: "1", created_at: "2026-08-15T00:00:00Z", command_or_recipe: "fixture: preserve a verified true-alpha PNG through normalization", input_sources: ["prompt:hero-idle"], parameters: { size: `${width}x${height}` }, reconstruction_mode: "reference-faithful", reference_input_mode: "full-reference-guidance", pixel_reuse_policy: "forbid-output-reuse", source_background_mode: "transparent", final_background_mode: "transparent", transparency_strategy: "direct-alpha", global_prompt_prefix: EFFECT_IMAGE_GLOBAL_PROMPT_PREFIX, asset_prompt: assetPrompt, state_prompt: statePrompt, negative_prompt: EFFECT_IMAGE_NEGATIVE_PROMPT, full_prompt: fullPrompt, raw_source_file: "art/hero-cutout.png", raw_source_has_alpha: true, source_file: "art/hero-cutout.png", source_has_alpha: true, runtime_file: "public/assets/hero.png", output_file: "public/assets/hero.png", model: "image-model", model_version: "1", seed: 42, reference_inputs: [manifest.reference_target.original_file], style_reference_inputs: ["evidence/visual/ai-reference.png"], postprocess: [], annotation_number: 2, region_id: "region-hero", component_id: "hero-component", state_id: "default", asset_id: "hero-idle", candidate_version: manifest.candidateVersion, normalization_record: asset.normalization_record };
   asset.origin = "generated";
   Object.assign(asset.generation_record, {
     origin: "generated",
     visual_baseline_id: manifest.visual_baseline.id,
     visual_baseline_version: manifest.visual_baseline.version,
-    style_fingerprint: manifest.visual_baseline.style_fingerprint,
     baseline_document: manifest.visual_baseline.document,
-    style_reference_inputs: [{ path: manifest.visual_baseline.anchor_evidence[0].path, sha256: manifest.visual_baseline.anchor_evidence[0].sha256 }],
+    style_reference_inputs: [{ path: manifest.visual_baseline.anchor_evidence[0].path }],
     global_visual_consistency_prompt: "保持当前项目全局视觉语言、颜色材质、光照、线条、装饰密度、UI形状与全局视觉锚点一致，禁止风格迁移、重设计、跨项目风格混用。",
     style_drift_policy: "forbid",
     prompt_sent: true,
-    output_sha256: asset.sha256,
     consistency_status: "passed",
-    consistency_evidence: { path: "evidence/visual/ai-consistency.json", sha256: EMPTY_DOCUMENT_FINGERPRINT },
+    consistency_evidence: { path: "evidence/visual/ai-consistency.json" },
   });
   asset.substitution_policy = "user-change-request-only";
   Object.assign(manifest.coverage_audit.regions[1], { production_origin: "independent-production", production_method: "image-generation", delivery_kind: "raster-image", image_generation_required: true, generation_record_required: true, substitution_policy: "user-change-request-only" });
@@ -372,9 +355,8 @@ function validAiManifest() {
   manifest.coverage_audit.regions[1].atomic_image_requirements = deriveAtomicImageRequirements(manifest.coverage_audit.regions[1]);
   asset.atomic_image_requirements = manifest.coverage_audit.regions[1].atomic_image_requirements;
   configureManifestTransparentFixture(manifest); addManualConfirmationRecords(manifest);
-  manifest.coverage_audit.regions[1].confirmation.region_definition_sha256 = computeRegionDefinitionSha256(manifest.coverage_audit.regions[1]);
   Object.assign(manifest.production_contract_audit.units[0], { observed_method: "image-generation", observed_delivery_kind: "raster-image", atomic_image_requirements: manifest.coverage_audit.regions[1].atomic_image_requirements });
-  manifest.scene_reconstruction_contract.combination_preacceptance.prompt_contract_binding = [{ record_id: asset.generation_record.record_id, target_sha256: manifest.reference_target.target_sha256, region_id: "region-hero", candidate_sha256: manifest.candidate_identity.sha256, diff_fingerprint: manifest.candidate_identity.diff_fingerprint, generation_record: asset.generation_record }];
+  manifest.scene_reconstruction_contract.combination_preacceptance.prompt_contract_binding = [{ record_id: asset.generation_record.record_id, region_id: "region-hero", generation_record: asset.generation_record }];
   return manifest;
 }
 
@@ -391,7 +373,6 @@ function bitmapManifest() {
   // 仅供当前旧测试提案读取的非枚举别名不会进入新确认 JSON；正式记录仍严格是 schema 1.0。
   Object.defineProperties(region.confirmation, {
     numbered_image_file: { value: region.confirmation.annotation_file, writable: true, enumerable: false },
-    numbered_image_sha256: { value: region.confirmation.annotation_sha256, writable: true, enumerable: false },
     decision_id: { value: "decision-1", writable: true, enumerable: false },
     thread_id: { value: "thread-1", writable: true, enumerable: false },
   });
@@ -462,7 +443,6 @@ export async function prepareReuseFixture(root, manifest, region, sourceBytes) {
     schema: "asset-reuse-snapshot/1.0",
     source_asset_id: region.asset_id,
     source_file: region.expected_assets[0].source_file,
-    source_sha256: sha256Bytes(sourceBytes),
     source_manifest_file: "docs/reuse-snapshot.json",
     compatibility_evidence_file: "evidence/visual/reuse-compatibility.json",
     accepted_at: "2026-08-15T00:05:00Z",
@@ -472,7 +452,6 @@ export async function prepareReuseFixture(root, manifest, region, sourceBytes) {
     status: "accepted",
     asset_id: snapshot.source_asset_id,
     source_file: snapshot.source_file,
-    source_sha256: snapshot.source_sha256,
     accepted_at: snapshot.accepted_at,
     visual_baseline_id: manifest.visual_baseline.id,
     visual_baseline_version: manifest.visual_baseline.version,
@@ -483,14 +462,13 @@ export async function prepareReuseFixture(root, manifest, region, sourceBytes) {
     status: "passed",
     source_asset_id: snapshot.source_asset_id,
     source_file: snapshot.source_file,
-    source_sha256: snapshot.source_sha256,
     target: {
       scene_id: region.scene_id,
       state_id: region.state_id,
       region_id: region.id,
       asset_id: region.asset_id,
       bounds: structuredClone(region.bounds),
-      target_sha256: manifest.reference_target.target_sha256,
+      target_file: manifest.reference_target.original_file,
       visual_baseline_id: manifest.visual_baseline.id,
       visual_baseline_version: manifest.visual_baseline.version,
     },
@@ -501,8 +479,6 @@ export async function prepareReuseFixture(root, manifest, region, sourceBytes) {
   };
   const sourceManifestBytes = Buffer.from(JSON.stringify(sourceManifest));
   const compatibilityBytes = Buffer.from(JSON.stringify(compatibility));
-  snapshot.source_manifest_sha256 = sha256Bytes(sourceManifestBytes);
-  snapshot.compatibility_evidence_sha256 = sha256Bytes(compatibilityBytes);
   region.reuse_snapshot = snapshot;
   const route = manifest.scene_reconstruction_contract?.coverage_regions?.find((item) => item.region_id === region.id);
   if (route) {
@@ -510,8 +486,8 @@ export async function prepareReuseFixture(root, manifest, region, sourceBytes) {
       implementation_plan_mode: "reuse-existing", production_method: "reuse", delivery_kind: "existing-asset",
       reuse_suitability: {
         eligible: true,
-        exact_asset_identity: { asset_id: snapshot.source_asset_id, source_sha256: snapshot.source_sha256 },
-        evidence: { path: snapshot.compatibility_evidence_file, sha256: snapshot.compatibility_evidence_sha256 },
+        exact_asset_identity: { asset_id: snapshot.source_asset_id },
+        evidence: { path: snapshot.compatibility_evidence_file },
       },
     });
     route.production_method = "reuse";
@@ -540,10 +516,7 @@ function reuseSnapshot(overrides = {}) {
     source_asset_id: "hero-idle",
     source_file: "art/hero.png",
     source_manifest_file: "docs/reuse-snapshot.json",
-    source_manifest_sha256: EMPTY_DOCUMENT_FINGERPRINT,
-    source_sha256: EMPTY_DOCUMENT_FINGERPRINT,
     compatibility_evidence_file: "evidence/visual/hero-consistency.json",
-    compatibility_evidence_sha256: EMPTY_DOCUMENT_FINGERPRINT,
     accepted_at: "2026-08-15T00:05:00Z",
     source_status: "accepted",
     ...overrides,
@@ -562,7 +535,7 @@ async function writeConfirmationFixtureFiles(root, manifest, annotationBytes = n
     const requirements = Array.isArray(region.atomic_image_requirements) ? region.atomic_image_requirements : deriveAtomicImageRequirements(region);
     const assetIds = [...new Set([...(Array.isArray(contract.asset_ids) ? contract.asset_ids : []), contract.asset_id, ...(Array.isArray(contract.expected_assets) ? contract.expected_assets.map((item) => item?.asset_id) : [])].filter(nonEmptyString))].sort();
     const labels = { "generate-now": "新建图片资产", "reuse-existing": "复用现有图片", "runtime-program": "程序绘制或动态逻辑" };
-    return { annotation_number: region.annotation_number, region_id: region.id, scene_id: region.scene_id, state_id: region.state_id, region_definition_sha256: computeRegionDefinitionSha256(region), production_origin: contract.production_origin ?? null, production_method: contract.production_method ?? "", delivery_kind: contract.delivery_kind ?? "", production_label: region.production_label ?? labels[region.implementation_plan?.mode] ?? contract.production_method ?? "", component_ids: components.map((item) => item?.component_id).filter(nonEmptyString).sort(), state_ids: states, asset_requirement_ids: requirements.map((item) => item.requirement_id).filter(nonEmptyString).sort(), asset_ids: assetIds };
+    return { annotation_number: region.annotation_number, region_id: region.id, scene_id: region.scene_id, state_id: region.state_id, production_origin: contract.production_origin ?? null, production_method: contract.production_method ?? "", delivery_kind: contract.delivery_kind ?? "", production_label: region.production_label ?? labels[region.implementation_plan?.mode] ?? contract.production_method ?? "", component_ids: components.map((item) => item?.component_id).filter(nonEmptyString).sort(), state_ids: states, asset_requirement_ids: requirements.map((item) => item.requirement_id).filter(nonEmptyString).sort(), asset_ids: assetIds };
   };
   for (const [key, groupRegions] of groups) {
     const first = groupRegions[0]; const confirmation = first.confirmation;
@@ -577,36 +550,30 @@ async function writeConfirmationFixtureFiles(root, manifest, annotationBytes = n
     const annotationPath = join(root, confirmation.annotation_file);
     await mkdir(dirname(annotationPath), { recursive: true });
     await writeFile(annotationPath, bytes);
-    const annotationSha = sha256Bytes(bytes);
     const decodedAnnotation = decodePngRgba(bytes);
     // 非法 PNG 夹具可能没有 metadata；让文件门负责报告正式标注缺失，而不是夹具生成器先崩溃。
     const metadata = decodedAnnotation.metadata ?? {};
-    const metadataSha = sha256Bytes(Buffer.from(canonicalJson(metadata), "utf8"));
-    const annotationIdentitySha = sha256Bytes(Buffer.from(canonicalJson({ annotation_sha256: annotationSha, width: decodedAnnotation.width, height: decodedAnnotation.height, metadata_sha256: metadataSha, schema: metadata?.schema, layout: metadata?.layout }), "utf8"));
     const regionsSnapshot = groupRegions.map(snapshot);
-    const visualRegions = groupRegions.map((region) => { const production = annotationProductionContract(region); return { region_id: region.id, annotation_number: region.annotation_number, mode: region.implementation_plan?.mode, summary: region.implementation_plan?.summary, production_method: production.production_method, production_origin: production.production_origin, delivery_kind: production.delivery_kind, production_label: production.label, ownership_evidence: region.ownership_evidence, region_definition_sha256: computeRegionDefinitionSha256(region), atomic_image_requirements: Array.isArray(region.atomic_image_requirements) ? region.atomic_image_requirements : deriveAtomicImageRequirements(region) }; });
+    const visualRegions = groupRegions.map((region) => { const production = annotationProductionContract(region); return { region_id: region.id, annotation_number: region.annotation_number, mode: region.implementation_plan?.mode, summary: region.implementation_plan?.summary, production_method: production.production_method, production_origin: production.production_origin, delivery_kind: production.delivery_kind, production_label: production.label, ownership_evidence: region.ownership_evidence, atomic_image_requirements: Array.isArray(region.atomic_image_requirements) ? region.atomic_image_requirements : deriveAtomicImageRequirements(region) }; });
     const canvasSnapshot = { scene_id: canvas.scene_id, state_id: canvas.state_id, width: canvas.width, height: canvas.height };
     const technicalRegions = groupRegions.map((region) => ({ ...technicalRegionSnapshot(region), layout_node_ids: [...(region.layout_node_ids ?? [])] }));
     const technicalLayoutNodeIds = groupRegions.flatMap((region) => region.layout_node_ids ?? []); const decompositionElements = buildDecompositionElements(groupRegions); // 共用实际元素投影，保留 owner/route/九宫格等冻结事实。
-    const proposal = { schema_version: "1.5", proposal_kind: "effect-image-decomposition-technical-analysis", proposal_id: confirmation.proposal_id, created_at: "2026-08-15T00:15:00Z", target_sha256: manifest.reference_target.target_sha256, scene_id: first.scene_id, state_id: first.state_id, canvas: canvasSnapshot, annotation_file: confirmation.annotation_file, annotation_mime: "image/png", annotation_sha256: annotationSha, decomposition_elements: decompositionElements, regions: regionsSnapshot, visual_regions: visualRegions, technical_analysis: { schema_version: "1", canvas: canvasSnapshot, layout_node_ids: technicalLayoutNodeIds, decomposition_elements: decompositionElements, regions: technicalRegions } };
+    const proposal = { schema_version: "1.5", proposal_kind: "effect-image-decomposition-technical-analysis", proposal_id: confirmation.proposal_id, created_at: "2026-08-15T00:15:00Z", scene_id: first.scene_id, state_id: first.state_id, canvas: canvasSnapshot, annotation_file: confirmation.annotation_file, annotation_mime: "image/png", decomposition_elements: decompositionElements, regions: regionsSnapshot, visual_regions: visualRegions, technical_analysis: { schema_version: "1", canvas: canvasSnapshot, layout_node_ids: technicalLayoutNodeIds, decomposition_elements: decompositionElements, regions: technicalRegions } };
     const proposalBytes = Buffer.from(`${JSON.stringify(proposal, null, 2)}\n`);
     const proposalPath = join(root, confirmation.proposal_file);
     await mkdir(dirname(proposalPath), { recursive: true });
     await writeFile(proposalPath, proposalBytes);
-    const proposalSha = sha256Bytes(proposalBytes);
     const userText = first.confirmation.user_original_text;
-    const decision = { schema_version: "1.0", confirmation_id: confirmation.confirmation_id, status: "accepted", confirmation_mode: "manual", proposal_id: confirmation.proposal_id, proposal_sha256: proposalSha, user_statement: userText, user_message_sha256: confirmation.user_message_sha256, accepted_at: first.confirmation.accepted_at, target_sha256: manifest.reference_target.target_sha256, work_item_id: manifest.workItemId, candidate_version: manifest.candidateVersion, candidate_sha256: manifest.candidate_identity.sha256, regions: regionsSnapshot };
+    const decision = { schema_version: "1.0", confirmation_id: confirmation.confirmation_id, status: "accepted", confirmation_mode: "manual", proposal_id: confirmation.proposal_id, user_statement: userText, accepted_at: first.confirmation.accepted_at, work_item_id: manifest.workItemId, candidate_version: manifest.candidateVersion, regions: regionsSnapshot };
     const decisionBytes = Buffer.from(`${JSON.stringify(decision, null, 2)}\n`);
     const decisionPath = join(root, confirmation.decision_record_file);
     await mkdir(dirname(decisionPath), { recursive: true });
     await writeFile(decisionPath, decisionBytes);
-    const decisionSha = sha256Bytes(decisionBytes);
-    const receipt = { message_id: `message-${confirmation.confirmation_id}`, thread_id: "thread-visual-1", author_role: "user", user_message_sha256: confirmation.user_message_sha256, decision_record_sha256: decisionSha, accepted_at: first.confirmation.accepted_at, work_item_id: manifest.workItemId, candidate_version: manifest.candidateVersion, candidate_sha256: manifest.candidate_identity.sha256, target_sha256: manifest.reference_target.target_sha256, scene_id: first.scene_id, state_id: first.state_id, resolution_id: `resolution-${confirmation.confirmation_id}`, resolution_status: "resolved", resolved_from: "USER_INPUT_REQUIRED", user_statement: userText };
+    const receipt = { message_id: `message-${confirmation.confirmation_id}`, thread_id: "thread-visual-1", author_role: "user", accepted_at: first.confirmation.accepted_at, work_item_id: manifest.workItemId, candidate_version: manifest.candidateVersion, scene_id: first.scene_id, state_id: first.state_id, resolution_id: `resolution-${confirmation.confirmation_id}`, resolution_status: "resolved", resolved_from: "USER_INPUT_REQUIRED", user_statement: userText };
     const receiptBytes = Buffer.from(`${JSON.stringify(receipt, null, 2)}\n`);
     const receiptPath = join(root, confirmation.user_decision_receipt_file);
     await mkdir(dirname(receiptPath), { recursive: true });
     await writeFile(receiptPath, receiptBytes);
-    const receiptSha = sha256Bytes(receiptBytes);
     // ledger 是唯一的用户决定权威来源；测试夹具也必须走官方 loader，不能把普通
     // authority 对象塞回 manifest 伪造可信标记。
     const receiptId = `receipt-${confirmation.confirmation_id}`;
@@ -614,41 +581,24 @@ async function writeConfirmationFixtureFiles(root, manifest, annotationBytes = n
       ...receipt,
       receipt_id: receiptId,
       receipt_file: confirmation.user_decision_receipt_file,
-      receipt_sha256: receiptSha,
-      entry_sha256: "",
       annotation_file: confirmation.annotation_file,
-      annotation_sha256: annotationSha,
       annotation_width: decodedAnnotation.width,
       annotation_height: decodedAnnotation.height,
       annotation_schema: metadata.schema ?? "",
       annotation_layout: metadata.layout ?? "",
-      annotation_metadata_sha256: metadataSha,
-      annotation_identity_sha256: annotationIdentitySha,
       proposal_id: confirmation.proposal_id,
       proposal_file: confirmation.proposal_file,
-      proposal_sha256: proposalSha,
       decision_record_file: confirmation.decision_record_file,
-      decision_record_sha256: decisionSha,
     };
-    entry.entry_sha256 = canonicalSha(entry, "entry_sha256");
-    const ledger = { schema: "user-resolution-ledger/1.0", ledger_id: `ledger-${suffix}`, ledger_sha256: "", work_item_id: manifest.workItemId, entries: [entry] };
-    ledger.ledger_sha256 = canonicalSha(ledger, "ledger_sha256");
+    const ledger = { schema: "user-resolution-ledger/1.0", ledger_id: `ledger-${suffix}`, work_item_id: manifest.workItemId, entries: [entry] };
     const ledgerPath = join(root, `.threejs-workflow/user-resolutions/${suffix}-ledger.json`);
     await mkdir(dirname(ledgerPath), { recursive: true });
     await writeFile(ledgerPath, `${JSON.stringify(ledger, null, 2)}\n`);
     for (const region of groupRegions) {
-      region.confirmation.annotation_sha256 = annotationSha;
-      region.confirmation.proposal_sha256 = proposalSha;
-      region.confirmation.decision_record_sha256 = decisionSha;
-      region.confirmation.confirmation_sha256 = decisionSha;
-      region.confirmation.user_decision_receipt_sha256 = receiptSha;
       region.confirmation.annotation_width = decodedAnnotation.width;
       region.confirmation.annotation_height = decodedAnnotation.height;
       region.confirmation.annotation_schema = metadata.schema ?? "";
       region.confirmation.annotation_layout = metadata.layout ?? "";
-      region.confirmation.annotation_metadata_sha256 = metadataSha;
-      region.confirmation.annotation_identity_sha256 = annotationIdentitySha;
-      region.confirmation.region_definition_sha256 = computeRegionDefinitionSha256(region);
     }
     if (manifest.scene_reconstruction_contract?.target_conditions?.scene_id === sceneId && manifest.scene_reconstruction_contract?.target_conditions?.state_id === stateId) manifest.scene_reconstruction_contract.visual_decomposition_confirmation = first.confirmation;
   }
@@ -679,7 +629,7 @@ async function loadFixtureAuthority(root, manifest) {
       const receiptId = `receipt-${confirmation?.confirmation_id}`;
       const entry = ledger.entries?.find((item) => item?.receipt_id === receiptId);
       if (!entry) return null;
-      refs.push({ scene_id: sceneId, state_id: stateId, ledger_file: ledgerFile, receipt_id: receiptId, receipt_sha256: entry.receipt_sha256 });
+      refs.push({ scene_id: sceneId, state_id: stateId, ledger_file: ledgerFile, receipt_id: receiptId });
     }
   } catch {
     // 尚未写入正式 ledger 的测试仍应由正式文件门报告缺失，而不是让测试辅助器伪造 authority。
@@ -690,18 +640,9 @@ async function loadFixtureAuthority(root, manifest) {
     return region?.confirmation?.user_decision_receipt_file;
   })).filter(nonEmptyString);
   const normalizedPrerequisites = [...new Set(prerequisiteFiles.map((item) => item.replaceAll("\\", "/")))].sort();
-  // loader 要求前置 ledger/receipt 同时存在于真实 Git 基线，测试项目在临时目录中
-  // 建立最小仓库并提交受保护文件，不能用普通字段伪造 baselineHash。
-  execFileSync("git", ["-C", root, "init", "--quiet"]);
-  execFileSync("git", ["-C", root, "config", "core.autocrlf", "false"]);
-  execFileSync("git", ["-C", root, "add", "--", ...normalizedPrerequisites]);
-  execFileSync("git", ["-C", root, "-c", "user.email=fixture@example.invalid", "-c", "user.name=fixture", "commit", "--quiet", "--allow-empty", "-m", "fixture user-resolution ledger"]);
-  const baselineHash = execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   const work = {
     workItemId: manifest.workItemId,
-    baselineHash,
-    visualConfirmationPrerequisiteFiles: normalizedPrerequisites, visualConfirmationPrerequisiteFilesSha256: prerequisiteListSha(normalizedPrerequisites),
-    visualConfirmationAuthorityRefs: refs,
+    visualConfirmationPrerequisiteFiles: normalizedPrerequisites, visualConfirmationAuthorityRefs: refs,
   };
   const loaded = loadVisualConfirmationAuthority(work, { projectRoot: root, manifest, checkFiles: true });
   return loaded.errors.length === 0 ? loaded.authority : null;

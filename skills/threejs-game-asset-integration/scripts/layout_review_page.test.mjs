@@ -21,7 +21,6 @@ function fixture({ longName = false } = {}) {
   const viewport = { width: 120, height: 80 };
   const originalBytes = png(120, 80);
   const annotationBytes = png(4, 4, 180);
-  const targetSha = sha256(originalBytes);
   const parent = { x: 15, y: 10, width: 90, height: 60 };
   const child = { x: 22, y: 24, width: 30, height: 20 };
   const nodesDocument = {
@@ -30,12 +29,8 @@ function fixture({ longName = false } = {}) {
     scene_id: "ExampleScene",
     state_id: "dialog-open",
     viewport,
-    target_sha256: targetSha,
     decomposition_confirmation_id: "decomposition-1",
-    decomposition_confirmation_sha256: `sha256:${"1".repeat(64)}`,
-    proposal_sha256: `sha256:${"2".repeat(64)}`,
     layout_decision_id: "layout-decision-1",
-    layout_decision_sha256: "pending",
     layout_nodes: [
       {
         layout_node_id: "container:dialog",
@@ -78,9 +73,8 @@ function fixture({ longName = false } = {}) {
     ],
     root_nodes: [{ layout_node_id: "viewport", element_id: "viewport", parent_element_id: null, parent_layout_node_id: null, target_bounds: { x: 0, y: 0, width: 120, height: 80 }, marker_id: "R01", is_root_container: true }]
   };
-  const decisionWithoutSha = { decision_id: "layout-decision-1", scene_id: "ExampleScene", state_id: "dialog-open", target_sha256: targetSha };
+  const decisionWithoutSha = { decision_id: "layout-decision-1", scene_id: "ExampleScene", state_id: "dialog-open" };
   const decisionBytes = Buffer.from(JSON.stringify(decisionWithoutSha));
-  nodesDocument.layout_decision_sha256 = sha256(decisionBytes);
   const nodesBytes = Buffer.from(JSON.stringify(nodesDocument));
   const bindings = {
     schema: "threejs-layout-review/1.0",
@@ -89,13 +83,12 @@ function fixture({ longName = false } = {}) {
     state_id: "dialog-open",
     viewport,
     decomposition_confirmation_id: "decomposition-1",
-    decomposition_confirmation_sha256: nodesDocument.decomposition_confirmation_sha256,
     layout_decision_id: nodesDocument.layout_decision_id,
-    reference: { file: "reference.png", sha256: targetSha },
-    proposal: { file: "proposal.json", sha256: nodesDocument.proposal_sha256 },
-    decision: { file: "layout-decision.json", sha256: nodesDocument.layout_decision_sha256 },
-    nodes: { file: "layout-nodes.json", sha256: sha256(nodesBytes) },
-    annotation: { file: "layout-annotation.png", sha256: sha256(annotationBytes) }
+    reference: { file: "reference.png" },
+    proposal: { file: "proposal.json" },
+    decision: { file: "layout-decision.json" },
+    nodes: { file: "layout-nodes.json" },
+    annotation: { file: "layout-annotation.png" }
   };
   return { nodesDocument, bindings, originalBytes, annotationBytes, nodesBytes, decisionBytes };
 }
@@ -142,7 +135,6 @@ test("输出确定且动态名称在 JSON script 中安全转义", () => {
   value.nodesDocument.layout_nodes[1].display_name = "__NAME_RULES__ $& $` $' </script><img src=x onerror=alert(1)>\u2028";
   value.nodesDocument.layout_nodes[1].semantic_grouping.rationale = "分组理由 </script><img src=x onerror=alert(1)>";
   value.nodesBytes = Buffer.from(JSON.stringify(value.nodesDocument));
-  value.bindings.nodes.sha256 = sha256(value.nodesBytes);
   const first = renderLayoutReviewPage(value);
   const second = renderLayoutReviewPage(value);
   assert.equal(first, second);
@@ -157,20 +149,17 @@ test("缺父节点、循环关系和越界事实明确失败", () => {
   const missingParent = fixture();
   missingParent.nodesDocument.layout_nodes[1].parent_layout_node_id = "missing-parent";
   missingParent.nodesBytes = Buffer.from(JSON.stringify(missingParent.nodesDocument));
-  missingParent.bindings.nodes.sha256 = sha256(missingParent.nodesBytes);
   assert.throws(() => renderLayoutReviewPage(missingParent), /未确认的父(?:节点|容器)/);
 
   const cycle = fixture();
   cycle.nodesDocument.layout_nodes[1].parent_layout_node_id = "visual:title";
   cycle.nodesDocument.layout_nodes[1].parent_target_bounds = cycle.nodesDocument.layout_nodes[1].target_bounds;
   cycle.nodesBytes = Buffer.from(JSON.stringify(cycle.nodesDocument));
-  cycle.bindings.nodes.sha256 = sha256(cycle.nodesBytes);
   assert.throws(() => renderLayoutReviewPage(cycle), /循环/);
 
   const outside = fixture();
   outside.nodesDocument.layout_nodes[1].target_bounds.x = 110;
   outside.nodesBytes = Buffer.from(JSON.stringify(outside.nodesDocument));
-  outside.bindings.nodes.sha256 = sha256(outside.nodesBytes);
   assert.throws(() => renderLayoutReviewPage(outside), /父容器 bounds|viewport/);
 });
 

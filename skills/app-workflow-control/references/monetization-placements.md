@@ -180,12 +180,12 @@ V2.2 为每个激励入口拆出独立图标组件，`role: "asset"`，`iconMean
 
 `module-runtime` 的显示组用 `observations[].controls` 记录本状态的实际控件，字段沿用 `stateControls`。每项回读 `stateFeedback`，另填 `visible: true`，可操作项提供实际点击范围 `hitBounds: {x,y,width,height}`，与视口同坐标系。每个控件按状态记录一次，所在显示组须与 V2.2 拆解一致。每个启用点位按[运行观察](placement-observations.md)填写 `placementRuns`，保留独立命令输出并检查回调顺序。
 
-从按钮根节点读取全部可见文字后代写入 `visibleText`，包括角标和副标题，不得只读主标签。激励控件的 `iconArtTarget` 指向同组同状态实际图形节点使用的 `art[].target`，种类为 `asset`。直接原生实现也须回读图标，不得只报 `iconMeaning`。有 V2.2 拆解时还须匹配对应控件的图标组件。下例中的素材路径与摘要换成实际导入记录。
+从按钮根节点读取全部可见文字后代写入 `visibleText`，包括角标和副标题，不得只读主标签。激励控件的 `iconArtTarget` 指向同组同状态实际图形节点使用的 `art[].target`，种类为 `asset`。直接原生实现也须回读图标，不得只报 `iconMeaning`。有 V2.2 拆解时还须匹配对应控件的图标组件。下例中的素材路径换成实际导入记录。
 
 ~~~json
 {
   "groupId":"result-ui", "stateId":"result",
-  "art":[{"target":"reward-icon","kind":"asset","assetRef":{"path":"assets/ui/reward-icon.png","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}],
+  "art":[{"target":"reward-icon","kind":"asset","assetRef":{"path":"assets/ui/reward-icon.png"}}],
   "controls":[{"id":"extra", "placementId":"result.extra", "benefitType":"金币", "iconMeaning":"激励广告",
     "iconArtTarget":"reward-icon","stateFeedback":"press",
     "layout":{"bounds":{"x":32,"y":240,"width":96,"height":44},"fontSize":20,

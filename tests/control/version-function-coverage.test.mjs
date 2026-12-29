@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -15,7 +14,7 @@ function fixture(t) {
     const absolute = join(repo, path);
     mkdirSync(dirname(absolute), { recursive: true });
     writeFileSync(absolute, typeof value === 'string' ? value : JSON.stringify(value));
-    return { path, sha256: createHash('sha256').update(readFileSync(absolute)).digest('hex') };
+    return { path };
   }
   const batch = { batchId: 'batch', stepIds: ['open'], transitionIds: ['close'], pathIds: ['cycle'] };
   const definition = {

@@ -4,7 +4,7 @@
   "baselineId": "replace-with-baseline-id",
   "projectId": "replace-with-project-id",
   "stack": "unity",
-  "visualResearchRef": { "path": "docs/visual-research.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" },
-  "directionRef": { "path": "docs/replace-visual-direction.md", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" },
-  "selectionReviewRef": { "path": "docs/replace-direction-confirmation.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" }
+  "visualResearchRef": { "path": "docs/visual-research.json" },
+  "directionRef": { "path": "docs/replace-visual-direction.md" },
+  "selectionReviewRef": { "path": "docs/replace-direction-confirmation.json" }
 }

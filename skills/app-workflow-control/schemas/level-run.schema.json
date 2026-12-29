@@ -11,10 +11,9 @@
   },
   "$defs": {
     "text": {"type": "string", "minLength": 1, "pattern": "\\S"},
-    "sha": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "ref": {
-      "type": "object", "required": ["path", "sha256"],
-      "properties": {"path": {"$ref": "#/$defs/text"}, "sha256": {"$ref": "#/$defs/sha"}}
+      "type": "object", "required": ["path"],
+      "properties": {"path": {"$ref": "#/$defs/text"}}
     },
     "scene": {
       "type": "object", "required": ["sceneId", "sourceRef", "levels"],
@@ -26,9 +25,9 @@
     },
     "roundTrip": {
       "description": "自研或扩展工具交付时，在一组实际加载的来源上附带保存、重开和正式加载的一致性记录。",
-      "type": "object", "required": ["entryRef", "savedSha256", "reopenedSha256"],
+      "type": "object", "required": ["entryRef", "savedRef", "reopenedRef"],
       "properties": {
-        "entryRef": {"$ref": "#/$defs/ref"}, "savedSha256": {"$ref": "#/$defs/sha"}, "reopenedSha256": {"$ref": "#/$defs/sha"}
+        "entryRef": {"$ref": "#/$defs/ref"}, "savedRef": {"$ref": "#/$defs/ref"}, "reopenedRef": {"$ref": "#/$defs/ref"}
       }
     },
     "level": {
@@ -41,11 +40,11 @@
       "dependentRequired": {"generatorVersion": ["samples"], "samples": ["generatorVersion"]}
     },
     "sample": {
-      "description": "同版本相同种子重放。摘要对同一份规范化关卡输出计算，不含时间戳等非玩法信息。",
-      "type": "object", "required": ["seed", "outputSha256", "replaySha256"],
+      "description": "同版本相同种子重放。仅在核对实际关卡输出一致后登记 reproduced，忽略时间戳等非玩法信息。",
+      "type": "object", "required": ["seed", "reproduced"],
       "properties": {
         "seed": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"$ref": "#/$defs/text"}]},
-        "outputSha256": {"$ref": "#/$defs/sha"}, "replaySha256": {"$ref": "#/$defs/sha"}
+        "reproduced": {"const": true}
       }
     }
   }

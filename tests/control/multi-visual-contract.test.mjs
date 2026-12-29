@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -15,7 +14,7 @@ function fixture(t) {
     const full = join(repo, path);
     mkdirSync(dirname(full), { recursive: true });
     writeFileSync(full, data);
-    return { path, sha256: createHash('sha256').update(readFileSync(full)).digest('hex') };
+    return { path };
   };
   const json = (path, data) => put(path, JSON.stringify(data));
   const qualityChecks = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion']
@@ -30,10 +29,10 @@ function fixture(t) {
       domainEvidenceRef: { path: json(`domain/${targetId}.json`, { identity: targetId }).path }, reviews: {}, assetReviewRef: json(`assets/${targetId}.json`, { userMessageRef: `user-${targetId}` }) };
     for (const [name, stage, purpose] of [['V2', 'V2', 'target'], ['LAYOUTDecomposition', 'LAYOUT', 'decomposition'], ['LAYOUTLayout', 'LAYOUT', 'layout'], ['ASSETS', 'ASSETS', 'imported-assets'], ['V3', 'V3', 'runtime-acceptance']]) {
       const image = name === 'V2' ? referenceTarget : put(`reviews/${targetId}-${name}.png`, `审阅画面-${targetId}-${name}`);
-      const review = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: 'scene', targetId, candidateId: target.candidateId, stage, purpose, decision: 'APPROVED', userMessageRef: `user-${targetId}`, referenceTarget, targetRef: image.path, targetSha256: image.sha256, ...(name === 'V2' ? { qualityChecks } : {}) };
+      const review = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: 'scene', targetId, candidateId: target.candidateId, stage, purpose, decision: 'APPROVED', userMessageRef: `user-${targetId}`, referenceTarget, targetRef: image.path, ...(name === 'V2' ? { qualityChecks } : {}) };
       if (name === 'LAYOUTLayout') {
         const path = target.reviews.LAYOUTDecomposition.path;
-        review.decompositionReviewRef = { path, sha256: createHash('sha256').update(readFileSync(join(repo, path))).digest('hex') };
+        review.decompositionReviewRef = { path };
       }
       target.reviews[name] = json(`reviews/${targetId}-${name}.json`, review);
     }
@@ -67,39 +66,38 @@ test('丢失目标、错用目标确认或遗漏目标运行证据都不能完�
   assert.throws(() => validateMultiVisualStage(h.repo, h.work, 'V3', h.options), /right 缺少 V3 运行证据/);
 });
 
-test('原地改写目标或确认图、替换已确认拆解记录都必须重新确认', (t) => {
+test('同路径更新目标和确认图仍通过，拆解决定必须关联人工消息', (t) => {
   const f = fixture(t);
   f.put('targets/left.png', '新目标');
-  assert.throws(() => validateMultiVisualStage(f.repo, f.work, 'V2', f.options), /内容已变化/);
+  assert.equal(validateMultiVisualStage(f.repo, f.work, 'V2', f.options).length, 2);
   const g = fixture(t);
   g.put('reviews/right-LAYOUTLayout.png', '新布局图');
-  assert.throws(() => validateMultiVisualStage(g.repo, g.work, 'LAYOUT', g.options), /内容已变化/);
+  assert.equal(validateMultiVisualStage(g.repo, g.work, 'LAYOUT', g.options).length, 2);
   const h = fixture(t);
   const old = JSON.parse(readFileSync(join(h.repo, 'reviews/right-LAYOUTDecomposition.json'), 'utf8'));
-  h.json('reviews/right-LAYOUTDecomposition.json', { ...old, userMessageRef: 'other-user' });
-  assert.throws(() => validateMultiVisualStage(h.repo, h.work, 'LAYOUT', h.options), /确认记录.*内容已变化/);
+  h.json('reviews/right-LAYOUTDecomposition.json', { ...old, userMessageRef: '' });
+  assert.throws(() => validateMultiVisualStage(h.repo, h.work, 'LAYOUT', h.options), /userMessageRef/);
 });
 
-test('只改确认记录或同时改图及确认记录时，冻结工作项引用阻断复用', (t) => {
+test('当前确认必须通过且布局仍须绑定本目标拆解', (t) => {
   const f = fixture(t);
   const reviewPath = 'reviews/left-V2.json';
   const review = JSON.parse(readFileSync(join(f.repo, reviewPath), 'utf8'));
-  f.json(reviewPath, { ...review, userMessageRef: 'altered-user' });
-  assert.throws(() => validateMultiVisualStage(f.repo, f.work, 'V2', f.options), /确认记录.*内容已变化/);
+  f.json(reviewPath, { ...review, decision: 'REJECTED' });
+  assert.throws(() => validateMultiVisualStage(f.repo, f.work, 'V2', f.options), /身份或状态错绑/);
   const g = fixture(t);
-  const changed = g.put('reviews/left-LAYOUTLayout.png', '更换后的布局图');
   const layout = JSON.parse(readFileSync(join(g.repo, 'reviews/left-LAYOUTLayout.json'), 'utf8'));
-  g.json('reviews/left-LAYOUTLayout.json', { ...layout, targetSha256: changed.sha256 });
-  assert.throws(() => validateMultiVisualStage(g.repo, g.work, 'LAYOUT', g.options), /确认记录.*内容已变化/);
+  g.json('reviews/left-LAYOUTLayout.json', { ...layout, decompositionReviewRef: g.work.visual.targets[1].reviews.LAYOUTDecomposition });
+  assert.throws(() => validateMultiVisualStage(g.repo, g.work, 'LAYOUT', g.options), /未绑定本目标拆解确认/);
 });
 
 test('素材评审或场景衔接确认被替换时不能继续通过', (t) => {
   const f = fixture(t);
   f.json('assets/left.json', { userMessageRef: 'altered' });
-  assert.throws(() => validateMultiVisualStage(f.repo, f.work, 'ASSETS', f.options), /素材评审记录.*内容已变化/);
+  assert.throws(() => validateMultiVisualStage(f.repo, f.work, 'ASSETS', f.options), /评审消息不一致/);
   const g = fixture(t);
-  g.json('integration.json', { workItemId: g.work.workItemId, sceneId: 'scene', status: 'APPROVED', userMessageRef: 'altered', targetIds: ['left', 'right'] });
-  assert.throws(() => validateMultiVisualStage(g.repo, g.work, 'V3', g.options), /场景目标衔接审阅.*内容已变化/);
+  g.json('integration.json', { workItemId: g.work.workItemId, sceneId: 'scene', status: 'APPROVED', userMessageRef: '', targetIds: ['left', 'right'] });
+  assert.throws(() => validateMultiVisualStage(g.repo, g.work, 'V3', g.options), /衔接审阅.userMessageRef/);
 });
 
 test('旧 V2/LAYOUT 只允许通过显式来源链复用，ASSETS 确认不可跨工作项', (t) => {

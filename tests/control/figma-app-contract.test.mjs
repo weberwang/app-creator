@@ -44,7 +44,7 @@ function baseline(f, count = 3) {
     candidates.push({ candidateId: `direction-${index}`, path: image.path, visualSourceRef: snapshot.reconstruction.visualSourceRef, qualityChecks: checks(f) });
   }
   const selectionReviewRef = write(f.repo, 'baseline-review.json', { schemaVersion: '1.0', objectId: 'baseline-a', stage: 'BASELINE', purpose: 'visual-baseline',
-    decision: 'APPROVED', userMessageRef: 'test-only://selected', candidateId: 'direction-a', targetRef: f.doc.referenceTarget.path, targetSha256: f.doc.referenceTarget.sha256,
+    decision: 'APPROVED', userMessageRef: 'test-only://selected', candidateId: 'direction-a', targetRef: f.doc.referenceTarget.path,
     visualSourceRef: candidates[0].visualSourceRef, qualityChecks: checks(f) });
   return { schemaVersion: '1.0', baselineId: 'baseline-a', projectId: f.work.projectId, stack: f.work.stack, visualResearchRef: visualResearchFixture(f.repo, f.work.projectId, f.work.stack), designRoute: 'figma-app', exploration: { kind: 'initial' }, candidates, selectedCandidateId: 'direction-a', selectionReviewRef };
 }
@@ -80,16 +80,17 @@ test('Figma 按控件实际子树核对文字、广告标识和读屏，不能�
   snapshot.controls = [{ id: 'claim', nodeId: button.id, iconNodeId: icon.id, placementId: 'result.double',
     benefitType: '金币', iconMeaning, accessibleName: '观看广告领取双倍金币', visibleText: ['x2'] },
   { id: 'title', nodeId: title.id, accessibleName: '双倍领取' }];
-  /** 同步更新采集原件以隔离节点内容和文件摘要两种错误。 */
+  /** 同步更新采集原件，单独验证节点内容错误。 */
   const verify = () => assertDesignControls(f.repo, f.work, brief, { stateId, imageRef, figmaDesignRef: snapshotRef(f, snapshot) });
   assert.doesNotThrow(verify);
   // 正式交稿回读也要允许仅有 Figma 采集原件的设计，不能要求虚构 prompt。
   const identity = { requestId: 'design-only', workItemId: f.work.workItemId, objectId: f.work.visual.objectId, stateId, method: brief.method };
   const task = { ...brief, ...identity, viewport: snapshot.viewport };
   const briefRef = write(f.repo, 'control-brief.json', task);
-  const recordRef = write(f.repo, 'control-source.json', { kind: 'visual-master', ...identity, briefRef, imageRef, figmaDesignRef: snapshotRef(f, snapshot) });
+  const recordRef = write(f.repo, 'control/source.json', { kind: 'visual-master', ...identity, briefRef, imageRef, figmaDesignRef: snapshotRef(f, snapshot) });
   // 直接采集的 Figma 稿无需生图输入，但交稿回读仍须核对已冻结的原尺寸映射。
-  const design = { masterRef: imageRef, variants: [], recordRef };
+  const masterRef = write(f.repo, 'control/master.png', readFileSync(join(f.repo, imageRef.path)));
+  const design = { masterRef, variants: [], recordRef };
   assert.throws(() => checkDesign(f.repo, f.work, task, briefRef, design), /完整效果图视口映射/);
   const designMapping = assessDesignSize(snapshot.viewport, snapshot.viewport, { exact: true });
   assert.doesNotThrow(() => checkDesign(f.repo, f.work, task, briefRef, { ...design, designMapping }));
@@ -215,7 +216,7 @@ test('直接 Figma 在 V2 续做时交付节点导出图', async t => {
   const { repo, work, snapshot, doc } = f;
   work.visual.designSource = { kind: 'figma-direct', userMessageRef: 'test-only://direct', scope: '当前页面' };
   const review = write(repo, 'direct-review.json', { decision: 'APPROVED', userMessageRef: 'test-only://selection',
-    figmaDesignRef: doc.figmaDesignRef, targetRef: snapshot.previewRef.path, targetSha256: snapshot.previewRef.sha256 });
+    figmaDesignRef: doc.figmaDesignRef, targetRef: snapshot.previewRef.path });
   const record = { ...baseline(f, 1), selectionReviewRef: review,
     candidates: [{ candidateId: 'direction-a', path: snapshot.previewRef.path, figmaSnapshotRef: doc.figmaDesignRef }] };
   validateFigmaBaseline(repo, work, record);
@@ -243,7 +244,7 @@ test('直接 Figma 多方向保留真实圆角及描边差异，重复预览不�
   second.snapshot.nodes[0].strokeWeight = 4;
   second.snapshot.nodes[0].strokes = [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }];
   const secondRef = snapshotRef(f, second.snapshot);
-  const review = write(f.repo, 'direct-review.json', { decision: 'APPROVED', userMessageRef: 'test-only://selection', figmaDesignRef: f.doc.figmaDesignRef, targetRef: f.snapshot.previewRef.path, targetSha256: f.snapshot.previewRef.sha256 });
+  const review = write(f.repo, 'direct-review.json', { decision: 'APPROVED', userMessageRef: 'test-only://selection', figmaDesignRef: f.doc.figmaDesignRef, targetRef: f.snapshot.previewRef.path });
   const record = { schemaVersion: '1.0', baselineId: 'direct', projectId: f.work.projectId, stack: f.work.stack, designRoute: 'figma-app',
     exploration: { kind: 'initial', requestedCount: 2, userMessageRef: 'test-only://compare' },
     candidates: [{ candidateId: 'direction-a', path: f.snapshot.previewRef.path, figmaSnapshotRef: f.doc.figmaDesignRef }, { candidateId: 'direction-b', path: second.snapshot.previewRef.path, figmaSnapshotRef: secondRef }],
@@ -313,6 +314,13 @@ test('效果图必须有完整生成事实、可解码图片和真实选稿', (t
   const missingBrief = { ...source, briefRef: write(f.repo, 'brief-without-states.json', brief) };
   candidate.visualSourceRef = write(f.repo, 'source-without-states.json', missingBrief);
   assert.throws(() => validateFigmaBaseline(f.repo, f.work, record), /keyStates/);
+  // 恢复已选来源后仅损坏原图，避免任务书缺项提前拦截解码检查。
+  candidate.visualSourceRef = selection.visualSourceRef;
+  const original = readFileSync(join(f.repo, source.imageRef.path));
+  write(f.repo, source.imageRef.path, '不是图片');
+  assert.throws(() => validateFigmaBaseline(f.repo, f.work, record), /图片解码失败/);
+  write(f.repo, source.imageRef.path, original);
+  assert.doesNotThrow(() => validateFigmaBaseline(f.repo, f.work, record));
   const invalidImage = write(f.repo, 'fake.png', '不是图片');
   const invalid = { ...source, imageRef: invalidImage }; candidate.path = invalidImage.path;
   candidate.visualSourceRef = write(f.repo, 'bad-image-source.json', invalid);
@@ -346,7 +354,7 @@ test('反馈修订保留原图并绑定反馈，未改目标可继续复用原�
   const revisedRef = write(f.repo, 'revision-source.json', revision);
   record.candidates[0] = { ...record.candidates[0], path: revisedImage.path, visualSourceRef: revisedRef };
   const review = JSON.parse(readFileSync(join(f.repo, record.selectionReviewRef.path), 'utf8'));
-  review.targetRef = revisedImage.path; review.targetSha256 = revisedImage.sha256;
+  review.targetRef = revisedImage.path;
   review.visualSourceRef = revisedRef;
   record.selectionReviewRef = write(f.repo, 'revision-selection.json', review);
   assert.doesNotThrow(() => validateFigmaBaseline(f.repo, f.work, record));
@@ -443,11 +451,11 @@ test('用户明确要求比较并组合时可冻结组合节点，不新增探�
   assert.throws(() => validateFigmaBaseline(f.repo, f.work, record), /组合来源/);
 });
 
-test('Figma真实节点、预览和MCP原始导出逐级冻结，编辑后不能沿用旧确认', (t) => {
+test('Figma真实节点、预览和MCP原始导出逐级校验，损坏后不能沿用旧确认', (t) => {
   const f = fixture(t);
   assert.doesNotThrow(() => validateFigmaAppStage(f.repo, f.work, 'V2', f.doc));
   write(f.repo, f.snapshot.captureRef.path, 'changed');
-  assert.throws(() => validateFigmaAppStage(f.repo, f.work, 'V2', f.doc), /原始结构采集.*内容已变化/);
+  assert.throws(() => validateFigmaAppStage(f.repo, f.work, 'V2', f.doc), /原始结构采集.*JSON|JSON.*原始结构采集/);
 });
 
 test('全页图片冒充、不可用字体及未绑定变量不能通过可编辑设计检查', (t) => {

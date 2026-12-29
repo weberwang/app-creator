@@ -4,7 +4,7 @@
 
 ## 合同身份与范围
 
-schema 1.3.0 根对象包含 `fidelity`、`frozen_visual_target`、`layout_nodes`、`critical_alignments` 和 `parity_cases`。普通布局使用 `not-applicable/not-applicable`，`layout_nodes`、`critical_alignments` 和 `parity_cases` 都是空数组；冻结目标使用 `specified` 或 `verified`，场景先绑定本组拆解记录中的 `decomposition_elements`，再登记后置生成的布局节点。冻结目标还记录 `visual_baseline_version`。verified parity 的 scene/state 必须属于 scope，合同版本和视觉基线版本必须分别等于根合同与冻结目标；`actual_test_id` 必须等于 `planned_test_id`。冻结目标节点的 `ui_layout` 按[节点组织规则](./layout-hierarchy.md)声明，并纳入布局合同身份哈希；职责变化须重新确认受影响的 V2 方案。
+schema 1.3.0 根对象包含 `fidelity`、`frozen_visual_target`、`layout_nodes`、`critical_alignments` 和 `parity_cases`。普通布局使用 `not-applicable/not-applicable`，`layout_nodes`、`critical_alignments` 和 `parity_cases` 都是空数组；冻结目标使用 `specified` 或 `verified`，场景先绑定本组拆解记录中的 `decomposition_elements`，再登记后置生成的布局节点。冻结目标还记录 `visual_baseline_version`。verified parity 的 scene/state 必须属于 scope，合同版本和视觉基线版本必须分别等于根合同与冻结目标；`actual_test_id` 必须等于 `planned_test_id`。冻结目标节点的 `ui_layout` 按[节点组织规则](./layout-hierarchy.md)声明，并纳入布局合同的逐项核对；职责变化须重新确认受影响的 V2 方案。
 
 每个业务节点必须携带从已确认职责派生的 [`layout_execution`](./layout-execution.md)，分别声明位置、尺寸控制权和图片模式。`verified` 冻结目标还须在根对象提供 [`runtime_batch` 与 `component_snapshots`](./layout-runtime-evidence.md)，绑定当前场景、状态、候选和实际视口；缺失时不能以静态几何或截图替代。候选 ID 是控制面的不透明身份标识，不要求是文件摘要。
 

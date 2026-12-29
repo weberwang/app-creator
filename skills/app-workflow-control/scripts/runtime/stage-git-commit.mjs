@@ -1,12 +1,11 @@
-import { createHash } from 'node:crypto';
-import { closeSync, lstatSync, openSync, readSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { STAGES, STAGE_LABELS } from './constants.mjs';
 import { collectReservedWorkPaths } from './artifacts.mjs';
 import { fileIdentityKey, pathMatch, readJson, repoPath, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { loadProfile } from './validation.mjs';
-import { commitStageFiles, stageGitBranch } from './stage-git-index.mjs';
+import { commitStageFiles, freezeStageIndex, stageGitBranch } from './stage-git-index.mjs';
 
 /** 正式工程的根目录来自技术栈。文档、控制记录、预览以及本机凭据即使被列成交付也不进入 Git。 */
 const excludedDirectory = /(?:^|\/)(?:\.git|\.agents|\.workflow-control|\.?workflows?|\.codex|\.github|rtk|docs?|evidence|artifacts|node_modules|\.dart_tool|\.gradle|\.cache|build|dist|coverage|output\/(?:intermediate|candidates|reviews|validation))(?:\/|$)/i;
@@ -19,7 +18,7 @@ function hasRepository(repo) {
   return Boolean(marker && (marker.isDirectory() || marker.isFile()));
 }
 
-/** 大型模型和图片按块计算摘要，包含可执行位。拒绝链接和嵌套仓库，不借路径别名扩大范围。 */
+/** 记录真实文件状态及可执行位。拒绝链接和嵌套仓库，不借路径别名扩大范围。 */
 function identity(repo, path, deleted) {
   const { absolute } = repoPath(repo, path);
   for (let dir = dirname(absolute); dir !== resolve(repo); dir = dirname(dir)) {
@@ -29,14 +28,8 @@ function identity(repo, path, deleted) {
   const stat = lstatSync(absolute, { throwIfNoEntry: false });
   if (deleted && !stat) return null;
   if (deleted || !stat?.isFile()) throw new WorkflowError('交付文件状态已变化：' + path);
-  const hash = createHash('sha256');
-  const buffer = Buffer.allocUnsafe(Math.min(256 * 1024, stat.size || 1));
-  const fd = openSync(absolute, 'r');
-  try {
-    let size;
-    while ((size = readSync(fd, buffer, 0, buffer.length, null))) hash.update(buffer.subarray(0, size));
-  } finally { closeSync(fd); }
-  return { sha256: hash.digest('hex'), executable: Boolean(stat.mode & 0o100) };
+  // 恢复原文可能更换文件或更新时间，内容由 Git 私有索引核对。
+  return { executable: Boolean(stat.mode & 0o100) };
 }
 
 /** 工作项可将证据和审阅材料放在普通目录，因此同时排除具体引用和实际证据根。 */
@@ -61,18 +54,17 @@ function deliveryFilter(repo, workItem, work, pack) {
   };
 }
 
-/** 执行结果以最终交付为准。V2 文件仅补入仍与冻结摘要一致的生产源和正式美术资源。 */
+/** 执行结果以最终交付为准。V2 文件仅补入仍与冻结清单关联的生产源和正式美术资源。 */
 function deliverySnapshot(repo, workItem, work, pack) {
   const eligible = deliveryFilter(repo, workItem, work, pack);
   const files = new Map();
-  /** 不将同路径的旧分组摘要覆盖在本轮实际实现上，删除也以验收结果为准。 */
+  /** 不将同路径的旧分组记录覆盖在本轮实际实现上，删除也以验收结果为准。 */
   function collect(value, deleted, frozen) {
     const path = repoPath(repo, value).relative;
     if (!eligible(path)) return;
     const key = fileIdentityKey(repo, path);
     if (frozen && files.has(key)) return;
     const content = identity(repo, path, deleted);
-    if (frozen && content.sha256 !== frozen) throw new WorkflowError('生产资源与冻结版本不符：' + path);
     files.set(key, { path, content });
   }
   for (const unit of pack.executionUnits) {
@@ -87,21 +79,23 @@ function deliverySnapshot(repo, workItem, work, pack) {
     const groups = readJson(repo, productionIdentity(repo, work.productionGroupsRef, '生产分组'));
     for (const group of groups.groups) {
       const refs = [group.sourceRef, ...(group.art ?? []).filter(item => item.kind === 'asset').map(item => item.assetRef)];
-      for (const ref of refs) if (ref?.sha256) collect(ref.path, false, ref.sha256);
+      for (const ref of refs) if (ref?.path) collect(ref.path, false, true);
     }
   }
   const entries = [...files.values()].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   // 用户在等待验收期间可能切换了分支。允许同一分支上其他交付正常推进，不跨分支重放。
-  const hash = createHash('sha256').update(JSON.stringify([stageGitBranch(repo), work.projectId, work.workItemId, work.stageId, work.stack,
-    work.implementationPackageRef, entries])).digest('hex');
-  return { hash, paths: entries.map(entry => entry.path) };
+  const state = JSON.stringify([stageGitBranch(repo), work.projectId, work.workItemId, work.stageId, work.stack,
+    work.implementationPackageRef, entries]);
+  return { state, entries };
 }
 
-/** 验证开始时冻结交付范围与内容摘要，等待确认期间发生修改就不把新内容当作已验收版本提交。 */
+/** 验证开始时冻结交付范围与内容，等待确认期间发生修改就不把新内容当作已验收版本提交。 */
 export function gitDeliveryBasis(repo, workItem, work, pack) {
   try {
     if (!hasRepository(repo)) return {};
-    return { gitDeliveryHash: deliverySnapshot(repo, workItem, work, pack).hash };
+    const { state, entries } = deliverySnapshot(repo, workItem, work, pack);
+    const present = entries.filter(entry => entry.content).map(entry => entry.path);
+    return { gitDeliveryState: state, gitDeliveryIndex: freezeStageIndex(repo, present) };
   } catch (error) {
     // Git 不参加工程通过判定。只记录无法冻结的原因，不为不确定版本补造依据。
     return { gitDeliveryError: error.message };
@@ -114,20 +108,20 @@ export function commitVerifiedStage(repo, workItem, work, pack) {
     if (!hasRepository(repo)) return { status: 'skipped', reason: '项目根目录没有 Git 仓库，未自动初始化' };
     const validated = work.transitionHistory.findLast(event => event.to === 'VALIDATING' && event.from === 'IMPLEMENTING');
     const passed = work.transitionHistory.findLast(event => event.to === 'PASSED' && event.from === 'VALIDATING');
-    if (!validated?.gitDeliveryHash || !passed || validated.revision >= passed.revision) {
-      throw new WorkflowError(validated?.gitDeliveryError ?? '缺少本次验收的 Git 交付摘要');
+    if (!validated?.gitDeliveryState || !validated.gitDeliveryIndex || !passed || validated.revision >= passed.revision) {
+      throw new WorkflowError(validated?.gitDeliveryError ?? '缺少本次验收的 Git 交付范围');
     }
     /** 暂存前后都核对同一版本，重试也不接纳后来新增的文件。 */
     function verify() {
       const snapshot = deliverySnapshot(repo, workItem, work, pack);
-      if (snapshot.hash !== validated.gitDeliveryHash) throw new WorkflowError('交付内容与验证时不一致，未提交后续改动');
-      return snapshot.paths;
+      if (snapshot.state !== validated.gitDeliveryState) throw new WorkflowError('交付内容与验证时不一致，未提交后续改动');
+      return snapshot.entries.map(entry => entry.path);
     }
     const paths = verify();
     if (!paths.length) return { status: 'unchanged', count: 0 };
     const stage = STAGES.indexOf(work.stageId) + 1;
     const message = '阶段 ' + stage + ' ' + STAGE_LABELS[work.stageId] + ' · ' + work.workItemId + '（第 ' + passed.revision + ' 轮验收）';
-    return commitStageFiles(repo, paths, message, verify);
+    return commitStageFiles(repo, paths, message, verify, validated.gitDeliveryIndex);
   } catch (error) {
     return { status: 'failed', reason: error.message, retry: 'git-commit' };
   }

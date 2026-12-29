@@ -1,7 +1,6 @@
 import { deriveLayoutExecutionPlans } from "../../phaser4-game-ui-layout/scripts/layout-execution.mjs";
 import { makeContractRuntimeTestCapture } from "../../phaser4-game-ui-layout/scripts/layout-runtime-contract-fixtures.mjs";
 import { nativeRenderContract, nativeRuntimeEvidence } from "./native-render-test-fixtures.mjs";
-import { computeLayoutAnnotationConfirmationSha256, computeLayoutUserMessageSha256 } from "./layout_annotation_confirmation.mjs";
 
 /** 测试使用的目标身份，仅用于夹具追踪。 */
 export const SHA = "sha256:" + "a".repeat(64);
@@ -16,9 +15,7 @@ export function allNativeJustification(overrides = {}) {
     analysis_method: "independent-visual-analysis",
     analysis_id: "all-native-review-1",
     producer_role: "independent-visual-reviewer",
-    target_sha256: SHA,
     analysis_artifact_file: "evidence/route/all-native-analysis.json",
-    analysis_artifact_sha256: SHA,
     reviewed_region_ids: ["board", "hud"],
     conclusion: "all-native-eligible",
     reason: "冻结目标仅包含纯色几何与动态数据",
@@ -101,15 +98,14 @@ export function contract() {
     visual_validation: { mode: "exact" },
     display_layer_planning: {
       version: "1.0",
-      scene_master: { scene_id: "main", state_id: "default", target_sha256: SHA, origin: "provided", viewport: { width: 390, height: 844 }, persistent_layer_ids: ["battle-hud"] },
+      scene_master: { scene_id: "main", state_id: "default", origin: "provided", viewport: { width: 390, height: 844 }, persistent_layer_ids: ["battle-hud"] },
       inventory: [{
-        layer_id: "battle-hud", type: "hud", host_scene_id: "main", target_sha256: SHA, persistence: "persistent", states: [{ state_id: "default", required: true }], in_scene_master: true,
+        layer_id: "battle-hud", type: "hud", host_scene_id: "main", persistence: "persistent", states: [{ state_id: "default", required: true }], in_scene_master: true,
         trigger: { event: "scene-ready" }, dismiss: { event: "scene-exit" }, input_blocking: false, z_order: 10, backdrop: { mode: "none" }, focus_restore: { mode: "preserve" }, responsive: { rule: "safe-area" },
         relations: { mutually_exclusive_layer_ids: [], coexists_with_layer_ids: [] },
       }],
     },
     target_conditions: {
-      target_sha256: SHA,
       original_pixel_size: { width: 390, height: 844 },
       scene_id: "main",
       state_id: "default",
@@ -124,9 +120,9 @@ export function contract() {
     },
     coverage_regions: [regionFacts("hud", "runtime-program"), regionFacts("board", "fixed-production-visual")],
     reference_technical_conflicts: [],
-    decomposition_annotation: { file: "evidence/v2/decomposition-annotation.png", sha256: SHA },
-    technical_decomposition: { file: "evidence/v2/technical-decomposition.json", sha256: SHA },
-    visual_decomposition_confirmation: { confirmation_id: "v2-confirmation", confirmation_sha256: SHA, confirmation_mode: "manual", status: "passed", proposal_id: "v2-proposal", proposal_sha256: SHA, annotation_file: "evidence/v2/decomposition-annotation.png", annotation_sha256: SHA, target_sha256: SHA, candidate_identity: { sha256: SHA, diff_fingerprint: "diff-1" } },
+    decomposition_annotation: { file: "evidence/v2/decomposition-annotation.png" },
+    technical_decomposition: { file: "evidence/v2/technical-decomposition.json" },
+    visual_decomposition_confirmation: { confirmation_id: "v2-confirmation", confirmation_mode: "manual", status: "passed", proposal_id: "v2-proposal", annotation_file: "evidence/v2/decomposition-annotation.png", candidate_identity: { } },
     visual_production_contract: { contract_id: "visual-production-contract-1" },
     visual_production_units: [{ unit_id: "board", region_id: "board", owner: "fixed-production-visual" }],
     coverage_audit: { regions: [{ id: "hud" }, { id: "board" }] },
@@ -144,17 +140,17 @@ export function contract() {
       target_viewport: { width: 390, height: 844 },
       other_viewports: [{ width: 393, height: 852, expected: "preserve-relative-anchors" }],
       relationship_invariants: ["hud remains above board", "board remains centered"],
-      layout_contract_binding: { target_sha256: SHA, scene_id: "main", state_id: "default", visual_baseline_version: "1.0.0", reconstruction_contract_version: "1.0" },
+      layout_contract_binding: { scene_id: "main", state_id: "default", visual_baseline_version: "1.0.0", reconstruction_contract_version: "1.0" },
     },
     predeclared_tolerances: [{ id: "layout-tolerance", rules: { geometry: { unit: "logical-px", value: 2 } } }],
     implementation_plan: { resources: ["board-surface"], layout: ["target-bound-layout"], runtime_objects: ["hud", "board"], composition: ["main-scene-stack"] },
-    combination_preacceptance: { status: "passed", formal_scene_structure: "MainScene/ContainerGraph", layout_calculation_identity: "layout:main:1", evidence: ["evidence/scene/combined.png"], target_sha256: SHA, candidate_sha256: SHA, diff_fingerprint: "diff-1" },
+    combination_preacceptance: { status: "passed", formal_scene_structure: "MainScene/ContainerGraph", layout_calculation_identity: "layout:main:1", evidence: ["evidence/scene/combined.png"] },
   };
 }
 
 /** 构造带冻结目标与容差声明的清单测试上下文。 */
 export function manifest() {
-  return { visualStageModel: "module-four-phase-v1", visual_validation: { mode: "exact" }, reference_target: { target_sha256: SHA, scene_ids: ["main"], state_ids: ["default"] }, visual_baseline: { version: "1.0.0" }, coverage_audit: { regions: [{ id: "hud" }, { id: "board" }] }, scene_reconstruction_contract: { predeclared_tolerances: [{ id: "layout-tolerance", rules: { geometry: { value: 2 } } }], coverage_regions: [{ id: "hud", tolerance_reference: "layout-tolerance", approved_exception_ids: [] }, { id: "board", tolerance_reference: "layout-tolerance", approved_exception_ids: [] }] } };
+  return { visualStageModel: "module-four-phase-v1", visual_validation: { mode: "exact" }, reference_target: { scene_ids: ["main"], state_ids: ["default"] }, visual_baseline: { version: "1.0.0" }, coverage_audit: { regions: [{ id: "hud" }, { id: "board" }] }, scene_reconstruction_contract: { predeclared_tolerances: [{ id: "layout-tolerance", rules: { geometry: { value: 2 } } }], coverage_regions: [{ id: "hud", tolerance_reference: "layout-tolerance", approved_exception_ids: [] }, { id: "board", tolerance_reference: "layout-tolerance", approved_exception_ids: [] }] } };
 }
 
 /** 将常驻 HUD 夹具转换为独立弹窗工作项合同，并补齐宿主场景上下文。 */
@@ -165,7 +161,7 @@ export function displayLayerContract() {
   layer.type = "modal";
   layer.persistence = "transient";
   layer.in_scene_master = false;
-  layer.states = [{ state_id: "open", required: true, contextual_effect_image: { evidence: "evidence/display/pause-open.png", sha256: SHA, origin: "provided", host_scene_id: "main", host_target_sha256: SHA, layer_target_sha256: SHA, viewport: { width: 390, height: 844 }, kind: "host-scene-context", isolated_only: false } }];
+  layer.states = [{ state_id: "open", required: true, contextual_effect_image: { evidence: "evidence/display/pause-open.png", origin: "provided", host_scene_id: "main", viewport: { width: 390, height: 844 }, kind: "host-scene-context", isolated_only: false } }];
   layer.runtime_replay = { status: "passed", host_scene_id: "main", same_screen_combination: true, steps: ["open", "interact", "close", "restore"].map((phase) => ({ phase, evidence: `evidence/display/pause-${phase}.json` })) };
   value.display_layer_planning.scene_master.persistent_layer_ids = [];
   return value;
@@ -175,8 +171,8 @@ export function displayLayerContract() {
 export function fidelityCase(overrides = {}) {
   const base = {
     id: "case-1",
-    target_identity: { sha256: SHA },
-    candidate_identity: { sha256: SHA, diff_fingerprint: "diff-1" },
+    target_identity: { },
+    candidate_identity: { },
     scene_id: "main",
     state_id: "default",
     viewport: { width: 390, height: 844 },
@@ -224,13 +220,11 @@ export function effectImageContract() {
   value.responsive_contract.layout_contract_binding.layout_decomposition_version = LAYOUT_DECOMPOSITION_VERSION;
   value.layout_decomposition = {
     layout_binding: {
-      target_sha256: SHA,
       scene_id: "main",
       state_id: "default",
       viewport: { width: 390, height: 844 },
       visual_baseline_version: "1.0.0",
       layout_contract_version: "layout-2.0",
-      layout_contract_sha256: LAYOUT_SHA,
       layout_decomposition_version: LAYOUT_DECOMPOSITION_VERSION,
     },
     layout_nodes: [
@@ -273,7 +267,7 @@ export function effectImageContract() {
         responsive_rule: { target: "exact", other: "preserve-relative-anchors" },
       },
     ],
-    layout_annotation: { layout_annotation_file: "evidence/v2/layout-annotation.png", layout_annotation_sha256: SHA, layout_annotation_width: 390, layout_annotation_height: 844, layout_annotation_schema: "layout-annotation/png/1", layout_annotation_layout: "image-plus-right-panel", layout_annotation_metadata_sha256: SHA, layout_annotation_identity_sha256: SHA, layout_review_file: "evidence/v2/layout-review.html", layout_review_sha256: SHA, layout_review_identity_sha256: SHA, layout_nodes_file: "evidence/v2/layout-nodes.json", layout_nodes_sha256: SHA, decomposition_confirmation_id: "v2-confirmation", decomposition_confirmation_sha256: SHA, proposal_sha256: SHA, layout_decision_file: "evidence/v2/automatic-layout-decision.json", layout_decision_sha256: SHA, layout_decision_id: "layout-decision-1", target_sha256: SHA, scene_id: "main", state_id: "default", layout_node_ids: ["hud-main", "board-surface"] }, layout_annotation_confirmation: (() => { const record = { confirmation_schema: "layout-annotation-confirmation/1.0", confirmation_id: "v2-layout-confirmation", status: "accepted", confirmation_mode: "manual", layout_annotation_file: "evidence/v2/layout-annotation.png", layout_annotation_sha256: SHA, layout_annotation_width: 390, layout_annotation_height: 844, layout_annotation_schema: "layout-annotation/png/1", layout_annotation_layout: "image-plus-right-panel", layout_annotation_metadata_sha256: SHA, layout_annotation_identity_sha256: SHA, layout_review_file: "evidence/v2/layout-review.html", layout_review_sha256: SHA, layout_review_identity_sha256: SHA, layout_nodes_file: "evidence/v2/layout-nodes.json", layout_nodes_sha256: SHA, decomposition_confirmation_id: "v2-confirmation", decomposition_confirmation_sha256: SHA, proposal_sha256: SHA, layout_decision_file: "evidence/v2/automatic-layout-decision.json", layout_decision_sha256: SHA, layout_decision_id: "layout-decision-1", target_sha256: SHA, scene_id: "main", state_id: "default", user_original_text: "确认布局标注", user_message_sha256: computeLayoutUserMessageSha256("确认布局标注"), decision_record_file: "evidence/v2/layout-decision.json", decision_record_sha256: SHA, user_decision_receipt_file: "evidence/v2/layout-receipt.json", user_decision_receipt_sha256: SHA, accepted_at: "2026-01-01T00:00:00Z" }; return { ...record, confirmation_sha256: computeLayoutAnnotationConfirmationSha256(record) }; })(),
+    layout_annotation: { layout_annotation_file: "evidence/v2/layout-annotation.png", layout_annotation_width: 390, layout_annotation_height: 844, layout_annotation_schema: "layout-annotation/png/1", layout_annotation_layout: "image-plus-right-panel", layout_review_file: "evidence/v2/layout-review.html", layout_nodes_file: "evidence/v2/layout-nodes.json", decomposition_confirmation_id: "v2-confirmation", layout_decision_file: "evidence/v2/automatic-layout-decision.json", layout_decision_id: "layout-decision-1", scene_id: "main", state_id: "default", layout_node_ids: ["hud-main", "board-surface"] }, layout_annotation_confirmation: (() => { const record = { confirmation_schema: "layout-annotation-confirmation/1.0", confirmation_id: "v2-layout-confirmation", status: "accepted", confirmation_mode: "manual", layout_annotation_file: "evidence/v2/layout-annotation.png", layout_annotation_width: 390, layout_annotation_height: 844, layout_annotation_schema: "layout-annotation/png/1", layout_annotation_layout: "image-plus-right-panel", layout_review_file: "evidence/v2/layout-review.html", layout_nodes_file: "evidence/v2/layout-nodes.json", decomposition_confirmation_id: "v2-confirmation", layout_decision_file: "evidence/v2/automatic-layout-decision.json", layout_decision_id: "layout-decision-1", scene_id: "main", state_id: "default", user_original_text: "确认布局标注", decision_record_file: "evidence/v2/layout-decision.json", user_decision_receipt_file: "evidence/v2/layout-receipt.json", accepted_at: "2026-01-01T00:00:00Z" }; return { ...record }; })(),
   };
   const executionPlans = new Map(deriveLayoutExecutionPlans(value.layout_decomposition.layout_nodes).map((item) => [item.layout_node_id, item.layout_execution]));
   for (const node of value.layout_decomposition.layout_nodes) node.layout_execution = executionPlans.get(node.layout_node_id);
@@ -339,7 +333,7 @@ export function textNode(overrides = {}) {
     implementation_route: "phaser-text",
     route_reason: "文案固定但仍由 Phaser Text 渲染，便于后续本地化和字号调整",
     ownership: "scene-runtime",
-    required_resources: [{ kind: "font", path: "assets/fonts/game-sans.woff2", sha256: SHA }],
+    required_resources: [{ kind: "font", path: "assets/fonts/game-sans.woff2" }],
     tolerance_reference: "layout-tolerance",
     approved_exception_ids: [],
     runtime_verification: {

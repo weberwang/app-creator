@@ -56,7 +56,7 @@
       if (!standards && uiReference === undefined) return true;
       return stage === '4' && (standards || kind === 'global-visual-baseline') && mode === 'all'
         && selectedId === undefined && choiceGroups === undefined && candidates.includes(uiReference?.id)
-        && typeof uiReference.title === 'string' && typeof uiReference.impact === 'string' && uiReference.image?.sha256
+        && typeof uiReference.title === 'string' && typeof uiReference.impact === 'string' && uiReference.image?.path
         && uiReference.features && items.every(item => item.hasImage && !candidates.includes(item.id)
           && (!standards || (typeof item.category === 'string' && item.category.trim()
             && Array.isArray(item.controlIds) && item.controlIds.length && item.controlIds.every(id => typeof id === 'string'))));
@@ -111,7 +111,7 @@
     /** 同一轮各页共享一张已确认的原图。只发送本页标识，路径与文件摘要交由服务端核验。 */
     async function load() {
       const session = current;
-      session.source = { id: itemId, imageSha256: session.reference.image.sha256 };
+      session.source = { id: itemId, imagePath: session.reference.image.path };
       status.textContent = '正在读取已选 UI 原图…';
       frame.hidden = size.hidden = retry.hidden = true;
       image.removeAttribute('src');

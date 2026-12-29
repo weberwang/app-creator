@@ -5,17 +5,16 @@ import { join } from 'node:path';
 import test from 'node:test';
 import sharp from '../../skills/app-skill-runtime/sharp.mjs';
 import { assertCameraRefs, cameraSelection, readGameCamera } from '../../skills/app-workflow-control/scripts/runtime/game-camera.mjs';
-import { digest } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-records.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 /** 用不同的可解码合成样本验证路径、格式和绑定，无需读取真实截图。 */
 function setup(t) {
   const root = mkdtempSync(join(tmpdir(), 'game-camera-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  /** 写入独立项目，用实际字节推导对照摘要。 */
+  /** 写入独立项目，只以相对路径记录图片。 */
   function put(path, bytes = syntheticDesignPng(path, 5, 4)) {
     writeFileSync(join(root, path), bytes);
-    return { path, sha256: digest(bytes) };
+    return { path };
   }
   /** 模拟卡片每次从原始清单重新恢复展示和可选参数。 */
   const read = value => readGameCamera(root, JSON.stringify(value));
@@ -57,7 +56,7 @@ function specifiedView(dimension, view, settings) {
   return { ...data, dimension, specified: '用户明确要求使用' + view };
 }
 
-test('读取候选与预览，摘要只绑定图片路径和实际字节，换图立即失效', t => {
+test('读取候选与预览，沿原路径读取新图，保持候选身份', t => {
   const { root, put, read, refs } = setup(t);
   const data = manifest();
   const card = read(data);
@@ -77,8 +76,9 @@ test('读取候选与预览，摘要只绑定图片路径和实际字节，换�
     assert.deepEqual(item.images, [{ label: '主图', src: 'data:image/png;base64,' + bytes.toString('base64') }]);
   }
   put('top.png', syntheticDesignPng('修改副本', 5, 4));
-  assert.throws(() => assertCameraRefs(root, card.cameraRefs), /变化/);
-  assert.notDeepEqual(read(data).cameraRefs, card.cameraRefs);
+  assert.doesNotThrow(() => assertCameraRefs(root, card.cameraRefs));
+  assert.deepEqual(read(data).cameraRefs, card.cameraRefs);
+  assert.notEqual(read(data).camera.candidates[1].images[0].src, card.camera.candidates[1].images[0].src);
 });
 
 test('2D 朝向小样与主图分别展示和冻结', t => {
@@ -171,7 +171,7 @@ test('跨维度与同维度组合都需要明确切换、恢复规则与专图',
   }
 });
 
-test('按实际行为补充遮挡、缩放对照图，预览和摘要按用途排列', async t => {
+test('按实际行为补充遮挡、缩放对照图，预览和路径按用途排列', async t => {
   const { root, read, put, refs } = setup(t);
   const data = manifest();
   const item = data.candidates[0];
@@ -197,7 +197,7 @@ test('按实际行为补充遮挡、缩放对照图，预览和摘要按用途�
   }
 });
 
-test('拒绝项目外引用、伪图、相同内容、失效摘要与超大文件', t => {
+test('拒绝项目外引用、伪图、相同内容、非法引用字段与超大文件', t => {
   const { root, read, put, refs } = setup(t);
   const other = setup(t);
   symlinkSync(other.root, join(root, 'outside'), 'junction');
@@ -218,8 +218,8 @@ test('拒绝项目外引用、伪图、相同内容、失效摘要与超大文�
     assert.throws(() => read(data), { name: 'WorkflowError' }, path);
     assert.throws(() => assertCameraRefs(root, [{ ...refs[0], path }, refs[1]]), { name: 'WorkflowError' }, path);
   }
-  for (const ref of [{ path: 'side.png' }, { ...refs[0], src: 'fake' }, { ...refs[0], sha256: 'bad' }]) {
-    assert.throws(() => assertCameraRefs(root, [ref, refs[1]]), /字段|SHA-256/);
+  for (const ref of [{}, { ...refs[0], src: 'fake' }, { path: null }]) {
+    assert.throws(() => assertCameraRefs(root, [ref, refs[1]]), /字段无效|文件路径/);
   }
   assert.throws(() => assertCameraRefs(root, [refs[0], refs[0]]), /重复/);
   for (const invalid of [null, [], [refs[0]]]) assert.throws(() => assertCameraRefs(root, invalid), /引用列表/);

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { visibleTextBlock } from '../skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs';
-import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -19,7 +18,7 @@ test('V2 正式生图专业校验拒绝风格代替原图、附件错绑和生�
   /** 保存和冻结证据，使错误仅来自本次刻意修改的内容。 */
   function freeze(path, doc) {
     if (doc) writeFileSync(join(repo, path), JSON.stringify(doc));
-    return { path, sha256: createHash('sha256').update(readFileSync(join(repo, path))).digest('hex') };
+    return { path };
   }
 
   await Promise.all([image('v2.png', 320, 200), image('local.png', 40, 32), image('icon.png', 40, 32)]);
@@ -45,11 +44,11 @@ test('V2 正式生图专业校验拒绝风格代替原图、附件错绑和生�
   const antiAiChecks = ['structure-fidelity', 'intentional-detail', 'material-lighting', 'series-consistency', 'ui-specificity', 'product-character', 'edge-quality', 'integration-cohesion'].map((id) => ({ id, status: 'PASS', evidenceRef: 'v2-review.json' }));
   /** 通过独立的 ASSETS 专业合同复验生成证据。 */
   function validate(record) {
-    const { path, sha256 } = freeze('generation.json', record);
+    const { path } = freeze('generation.json', record);
     work.assetReviewRef = freeze('assets.json', {
       schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack, visualStage: 'ASSETS', candidateId: work.visual.candidateId,
       technicalStatus: 'PASS', humanStatus: 'PASS', userMessageRef: 'user-review-1', qualityChecks,
-      assets: [{ assetId: 'action', assetType: 'image', output: 'icon.png', sourceRef: 'source.png', sourceKind: 'ai-generated', designItemIds: ['action-icon'], generationRecord: path, generationRecordSha256: sha256, antiAiChecks }],
+      assets: [{ assetId: 'action', assetType: 'image', output: 'icon.png', sourceRef: 'source.png', sourceKind: 'ai-generated', designItemIds: ['action-icon'], generationRecord: path, antiAiChecks }],
     });
     return assertAssetReview(repo, work);
   }
@@ -62,7 +61,7 @@ test('V2 正式生图专业校验拒绝风格代替原图、附件错绑和生�
   assert.throws(() => validate({ ...generation, generationInputs: { ...generation.generationInputs, references: [{ ...original, role: 'style' }] } }), /source-target/);
   assert.throws(() => validate({ ...generation, actualReferenceInputs: [] }), /实际发送/);
   assert.throws(() => validate({ ...generation, actualReferenceInputs: [...generation.actualReferenceInputs].reverse() }), /顺序不符/);
-  assert.throws(() => validate({ ...generation, actualReferenceInputs: [referenceTarget, { path: 'local.png', sha256: '0'.repeat(64) }] }), /内容已变化/);
+  assert.throws(() => validate({ ...generation, actualReferenceInputs: [referenceTarget, { path: 'icon.png' }] }), /顺序不符|不一致|实际发送/);
   assert.throws(() => validate({ ...generation, generationInputs: { ...generation.generationInputs, references: [original] } }), /缺少局部细节/);
   assert.throws(() => validate({ ...generation, region: { ...generation.region, id: 'other-icon' } }), /未绑定当前资产的设计项/);
   await image('icon.png', 1254, 1254);

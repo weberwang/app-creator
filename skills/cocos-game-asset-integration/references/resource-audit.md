@@ -4,7 +4,7 @@
 
 ## 规划和冻结
 
-有动态入口时，在导入、产出和编写调用代码前创建项目内 `docs/creator-resource-plan.json`。按相同消费脚本和生命周期分组，引用已经确认的需求或架构原文。示例的摘要占位符须换成实际原件的 64 位小写 SHA-256。文档和加载决策分开保存，不拿加载代码自证。
+有动态入口时，在导入、产出和编写调用代码前创建项目内 `docs/creator-resource-plan.json`。按相同消费脚本和生命周期分组，引用已经确认的需求或架构原文。文档和加载决策分开保存，不拿加载代码自证。
 
 ```json
 {
@@ -20,7 +20,6 @@
     "mechanism": "仅按当前路径取一个本地入口，素材随 Prefab 静态引用",
     "basis": {
       "path": "docs/requirements.md",
-      "sha256": "换为需求原件摘要",
       "quote": "运行时由活动清单指定当前关卡入口路径，离开即释放"
     },
     "load_at": "打开关卡时",
@@ -41,7 +40,7 @@
 
 消费脚本取传入实际键的调用方。普通静态依赖写在 `dependencies`，没有时写空数组。单纯用于查询或预加载的调用不能替代加载证据。涉及未知键、外部服务、特殊封装或其他动态机制时应追溯真实输入，补充可核验映射或扩展识别器后复验。
 
-正式资源清单中只给动态入口资产增加 `"resource_loading":{"method":"resources.load","decision":"chapter-entry"}`。每个动态文件均须命中同组的实际入口，图集另需与 `creator_resource_path` 对应。图集动态导出时用 `--output-report reports/atlas.json` 将报告放在特殊目录外，预览同理。提交实施计划时，在负责模块的 `systemCoverage.modules[].designRefs` 添加决策文件的 `{path,sha256}` 及其依据引用。如果依据已是 `systemCoverage.requirementsRef`，无需重复添加。计划冻结后的变化走原返工和重新规划流程。
+正式资源清单中只给动态入口资产增加 `"resource_loading":{"method":"resources.load","decision":"chapter-entry"}`。每个动态文件均须命中同组的实际入口，图集另需与 `creator_resource_path` 对应。图集动态导出时用 `--output-report reports/atlas.json` 将报告放在特殊目录外，预览同理。提交实施计划时，在负责模块的 `systemCoverage.modules[].designRefs` 添加决策文件的 `{path}` 及其依据引用。如果依据已是 `systemCoverage.requirementsRef`，无需重复添加。计划冻结后的变化走原返工和重新规划流程。
 
 ## 运行
 

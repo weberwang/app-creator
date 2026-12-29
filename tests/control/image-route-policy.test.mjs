@@ -48,13 +48,16 @@ test('预检失败先停止初始化，用户可在首次初始化明确替代�
   assert.equal(initialized.metadata.imageRoutes.formalImageMethod, 'direct-image-generation');
 });
 
-test('修改冻结记录会阻断已有工作项和继承初始化', async (t) => {
+test('同路径更新读取新选择，错绑初始化工作项会阻断已有工作项和继承初始化', async (t) => {
   const { repo, first, next } = await fixture(t);
   const initialized = await initializeWork({ repo, args: { ...first, 'design-image-method': 'prompt-handoff' } });
   const work = loadWork(repo, initialized.metadata.workItemPath);
   const policyFile = join(repo, work.imageRoutesRef.path);
   const policy = JSON.parse(await readFile(policyFile, 'utf8'));
   policy.formalImageMethod = 'direct-image-generation';
+  await writeFile(policyFile, JSON.stringify(policy));
+  assert.equal(inspect({ repo, workItem: initialized.metadata.workItemPath }).metadata.imageRoutes.formalImageMethod, 'direct-image-generation');
+  policy.frozenByWorkItemId = 'other';
   await writeFile(policyFile, JSON.stringify(policy));
   assert.throws(() => loadWork(repo, initialized.metadata.workItemPath), { code: 'INVALID_IMAGE_ROUTES' });
   await assert.rejects(initializeWork({ repo, args: next, workflowEntry: true }), { code: 'INVALID_IMAGE_ROUTES' });

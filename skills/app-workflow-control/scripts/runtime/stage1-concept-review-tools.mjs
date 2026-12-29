@@ -53,7 +53,7 @@ const config = {
     }
     return { basis: { ...basis, revisedConcept: true }, label: '关键决定与修订后的构想', confirmText: '确认关键决定与修订后的构想' };
   },
-  /** 最终合并卡使用同一份原文和摘要，初次构想仍保留独立的签署依据。 */
+  /** 最终合并卡使用同一份原文，初次构想仍保留独立的签署依据。 */
   present: ({ text, ref, variant }) => variant.kind
     ? { reviewKind: variant.kind, reviewText: text, reviewRef: ref, ...(variant.basis.revisedConcept && { reviewLabel: variant.label }) }
     : { conceptText: text, conceptRef: ref },

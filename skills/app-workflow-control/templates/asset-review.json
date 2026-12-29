@@ -47,8 +47,7 @@
         "replace-consumer"
       ],
       "implementationEvidenceRef": {
-        "path": "evidence/replace-structured-implementation.json",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        "path": "evidence/replace-structured-implementation.json"
       }
     },
     {
@@ -58,7 +57,6 @@
       "sourceRef": "art/source/primary-action.png",
       "sourceKind": "ai-generated",
       "generationRecord": "docs/artifacts/primary-action-generation.json",
-      "generationRecordSha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "antiAiChecks": [
         {
           "id": "structure-fidelity",
@@ -108,8 +106,7 @@
         "replace-consumer"
       ],
       "implementationEvidenceRef": {
-        "path": "evidence/replace-structured-implementation.json",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        "path": "evidence/replace-structured-implementation.json"
       }
     }
   ]

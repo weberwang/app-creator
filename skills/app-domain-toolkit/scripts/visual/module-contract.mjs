@@ -94,7 +94,7 @@ function checkEditorSources(repo, work, plan, observations, historical) {
   const format = EDITOR_UI_SOURCES[work.stack];
   if (!format || !work.visual || work.visual.designIntent === 'proposal') return;
   const ui = new Set(plan.groups.filter(group => ['ui', 'hud'].includes(group.kind)).map(group => group.id));
-  const checked = new Map();
+  const checked = new Set();
   for (const row of observations) {
     if (!ui.has(row.groupId)) continue;
     const label = `V3 ${row.groupId}/${row.stateId} 的 editorSources`;
@@ -106,17 +106,14 @@ function checkEditorSources(repo, work, plan, observations, historical) {
     const missing = new Set(controls);
     for (const entry of row.editorSources) {
       const { sourceRef, savedNodes, runtimeOrigins } = entry ?? {};
-      if (typeof sourceRef?.path !== 'string' || !format.test(sourceRef.path)
-          || typeof sourceRef.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sourceRef.sha256)) {
-        throw new WorkflowError(label + ' 须引用本栈正式场景、模板或界面源文件及摘要');
+      if (typeof sourceRef?.path !== 'string' || !format.test(sourceRef.path)) {
+        throw new WorkflowError(label + ' 须引用本栈正式场景、模板或界面源文件');
       }
       // 多个状态常共用同一个大型场景。当前候选只读一次，历史记录允许后续批次修改正式源。
       const key = fileIdentityKey(repo, sourceRef.path);
       if (!checked.has(key)) {
         if (!historical) productionIdentity(repo, sourceRef, label);
-        checked.set(key, sourceRef.sha256);
-      } else if (checked.get(key) !== sourceRef.sha256) {
-        throw new WorkflowError(label + ' 同一正式源的摘要不一致');
+        checked.add(key);
       }
       if (!Array.isArray(savedNodes) || !savedNodes.length || savedNodes.some(path => typeof path !== 'string' || !path.trim() || path !== path.trim())
           || !Array.isArray(runtimeOrigins) || !runtimeOrigins.length) {
@@ -149,7 +146,7 @@ export function assertNativeModule(repo, work, phase, plan, manifest, modulePlan
   const runtime = pass.filter((item) => item.category === 'module-runtime');
   if (runtime.length !== 1) throw new WorkflowError('V3 须登记一份 module-runtime 运行报告');
   const report = nativeReport(repo, work, runtime[0].path, 'V3 运行报告');
-  if (!work.productionGroupsRef || report.productionGroupsRef?.sha256 !== work.productionGroupsRef.sha256 ||
+  if (!work.productionGroupsRef || !report.productionGroupsRef?.path ||
       fileIdentityKey(repo, report.productionGroupsRef.path) !== fileIdentityKey(repo, work.productionGroupsRef.path)) {
     throw new WorkflowError('V3 运行报告未绑定本轮生产分组');
   }

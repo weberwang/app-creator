@@ -1,14 +1,13 @@
+import { recordKey } from './reference-keys.mjs';
 import { newReviewDecisionIdentity, reviewDecisionSource } from './workshop-review-decision.mjs';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { inspectEntityReview, recordEntityDecision, finalizeEntityReview } from './module-entity-review-store.mjs';
-import { entityReviewDesignSha256 } from './module-entity-review.mjs';
 import { ENTITY_FILE_URI } from './workshop-ui.mjs';
 import { createEntityPanelLink, openEntityPanel, readEntityPanelLink } from './module-entity-panel-links.mjs';
 import { readFoundationData } from './foundation-data.mjs';
-import { fileIdentityKey, repoPath } from './io.mjs';
+import { fileIdentityKey } from './io.mjs';
 import { recordWorkshopHistory } from './workshop-history.mjs';
-import { historyDigest } from './workshop-history-store.mjs';
 import { loadWork } from './workflow.mjs';
 
 /** 实体链接、面板载入及点击提交均通过本机 MCP 连接传输。 */
@@ -26,7 +25,6 @@ export const ENTITY_PANEL_UI = { resourceUri: ENTITY_FILE_URI };
 const ACTION = Object.freeze({ edit: 'edit_field', delete: 'delete_field', add: 'add_field',
   deleteEntity: 'delete_entity', approveDeletion: 'approve_entity_deletion', cancel: 'cancel_request', finalize: 'finalize' });
 const token = { type: 'string', pattern: '^[A-Za-z0-9_-]{32}$' };
-const sha = { type: 'string', pattern: '^[a-f0-9]{64}$' };
 const string = { type: 'string' };
 const appOnly = { ui: { visibility: ['app'] } };
 
@@ -63,10 +61,10 @@ export const entityPanelTools = [
     name: PANEL.submit, title: '提交面板中的数据实体决定',
     description: '保存用户点击提交的实体或属性变更、撤销请求和整卡统一确认。',
     inputSchema: objectSchema({
-      token, planSha256: sha, sha256: sha, key: string, action: { type: 'string', enum: Object.values(ACTION) },
+      token, reviewVersion: string, key: string, action: { type: 'string', enum: Object.values(ACTION) },
       fieldId: string, description: string, requestId: string, planVersion: string,
       cancelImpactIds: { type: 'array', items: string, uniqueItems: true },
-    }, ['token', 'planSha256', 'action']),
+    }, ['token', 'reviewVersion', 'action']),
     _meta: appOnly,
   },
 ];
@@ -111,11 +109,9 @@ export async function recordEntityHistory(repo, target, state, operation, input 
   const { workItemId, objectId, reviewScope, entities, checkedFlows, noDataReason, finalizedAt } = state;
   const global = reviewScope === 'global';
   const workItemPath = entityWorkItemPath({ repo, target, workItemId, objectId }) ?? '@project';
-  const batchId = historyDigest([workItemId, objectId, fileIdentityKey(repo, target.planPath), fileIdentityKey(repo, target.reviewPath)]);
-  // 封存写入、重置后首次修改移除审阅元数据，业务方案没有变化；新轮次由历史中的重置事件区分。
-  const source = readFileSync(repoPath(repo, target.planPath, '实体方案').absolute, 'utf8');
-  // 实体存储接受带 UTF-8 BOM 的方案，计算业务摘要时保持相同的解码方式。
-  const version = entityReviewDesignSha256(JSON.parse(source.replace(/^\uFEFF/, '')));
+  const batchId = recordKey(workItemId, objectId, fileIdentityKey(repo, target.planPath), fileIdentityKey(repo, target.reviewPath));
+  // 免审清单首次新增实体时进入实际审阅，原免审记录须可追溯。
+  const version = !entities.length && !state.hasReview ? recordKey(state.reviewVersion, 'not-required') : state.reviewVersion;
   const decision = finalizedAt ? 'APPROVED' : state.pendingRequests.length ? 'REJECTED'
     : !entities.length && !state.hasReview ? 'NOT_REQUIRED' : 'PENDING';
   return recordWorkshopHistory(repo, {
@@ -139,7 +135,7 @@ function panelState(state, binding) {
   const frozen = reviewScope === 'global' && Boolean(loadWork(binding.repo, binding.target.workItemPath).globalDataRef);
   if (!binding.key) {
     return {
-      ...identity, entities: state.entities, planSha256: state.planSha256, finalizedAt: state.finalizedAt,
+      ...identity, entities: state.entities, reviewVersion: state.reviewVersion, finalizedAt: state.finalizedAt,
       scopeName: reviewScope === 'global' ? '阶段 4 全局数据' : state.objectId,
       ...(reviewScope && { reviewScope, noDataReason: state.noDataReason, checkedFlows: state.checkedFlows, frozen }),
       projectPath: binding.repo, workItemPath, pendingCount: state.pendingRequests.length,
@@ -151,7 +147,7 @@ function panelState(state, binding) {
   const canConfirmScope = entity ? state.entities.length === 1 : state.entities.length === 0 && state.hasReview;
   return {
     ...(entity ? { entity } : { entities: [], entityRemoved: true }),
-    planSha256: state.planSha256, finalizedAt: state.finalizedAt, scopeName: state.objectId, projectPath: binding.repo,
+    reviewVersion: state.reviewVersion, finalizedAt: state.finalizedAt, scopeName: state.objectId, projectPath: binding.repo,
     ...identity, workItemPath,
     pendingCount: state.pendingRequests.filter(({ key }) => key === binding.key).length,
     canFinalize: !state.finalizedAt && !state.pendingRequests.length && canConfirmScope,
@@ -160,8 +156,8 @@ function panelState(state, binding) {
 
 /** 将卡片动作转为审阅记录，整实体删除和字段删除分别绑定其目标。 */
 function panelDecision(args, entity) {
-  const { action, planSha256, sha256, fieldId, description } = args;
-  const base = { planSha256, sha256, key: entity.key };
+  const { action, reviewVersion, fieldId, description } = args;
+  const base = { reviewVersion, key: entity.key };
   if (action === ACTION.cancel) return { ...base, cancelRequest: args.requestId };
   if (action === ACTION.deleteEntity) return { ...base, deleteEntity: true };
   if (action === ACTION.approveDeletion) return { ...base, approveDeletion: true, requestId: args.requestId,
@@ -173,26 +169,25 @@ function panelDecision(args, entity) {
   throw new Error('不支持的数据实体审阅操作');
 }
 
-/** 取得当前面板快照后复核所见摘要，提交过程由原审阅存储加锁。 */
+/** 取得当前面板快照后复核所见轮次，提交过程由原审阅存储加锁。 */
 async function submitPanel(binding, args, signal) {
   const { repo, target } = binding;
   const state = inspectEntityReview(repo, target);
   const current = panelState(state, binding);
-  if (current.planSha256 !== args.planSha256) {
+  if (current.reviewVersion !== args.reviewVersion) {
     throw new Error('实体定义已变更，请刷新审阅面板后重新提交');
   }
   const { userMessageRef: decisionRef } = newReviewDecisionIdentity();
   if (args.action === ACTION.finalize) {
-    if (binding.key && current.entity?.sha256 !== args.sha256) throw new Error('实体定义已变更，请刷新审阅面板后重新提交');
     if (!current.canFinalize) throw new Error('仍有待确认的实体或待回写请求');
-    const sealed = await finalizeEntityReview(repo, target, { planSha256: args.planSha256, decisionRef, confirmAll: true }, { signal });
+    const sealed = await finalizeEntityReview(repo, target, { reviewVersion: args.reviewVersion, decisionRef, confirmAll: true }, { signal });
     await recordEntityHistory(repo, target, sealed, ACTION.finalize, {}, decisionRef);
     return panelState(sealed, binding);
   }
   // 模块令牌按请求中的实体操作，单实体令牌始终限制在原绑定范围。
   if (binding.key && args.key && args.key !== binding.key) throw new Error('链接仅可操作绑定的实体');
   const entity = binding.key ? current.entity : current.entities.find(({ key }) => key === args.key);
-  if (!entity || entity.sha256 !== args.sha256) throw new Error('实体定义已变更，请刷新审阅面板后重新提交');
+  if (!entity) throw new Error('实体定义已变更，请刷新审阅面板后重新提交');
   const input = panelDecision(args, entity);
   const updated = await recordEntityDecision(repo, target, input, decisionRef, { signal });
   await recordEntityHistory(repo, target, updated.state, updated.operation, input, decisionRef);

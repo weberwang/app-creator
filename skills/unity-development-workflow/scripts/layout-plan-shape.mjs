@@ -337,7 +337,7 @@ function checkNineSlice(value, path, errors) {
 /** 验证 UI 布局计划在本 Skill 中实际使用的 JSON Schema 字段约束子集。 */
 export function validateUiLayoutPlanShape(plan) {
   const errors = [];
-  const keys = new Set(["schemaVersion", "sceneId", "scenePath", "stateId", "displayLayerId", "uiSystem", "coordinateSpace", "splitPlanRef", "splitPlanSha256", "prefabStructureRef", "prefabAssemblyRef", "roots", "nodes", "textStyles"]);
+  const keys = new Set(["schemaVersion", "sceneId", "scenePath", "stateId", "displayLayerId", "uiSystem", "coordinateSpace", "splitPlanRef", "prefabStructureRef", "prefabAssemblyRef", "roots", "nodes", "textStyles"]);
   const required = ["schemaVersion", "sceneId", "stateId", "uiSystem", "coordinateSpace", "roots", "nodes"];
   if (!checkObject(plan, "根对象", keys, required, errors)) return errors;
 
@@ -362,7 +362,6 @@ export function validateUiLayoutPlanShape(plan) {
   for (const key of ["splitPlanRef", "prefabStructureRef", "prefabAssemblyRef"]) {
     if (plan[key] !== undefined) checkProjectArtifactRef(plan[key], key, errors);
   }
-  if (plan.splitPlanSha256 !== undefined) checkString(plan.splitPlanSha256, "splitPlanSha256", errors, null, /^[0-9a-f]{64}$/);
 
   if (checkObject(plan.roots, "roots", ROOT_IDS, ["viewport", "safe-area"], errors)) {
     checkRect(plan.roots.viewport, "roots.viewport", errors);

@@ -135,7 +135,7 @@ export function readTargetReview(repo, work, brief, briefRef, design) {
   const manifest = readTargetJson(repo, reviewManifestRef, 'V2.1 设计稿审阅清单');
   const workItemPath = getWorkSource(work) ?? manifest.workItemPath;
   let binding, expected;
-  if (brief.mode === 'reuse' && manifest.briefRef?.sha256 !== briefRef.sha256) {
+  if (brief.mode === 'reuse' && manifest.briefRef?.path !== briefRef.path) {
     ({ binding, expected } = reusedBinding(repo, work, brief, design, manifest));
   } else {
     requireEqual(manifest, designManifest(repo, work, workItemPath, brief, briefRef, design), 'V2.1 整批设计稿');

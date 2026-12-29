@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -41,12 +41,12 @@ async function fixture(t, mode = 'none') {
     repo, args: { id: 'game', type: 'PROJECT', stack: 'phaser', objective: '设计轨道采矿' },
   });
 
-  /** 按流程记录使用实际文件路径和冻结摘要。 */
+  /** 按流程记录实际的项目相对路径。 */
   async function put(path, value) {
     const text = typeof value === 'string' ? value : JSON.stringify(value);
     await mkdir(dirname(join(repo, path)), { recursive: true });
     await writeFile(join(repo, path), text);
-    return { path, sha256: createHash('sha256').update(text).digest('hex') };
+    return { path };
   }
 
   /** 使用正常阶段推进路径检查卡片决定是否足以放行。 */
@@ -161,7 +161,7 @@ test('产品定位分组只收集本组的选择题，确认后回读用户实�
   assert.deepEqual(restored.approval, done.approval);
 });
 
-/** 同一矿区使用两张独立的合成图验证候选、操作与图片版本的联合绑定。 */
+/** 同一矿区使用两张独立的合成图验证候选、操作与图片路径。 */
 async function cameraFixture(t) {
   const context = await fixture(t);
   const { repo, put, workItemPath, card, submit, productRef, monetization } = context;
@@ -188,8 +188,8 @@ async function cameraFixture(t) {
   return { ...context, target, gameLoop, candidates, source, text };
 }
 
-test('游戏视角先确认再送玩法，退回和过期图片不能放行，参数和示意图写入历史', async t => {
-  const { repo, workItemPath, target, gameLoop, candidates, card, submit } = await cameraFixture(t);
+test('游戏视角先确认再送玩法，退回和损坏图片不能放行，原地换图保留决定和历史', async t => {
+  const { repo, workItemPath, target, gameLoop, candidates, source, card, submit, put } = await cameraFixture(t);
   await assert.rejects(card(gameLoop), /游戏视角/);
   const first = await card(target);
   assert.equal(first.camera.dimension, '2d');
@@ -215,20 +215,27 @@ test('游戏视角先确认再送玩法，退回和过期图片不能放行，�
   assert.doesNotMatch(JSON.stringify(record.content), /base64,|docs\/side.png/);
   const loop = await card(gameLoop);
   await writeFile(path, syntheticDesignPng('another', 7, 4));
+  /** 每次读取当前候选及图件，区分原地替换、文件损坏和换路径。 */
+  const results = () => listProjectWorkshopReviewResults(repo, workItemPath, loadWork(repo, workItemPath));
+  const revised = results().find(row => row.kind === 'game-camera');
+  assert.equal(revised.currentDecision, true);
+  assert.equal(revised.recheckSource.unavailable, false);
+  assert.deepEqual((await card(target)).approval, done.approval);
+  await writeFile(path, '图像损坏');
   await assert.rejects(submit(loop, { decision: 'APPROVED' }), /游戏视角/);
-  const rows = listProjectWorkshopReviewResults(repo, workItemPath, loadWork(repo, workItemPath));
-  assert.equal(rows.find(row => row.kind === 'game-camera').sourceChanged, true);
+  const rows = results();
+  assert.equal(rows.find(row => row.kind === 'game-camera').recheckSource.unavailable, true);
   assert.equal(rows.find(row => row.kind === 'gdd-game-loop').sourceChanged, true);
   assert.equal(rows.find(row => row.kind === 'gdd-positioning').productCurrent, true);
-  const changed = rows.find(row => row.kind === 'game-camera').recheckSource;
-  assert.equal(changed.unavailable, false);
   await writeFile(path, syntheticDesignPng('new version', 7, 4));
-  /** 每次重新投影都应使用当前文件，避免用旧摘要判断后续修订。 */
-  const revised = () => listProjectWorkshopReviewResults(repo, workItemPath, loadWork(repo, workItemPath))
-    .find(row => row.kind === 'game-camera').recheckSource;
-  assert.notDeepEqual(revised().currentRefs, changed.currentRefs);
-  await writeFile(path, '图像损坏');
-  assert.equal(revised().unavailable, true);
+  assert.deepEqual(results().find(row => row.kind === 'game-camera').recheckSource.currentRefs, revised.recheckSource.currentRefs);
+  const other = structuredClone(source);
+  other.candidates[0].images.主图 = 'docs/other.png';
+  await writeFile(join(repo, 'docs/other.png'), await readFile(path));
+  await put(target.briefPath, other);
+  await assert.rejects(submit(loop, { decision: 'APPROVED' }), /游戏视角/);
+  await put(target.briefPath, source);
+  assert.equal((await submit(loop, { decision: 'APPROVED' })).decision, 'APPROVED');
 });
 
 test('视角评分与候选一一对应，快捷改进不代签，重置只影响视角和下游', async t => {
@@ -267,16 +274,19 @@ test('视角评分与候选一一对应，快捷改进不代签，重置只影�
   const reset = planProjectReviewReset(repo, workItemPath, work, rows, position, '调整目标玩家');
   assert.deepEqual(rows.filter(row => reset.affectedIds.includes(row.id)).map(row => row.kind),
     ['gdd-positioning', 'game-camera', 'gdd-game-loop', 'gdd-release-scope', 'core-loop']);
-  // 定位改稿并重新确认创意后，应在再次查看视角卡之前恢复用户原选项。
+  // 同一路径改定位文案时，原选择及评分直接沿用，无需触发重置或补签。
   await put(productRef.path, text.replace('矿工沿轨道移动', '新手矿工沿轨道移动'));
-  await submit(await card({ kind: 'gdd-positioning', briefPath: productRef.path }), { decision: 'APPROVED', ...miningChoice });
-  await confirmExpansion(repo, workItemPath);
+  const updated = await card({ kind: 'gdd-positioning', briefPath: productRef.path });
+  assert.match(updated.reviewText, /新手矿工/);
+  assert.deepEqual(updated.decisionRef, position.reviewRef);
+  assert.equal(updated.token, undefined);
   const restored = card(target, 'read_stage2_review');
   assert.equal(restored.decision, 'APPROVED');
   assert.equal(restored.approval.selectedId, 'side');
   assert.deepEqual(restored.approval.selectionDetails, selectionDetails);
   assert.equal(restored.approval.userMessageRef, approved.approval.userMessageRef);
-  assert.ok(restored.inheritedFrom);
+  assert.deepEqual(restored.decisionRef, approved.decisionRef);
+  assert.equal(restored.inheritedFrom, undefined);
   assert.equal(card(gameLoop, 'read_stage2_review').decision, 'APPROVED');
   const current = await card(target);
   assert.equal(current.token, undefined);
@@ -416,9 +426,14 @@ test('已有项目可带入额外语言，预选变化使旧令牌失效，换�
   await submit(current, { ...choice, selectionDetails });
   assert.deepEqual((await card(monetization, 'read_stage2_review')).approval.selectionDetails, selectionDetails);
 
-  // 修订沿用用户实际确认的范围，而非初始推荐。用户再次确认前不能送审 GDD。
+  // 同一路径直接保留用户决定，另换方案文件才需依据上轮实际选择再次确认。
   await put(monetization.briefPath, '更新了免费体验承诺。');
-  const revised = await card(monetization);
+  const same = await card(monetization);
+  assert.equal(same.decision, 'APPROVED');
+  assert.deepEqual(same.approval.selectionDetails, selectionDetails);
+  assert.equal(same.token, undefined);
+  const other = await put('docs/other-monetization.md', same.reviewText);
+  const revised = await card({ ...monetization, briefPath: other.path });
   assert.deepEqual(revised.languageDefaults, selectionDetails);
   assert.equal(revised.decision, 'PENDING');
   assert.equal(revised.approval, undefined);
@@ -428,7 +443,7 @@ test('已有项目可带入额外语言，预选变化使旧令牌失效，换�
   assert.equal((await card({ kind: 'gdd-positioning', briefPath: productRef.path })).decision, 'PENDING');
 });
 
-test('阶段 2 两类审阅分别绑定方案与原型，修订会使旧卡片失效', async (t) => {
+test('阶段 2 两类审阅分别引用方案与原型，原地修订保留轮次，换路径阻止旧卡提交', async (t) => {
   const { repo, workItemPath, card, submit, put, core, monetization, prototype, productRef } = await fixture(t, 'paid-download');
   await assert.rejects(card({ ...core, prototypePath: undefined }), /须提供原型路径/);
   const modeCard = await card(monetization);
@@ -450,9 +465,15 @@ test('阶段 2 两类审阅分别绑定方案与原型，修订会使旧卡片�
   assert.equal((await card(core, 'read_stage2_review')).decision, 'PENDING');
   await assert.rejects(submit(modeCard, { decision: 'APPROVED', selectedId: 'ads', selectionDetails: chineseOnly }), /已有审阅决定/);
 
-  await put(prototype.path, prototypeHtml.replace('采矿原型', '采矿原型修订版'));
+  const updatedHtml = prototypeHtml.replace('采矿原型', '采矿原型修订版');
+  await put(prototype.path, updatedHtml);
+  const refreshed = await card(core);
+  assert.equal(refreshed.reviewVersion, loopCard.reviewVersion);
+  assert.equal(refreshed.prototypeHtml, updatedHtml);
+  const other = await put('prototype/other.html', updatedHtml);
+  const revised = await card({ ...core, prototypePath: other.path });
+  assert.notEqual(revised.reviewVersion, loopCard.reviewVersion);
   await assert.rejects(submit(loopCard, { decision: 'APPROVED' }), /原型或轮次已变化/);
-  const revised = await card(core);
   const rejected = await submit(revised, { decision: 'REJECTED', feedback: '补充结算提示' });
   assert.equal(rejected.feedback, '补充结算提示');
   assert.equal(rejected.approval, undefined);
@@ -527,9 +548,12 @@ test('阶段 2 只接受当前原型及其试玩说明和实际选择的盈利�
   }
   await assert.rejects(advance(2, { ...spec, approval: { ...loop.approval, cardDecisionRef: mode.decisionRef } }), /卡片决定.*不匹配/);
   await put(core.briefPath, '修改后的试玩说明');
-  await assert.rejects(advance(2, spec), /审阅说明.*SHA-256/);
-  const updated = await submit(await card(core), { decision: 'APPROVED' });
-  const done = await advance(2, { ...spec, approval: updated.approval });
+  const other = await put('docs/other-loop.md', '修改后的试玩说明');
+  await assert.rejects(advance(2, { ...spec, approval: { ...loop.approval, reviewRef: other } }), /试玩说明/);
+  const updated = await card(core);
+  assert.equal(updated.reviewText, '修改后的试玩说明');
+  assert.deepEqual(updated.approval, loop.approval);
+  const done = await advance(2, spec);
   assert.match(done.metadata.progress, /^进度 3·/);
   await assert.rejects(card(core), /不处于产品定义阶段/);
 });
@@ -692,13 +716,17 @@ test('分组确认及版本范围、成长与验收复审绑定当前产品文�
   await assert.rejects(card(core), /GDD|确认|试玩/);
   await assert.rejects(advance(2, { ...spec, gddReviews: approvals }));
 
-  // 修改一个章节后，仅复审受影响内容和最终整份文档。
+  // 原地修订保留已通过的两组，显式退回的末组需重新提交。
   productRef = await put(productRef.path, gddText('增加装备组合及其解锁规则。'));
   const unchanged = await card(target('gdd-positioning'), 'read_stage2_review');
   assert.deepEqual(unchanged.approval, approvals['gdd-positioning']);
-  const revised = await submit(await card(target('gdd-game-loop')), { decision: 'APPROVED' });
-  approvals['gdd-game-loop'] = revised.approval;
+  const revised = await card(target('gdd-game-loop'));
+  assert.equal(revised.token, undefined);
+  assert.deepEqual(revised.approval, approvals['gdd-game-loop']);
+  assert.match(revised.reviewText, /增加装备组合/);
   const finalCard = await card(target('gdd-release-scope'));
+  assert.notEqual(finalCard.reviewVersion, lastCard.reviewVersion);
+  await assert.rejects(submit(lastCard, { decision: 'APPROVED' }), /轮次|已变化/);
   approvals['gdd-release-scope'] = (await submit(finalCard, { decision: 'APPROVED' })).approval;
   const frozen = JSON.parse(await readFile(join(repo, approvals['gdd-release-scope'].cardDecisionRef.path), 'utf8'));
   assert.deepEqual(frozen.basis.sectionDecisions, { 'gdd-positioning': approvals['gdd-positioning'].cardDecisionRef,
@@ -710,7 +738,7 @@ test('分组确认及版本范围、成长与验收复审绑定当前产品文�
   assert.match(done.metadata.progress, /^进度 3·/);
 });
 
-test('最终试玩只接受可操作 HTML，并绑定当前 GDD 决定和原型版本', async (t) => {
+test('最终试玩只接受可操作 HTML，校验 GDD 决定与原型路径，原地修改保留批准', async (t) => {
   const { repo, workItemPath, put, card, submit, advance, core, monetization, productRef, prototype } = await fixture(t);
   const gddReviews = await approveGdd(repo, workItemPath, productRef.path);
   for (const [path, content] of [
@@ -734,29 +762,33 @@ test('最终试玩只接受可操作 HTML，并绑定当前 GDD 决定和原型�
     gameLoop: { start: '进场', action: '采矿', resolution: '撤离', feedback: '显示奖励', result: '保存奖励', next: '再次出发' },
   };
 
-  // 文档变化后旧试玩不能作为新定稿的通过凭据。
-  const revisedRef = await put(productRef.path, gddText('增加装备组合及其解锁规则。'));
-  await assert.rejects(advance(2, { ...spec, productRef: revisedRef }), /GDD|SHA-256|确认|试玩/);
+  // 内容相同但路径不同的文件不能复用原凭据。原路径仍要验证必备章节和可操作性。
+  const revised = gddText('增加装备组合及其解锁规则。');
+  await put(productRef.path, revised.replace('## 核心规则与状态', '## 其他说明'));
+  await assert.rejects(advance(2, spec), /核心规则与状态/);
   await assert.rejects(card(core), /GDD|确认|试玩/);
-  const revisedGdd = { ...gddReviews };
+  await put(productRef.path, revised);
+  const otherProduct = await put('docs/other.md', revised);
+  await assert.rejects(advance(2, { ...spec, productRef: otherProduct }), /GDD/);
   const revisedRule = await card({ kind: 'gdd-game-loop', briefPath: productRef.path });
-  revisedGdd['gdd-game-loop'] = (await submit(revisedRule, { decision: 'APPROVED' })).approval;
+  assert.deepEqual(revisedRule.approval, gddReviews['gdd-game-loop']);
+  assert.equal(revisedRule.token, undefined);
   const revisedFinal = await card({ kind: 'gdd-release-scope', briefPath: productRef.path });
-  // 玩法调整不改变末组章节和实际试玩，沿用人工决定，阶段文件仍必须引用本轮新凭据。
-  assert.deepEqual(revisedFinal.inheritedFrom, gddReviews['gdd-release-scope'].cardDecisionRef);
+  assert.deepEqual(revisedFinal.approval, gddReviews['gdd-release-scope']);
   assert.equal(revisedFinal.token, undefined);
-  revisedGdd['gdd-release-scope'] = revisedFinal.approval;
-  await assert.rejects(advance(2, { ...spec, productRef: revisedRef, gddReviews: revisedGdd }), /GDD|确认|试玩/);
   const current = await card(core);
-  assert.notEqual(current.reviewVersion, pending.reviewVersion);
-  await assert.rejects(submit(pending, { decision: 'APPROVED' }), /变化|GDD|确认/);
-  assert.deepEqual(current.inheritedFrom, approved.decisionRef);
+  assert.deepEqual(current.decisionRef, approved.decisionRef);
   assert.equal(current.userMessageRef, approved.userMessageRef);
   assert.equal(current.token, undefined);
-  await put(prototype.path, prototypeHtml.replace('采矿原型', '新采矿原型'));
-  await assert.rejects(advance(2, { ...spec, productRef: revisedRef, gddReviews: revisedGdd, approval: current.approval }), /SHA-256|原型/);
-  const updatedPrototype = await put(prototype.path, prototypeHtml.replace('采矿原型', '新采矿原型'));
-  const newLoop = await submit(await card(core), { decision: 'APPROVED' });
-  assert.match((await advance(2, { ...spec, productRef: revisedRef, prototypeRef: updatedPrototype,
-    gddReviews: revisedGdd, approval: newLoop.approval })).metadata.progress, /^进度 3·/);
+  await assert.rejects(submit(pending, { decision: 'REJECTED', feedback: '撤销之前的确认' }), /已有审阅决定/);
+  await put(prototype.path, '<!doctype html><html><body><p>只有文字</p></body></html>');
+  await assert.rejects(advance(2, spec), /原型|HTML/);
+  const updatedHtml = prototypeHtml.replace('采矿原型', '新采矿原型');
+  await put(prototype.path, updatedHtml);
+  const otherPrototype = await put('prototype/other.html', updatedHtml);
+  await assert.rejects(advance(2, { ...spec, prototypeRef: otherPrototype }), /试玩|目标/);
+  const newLoop = await card(core);
+  assert.equal(newLoop.prototypeHtml, updatedHtml);
+  assert.deepEqual(newLoop.approval, approved.approval);
+  assert.match((await advance(2, spec)).metadata.progress, /^进度 3·/);
 });

@@ -1,7 +1,6 @@
 /** 验证多目标累计批次的确认来源链；夹具不是实际用户验收。 */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
@@ -14,7 +13,7 @@ function put(repo, path, value) {
   const full = join(repo, ...path.split('/'));
   mkdirSync(dirname(full), { recursive: true });
   writeFileSync(full, typeof value === 'string' ? value : JSON.stringify(value));
-  return { path, sha256: createHash('sha256').update(readFileSync(full)).digest('hex') };
+  return { path };
 }
 
 /** 创建带真实引用的两批合成数据，视觉质量仅用于校验协议而不代表用户确认。 */
@@ -37,7 +36,7 @@ async function fixture(t) {
   work.visual.stage = 'V2';
 
   const baselineTarget = put(repo, 'baseline/image.txt', '合成视觉候选');
-  const baselineReview = put(repo, 'baseline/review.json', { targetRef: baselineTarget.path, targetSha256: baselineTarget.sha256 });
+  const baselineReview = put(repo, 'baseline/review.json', { targetRef: baselineTarget.path });
   const baseline = put(repo, 'baseline/baseline.json', { schemaVersion: '1.0', projectId: source.projectId, stack: source.stack, selectedCandidateId: 'a', candidates: [{ candidateId: 'a', path: baselineTarget.path }], selectionReviewRef: baselineReview });
   source.globalVisualBaselineRef = baseline;
   work.globalVisualBaselineRef = baseline;
@@ -49,7 +48,7 @@ async function fixture(t) {
     const referenceTarget = put(repo, `targets/${id}.png`, `合成目标 ${id}`);
     const item = { targetId: id, candidateId: `candidate-${id}`, sceneId: 'scene', stateId: 'default', viewport: { width: 390, height: 844 }, scope: id, referenceTarget, domainEvidenceRef: { path: put(repo, `domain/${owner}-${id}.json`, '{}').path }, reviews: {} };
     for (const [name, stage, purpose] of [['V2', 'V2', 'target'], ['LAYOUTDecomposition', 'LAYOUT', 'decomposition'], ['LAYOUTLayout', 'LAYOUT', 'layout'], ['ASSETS', 'ASSETS', 'imported-assets'], ['V3', 'V3', 'runtime-acceptance']]) {
-      const review = { schemaVersion: '1.0', workItemId: owner, objectId: 'scene', targetId: id, candidateId: item.candidateId, stage, purpose, decision: 'APPROVED', userMessageRef: `synthetic-${owner}`, referenceTarget, targetRef: referenceTarget.path, targetSha256: referenceTarget.sha256, ...(name === 'V2' ? { qualityChecks: checks } : {}) };
+      const review = { schemaVersion: '1.0', workItemId: owner, objectId: 'scene', targetId: id, candidateId: item.candidateId, stage, purpose, decision: 'APPROVED', userMessageRef: `synthetic-${owner}`, referenceTarget, targetRef: referenceTarget.path, ...(name === 'V2' ? { qualityChecks: checks } : {}) };
       if (name === 'LAYOUTLayout') review.decompositionReviewRef = item.reviews.LAYOUTDecomposition;
       item.reviews[name] = put(repo, `reviews/${owner}-${id}-${name}.json`, review);
     }

@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { recordKey, recordPath } from './reference-keys.mjs';
+import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync } from 'node:fs';
 import { extname } from 'node:path';
 import { PLATFORM_RELEASE_CATALOG } from './platform-release-catalog.mjs';
@@ -22,8 +23,8 @@ const ACTIONS = [...Object.keys(IMAGE_MATERIALS), 'generate-image', 'check-sdk',
 /** 按项目身份分隔发布记录，避免不同项目的渠道配置混用。 */
 function statePath(context) {
   const identity = typeof context?.projectId === 'string' && context.projectId.trim() ? context.projectId : 'default';
-  const key = createHash('sha256').update(identity).digest('hex').slice(0, 24);
-  return `.workflow-control/platform-release/${key}.json`;
+  const key = recordKey(identity);
+  return `.workflow-control/platform-release/${recordPath(key)}.json`;
 }
 
 /** 加载项目状态并核对数据版本。 */
@@ -137,7 +138,7 @@ function projectValue(repo, stored, budget, strict) {
 
 /** 状态快照是导出请求的内容依据，避免中途更新后回填旧结果。 */
 function basis(item) {
-  return createHash('sha256').update(JSON.stringify([item.materials, item.sdks, item.modes])).digest('hex');
+  return JSON.stringify([item.materials, item.sdks, item.modes]);
 }
 
 /** 图片请求只冻结自己的当前材料，不同材料可以独立完成和回填。 */
@@ -148,12 +149,12 @@ function requestBasis(item, request, packaging) {
   if (request.action === 'export') {
     // 重新补齐检查后不得追认检查前的旧包或待办。
     const privacy = request.mode === 'release' ? item.sdkPrivacy : undefined;
-    return createHash('sha256').update(JSON.stringify([basis(item), privacy, packaging.basis])).digest('hex');
+    return JSON.stringify([basis(item), privacy, packaging.basis]);
   }
-  if (request.action === EXPORT_MATERIALS) return createHash('sha256').update(JSON.stringify(item.materials)).digest('hex');
+  if (request.action === EXPORT_MATERIALS) return JSON.stringify(item.materials);
   const id = request.itemId ?? IMAGE_MATERIALS[request.action];
   if (!id) return basis(item);
-  return createHash('sha256').update(JSON.stringify([id, item.materials[id] ?? null])).digest('hex');
+  return JSON.stringify([id, item.materials[id] ?? null]);
 }
 
 /** 条件必填项从当前构建模式实际保存的选项派生。 */
@@ -286,7 +287,7 @@ export function assertPlatformReleaseCandidate(repo, work, manifest) {
     verifySignedPackage(repo, spec, item, request);
   }
   for (const ref of [request.output, request.evidence]) {
-    if (!artifacts.some((artifact) => artifact?.path === ref.path && artifact?.sha256 === ref.sha256)) {
+    if (!artifacts.some((artifact) => artifact?.path === ref.path)) {
       throw new WorkflowError('平台候选审阅项须同时关联本次导出产物和工程证据');
     }
   }
@@ -429,7 +430,7 @@ export function readPlatformReleaseRequest(repo, context, args) {
   }
   const privacy = snapshot.signedRelease && (request.action === 'check-sdk' || (request.action === 'export' && request.mode === 'release'));
   return { request: { ...request }, platform: snapshot, projectId: context.projectId,
-    ...(request.action === PACKAGING && { packagingInstructions: '按 app-workflow-control/references/platform-release-review.md 实际执行 request.packagingTasks 中的缺项。先复用可核实记录，cleanup 用 app-artifact-cleanup 执行项目清理，compression 中适用的静态图统一用 app-image-optimization 固定执行一次 256 色感知量化，再按原格式编码。其他资源使用本栈工具。保留原件，不越权删除、覆盖或发布。evidencePath 的 JSON 填 projectId、requestId，仅为成功项填 successfulRuns 和 observation。部分失败回填 failed、原因及成功项证据。' }),
+    ...(request.action === PACKAGING && { packagingInstructions: '按 app-workflow-control/references/platform-release-review.md 实际执行 request.packagingTasks 中的缺项。先复用可核实记录，cleanup 用 app-artifact-cleanup 执行项目清理，compression 中适用的静态图统一用 app-image-optimization 默认执行一次 256 色感知量化，再按原格式编码。仅在用户明确指定 WebP 且允许相应格式变更时使用 --format webp 直接编码。其他资源使用本栈工具。保留原件，不越权删除、覆盖或发布。evidencePath 的 JSON 填 projectId、requestId，仅为成功项填 successfulRuns 和 observation。部分失败回填 failed、原因及成功项证据。' }),
     ...(privacy && { privacyInstructions: '按 app-workflow-control/references/platform-release-review.md 的正式签名上传包规则，核对隐私流程对 SDK 初始化与实际调用的影响。在 evidencePath 的 JSON 中回填 sdkPrivacy。缺少真实证据不得报通过。' }),
     workItemPath: context.workItemPath, releaseWorkItemPath: context.releaseWorkItemPath, stack: context.stack };
 }
@@ -512,7 +513,7 @@ export async function recordPlatformReleaseAction(repo, context, args, signal) {
             output.evidence = request.evidence;
           }
           item.materials[id] = output;
-          request.output = { path: output.path, sha256: output.sha256, bytes: output.bytes, modified: output.modified, changed: output.changed };
+          request.output = { path: output.path, bytes: output.bytes, modified: output.modified, changed: output.changed };
         }
       }
     }

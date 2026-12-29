@@ -13,12 +13,10 @@
     "workItemId": {"type": "string", "minLength": 1},
     "packageId": {"type": "string", "minLength": 1},
     "baselineVersion": {"type": "string", "minLength": 1},
-    "baselineHash": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "stageId": {"type": "string", "minLength": 1},
     "visualStage": {"type": ["string", "null"], "enum": ["V1", "V2", "V3", "V4", null]},
     "visualStageState": {"type": ["string", "null"], "minLength": 1},
     "executionUnitIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
-    "executionPlanFingerprint": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
     "units": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/unitState"}},
     "unitSequenceState": {"enum": ["IN_PROGRESS", "COMPLETE"]},
     "workflowState": {"enum": ["IN_PROGRESS", "BLOCKED", "COMPLETE"]},
@@ -39,7 +37,6 @@
         "state": {"enum": ["PENDING", "IN_PROGRESS", "COMPLETE"]},
         "resultId": {"type": ["string", "null"], "minLength": 1},
         "resultPath": {"type": ["string", "null"], "minLength": 1},
-        "resultFingerprint": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
         "startedAt": {"type": ["string", "null"], "format": "date-time"},
         "completedAt": {"type": ["string", "null"], "format": "date-time"}
       }

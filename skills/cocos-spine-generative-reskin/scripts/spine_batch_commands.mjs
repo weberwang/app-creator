@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { auditSkeleton, verifyUpgradeCandidate } from "./spine_skeleton.mjs";
 import { ReskinError } from "../../app-domain-toolkit/scripts/spine/spine_atlas.mjs";
 import { isMatchingCreatorSpineRuntimeEvidence } from "./spine_runtime.mjs";
-import { assertCurrentBatch, acceptanceFingerprint, batchCells, candidateFingerprint, createReviewBoard, createSourceBoard, currentBatch, readBatchPlan, validateBatchPlan, validateEffectSequence } from "./spine_batch.mjs";
+import { assertCurrentBatch, verifyBatchArtifacts, batchCells, createReviewBoard, createSourceBoard, currentBatch, readBatchPlan, validateBatchPlan, validateEffectSequence } from "./spine_batch.mjs";
 
 /**
  * 判断批次确认文本是否有效。
@@ -34,7 +33,7 @@ export function assertProductionReady(document, options = {}) {
 
 /** 创建命令处理器，主进度文件只保留状态机和 CLI 解析，避免职责膨胀。 */
 export function createBatchCommands(deps) {
-  const { withManifestLock, readManifest, writeJsonAtomic, sha256, now, touch, resolveArtifact, relativePath, isFile, isWithin, validateCellArtifact, transition, record, assertSkeletonAuditIntegrity, assertControlBinding } = deps;
+  const { withManifestLock, readManifest, writeJsonAtomic, now, touch, resolveArtifact, relativePath, isFile, isWithin, validateCellArtifact, transition, record, assertSkeletonAuditIntegrity, assertControlBinding } = deps;
 
   async function commandUpgradeCheck(args) {
     if (!args.manifest || !args.candidateSkeleton) throw new ReskinError("upgrade-check 需要 --manifest 与 --candidate-skeleton");
@@ -44,18 +43,16 @@ export function createBatchCommands(deps) {
       await assertControlBinding(document);
       if (!args.runtimeEvidence) throw new ReskinError("upgrade-check 必须提供 --runtime-evidence 结构化目标 Runtime 解析证据");
       const candidatePath = resolve(args.candidateSkeleton);
-      const candidateSha = await sha256(candidatePath);
       const runtimeEvidencePath = resolve(args.runtimeEvidence);
       if (!await isFile(runtimeEvidencePath)) throw new ReskinError(`Runtime 解析证据不存在：${runtimeEvidencePath}`);
       let runtimeEvidence;
       try { runtimeEvidence = JSON.parse(await readFile(runtimeEvidencePath, "utf8")); } catch (error) { throw new ReskinError(`Runtime 解析证据不是 JSON：${error.message}`); }
       const runtimeLogPath = runtimeEvidence?.log_path ? resolve(dirname(path), runtimeEvidence.log_path) : null;
-      const runtimeLogSha = runtimeEvidence?.log_sha256;
       const runtimeLogValid = Boolean(runtimeLogPath && isWithin(dirname(path), runtimeLogPath) && await isFile(runtimeLogPath));
       const runtimeEvidenceValid = isMatchingCreatorSpineRuntimeEvidence(runtimeEvidence, document.target_runtime) && runtimeLogValid;
       const result = await verifyUpgradeCandidate(document.skeletons[0].path, candidatePath, { cells: document.cells, pages: document.atlas.pages }, document.target_runtime);
       const passed = result.passed && runtimeEvidenceValid;
-      document.skeleton_upgrade = { status: passed ? "PASSED" : "BLOCKED", source_sha256: document.skeletons[0].sha256, target_runtime: document.target_runtime, candidate_path: candidatePath, candidate_sha256: candidateSha, before_sha256: result.before.structure_sha256, after_sha256: result.after.structure_sha256, comparison: result.comparison, runtime_parse_evidence: runtimeEvidenceValid, runtime_parse_evidence_path: relativePath(runtimeEvidencePath, dirname(path)), runtime_parse_evidence_sha256: await sha256(runtimeEvidencePath), runtime_parse_evidence_log_path: runtimeLogPath ? relativePath(runtimeLogPath, dirname(path)) : null, runtime_parse_evidence_log_sha256: runtimeLogValid ? runtimeLogSha : null, checked_at: now() };
+      document.skeleton_upgrade = { status: passed ? "PASSED" : "BLOCKED", target_runtime: document.target_runtime, candidate_path: candidatePath, comparison: result.comparison, runtime_parse_evidence: runtimeEvidenceValid, runtime_parse_evidence_path: relativePath(runtimeEvidencePath, dirname(path)), runtime_parse_evidence_log_path: runtimeLogPath ? relativePath(runtimeLogPath, dirname(path)) : null, checked_at: now() };
       document.upgraded_skeleton = result.after;
       touch(document);
       await writeJsonAtomic(path, document);
@@ -98,7 +95,7 @@ export function createBatchCommands(deps) {
       const plan = validateBatchPlan(document, await readBatchPlan(resolve(args.plan)));
       for (const batch of plan.batches) validateEffectSequence(batch);
       document.batches = plan.batches;
-      document.batch_plan_sha256 = await sha256(resolve(args.plan));
+      document.batch_plan_path = relativePath(resolve(args.plan), dirname(path));
       for (const batch of document.batches) for (const region of batch.regions) {
         const cell = document.cells.find((item) => `p${item.page_index}:${item.name}` === region.id);
         cell.batch_id = batch.id;
@@ -157,10 +154,9 @@ export function createBatchCommands(deps) {
         if (!isWithin(dirname(path), effectPath) || !await isFile(effectPath)) throw new ReskinError(`连续特效机器报告必须位于候选目录内：${effectPath}`);
         let report;
         try { report = JSON.parse(await readFile(effectPath, "utf8")); } catch (error) { throw new ReskinError(`连续特效机器报告不是 JSON：${error.message}`); }
-        const expectedFingerprint = candidateFingerprint(batch, cells, board);
         if (report?.report_version !== "spine-effect-sequence/1.0" || report.batch_id !== batch.id || Number(report.revision) !== batch.revision) throw new ReskinError(`连续特效机器报告未绑定批次 ${batch.id} 当前 revision`);
         validateEffectSequence({ ...batch, effect_sequence: { ...batch.effect_sequence, report } }, true);
-        batch.effect_sequence.machine_report = { path: relativePath(effectPath, dirname(path)), sha256: await sha256(effectPath), candidate_fingerprint: expectedFingerprint, report_version: report.report_version };
+        batch.effect_sequence.machine_report = { path: relativePath(effectPath, dirname(path)), report_version: report.report_version };
       }
       batch.status = "REVIEW_READY";
       batch.review_stop = true;
@@ -184,17 +180,17 @@ export function createBatchCommands(deps) {
       const expectedText = `${batch.revision > 0 ? "确认重启版" : "确认"}第${batch.order + 1}批`;
       if (!isBatchConfirmationText(args.userText, expectedText)) throw new ReskinError(`确认文本无效：请回复“确认”或完整确认句“${expectedText}”`);
       const cells = batchCells(document, batch);
-      // 核对真实候选、审阅图和报告；返回的摘要只作追踪，用户无需提供或比较。
-      const fingerprint = await acceptanceFingerprint(document, path, batch, cells, batch.review_board, sha256, resolveArtifact);
+      // 核对真实候选、审阅图和报告，保证决定对应当前示出的批次。
+      await verifyBatchArtifacts(document, path, batch, cells, batch.review_board, resolveArtifact);
       for (const cell of cells) {
-        cell.validation_evidence = [{ path: batch.review_board.path, sha256: batch.review_board.sha256 }];
+        cell.validation_evidence = [{ path: batch.review_board.path }];
         await validateCellArtifact(document, path, cell, 0);
         transition(document, cell, "validating");
       }
       batch.status = "ACCEPTED";
       batch.locked = true;
       batch.review_stop = false;
-      batch.acceptance = { decision: "ACCEPTED", user_text: args.userText, review_board_sha256: batch.review_board.sha256, candidate_fingerprint: fingerprint, accepted_at: now() };
+      batch.acceptance = { batch_id: batch.id, revision: batch.revision, review_board: batch.review_board.path, decision: "ACCEPTED", user_text: args.userText, accepted_at: now() };
       batch.locked_at = now();
       document.current_batch_id = currentBatch(document)?.id ?? null;
       touch(document);
@@ -218,7 +214,6 @@ export function createBatchCommands(deps) {
       for (const cell of batchCells(document, batch)) {
         if (cell.status !== "pending") transition(document, cell, "pending", "批次返工");
         cell.generated_image = null;
-        cell.result_sha256 = null;
         cell.validation_evidence = [];
       }
       batch.revision += 1;

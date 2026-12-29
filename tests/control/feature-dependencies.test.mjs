@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -11,12 +10,12 @@ import { repoPath, withInspectionPaths } from '../../skills/app-workflow-control
 function fixture(t) {
   const repo = mkdtempSync(join(tmpdir(), 'feature-dependencies-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
-  /** 在测试项目内写入 JSON 并记录实际内容摘要。 */
+  /** 在测试项目内写入 JSON，按相对路径引用。 */
   function put(path, value) {
     const full = join(repo, path);
     mkdirSync(dirname(full), { recursive: true });
     writeFileSync(full, `${JSON.stringify(value)}\n`);
-    return { path, sha256: createHash('sha256').update(readFileSync(full)).digest('hex') };
+    return { path };
   }
   const source = { schemaVersion: '1.0', workItemId: 'feature', projectId: 'project', stack: 'cocos', workItemType: 'MODULE', globalState: 'PASSED', evidenceRef: { path: 'source/manifest.json' } };
   const evidence = { schemaVersion: '1.0', workItemId: 'feature', projectId: 'project', stack: 'cocos', caseId: 'start-battle', status: 'PASS', objectIds: ['lobby', 'battle'] };
@@ -141,13 +140,15 @@ test('不接受未通过、视觉来源、异步或伪造的来源检查', (t) =
   assert.throws(() => validateFeatureDependencies(f.repo, f.work), /必须执行来源工作项严格检查/);
 });
 
-test('拒绝不存在、篡改或未计入来源清单的行为证据', (t) => {
+test('按原路径复核行为证据，拒绝不存在、失败或未计入来源清单的证据', (t) => {
   const f = fixture(t);
-  f.work.visual.functionDependencies[0].evidenceRef = { path: 'missing.json', sha256: 'a'.repeat(64) };
+  f.work.visual.functionDependencies[0].evidenceRef = { path: 'missing.json' };
   assert.throws(() => validateFeatureDependencies(f.repo, f.work, f.inspect), /不存在/);
   f.work.visual.functionDependencies[0].evidenceRef = f.evidenceRef;
+  f.put('source/case.json', { ...f.evidence, objectIds: ['lobby', 'battle', 'store'] });
+  assert.deepEqual(validateFeatureDependencies(f.repo, f.work, f.inspect)[0].objectIds, ['lobby', 'battle', 'store']);
   f.put('source/case.json', { ...f.evidence, status: 'FAIL' });
-  assert.throws(() => validateFeatureDependencies(f.repo, f.work, f.inspect), /内容已变化/);
+  assert.throws(() => validateFeatureDependencies(f.repo, f.work, f.inspect), /行为范围/);
   f.put('source/case.json', f.evidence);
   f.put('source/manifest.json', { ...f.manifest, items: [] });
   assert.throws(() => validateFeatureDependencies(f.repo, f.work, f.inspect), /未列入来源工作项/);

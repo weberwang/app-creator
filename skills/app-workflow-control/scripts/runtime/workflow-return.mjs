@@ -91,11 +91,6 @@ export function planReturn({ repo, workItem, work: sourceWork, from, args }) {
     }
   }
   const invalidated = [...new Map(invalidatedRefs.map((item) => [item.path, item])).values()];
-  // 失效路径永久阻止复用。仅保存原先已冻结的控制器快照摘要，不能用返工后的文件补算。
-  for (const ref of [sourceWork.visual?.functionBaselineRef, sourceWork.visual?.moduleRuntimeRef]) {
-    const entry = ref?.path && invalidated.find((item) => item.path === ref.path);
-    if (entry && /^[a-f0-9]{64}$/.test(ref.sha256)) entry.sha256 = ref.sha256;
-  }
   work.returnRecord = { reason, affectedScope: affected, returnState, resolvedAt: null, invalidatedRefs: invalidated, evidenceRoot: oldEvidenceRoot };
   // 级联重置已撤销的发布依据仍需重验，再次重置不能变回无来源的独立发布任务。
   if (!work.finalIntegrationRef && sourceWork.returnRecord?.previousFinalIntegrationRef) {

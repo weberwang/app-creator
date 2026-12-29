@@ -5,27 +5,21 @@
   "buildKind": "REPLACE",
   "runtimeKind": "REPLACE",
   "platformProfileRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "layoutSpecRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "layoutSourceRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "assetManifestRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "artifactRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "buildLogRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   }
 }

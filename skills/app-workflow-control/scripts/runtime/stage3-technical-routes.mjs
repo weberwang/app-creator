@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -16,10 +15,6 @@ const ID = /^[\da-zA-Z][\da-zA-Z._-]*$/u;
 /** 同一份定义用于卡片参数声明及跨阶段回读。 */
 const IMPACT = ['production', 'performance', 'maintenance', 'experience'];
 
-/** 摘要始终基于实际 UTF-8 字节，不采用客户端提供的版本。 */
-function sha(value) {
-  return createHash('sha256').update(value).digest('hex');
-}
 
 /** 严格限制对象的键，避免把误拼写的上下文静默丢弃。 */
 function fields(value, keys, label) {
@@ -73,7 +68,7 @@ function appliedRoute(value, recommendedId, ids, title) {
 }
 
 /** 按实际导航标题定位影响范围，排除代码示例、兄弟章节和自动生成的决定区。 */
-function sectionFingerprints(text) {
+function sectionContents(text) {
   const headings = workshopMarkdownHeadingRanges(text, true);
   const lines = text.split(/\r?\n/u);
   const byTitle = new Map();
@@ -81,12 +76,12 @@ function sectionFingerprints(text) {
     const { title, tag, end } = heading;
     const next = headings.slice(index + 1).find((row) => row.tag <= tag);
     const body = lines.slice(end, next?.start).join('\n').trim().replace(/\s+/gu, ' ');
-    byTitle.set(title, byTitle.has(title) || !body ? null : sha(body));
+    byTitle.set(title, byTitle.has(title) || !body ? null : body);
   }
   return byTitle;
 }
 
-/** 对目标定义和受影响章节分别取指纹，改动无关章节或仅重排候选不影响已选路线。 */
+/** 分别比较目标定义和受影响章节，改动无关章节或仅重排候选不影响已选路线。 */
 function goalDefinition(item, ids, sections) {
   fields(item, ['id', 'title', 'description', 'recommendedId', 'recommendationReason', 'options', 'affectedSections', 'applied'], '技术目标');
   const id = claimId(item.id, ids, '技术目标');
@@ -100,29 +95,29 @@ function goalDefinition(item, ids, sections) {
   const recommendationReason = string(item.recommendationReason, title + ' 推荐理由');
   if (!Array.isArray(item.affectedSections)) throw new WorkflowError(`${title} 缺少影响范围 affectedSections，仅影响取舍记录时请明确写 []`);
   const affectedSections = item.affectedSections.map((name) => string(name, title + ' 影响章节'));
-  const hashes = affectedSections.map((name) => {
-    const hash = sections.get(name);
-    if (!hash || affectedSections.indexOf(name) !== affectedSections.lastIndexOf(name)) {
+  const selectedSections = affectedSections.map((name) => {
+    const sectionBody = sections.get(name);
+    if (!sectionBody || affectedSections.indexOf(name) !== affectedSections.lastIndexOf(name)) {
       throw new WorkflowError(`${title} 的影响章节「${name}」不存在、为空或不唯一`);
     }
-    return [name, hash];
+    return [name, sectionBody];
   });
   const applied = appliedRoute(item.applied, recommendedId, optionIds, title);
   const goal = { id, title, description, recommendedId, recommendationReason, options, affectedSections };
   // 未签署的预选依赖推荐值。已确认后的同步只核对目标和候选含义，允许推荐标签跟随用户选择。
   const sorted = [...options].sort((a, b) => a.id.localeCompare(b.id, 'en'));
-  const fingerprint = sha(JSON.stringify({ ...goal, affectedSections: undefined, options: sorted }));
-  const choiceFingerprint = sha(JSON.stringify({ id, title, description, options: sorted }));
-  return { goal, binding: { id, fingerprint, choiceFingerprint, sections: hashes, applied } };
+  const definition = { id, title, description, recommendedId, recommendationReason, options: sorted };
+  const choices = { id, title, description, options: sorted };
+  return { goal, binding: { id, definition, choices, sections: selectedSections, applied } };
 }
 
 /** 分段绑定原文。父标题下的直属正文与子章节分开计算，避免一个子章节获准修改整个父章节。 */
 export function routeSyncSections(plan) {
   const headings = workshopMarkdownHeadingRanges(plan.body, true);
   const lines = plan.body.split(/\r?\n/u);
-  const parts = [['', '', sha(lines.slice(0, headings[0]?.start).join('\n'))]];
+  const parts = [['', '', lines.slice(0, headings[0]?.start).join('\n')]];
   for (const [index, { tag, title, end }] of headings.entries()) {
-    parts.push([tag, title, sha(lines.slice(end, headings[index + 1]?.start).join('\n').trimEnd())]);
+    parts.push([tag, title, lines.slice(end, headings[index + 1]?.start).join('\n').trimEnd()]);
   }
   return parts;
 }
@@ -143,11 +138,11 @@ function routeFile(repo, ref, link) {
   if (!Array.isArray(definition.technicalRoutes) || !definition.technicalRoutes.length) {
     throw new WorkflowError('技术路线文件必须定义 technicalRoutes 目标，已无待选择项时请省略链接');
   }
-  return { ref: { path, sha256: sha(bytes) }, items: definition.technicalRoutes };
+  return { ref: { path }, items: definition.technicalRoutes };
 }
 
 /** 送审、草稿和冻结均重新解析同一来源，裸待选标志不能代替真实候选。 */
-export function readTechnicalRoutes(repo, ref, source) {
+export function readTechnicalRoutes(repo, ref, source, originalBytes = Buffer.from(source)) {
   const text = source.replace(/^\uFEFF/u, '');
   if (!/待选路线|\[技术路线\]|技术路线决定/u.test(text)) return;
   const lines = workshopMarkdownBodyLines(text);
@@ -179,7 +174,7 @@ export function readTechnicalRoutes(repo, ref, source) {
   const end = generated[0]?.start;
   const body = original.slice(0, end).filter((_, index) => !pending.has(index)).join(eol).trimEnd();
   if (!body.includes('[技术路线](')) throw new WorkflowError('技术路线链接应位于技术方案正文');
-  const sections = sectionFingerprints(body);
+  const sections = sectionContents(body);
   const ids = new Set();
   const definitions = file.items.map((item) => goalDefinition(item, ids, sections));
   const marked = [...pending.values()];
@@ -187,9 +182,10 @@ export function readTechnicalRoutes(repo, ref, source) {
     throw new WorkflowError(`待选路线须逐行对应唯一的技术目标 ID：${marked.join('、')}`);
   }
   // TextDecoder 会剥离 BOM。保留源稿的换行与 BOM，预览、写入和最终证据才能逐字节相同。
-  const bom = sha('\uFEFF' + text) === ref.sha256 ? '\uFEFF' : '';
-  return { ref: file.ref, body, eol, bom, sectionHashes: [...sections],
-    ...(generated.length && { previousBlock: sha(original.slice(end).join(eol).trimEnd()) }),
+  // 确认时核对首次解析的字节，二次读盘可能错把刚改写的文件认成用户看到的原稿。
+  const bom = originalBytes.toString('utf8').startsWith('\uFEFF') ? '\uFEFF' : '';
+  return { ref: file.ref, body, eol, bom, originalBytes, sectionText: [...sections],
+    ...(generated.length && { previousBlock: original.slice(end).join(eol).trimEnd() }),
     goals: definitions.map(({ goal }) => goal), bindings: definitions.map(({ binding }) => binding) };
 }
 
@@ -230,7 +226,7 @@ function literal(value) {
   return value.replace(/\r\n?|\n/gu, ' ⏎ ').replace(/[\\`*_{}\[\]()<>#!|~&]/gu, '\\$&');
 }
 
-/** 正文的末章仅展示所选方案和依据，取舍与成本来自同一份受摘要保护的候选。 */
+/** 正文的末章仅展示所选方案和依据，取舍与成本来自同一份已选候选。 */
 function routeLine(goal, choice) {
   const selected = goal.options.find((option) => option.id === choice.optionId);
   const title = selected ? selected.title : '自定义方案';
@@ -261,8 +257,8 @@ export function technicalRoutePreview(plan, ref, details) {
   const block = ['## ' + DECISION_TITLE, '', ...goals.map((goal, index) => routeLine(goal, details.technicalRoutes[index]))].join(eol);
   const reviewText = body + eol + eol + block + eol;
   if (Buffer.byteLength(bom + reviewText) > MAX_BYTES) throw new WorkflowError('写入路线决定后技术方案超过 64 KiB，请精简正文或说明');
-  const routePreviewRef = { path: ref.path, sha256: sha(bom + reviewText) };
-  return { reviewText, routePreviewRef, routeSyncRequired: routesNeedingSync(plan, details), blockSha256: sha(block) };
+  const routePreviewRef = { path: ref.path };
+  return { reviewText, routePreviewRef, routeSyncRequired: routesNeedingSync(plan, details), blockText: block };
 }
 
 /** 游戏、非游戏及阶段 4 回读共享冻结校验，不能仅凭一个 APPROVED 字段放行。 */
@@ -286,8 +282,8 @@ export function assertTechnicalRouteApproval(repo, record, text) {
   }
   const preview = technicalRoutePreview(plan, ref, details);
   if (preview.routeSyncRequired.length || !isDeepStrictEqual(details, record.selectionDetails)
-    || preview.routePreviewRef.sha256 !== ref.sha256 || preview.reviewText !== text.replace(/^\uFEFF/u, '')
-    || !plan.previousBlock || plan.previousBlock !== preview.blockSha256) {
+    || preview.reviewText !== text.replace(/^\uFEFF/u, '')
+    || !plan.previousBlock || plan.previousBlock !== preview.blockText) {
     throw new WorkflowError('技术路线决定与最终技术方案不一致，请在原卡复审');
   }
 }

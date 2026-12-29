@@ -116,8 +116,8 @@ test('V1 方案先退回再确认可冻结计划并关闭，拒绝混入无关�
   const current = await show('module-plan', [item], { title: '已补齐的模块方案' });
   const result = await submit(current);
   const original = await readFile(join(repo, item.artifacts[0].path));
-  await put(repo, item.artifacts[0].path, '已覆盖的方案');
-  await assert.rejects(advanceVisual({ repo, workItem, to: 'V2', decision: result.decisionRef.path }), /已变化|摘要/);
+  await rm(join(repo, item.artifacts[0].path));
+  await assert.rejects(advanceVisual({ repo, workItem, to: 'V2', decision: result.decisionRef.path }), /不存在|缺失|读取/);
   await put(repo, item.artifacts[0].path, original);
   await advanceVisual({ repo, workItem, to: 'V2', decision: result.decisionRef.path });
   const work = await prepareImplementation(repo, workItem);

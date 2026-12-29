@@ -1,8 +1,10 @@
+import { recordKey, recordPath } from './reference-keys.mjs';
+import { isDeepStrictEqual } from 'node:util';
 import { projectWorkItems } from './project-presence.mjs';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
-import { digest, readReferenced, reviewStageRoot } from './stage5-review-records.mjs';
+import { readReferenced, reviewStageRoot } from './stage5-review-records.mjs';
 import { readBoundProductionScope } from './production-scope.mjs';
 import { currentGameContentPlan, readGameRequirements } from './game-project.mjs';
 import { handoff } from './requirement-exploration.mjs';
@@ -114,11 +116,10 @@ function productionTargets(production, add, paths) {
 }
 
 /** 同一生产总范围内的协作者按已绑定方案交接。归档后不因新增工作项或后续美术返修污染原版范围。 */
-function participants(repo, work) {
+function participants(repo, work, previous) {
   if (!work.productionScopeRef) return [];
   if ((work.visual?.stage ?? work.moduleStage) !== 'V1') {
-    const path = scopePath(work);
-    return existsSync(repoPath(repo, path).absolute) ? readJson(repo, path).snapshot.basis.members : [];
+    return previous?.snapshot.basis.members ?? [];
   }
   const candidates = projectWorkItems(repo, work, ['SCENE', 'MODULE', 'DISPLAY_LAYER', 'PAGE']);
   const paths = new Set(candidates.map(row => row.path));
@@ -132,8 +133,8 @@ function participants(repo, work) {
   const members = [];
   for (const { path, work: peer } of candidates) {
     if (peer.workItemId === work.workItemId || peer.projectId !== work.projectId || peer.stack !== work.stack
-      || peer.productionScopeRef?.sha256 !== work.productionScopeRef.sha256 || peer.productionScopeRef.path !== work.productionScopeRef.path
-      || peer.gameProjectRef?.sha256 !== work.gameProjectRef?.sha256 || peer.visual?.designIntent === 'proposal') continue;
+      || peer.productionScopeRef?.path !== work.productionScopeRef?.path || peer.gameProjectRef?.path !== work.gameProjectRef?.path
+      || peer.visual?.designIntent === 'proposal') continue;
     const ref = peer.visual?.modulePlanRef ?? peer.modulePlanRef;
     if (!ref) continue;
     const plan = source(repo, ref, '协作玩法方案');
@@ -172,8 +173,13 @@ function includeParticipants(members, functions, extras, add, combinations) {
   }
 }
 
-/** 把各项独立验收条件投影为有序、可复核的范围，计划可追加要求，不能替换已确认的事实。 */
+/** 只读推导清单，未冻结的预览不会递增已保存的轮次。 */
 export function grayboxScope(repo, work) {
+  return buildScope(repo, work, readScope(repo, work));
+}
+
+/** 把各项独立验收条件投影为有序、可复核的范围，计划可追加要求，不能替换已确认的事实。 */
+function buildScope(repo, work, previous) {
   const planRef = work.visual?.modulePlanRef ?? work.modulePlanRef;
   const plan = source(repo, planRef, 'V1 模块方案');
   const spec = plan.grayboxScope ?? {};
@@ -250,7 +256,7 @@ export function grayboxScope(repo, work) {
     extras.set(id, row);
   }
   const combinations = [...(basis.gameplay?.combinations ?? []), ...(plan.rules?.combinations ?? []), ...(spec.combinations ?? [])];
-  basis.members = participants(repo, work);
+  basis.members = participants(repo, work, previous);
   includeParticipants(basis.members, functions, extras, add, combinations);
   const all = new Set([...functions.keys(), ...frozen.keys(), ...extras.keys()]);
   if (!functions.size || !all.size) incomplete('缺少实际功能方案');
@@ -307,26 +313,51 @@ export function grayboxScope(repo, work) {
     }
   }
   const scope = { basis, features, targets, paths, loops };
-  return { ...scope, scopeSha256: digest(JSON.stringify(scope)) };
+  // 运行报告的版本字段有长度限制。轮次由本批快照决定，不把全部目标编码到每一份报告中。
+  const round = previous ? Number(previous.scopeVersion) + (sameScope(previous.snapshot, scope) ? 0 : 1) : 1;
+  if (!Number.isSafeInteger(round) || round < 1) incomplete('灰盒制作前清单的范围轮次无效');
+  return { ...scope, scopeVersion: String(round) };
 }
 
 /** 不随运行材料和 reviewId 换名，更换局部清单不会清除前一稿已经形成的分母。 */
 function scopePath(work) {
-  const key = digest(JSON.stringify([work.projectId, work.stack, work.workItemId, work.productionBatchId]));
-  return reviewStageRoot(work, 'V1') + '/graybox-scope-' + key + '.json';
+  const key = recordKey(work.projectId, work.stack, work.workItemId, work.productionBatchId);
+  return reviewStageRoot(work, 'V1') + '/graybox-scope-' + recordPath(key) + '.json';
+}
+
+/** 一次推导只读取一次已保存的清单，历史协作者和版本计算共用该快照。 */
+function readScope(repo, work) {
+  const path = scopePath(work);
+  if (!existsSync(repoPath(repo, path).absolute)) return;
+  const saved = readJson(repo, path, '灰盒制作前清单');
+  const snapshot = saved?.snapshot;
+  if (typeof saved?.scopeVersion !== 'string' || !/^[1-9]\d*$/u.test(saved.scopeVersion)
+    || !Array.isArray(snapshot?.basis?.members) || !['features', 'targets', 'loops', 'paths'].every(key => Array.isArray(snapshot[key]))) {
+    incomplete('灰盒制作前清单的范围或轮次无效');
+  }
+  return saved;
+}
+
+/** 比较实际验收条件与来源，说明文字及协作方案中未参与验收的字段不要求复测。 */
+function sameScope(previous, current) {
+  /** 协作功能、用例和用户采纳项均已展开到验收目标，保留各成员的项目归属即可。 */
+  function coverage({ basis, features, targets, loops, paths }) {
+    const { objective, members, handoff, gameplay, ...sources } = basis;
+    return { sources, members: members.map(({ path, workItemId }) => ({ path, workItemId })), features, targets, loops, paths };
+  }
+  // 内存中的可选字段可能为 undefined，落盘后应按相同的 JSON 语义比较。
+  return isDeepStrictEqual(coverage(previous), JSON.parse(JSON.stringify(coverage(current))));
 }
 
 /** 保留原始功能、用例、组合与操作路径。真实缩减须先在上游重新确认范围，或通过正式变更重新开批。 */
 export async function freezeGrayboxScope(repo, work, scope) {
   if ((work.visual?.stage ?? work.moduleStage) !== 'V1') incomplete('历史版本只能回查，请在 V1 冻结新范围');
   const path = scopePath(work);
-  const { scopeSha256, basis, features, targets, loops, paths } = scope;
+  const { scopeVersion, basis, features, targets, loops, paths } = scope;
   const snapshot = { basis, features, targets, paths, loops };
-  if (digest(JSON.stringify(snapshot)) !== scopeSha256) incomplete('清单与推导范围不符');
-  if (existsSync(repoPath(repo, path).absolute)) {
-    const old = readJson(repo, path, '灰盒制作前清单');
-    if (old.scopeSha256 !== digest(JSON.stringify(old.snapshot))) incomplete('原始清单已损坏');
-    if (old.scopeSha256 === scopeSha256) return false;
+  const old = readScope(repo, work);
+  if (old) {
+    if (sameScope(old.snapshot, snapshot)) return false;
     // 同轮只可增加项或细化内容，循环允许插入步骤，不能压缩、乱序或丢失关键组合。
     const checks = new Set(targets.map(row => JSON.stringify([row.metric, row.id, row.caseId])));
     const ids = new Map(features.map(row => [row.id, row]));
@@ -339,16 +370,19 @@ export async function freezeGrayboxScope(repo, work, scope) {
         return index === loop.length;
       }))) incomplete('禁止缩减已冻结功能、验收用例或关键路径，请恢复遗漏项或重新确认需求变更');
   }
-  await atomicWriteJson(repo, path, { scopeSha256, snapshot });
+  // 写入时仍以磁盘上的当前轮次为准，防止旧预览覆盖后生成的范围。
+  if (scopeVersion !== String(Number(old?.scopeVersion ?? 0) + 1)) incomplete('清单轮次已变化，请重新读取当前范围');
+  await atomicWriteJson(repo, path, { scopeVersion, snapshot });
   return true;
 }
 
 /** 实测、送审和回放均对照制作前快照，拒绝边交卷边定义验收范围。 */
 export function assertFrozenGrayboxScope(repo, work, scope) {
-  const path = scopePath(work);
-  if (!existsSync(repoPath(repo, path).absolute)) incomplete('请先执行 graybox-checklist 冻结本版覆盖清单');
-  const old = readJson(repo, path, '灰盒制作前清单');
-  if (old.scopeSha256 !== scope.scopeSha256 || old.scopeSha256 !== digest(JSON.stringify(old.snapshot))) {
+  const old = readScope(repo, work);
+  if (!old) incomplete('请先执行 graybox-checklist 冻结本版覆盖清单');
+  const current = scope ?? buildScope(repo, work, old);
+  if (old.scopeVersion !== current.scopeVersion || (scope && !sameScope(old.snapshot, scope))) {
     incomplete('已确认要求发生变化，请重新执行 graybox-checklist 并复测');
   }
+  return current;
 }

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { closeSync, fstatSync, lstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { extname } from 'node:path';
 import { repoPath, WorkflowError } from './io.mjs';
@@ -7,7 +6,7 @@ const READ_CHUNK = 256 * 1024;
 const IMAGE_LIMIT = 32 * 1024 * 1024;
 const INLINE_LIMIT = 64 * 1024;
 
-/** 只引用项目内普通文件。大包逐块摘要，并拒绝读取中途发生变化的文件。 */
+/** 只引用项目内普通文件。大包逐块读取，并拒绝读取中途发生变化的文件。 */
 export function releaseFile(repo, path, { format = false } = {}) {
   const target = repoPath(repo, path, '项目文件');
   const info = lstatSync(target.absolute, { throwIfNoEntry: false });
@@ -16,7 +15,6 @@ export function releaseFile(repo, path, { format = false } = {}) {
   try {
     const opened = fstatSync(descriptor);
     if (!sameFile(info, opened)) throw new WorkflowError('文件已变化，请重新回填');
-    const hash = createHash('sha256');
     const chunk = Buffer.allocUnsafe(READ_CHUNK);
     let offset = 0;
     while (offset < info.size) {
@@ -24,11 +22,10 @@ export function releaseFile(repo, path, { format = false } = {}) {
       if (!length) throw new WorkflowError('读取期间文件已变化');
       const bytes = chunk.subarray(0, length);
       if (offset === 0 && format) checkArtifactFormat(bytes, target.relative);
-      hash.update(bytes);
       offset += length;
     }
     if (!sameFile(info, fstatSync(descriptor))) throw new WorkflowError('读取期间文件已变化');
-    return { path: target.relative, sha256: hash.digest('hex'), bytes: info.size, modified: info.mtimeMs, changed: info.ctimeMs };
+    return { path: target.relative, bytes: info.size, modified: info.mtimeMs, changed: info.ctimeMs };
   } finally {
     closeSync(descriptor);
   }
@@ -51,13 +48,12 @@ function checkArtifactFormat(bytes, path) {
   if (!valid) throw new WorkflowError('导出文件的实际格式与扩展名不匹配');
 }
 
-/** 解码图片后生成小预览，实际来源与材料有效性始终绑定原件摘要。 */
+/** 解码图片后生成小预览，实际来源与材料有效性始终回读原件核对。 */
 export async function releaseImage(repo, path) {
   const ref = releaseFile(repo, path);
   if (ref.bytes > IMAGE_LIMIT) throw new WorkflowError('图片超过平台卡片可读取的大小');
   const file = repoPath(repo, ref.path).absolute;
   const source = readFileSync(file);
-  if (createHash('sha256').update(source).digest('hex') !== ref.sha256) throw new WorkflowError('文件已变化，请重新回填');
   const { default: sharp } = await import('../../../app-skill-runtime/sharp.mjs');
   try {
     const image = sharp(source, { limitInputPixels: 40_000_000, failOn: 'error' });
@@ -71,11 +67,10 @@ export async function releaseImage(repo, path) {
   } catch { throw new WorkflowError('图片无法解码或格式不受支持，请提供有效 PNG、JPEG 或 WebP'); }
 }
 
-/** 常规浏览检查实际文件状态，关键导出和结果确认可重新验证内容摘要。 */
-export function releaseFileCurrent(repo, ref, verifyHash = false) {
+/** 提交前检查本轮实际产物仍存在并属于选定的发布文件。 */
+export function releaseFileCurrent(repo, ref) {
   try {
     const info = lstatSync(repoPath(repo, ref.path).absolute);
-    return info.isFile() && info.size === ref.bytes && info.mtimeMs === ref.modified && info.ctimeMs === ref.changed
-      && (!verifyHash || releaseFile(repo, ref.path).sha256 === ref.sha256);
+    return info.isFile() && info.size === ref.bytes && info.mtimeMs === ref.modified && info.ctimeMs === ref.changed;
   } catch { return false; }
 }

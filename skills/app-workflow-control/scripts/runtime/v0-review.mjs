@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { recordKey } from './reference-keys.mjs';
+import { randomUUID } from 'node:crypto';
 import { readJson, WorkflowError } from './io.mjs';
 import { exploreRequirements, requirementExploration } from './requirement-exploration.mjs';
 import { projectRoundId, workshopResourceUri } from './workshop-ui.mjs';
@@ -16,7 +17,7 @@ export function v0ReviewRecord(repo, item, work, exploration) {
   if (!view || view.project.error || view.module.error) return;
   if (view.project.state !== 'discussing' && view.module.state !== 'discussing') return;
   // 两级数据或工作项换版都应淘汰旧入口，重连时可由同一份记录恢复原稿。
-  const reviewVersion = createHash('sha256').update(JSON.stringify([view.project.basisSha256, view.module.basisSha256])).digest('hex');
+  const reviewVersion = recordKey(view.project.basisVersion, view.module.basisVersion);
   return { id: projectRoundId(repo, item.path, reviewVersion), reviewVersion, stageId: item.stageId, workItemPath: item.path,
     visualStage: 'V0', kind: 'requirement-exploration', openable: true, decision: 'PENDING',
     title: view.module.proposals?.some(row => row.gameplayGroup && row.decision === 'pending') ? 'V0 · 核心玩法与模块建议'
@@ -48,7 +49,7 @@ export async function submitV0Review(session, args) {
   if (session.savingV0) throw new WorkflowError('正在保存 V0 选择，请稍后再试');
   session.savingV0 = true;
   try {
-    const cardDecision = { basisSha256: view[scope].basisSha256, action: 'decide', choices,
+    const cardDecision = { basisVersion: view[scope].basisVersion, action: 'decide', choices,
       userMessageRef: '工坊 V0 审阅 ' + snapshot.reviewVersion + '/' + scope };
     const result = await exploreRequirements({ repo, workItem, scope, cardDecision,
       /** 工作项锁内再次读取原路径，禁止由卡片指定其他工作项。 */

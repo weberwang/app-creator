@@ -1,6 +1,5 @@
 /** 在实际安装闭包中验证 Expo 页面公共阶段门与平台证据连接。 */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -10,12 +9,12 @@ import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { installSkills } from '../../packages/installer/install-project-skills.mjs';
 import { attachFigmaAppFixture } from './figma-app-fixture.mjs';
 
-/** 写入隔离项目的合成工件，并返回其字节摘要。 */
+/** 写入隔离项目的合成工件，并返回其路径引用。 */
 function write(repo, path, content) {
   const bytes = Buffer.isBuffer(content) ? content : Buffer.from(typeof content === 'string' ? content : JSON.stringify(content));
   mkdirSync(dirname(join(repo, path)), { recursive: true });
   writeFileSync(join(repo, path), bytes);
-  return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { path };
 }
 
 test('Expo 独立安装后可初始化页面并执行公共 V2 阶段门', async (t) => {
@@ -53,7 +52,7 @@ test('Expo 独立安装后可初始化页面并执行公共 V2 阶段门', async
   }));
   work.visual.stage = 'V2';
   work.visual.candidateId = 'fixture-candidate';
-  const review = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, targetId: work.visual.objectId, candidateId: work.visual.candidateId, stage: 'V2', purpose: 'target', decision: 'APPROVED', userMessageRef: '合成用户消息', referenceTarget, targetRef: referenceTarget.path, targetSha256: referenceTarget.sha256, platformProfileRef, qualityChecks };
+  const review = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, targetId: work.visual.objectId, candidateId: work.visual.candidateId, stage: 'V2', purpose: 'target', decision: 'APPROVED', userMessageRef: '合成用户消息', referenceTarget, targetRef: referenceTarget.path, platformProfileRef, qualityChecks };
   work.visual.reviews.V2 = write(repo, 'fixture/review-v2.json', review);
   const domain = { schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId, stack: 'expo', workItemType: 'PAGE', visualStageModel: 'module-four-phase-v1', visualStage: 'V2', objectId: work.visual.objectId, candidateId: work.visual.candidateId, referenceTarget, platformProfileRef };
   attachFigmaAppFixture(repo, work, domain, { designOnly: true });

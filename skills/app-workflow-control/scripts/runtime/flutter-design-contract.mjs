@@ -1,8 +1,6 @@
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { inspectImageFile } from './flutter-image-inspection.mjs';
 import { createRequire } from 'node:module';
 import { readJson, repoPath, requireFile, fileIdentityKey, WorkflowError } from './io.mjs';
 import { assertVisualReuse, resolveReuseOwner } from './visual-reuse-binding.mjs';
@@ -15,18 +13,12 @@ import { validateAppNineSlicePlan, validateAppNineSliceMeasurements, validateApp
 
 let validatePlan;
 const PROPERTIES = ['structure', 'size', 'spacing', 'typography', 'color', 'border', 'shape', 'appearance', 'touchTarget', 'states'];
-const imageCache = new Map();
 
 /** 图片解码只核对技术身份和尺寸，绝不据此判断视觉还原通过。 */
 function imageInfo(repo, work, ref, label) {
   file(repo, work, ref, label);
   const absolute = repoPath(repo, ref.path).absolute;
-  const key = `${absolute}:${ref.sha256}`;
-  if (imageCache.has(key)) return imageCache.get(key);
-  const decoded = spawnSync(process.execPath, [fileURLToPath(new URL('./flutter-image-inspection.mjs', import.meta.url)), absolute], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
-  check(decoded.status === 0 && !decoded.error, `${label} 解码失败：${decoded.error?.message ?? decoded.stderr}`);
-  const info = JSON.parse(decoded.stdout); imageCache.set(key, info);
-  return info;
+  return inspectImageFile(absolute, label);
 }
 
 /** 读取 JSON 指针所指的源观测值，字段名转义按 RFC 6901 处理。 */
@@ -93,19 +85,18 @@ function check(ok, message) {
 
 /** 校验当前项目内的非空冻结文件，并拒绝 RETURN 已作废的引用。 */
 function file(repo, work, ref, label) {
-  check(ref && typeof ref.path === 'string' && /^[a-f0-9]{64}$/.test(ref.sha256 ?? ''), `${label} 缺少路径或 SHA-256`);
+  check(ref && typeof ref.path === 'string', `${label} 缺少路径`);
   const normalized = repoPath(repo, ref.path).relative;
   check(normalized === ref.path, `${label} 必须使用规范路径`);
   check(!work.invalidatedRefs?.some((item) => fileIdentityKey(repo, item.path) === fileIdentityKey(repo, normalized)), `${label} 使用 RETURN 已作废引用`);
   requireFile(repo, ref.path, label);
-  const bytes = readFileSync(repoPath(repo, ref.path).absolute);
-  check(bytes.length && createHash('sha256').update(bytes).digest('hex') === ref.sha256, `${label} 内容与当前引用不一致`);
+  check(statSync(repoPath(repo, ref.path).absolute).size, `${label} 为空`);
   return ref;
 }
 
-/** 引用既须内容相同也须路径相同，防止同名对象借用其他材料。 */
+/** 比对已验证的规范路径，防止同名对象借用其他材料。 */
 function sameRef(actual, expected) {
-  return actual?.path === expected?.path && actual?.sha256 === expected?.sha256;
+  return Boolean(actual?.path && actual.path === expected?.path);
 }
 
 /** ID 集合须恰好覆盖目标范围，重复项和额外项均拒绝。 */
@@ -397,7 +388,7 @@ export function validateFlutterDesign(repo, work, stage, doc) {
   const comparison = json(repo, work, doc.comparisonRef, '当前组合对照');
   context(work, comparison, '当前组合对照');
   check(sameRef(comparison.designReconstructionRef, doc.designReconstructionRef), '当前组合对照设计错绑');
-  sameIds(comparison.implementationEvidenceRefs?.map((ref) => `${ref.path}:${ref.sha256}`), doc.implementationEvidenceRefs.map((ref) => `${ref.path}:${ref.sha256}`), '当前组合实现身份');
+  sameIds(comparison.implementationEvidenceRefs?.map((ref) => ref.path), doc.implementationEvidenceRefs.map((ref) => ref.path), '当前组合实现身份');
   sameIds(comparison.cases?.map((item) => item.conditionId), plan.conditions.map((item) => item.id), 'V3 对照条件');
   const sliceExpected = plan.implementations.filter((entry) => entry.production?.nineSlice).flatMap((entry) => entry.designItemIds.flatMap((nodeId) => {
     const production = entry.production;
@@ -416,9 +407,9 @@ export function validateFlutterDesign(repo, work, stage, doc) {
     context(work, capture, 'V3 实际采集上下文');
     check(capture.format === 'flutter-runtime-capture-v1' && sameRef(capture.runtimeRef, item.runtimeRef) && sameRef(capture.designReconstructionRef, doc.designReconstructionRef), 'V3 采集未绑定当前正式组合');
     check(isDeepStrictEqual(capture.conditions, condition), 'V3 采集条件与当前对照不一致');
-    sameIds(capture.implementationEvidenceRefs?.map((ref) => `${ref.path}:${ref.sha256}`), doc.implementationEvidenceRefs.map((ref) => `${ref.path}:${ref.sha256}`), 'V3 采集实现证据');
+    sameIds(capture.implementationEvidenceRefs?.map((ref) => ref.path), doc.implementationEvidenceRefs.map((ref) => ref.path), 'V3 采集实现证据');
     const sourceRefs = reports.flatMap(({ report }) => report.sourceRefs);
-    sameIds(capture.sourceRefs?.map((ref) => `${ref.path}:${ref.sha256}`), [...new Set(sourceRefs.map((ref) => `${ref.path}:${ref.sha256}`))], 'V3 采集源码');
+    sameIds(capture.sourceRefs?.map((ref) => ref.path), [...new Set(sourceRefs.map((ref) => ref.path))], 'V3 采集源码');
     check(typeof capture.captureMethod === 'string' && capture.captureMethod.trim() && Number.isFinite(capture.pixelRatio) && capture.pixelRatio > 0, 'V3 缺少实际采集方式或像素倍率');
     file(repo, work, capture.captureOutputRef, 'V3 采集原始输出');
     const textTargets = plan.elements.filter((element) => element.conditionIds.includes(item.conditionId)).flatMap((element) => {

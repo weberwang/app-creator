@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { deflateSync, inflateSync } from "node:zlib";
 import { EFFECT_IMAGE_FONT_CELL_SIZE, EFFECT_IMAGE_FONT_DATA_BASE64, EFFECT_IMAGE_FONT_KEYS } from "./effect_image_font.mjs";
 import { validateNineSliceContract } from "../../threejs-game-ui-layout/scripts/nine-slice-contract.mjs";
@@ -173,7 +172,7 @@ export function renderRasterAnnotation(originalBytes, canvas, regions, metadata,
   }
   rows.forEach((row, index) => { const region = regions.find((item) => item.id === row.region_id); const color = parseColor(planColors[region?.implementation_plan?.mode] ?? "#111827"); drawText(pixels, width, height, canvas.width + 8, (line + index) * lineHeight, row.text, color, fontSize); row.row_index = index; row.baseline = (line + index) * lineHeight; row.top = row.baseline - EFFECT_IMAGE_FONT_CELL_SIZE * fontSize; row.bottom = row.baseline; });
   const regionFrameModes = regions.map((region) => ({ region_id: region.id, parent_frame_drawn: !(region.owner_type === "fixed-production-visual" && (region.component_inventory?.components ?? []).some((component) => (component.placements ?? []).length > 0)) }));
-  const outputMetadata = { schema: "effect-image-annotation/png/1", layout: "image-plus-right-panel", original_width: canvas.width, original_height: canvas.height, panel_width: panelWidth, panel_height: height, width, height, output_height: height, original_sha256: `sha256:${createHash("sha256").update(originalBytes).digest("hex")}`, plan_labels: planLabels, panel_content_complete: true, visible_row_count: rows.length, visible_rows: rows, panel_content_bounds: { x: canvas.width, y: 0, width: panelWidth, height }, region_frame_modes: regionFrameModes, regions: metadata?.regions ?? [] };
+  const outputMetadata = { schema: "effect-image-annotation/png/1", layout: "image-plus-right-panel", original_width: canvas.width, original_height: canvas.height, panel_width: panelWidth, panel_height: height, width, height, output_height: height, plan_labels: planLabels, panel_content_complete: true, visible_row_count: rows.length, visible_rows: rows, panel_content_bounds: { x: canvas.width, y: 0, width: panelWidth, height }, region_frame_modes: regionFrameModes, regions: metadata?.regions ?? [] };
   return encodePngRgba(width, height, pixels, outputMetadata);
 }
 

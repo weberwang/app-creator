@@ -1,10 +1,10 @@
 import { repoPath, WorkflowError } from './io.mjs';
-import { createReviewReader, digest } from './stage5-review-records.mjs';
+import { createReviewReader } from './stage5-review-records.mjs';
 import { checkBox, PIXEL_LIMIT } from './target-preview-assets.mjs';
 import { readTargetJson, requireEqual } from './target-records.mjs';
 import { regionKey } from './target-measurements.mjs';
 
-/** 字体文件同样是生产输入。拒绝未验摘要的绝对路径及仅靠改扩展名伪装的文件。 */
+/** 字体文件同样是生产输入。拒绝越界路径和仅靠改扩展名伪装的文件。 */
 export function layerFontFile(repo, read, { fontRef }, label) {
   if (fontRef === undefined) return;
   const { path, bytes } = read(repo, fontRef, label + ' 字体文件', 64 * 1024 * 1024);
@@ -52,14 +52,14 @@ function projection(encoded, limit, label, threshold = 1) {
     peak: values.reduce((a, b) => Math.max(a, b), 0) };
 }
 
-/** 记录请求的字体和实际墨迹。Pango 可能逐字回退，文件摘要无法证明每个字形最终命中了哪个字体。 */
+/** 记录请求的字体和实际墨迹。Pango 可能逐字回退，文件格式无法证明每个字形最终命中了哪个字体。 */
 function fontDetails({ fontFamily, fontSize, align = 'center', fontRef, imageRef, atlasRef, descriptorRef, stroke, shadow, baseline }) {
   if (imageRef || atlasRef) return { fontFamily, fontSize, align,
     ...(imageRef ? { imageRef } : { atlasRef, descriptorRef }) };
   const extra = stroke || shadow || baseline !== undefined ? '，描边、阴影或基线以 V3 原生采样为准' : '';
   return {
     fontFamily, fontSize, align, ...(fontRef && { fontRef }), fontVerified: false,
-    fontWarning: (fontRef ? '已核验指定字体文件摘要，仍需确认实际字体及逐字回退'
+    fontWarning: (fontRef ? '已核验指定字体文件格式，仍需确认实际字体及逐字回退'
       : '使用系统字体排版，无法证明实际命中字库，请核对运行字体或在 V2.3 提供正式字体') + extra,
   };
 }
@@ -86,7 +86,7 @@ function measuredBounds(component, sample, threshold = 1) {
 
 /** 以冻结的组件及状态顺序生成清单。共享组件只存一份像素投影，每个有稿状态都保留独立对照行。 */
 export function buildTargetLayerMetrics(context, assembledPreviewRef, samples) {
-  const { brief, design, layout: { components, nodes }, assets, data: { groups }, steps } = context;
+  const { brief, design, layout: { components }, steps } = context;
   const states = [brief.stateId, ...(design?.variants ?? []).map(row => row.stateId)];
   if (!Array.isArray(samples)) throw new WorkflowError('V2.4 缺少图层实测证据');
   const remaining = new Map(samples.map(sample => [sample?.id, sample]));
@@ -110,9 +110,9 @@ export function buildTargetLayerMetrics(context, assembledPreviewRef, samples) {
     }
   }
   if (remaining.size) throw new WorkflowError('V2.4 含未绑定显示组件的图层实测证据');
-  // 收据承接本轮清单，摘要还覆盖直接调用装配器时的真实输入，不能移植另一张同尺寸预览的证据。
-  const binding = digest(JSON.stringify([steps?.assets?.ref, brief.stateId, brief.viewport, brief.safeArea,
-    design?.masterRef, design?.variants, components, nodes, groups, assets, assembledPreviewRef, samples]));
+  // 绑定本轮资产步骤和实际预览，测量值由上方逐层复算。
+  const binding = { assetsRef: steps?.assets?.ref ?? null, stateId: brief.stateId, viewport: brief.viewport,
+    assembledPreviewRef, assets: context.assets ?? [] };
   return { binding, samples, layers };
 }
 

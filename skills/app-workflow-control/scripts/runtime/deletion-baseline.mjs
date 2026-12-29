@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { lstatSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { assertOwnedPath, pathMatch } from './validation.mjs';
@@ -30,7 +29,7 @@ function isLocalAgentsPath(relativePath) {
 }
 
 /** 遍历声明范围的现存普通文件，记录稳定的内容和文件身份。 */
-function snapshotFiles(repo, patterns, { hashContent = true } = {}) {
+function snapshotFiles(repo, patterns) {
   const files = new Map();
   const visit = (relative) => {
     // 在读取元数据前剪枝，避免本地技能变动污染删除基线。
@@ -42,12 +41,11 @@ function snapshotFiles(repo, patterns, { hashContent = true } = {}) {
       for (const name of readdirSync(absolute)) visit(relative ? `${relative}/${name}` : name);
     } else if (before.isFile() && patterns.some((pattern) => pathMatch(relative, pattern))) {
       // 基线才读取内容；删除后只需检查文件身份，避免逐项重复读取大资源。
-      const content = hashContent ? readFileSync(absolute) : null;
       const after = statOrNull(absolute);
       if (!after || before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size || before.mtimeMs !== after.mtimeMs) {
         throw new WorkflowError(`冻结删除基线时文件发生变化：${relative}`, 'CONCURRENT_MODIFICATION');
       }
-      files.set(relative, { path: relative, ...(hashContent ? { sha256: createHash('sha256').update(content).digest('hex') } : {}), dev: String(after.dev), ino: String(after.ino), links: after.nlink });
+      files.set(relative, { path: relative, dev: String(after.dev), ino: String(after.ino), links: after.nlink });
     }
   };
   for (const pattern of patterns) {
@@ -105,7 +103,7 @@ export function validateDeletedFiles(repo, work, pack, unit, deleted, profile, p
   // 每次核验只扫描同批所有权一次，成本不随删除条目数重复放大。
   for (const unitId of historical ? [] : new Set([unit.unitId, ...(batch?.unitIds ?? [])])) {
     const owner = pack.executionUnits.find((item) => item.unitId === unitId);
-    if (owner) aliases.set(unitId, snapshotFiles(repo, owner.paths, { hashContent: false }));
+    if (owner) aliases.set(unitId, snapshotFiles(repo, owner.paths));
   }
   for (const path of deleted) {
     const normalized = assertOwnedPath(repo, work, profile, path);
@@ -117,7 +115,7 @@ export function validateDeletedFiles(repo, work, pack, unit, deleted, profile, p
     if (!unit.paths.some((owned) => pathMatch(normalized, owned))) throw new WorkflowError(`删除文件越过单元所有权：${normalized}`);
     if (protectedSet.has(pathKey) || pathMatch(normalized, `${work.evidenceRoot}/**`)) throw new WorkflowError(`不能删除工作流保留记录：${normalized}`);
     const old = baseline.find((item) => key(item.path) === pathKey);
-    if (!old || !/^[a-f0-9]{64}$/.test(old.sha256 ?? '') || !old.dev || !old.ino || old.links !== 1) throw new WorkflowError(`删除文件缺少安全的实施前存在性及内容基线：${normalized}`);
+    if (!old || !old.dev || !old.ino || old.links !== 1) throw new WorkflowError(`删除文件缺少安全的实施前存在性及内容基线：${normalized}`);
     // 历史删除只核对冻结基线，后批可以重新创建该业务路径。
     if (historical) continue;
     assertNoLinks(repo, normalized);

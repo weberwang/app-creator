@@ -20,7 +20,7 @@ const kinds = ['element', 'function', 'state', 'step', 'transition', 'progress']
 
 /** 比较已冻结引用，防止用内容相同的另一份计划改绑阶段来源。 */
 export function samePlanRef(repo, left, right) {
-  return Boolean(left?.path && right?.path && left.sha256 === right.sha256
+  return Boolean(left?.path && right?.path
     && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
 }
 

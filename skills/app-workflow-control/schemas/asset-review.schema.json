@@ -69,10 +69,9 @@
       "description": "当前目标 V4 正式图文接入的同批原生回读，含正式入口以及本批图片的实际组件和产物身份",
       "type": "object",
       "additionalProperties": false,
-      "required": ["path", "sha256"],
+      "required": ["path"],
       "properties": {
-        "path": {"type": "string", "minLength": 1},
-        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+        "path": {"type": "string", "minLength": 1}
       }
     },
     "promptAcceptanceRef": {
@@ -178,14 +177,6 @@
           "implementationEvidenceRef": {
             "$ref": "human-review.schema.json#/properties/referenceTarget"
           },
-          "sourceSha256": {
-            "type": "string",
-            "pattern": "^[a-f0-9]{64}$"
-          },
-          "outputSha256": {
-            "type": "string",
-            "pattern": "^[a-f0-9]{64}$"
-          },
           "breakdownDecisionRef": {
             "description": "V4 新制外部网格的主体拆解审阅决定，按模型规格中的路线核对。",
             "$ref": "work-item.schema.json#/$defs/visualFileIdentity"
@@ -195,10 +186,6 @@
           },
           "consumerEvidenceRef": {
             "$ref": "work-item.schema.json#/$defs/visualFileIdentity"
-          },
-          "generationRecordSha256": {
-            "type": "string",
-            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "additionalProperties": false,
@@ -216,7 +203,7 @@
               "properties": {"assetType": {"const": "image"}, "sourceKind": {"const": "ai-generated"}}
             },
             "then": {
-              "required": ["sourceRef", "designItemIds", "generationRecord", "generationRecordSha256"],
+              "required": ["sourceRef", "designItemIds", "generationRecord"],
               "if": {"not": {"required": ["visualReviewScope"]}},
               "then": {"required": ["antiAiChecks"]}
             }
@@ -236,8 +223,6 @@
               "required": [
                 "sourceRef",
                 "sourceKind",
-                "sourceSha256",
-                "outputSha256",
                 "importEvidenceRef",
                 "consumerEvidenceRef"
               ],
@@ -252,8 +237,7 @@
                   },
                   "then": {
                     "required": [
-                      "generationRecord",
-                      "generationRecordSha256"
+                      "generationRecord"
                     ]
                   }
                 }

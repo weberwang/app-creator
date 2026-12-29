@@ -22,7 +22,7 @@
 | `scene` | 一个正式 `SCENE` | 在原宿主增加机制、资源、空间结构或生产能力，可在 `levelIds` 列出共用这些变化的多关。独立场景分别建项，可在同一份增量共同交付 |
 | `content` | 非视觉 `MODULE` | 仅更新既有规则内的布局数据、配置或生成参数。对每个宿主直接依赖一个同模式且已完成 V4 的 `first` 或 `scene`，不重做场景和 HUD |
 
-后续 `scene` 和 `content` 的 `dependsOn` 合并全部上游后须覆盖每个首关场景。可先用 `init` 登记后续工作项，依赖未就绪时 `metadata.levelProductionBlocked` 为真，只提示等待。工坊正式送审前复核来源。进入 V2 时冻结依赖的实际摘要，出稿、交接和执行时继续检查。整版视觉的并行规划、手填 `COMPLETE` 或仅进入 V4 都不能代替有效的用户决定和运行材料。若原决定失效，先修复或重新验收来源并按变化范围重新绑定。
+后续 `scene` 和 `content` 的 `dependsOn` 合并全部上游后须覆盖每个首关场景。可先用 `init` 登记后续工作项，依赖未就绪时 `metadata.levelProductionBlocked` 为真，只提示等待。工坊正式送审前复核来源。进入 V2 时冻结依赖的实际文件，出稿、交接和执行时继续检查。整版视觉的并行规划、手填 `COMPLETE` 或仅进入 V4 都不能代替有效的用户决定和运行材料。若原决定失效，先修复或重新验收来源并按变化范围重新绑定。
 
 - `mode` 取 `configured` 配置驱动、`generated` 程序生成、`bespoke` 独立场景或 `mixed` 混合装配。独立场景不能走纯数据扩关。新增机制、生成算法、资源及交互变化按影响范围另行制作。
 - `levelIds` 登记本批稳定编号，程序生成玩法登记规则组或挑战集合。首关编号不得在后续批次重复分配。其余编号在同一宿主下只分配一次，回归旧关沿用原用例。范围改变按[生产范围变更](../../app-domain-toolkit/references/incremental-production.md)重新冻结受影响的计划。
@@ -38,13 +38,13 @@
 
 例如玩家往返港口时已学会辨认航标。若已有潮汐规则，本批可让玩家先在安全水域观察潮位，再决定等涨潮走近路还是绕礁。搁浅后能看清水位与礁石的关系，重试可改变出发时机。返程沿熟悉航道放松。若需新做潮汐机制，就不能按纯数据扩关。
 
-已登记批次直接使用原范围。新增关卡按[纯数据增量](../templates/level-extension.json)另存文件，用 `extendsLevelScopeRef` 引用上一版范围或扩关文件的路径和实际 SHA-256。在顶层与 `batches` 并列填写 `deliveryPlan`。[交付计划示例](../templates/level-delivery-plan.json)仅为该字段的对象值，需放入增量后再用 `--production-scope` 引用整份文件。原场景、批次、计划和批准文件保持原样。
+已登记批次直接使用原范围。新增关卡按[纯数据增量](../templates/level-extension.json)另存文件，用 `extendsLevelScopeRef` 引用上一版范围或扩关文件的路径。在顶层与 `batches` 并列填写 `deliveryPlan`。[交付计划示例](../templates/level-delivery-plan.json)仅为该字段的对象值，需放入增量后再用 `--production-scope` 引用整份文件。原场景、批次、计划和批准文件保持原样。
 
 - `deliveryId` 标识这次共同交付，`productionType` 取 `data`、`light-mechanism`、`assembly`、`bespoke` 或 `complex`，说明主要工作。各生产批次仍用自身的 `batchId`、`kind` 和 `mode`。
 - `workload` 按机制 `mechanics`、布局 `layout`、资产 `assets`、场景 `scene`、反馈 `feedback`、工程 `engineering`、验证 `verification` 分别填 0–3 的整数。`risk` 取低 `low`、中 `medium` 或高 `high`，分值和关数不决定放行。
 - `sharedCapabilities` 和 `newCapabilities` 用字符串数组分别列出复用与新增能力。`data` 只含 `content` 关卡批次，`newCapabilities` 必须为 `[]`。`groupingReason` 写明哪些成本共用、为何合并或拆开、何时需要反馈。`representativeLevels` 从本次新增关号中选取至少一个试玩样本，不改变各工作项的验证范围。
 
-例如港口和礁石区的前三关已完成，再增加 L04、L05 时，复用两个已验收宿主和往返路径，新增同模式数据批次。按章节或批次保存独立数据文件，由同一正式入口加载，有利于复用原交付。若改写共享文件，复验所有受影响的消费者。控制器沿原路径和摘要合并范围，拒绝跨分支同名来源、重复编号、改写历史和借用未来批次。
+例如港口和礁石区的前三关已完成，再增加 L04、L05 时，复用两个已验收宿主和往返路径，新增同模式数据批次。按章节或批次保存独立数据文件，由同一正式入口加载，有利于复用原交付。若改写共享文件，复验所有受影响的消费者。控制器沿原路径合并范围，拒绝跨分支同名来源、重复编号、改写历史和借用未来批次。
 
 首关验收后才细化的独立场景可按[新增灯塔场景示例](../templates/level-scene-extension.json)继续引用上一版范围。L06 采用 `scene` 和 `bespoke`，在同一扩关文件中按需追加 `objects`、`regions`、`states`、`steps`、`transitions`、`paths`。若原版使用 `versionVisual`，把新增工作项路径追加到 `versionVisual.workItemPaths`。纯数据批次不允许添加场景字段。需要改写旧对象、已有步骤或原有规则时，按影响范围重新规划与复验。阶段 7 绑定最新文件，复测 L01–L06。
 
@@ -71,8 +71,8 @@ V1 使用同一张 `module-plan` 卡，整卡 `mode: "all"`，清单填写 `prod
 
 1. 正式入口、玩法世界、UI 与 HUD 分组生产，场景的 `world`、`ui`、`hud` 组可用 `targetIds` 关联总范围内的一组场景目标。配置、生成和混合装配用 `data` 组的 `sourceRef` 指向正式关卡目录文件、配置或生成参数集，可跨关共享。纯数据批次只交接 `data` 组。多个场景分别加载不同来源时，在每个数据组的 `sceneIds` 标出消费场景，防止同名关卡错用他处数据。单场景或一份共享目录通常可省略。UI 或 HUD 容器所引用的供数组默认不参与关卡验收。关卡与容器共用同一数据源时，在该 `data` 组显式填写 `sceneIds`。每批仍须提交实际运行证据。
 2. 在[生产覆盖记录](../schemas/production-coverage.schema.json)中，让对应 `cases[].evidenceRef` 引用当前证据目录中独立、列入清单的[关卡运行输出](../schemas/level-run.schema.json)。可与 V3 组观察复用同一输出。按实际加载的 `sceneId` 和 `sourceRef` 分组，每个 `levelId` 报告实际结果。同一场景可消费多个文件。同一文件只登记一次即可覆盖多关。外层 `levelIds` 摘要可省略，填写时须与本用例去重后的编号吻合。
-3. [运行输出示例](../templates/level-run.json)对应上述扩关批次的两个场景、两关和四条实际加载结果。模板里的全零摘要、编号、结果仅示意格式，须用真实运行输出和加载文件的 SHA-256 替换。生成玩法在每个规则组保留 `generatorVersion` 和非空 `samples`，按 `seed` 重放，核对 `outputSha256` 和 `replaySha256` 相同。抽样结论只适用于所测条件。
-4. 交付扩展或自研工具时，选择一次典型修改，记录 `editorRoundTrip.entryRef`、`savedSha256`、`reopenedSha256`。工具入口与选型一致，保存和重开摘要等于正式入口实际加载源的摘要。扩关和最终集成沿用已验证的工具，无需逐关重测编辑器。
+3. [运行输出示例](../templates/level-run.json)中的编号和结果须换成实际记录。生成玩法保留 `generatorVersion` 和非空 `samples`。每项按 `seed` 重放并核对结果，相同时填 `reproduced: true`。结论只适用于所测条件。
+4. 验证编辑工具时记录 `editorRoundTrip.entryRef`、`savedRef` 和 `reopenedRef`。核实保存和重开指向实际加载的源文件，检查实际编辑结果。
 
 ## V4 集中审阅与阶段 7 收口
 

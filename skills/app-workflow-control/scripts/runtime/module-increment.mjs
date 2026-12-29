@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { atomicWriteJson, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { changesDisplay } from './change-display.mjs';
-import { moduleChangeHash } from './module-change-history.mjs';
+import { moduleChangeKey } from './module-change-history.mjs';
 import { changeFileIdentity } from './change-peers.mjs';
 import { PROTECTED_ACTIONS } from './constants.mjs';
 import { needsGraybox } from './game-graybox.mjs';
@@ -114,18 +114,18 @@ function verification(repo, work) {
   return {
     kind: 'module-verification', workItemId: work.workItemId, projectId: work.projectId, stack: work.stack,
     moduleRunRef: work.moduleRunRef, productionGroupsRef: work.productionGroupsRef,
-    implementationPackageRef: changeFileIdentity(repo, work.implementationPackageRef.path),
-    evidenceRef: changeFileIdentity(repo, work.evidenceRef.path),
-    moduleChangeHash: moduleChangeHash(work, 'runtime-acceptance'),
+    implementationPackageRef: { path: work.implementationPackageRef.path },
+    evidenceRef: { path: work.evidenceRef.path },
+    moduleChangeKey: moduleChangeKey(work, 'runtime-acceptance'),
   };
 }
 
 /** 到达 V4 后才能准备验收记录，只有 PASSED 成功写入的历史事件能使增量生效。 */
-export async function prepareIncrementVerification(repo, work, fileDigest) {
+export async function prepareIncrementVerification(repo, work, fileReference) {
   if (!engineeringIncrement(repo, work)) return;
   const path = work.evidenceRoot + '/module-verification-r' + (work.revision + 1) + '.json';
   await atomicWriteJson(repo, path, verification(repo, work));
-  work.moduleVerificationRef = fileDigest(repo, path);
+  work.moduleVerificationRef = fileReference(repo, path);
 }
 
 /** 复验当前交付，拒绝借用旧轮次的验证结果。 */

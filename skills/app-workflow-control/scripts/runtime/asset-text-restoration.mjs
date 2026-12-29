@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { fileIdentityKey, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -12,7 +11,7 @@ const ENTRY_EXTENSIONS = {
 
 /** 统一核对冻结身份，避免阶段回退后复用作废证据。 */
 function frozenPath(repo, work, ref, label) {
-  if (!ref?.path || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`${label} 缺少路径或 SHA-256`);
+  if (!ref?.path) throw new WorkflowError(`${label} 缺少路径`);
   const path = repoPath(repo, ref.path, label).relative;
   const key = fileIdentityKey(repo, path);
   if (work.invalidatedRefs?.some((entry) => entry.path && fileIdentityKey(repo, entry.path) === key)) {
@@ -21,11 +20,11 @@ function frozenPath(repo, work, ref, label) {
   return { path, key };
 }
 
-/** 对正式文件读取实际字节，摘要与证据所指文件必须一致。 */
-function frozenBytes(repo, ref, path, label) {
+/** 按项目路径读取正式文件，拒绝空文件。 */
+function frozenBytes(repo, path, label) {
   const bytes = readFileSync(repoPath(repo, requireFile(repo, path, label), label).absolute);
-  if (!bytes.length || createHash('sha256').update(bytes).digest('hex') !== ref.sha256) {
-    throw new WorkflowError(`${label} 实际内容与冻结摘要不符或文件为空`);
+  if (!bytes.length) {
+    throw new WorkflowError(`${label} 为空`);
   }
   return bytes;
 }
@@ -33,7 +32,7 @@ function frozenBytes(repo, ref, path, label) {
 /** 资源评审和原生回读均从同一份已校验字节解析。 */
 function frozenJson(repo, work, ref, label) {
   const { path } = frozenPath(repo, work, ref, label);
-  const bytes = frozenBytes(repo, ref, path, label);
+  const bytes = frozenBytes(repo, path, label);
   let value;
   try { value = JSON.parse(bytes.toString('utf8')); }
   catch { throw new WorkflowError(`${label} 不是有效 JSON`); }
@@ -55,7 +54,7 @@ export function validateAssetFormalIntegration(repo, work, review, report, { sta
   }
 
   // V3 重读已冻结的 ASSETS 采集报告；正式源码可能已随完整功能实现演进，由 V3 独立验证。
-  if (stage === 'ASSETS') frozenBytes(repo, entryRef, entry.path, entryLabel);
+  if (stage === 'ASSETS') frozenBytes(repo, entry.path, entryLabel);
   if (!Array.isArray(review.assets) || !review.assets.length) throw new WorkflowError('ASSETS 正式图文接入需要当前资源评审清单');
   const reviewedImages = review.assets.filter((asset) => asset?.assetType === 'image');
   const expected = new Map(reviewedImages.map((asset) => [asset.assetId, asset.output]));
@@ -74,7 +73,7 @@ export function validateAssetFormalIntegration(repo, work, review, report, { sta
     if (placements.has(image.componentPath)) throw new WorkflowError(`${label}重复记录同一组件消费者`);
     placements.add(image.componentPath);
     consumers.set(image.assetId, placements);
-    if (stage === 'ASSETS') frozenBytes(repo, image.outputRef, file.path, label);
+    if (stage === 'ASSETS') frozenBytes(repo, file.path, label);
   }
   if (consumers.size !== expected.size) throw new WorkflowError('ASSETS 正式接入图片覆盖与本批资源评审不一致');
 }

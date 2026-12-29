@@ -1,3 +1,4 @@
+import { recordKey } from './reference-keys.mjs';
 import { grayboxPanel } from './game-graybox.mjs';
 import { randomUUID } from 'node:crypto';
 import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
@@ -5,7 +6,7 @@ import { projectWorkItems } from './project-presence.mjs';
 import { deliveryForWork } from './production-scope.mjs';
 import { sameContentRef } from './game-content-status.mjs';
 import { isContentDesign } from './target-review.mjs';
-import { currentDecision, currentSlot, consumesReview, digest, reviewSlotWrite, slotKey, slotPath } from './stage5-review-records.mjs';
+import { currentDecision, currentSlot, consumesReview, reviewSlotWrite, slotKey, slotPath } from './stage5-review-records.mjs';
 import { withReviewLocks, commitReviewWrites } from './workshop-review-transaction.mjs';
 import { combinedReviewWrite, withModuleEntityLock } from './module-entity-combined.mjs';
 import { findExistingReviewToken } from './workshop-review-tokens.mjs';
@@ -120,7 +121,7 @@ export function deliveryPanel(root, api, requestedPaths) {
     if (available.length !== 1) continue;
     const { identity, panel } = available[0];
     // 重连可能保留主项草稿。附项即使仍在同一个槽，换稿后也必须更换图片和提交身份。
-    const key = digest(JSON.stringify([slotKey(identity), identity.generation, identity.manifestRef.sha256, work.productionScopeRef]));
+    const key = recordKey(slotKey(identity), identity.generation, work.workItemId);
     members.push({ key, batchId: id, binding: identity });
     delivery.peers.push({ ...panel, key, batchId: id, levelIds: levelIdsByBatch[id],
       ...(contentIdsByBatch && { contentIds: contentIdsByBatch[id] }) });
@@ -225,7 +226,7 @@ export async function submitDelivery(binding, args, signal, api) {
         const { current, content, slot } = states[index];
         record.deliverySubmissionId = deliverySubmissionId;
         if (!index) record.deliveryMembers = members;
-        const decisionRef = { path, sha256: digest(Buffer.from(JSON.stringify(record, null, 2) + '\n')) };
+  const decisionRef = { path };
         const writes = [{ path, value: record }, { path: slotPath(current), value: { ...slot, decisionRef } }];
         if (content.entityData) writes.push(combinedReviewWrite(current, content.entityData, record));
         return { writes };

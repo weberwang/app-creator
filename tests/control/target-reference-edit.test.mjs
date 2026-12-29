@@ -11,7 +11,7 @@ import { readTargetJson, saveTargetBytes, saveTargetJson, targetPng } from '../.
 import { resolveTargetAssets, resolveTargetLayout } from '../../skills/app-workflow-control/scripts/runtime/target-reuse.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
-/** 两个同形按钮共用一张合成原稿。仅核对坐标、文件摘要和任务身份，不判断视觉效果。 */
+/** 两个同形按钮共用一张合成原稿。仅核对坐标、文件来源和任务身份，不判断视觉效果。 */
 async function buttons(t) {
   const repo = await mkdtemp(join(tmpdir(), 'target-edit-'));
   t.after(() => rm(repo, { recursive: true, force: true }));
@@ -68,14 +68,14 @@ test('同形按钮分别生成框外定位和同源裁片，主体比例独立�
     assert.deepEqual(targetPng(repo, crop.imageRef, '裁片'), expected);
   }
   const copy = load(await decompose('repeat'));
-  assert.deepEqual(copy.tasks.map(task => task.references.map(row => row.imageRef.sha256)),
-    tasks.map(task => task.references.map(row => row.imageRef.sha256)));
+  assert.deepEqual(copy.tasks.map(task => task.references.map(row => row.imageRef.path.split('/').at(-1))),
+    tasks.map(task => task.references.map(row => row.imageRef.path.split('/').at(-1))));
   const swapped = readTargetJson(repo, refs.tasksRef, '原任务');
   swapped.tasks[0].references[1] = swapped.tasks[1].references[1];
   const tasksRef = await saveTargetJson(repo, 'swap.json', swapped);
   assert.throws(() => load({ ...refs, tasksRef }), /状态和原稿区域/);
   await writeFile(join(repo, tasks[0].references.at(-1).imageRef.path), original);
-  assert.throws(() => load(refs), /参考附件.*变化/);
+  assert.throws(() => load(refs), /参考附件.*尺寸/);
 });
 
 test('逐件编辑约束拒绝空保留项、无效补全和比例，非生图路线不带编辑任务', async t => {
@@ -136,5 +136,5 @@ test('逐件制作核对原件、实际附件和提示词，整稿无改动时�
   assert.throws(() => checkTargetAssets(repo, work, data, layout, next.tasksRef, rows.assets), /计划新制/);
   // 再次引用旧清单时，原生产记录关联的定位副本也须仍能复核。
   await writeFile(join(repo, records[0].referenceRefs[1].path), '损坏的定位图');
-  assert.throws(() => checkTargetAssets(repo, work, data, copy, next.tasksRef, rows.assets), /历史参考附件/);
+  assert.throws(() => checkTargetAssets(repo, work, data, copy, next.tasksRef, rows.assets), /审阅图片必须是 PNG/);
 });

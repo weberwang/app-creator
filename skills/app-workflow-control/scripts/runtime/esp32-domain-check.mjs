@@ -15,7 +15,7 @@ function text(value, name) {
 
 /** 要求两份记录指向同一已验证文件，避免阶段中途更换设备或材料。 */
 function sameRef(repo, actual, expected, label, identity) {
-  if (identity(repo, actual, label) !== identity(repo, expected, label) || actual.sha256 !== expected.sha256) throw new WorkflowError(`ESP32 ${label} 未绑定当前文件`);
+  if (identity(repo, actual, label) !== identity(repo, expected, label)) throw new WorkflowError(`ESP32 ${label} 未绑定当前文件`);
 }
 
 /** 验证设备资料和版本；这些事实描述目标，不等于已经进行硬件测试。 */

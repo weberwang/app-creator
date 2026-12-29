@@ -1,13 +1,6 @@
 #!/usr/bin/env node
 
-/**
- * 布局审阅页工件合同。
- *
- * 生成器和确认门共用这里的节点文档、绑定对象、路径检查及身份计算，
- * 以保证 PNG、JSON 和离线 HTML 不会各自维护一套布局事实。
- */
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { renderLayoutReviewPage, readLayoutReviewPayload, validateReviewNodesDocument } from "./layout_review_page.mjs";
 
@@ -38,8 +31,6 @@ function canonicalWithoutSha(value) {
     .map(([key, item]) => [key, canonicalWithoutSha(item)]));
 }
 
-/** 计算字节 SHA-256；工件身份统一使用 sha256: 前缀。 */
-export function sha256(bytes) { return `sha256:${createHash("sha256").update(bytes).digest("hex")}`; }
 
 /** 以稳定的可读格式序列化 JSON 工件。 */
 export function serializeJson(value) { return Buffer.from(`${JSON.stringify(value, null, 2)}\n`, "utf8"); }
@@ -131,12 +122,8 @@ export function buildLayoutNodesDocument(facts, context = {}) {
     scene_id: context.sceneId ?? context.scene_id,
     state_id: context.stateId ?? context.state_id,
     viewport: { width: viewport.width, height: viewport.height },
-    ...((context.targetSha256 ?? context.target_sha256) !== undefined ? { target_sha256: context.targetSha256 ?? context.target_sha256 } : {}),
     decomposition_confirmation_id: context.decompositionConfirmationId ?? context.decomposition_confirmation_id,
-    ...((context.decompositionConfirmationSha256 ?? context.decomposition_confirmation_sha256) !== undefined ? { decomposition_confirmation_sha256: context.decompositionConfirmationSha256 ?? context.decomposition_confirmation_sha256 } : {}),
-    ...((context.proposalSha256 ?? context.proposal_sha256) !== undefined ? { proposal_sha256: context.proposalSha256 ?? context.proposal_sha256 } : {}),
     layout_decision_id: context.layoutDecisionId ?? context.layout_decision_id,
-    ...((context.layoutDecisionSha256 ?? context.layout_decision_sha256) !== undefined ? { layout_decision_sha256: context.layoutDecisionSha256 ?? context.layout_decision_sha256 } : {}),
     layout_nodes: layoutNodes,
     root_nodes: rootNodes,
   };
@@ -152,13 +139,12 @@ export function buildLayoutReviewBindings(paths, context = {}) {
     state_id: context.stateId ?? context.state_id,
     viewport: { width: viewport.width, height: viewport.height },
     decomposition_confirmation_id: context.decompositionConfirmationId ?? context.decomposition_confirmation_id,
-    ...((context.decompositionConfirmationSha256 ?? context.decomposition_confirmation_sha256) !== undefined ? { decomposition_confirmation_sha256: context.decompositionConfirmationSha256 ?? context.decomposition_confirmation_sha256 } : {}),
     layout_decision_id: context.layoutDecisionId ?? context.layout_decision_id,
-    reference: { file: projectRelativePath(context.projectRoot, context.referenceFile ?? context.reference_file), ...((context.referenceSha256 ?? context.reference_sha256) !== undefined ? { sha256: context.referenceSha256 ?? context.reference_sha256 } : {}) },
-    proposal: { file: projectRelativePath(context.projectRoot, context.proposalFile ?? context.proposal_file), ...((context.proposalSha256 ?? context.proposal_sha256) !== undefined ? { sha256: context.proposalSha256 ?? context.proposal_sha256 } : {}) },
-    decision: { file: paths.decisionFile, ...((context.layoutDecisionSha256 ?? context.layout_decision_sha256) !== undefined ? { sha256: context.layoutDecisionSha256 ?? context.layout_decision_sha256 } : {}) },
-    nodes: { file: paths.nodesFile, ...((context.nodesSha256 ?? context.nodes_sha256) !== undefined ? { sha256: context.nodesSha256 ?? context.nodes_sha256 } : {}) },
-    annotation: { file: paths.annotationFile, ...((context.annotationSha256 ?? context.annotation_sha256) !== undefined ? { sha256: context.annotationSha256 ?? context.annotation_sha256 } : {}) },
+    reference: { file: projectRelativePath(context.projectRoot, context.referenceFile ?? context.reference_file) },
+    proposal: { file: projectRelativePath(context.projectRoot, context.proposalFile ?? context.proposal_file) },
+    decision: { file: paths.decisionFile },
+    nodes: { file: paths.nodesFile },
+    annotation: { file: paths.annotationFile },
   };
   const errors = [];
   validateLayoutReviewBindings(binding, context, errors);
@@ -166,8 +152,6 @@ export function buildLayoutReviewBindings(paths, context = {}) {
   return binding;
 }
 
-/** 计算绑定对象身份；HTML 不内嵌自身 SHA，避免自引用。 */
-export function computeLayoutReviewIdentitySha256(bindings) { return sha256(Buffer.from(canonicalJson(bindings), "utf8")); }
 
 /** 校验布局节点文档的结构和完整父子关系。 */
 export function validateLayoutNodesDocument(document, expected = {}, errors = [], label = "layout_nodes") {
@@ -227,15 +211,4 @@ export function renderLayoutReviewBundle({ nodesDocument, bindings, originalByte
   const html = renderLayoutReviewPage({ nodesDocument, bindings, originalBytes, annotationBytes, nodesBytes, decisionBytes });
   if (typeof html !== "string" || html.length === 0) throw new Error("布局审阅模板必须返回非空 HTML 字符串");
   return Buffer.from(html, "utf8");
-}
-
-/** 读取文件并计算真实 SHA，供确认门复用。 */
-export function readFileSha256(projectRoot, file, label = "文件") {
-  const path = resolve(projectRoot, file);
-  const root = resolve(projectRoot);
-  const lexical = relative(root, path);
-  if (!lexical || lexical === ".." || lexical.startsWith("..\\") || lexical.startsWith("../") || isAbsolute(lexical)) throw new Error(`${label} 路径越界`);
-  if (!existsSync(path) || !statSync(path).isFile()) throw new Error(`${label} 文件不存在`);
-  const bytes = readFileSync(path);
-  return { path, bytes, sha256: sha256(bytes) };
 }

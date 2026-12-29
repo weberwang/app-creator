@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { isDirectEntry } from '../../app-skill-runtime/direct-entry.mjs';
-import { DEFAULT_MAX_PIXELS } from './limits.mjs';
+import { DEFAULT_MAX_PIXELS, DEFAULT_WEBP_QUALITY, encodingOptions } from './limits.mjs';
 
 /** 展示命令行用法与目录输出规则。 */
 export const HELP_TEXT = `用法：node compress.mjs [选项] <文件或目录...>
@@ -10,14 +10,18 @@ export const HELP_TEXT = `用法：node compress.mjs [选项] <文件或目录..
 选项：
   -o, --output <目录>       输出目录（默认：当前目录/compressed）
   -r, --recursive           递归处理目录中的图片
+      --format <格式>       original（默认，同格式量化）或 webp（直接编码）
+      --quality <整数>      WebP 有损质量 1 到 100（默认 ${DEFAULT_WEBP_QUALITY}）
+      --lossless            WebP 无损编码，与 --quality 互斥
       --max-pixels <数量>   单张图片的像素上限（默认：16000000）
       --report <文件>       写出 JSON 报告；目标文件必须不存在
   -h, --help                显示帮助
 
 支持扩展名：png、jpg、jpeg、webp。目录输入默认只处理当前层；使用 --recursive 才会进入子目录。
-PNG、JPEG、WebP 固定先做一次 256 色感知量化，再按原格式编码。JPEG 解码后可能超过 256 色。
+默认先做一次 256 色感知量化，再按原格式编码。JPEG 解码后可能超过 256 色。
+--format webp 跳过量化，直接生成 .webp 候选。--quality 和 --lossless 仅适用于该模式。
 不设置质量门槛，误差只供报告诊断；有真实缩小才输出压缩结果。
-未缩小时保留原图；JSON 报告的 attempts 记录调色板实际色数 paletteColors、编码体积、误差和拒绝原因。
+未缩小时保留原始字节和文件名。JSON 报告的 attempts 记录编码参数、体积、误差和拒绝原因。
 单个目录的图片保持相对目录结构；多个目录输入时，会在相对路径前加各目录的 basename，仍冲突时该项会报错。
 输出不会覆盖已有文件或源图；输出目录是输入目录的子目录时会排除整个输出子树。
 `;
@@ -61,6 +65,9 @@ export function parseCliArgs(argv, cwd = process.cwd()) {
       recursive: { type: 'boolean', short: 'r' },
       help: { type: 'boolean', short: 'h' },
       report: { type: 'string' },
+      format: { type: 'string' },
+      quality: { type: 'string' },
+      lossless: { type: 'boolean' },
       'max-pixels': { type: 'string' },
     },
     allowPositionals: true,
@@ -73,11 +80,17 @@ export function parseCliArgs(argv, cwd = process.cwd()) {
   }
   const output = optionString(parsed.values.output, '--output') ?? resolve(cwd, 'compressed');
   const report = optionString(parsed.values.report, '--report');
+  const quality = optionString(parsed.values.quality, '--quality');
   const maxPixelsValue = optionString(parsed.values['max-pixels'], '--max-pixels');
   const maxPixels = maxPixelsValue === undefined
     ? DEFAULT_MAX_PIXELS
     : positiveInteger(maxPixelsValue, '--max-pixels');
   return {
+    ...encodingOptions({
+      format: optionString(parsed.values.format, '--format'),
+      quality: quality === undefined ? undefined : positiveInteger(quality, '--quality'),
+      lossless: parsed.values.lossless,
+    }),
     inputPaths: parsed.positionals,
     outputDir: output,
     recursive: parsed.values.recursive === true,

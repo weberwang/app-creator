@@ -2,8 +2,7 @@
   "schemaVersion": "1.0",
   "workItemId": "checkout",
   "modulePlanRef": {
-    "path": "design/checkout-plan.json",
-    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    "path": "design/checkout-plan.json"
   },
   "groups": [
     {
@@ -13,8 +12,7 @@
       "inputTargets": ["phone"],
       "kind": "ui",
       "sourceRef": {
-        "path": "src/CheckoutShell.tsx",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        "path": "src/CheckoutShell.tsx"
       },
       "dependsOn": [],
       "stateIds": [
@@ -34,8 +32,7 @@
       "art": [],
       "kind": "ui",
       "sourceRef": {
-        "path": "src/address.tsx",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        "path": "src/address.tsx"
       },
       "dependsOn": [
         "shell"
@@ -59,8 +56,7 @@
       "inputTargets": ["phone"],
       "kind": "ui",
       "sourceRef": {
-        "path": "src/confirm.tsx",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        "path": "src/confirm.tsx"
       },
       "dependsOn": [
         "shell"

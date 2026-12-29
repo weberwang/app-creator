@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
+import { isUtf8 } from 'node:buffer';
 import { readFileSync, statSync } from 'node:fs';
 import { assertDisplayAssessment, changesDisplay } from './change-display.mjs';
 import { workCategory } from './constants.mjs';
-import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
+import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 
 /** 游戏和应用都必须从真实使用流程及生命周期反向检查覆盖。 */
 const COMMON_AREAS = Object.freeze(['flow', 'state-data', 'failure-recovery', 'persistence', 'platform']);
@@ -38,21 +38,51 @@ function ids(value, label, { nonEmpty = false } = {}) {
   if (new Set(value).size !== value.length) throw new WorkflowError(`${label} 不允许重复`);
 }
 
-/** 需求、设计与复用依据均绑定项目内真实文件及其当前字节身份。 */
-function frozenRef(repo, value, label) {
-  fields(value, ['path', 'sha256'], label);
-  text(value.path, `${label}.path`);
-  if (typeof value.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(value.sha256)) throw new WorkflowError(`${label}.sha256 必须为小写 SHA-256`);
-  const path = requireFile(repo, value.path, label);
-  const bytes = readFileSync(repoPath(repo, path, label).absolute);
-  if (!bytes.length) throw new WorkflowError(`${label} 不能为空文件`);
-  if (createHash('sha256').update(bytes).digest('hex') !== value.sha256) throw new WorkflowError(`${label} 内容与冻结摘要不一致`);
+/** 仅普通文本来源可随项目演进，控制器自己的记录始终保留证据身份。 */
+export function isDocumentPath(path) {
+  return !/^\.workflow-control\//iu.test(path) && /\.(?:md|markdown|txt|json|ya?ml|toml|csv)$/iu.test(path);
 }
 
-/** 校验所有来源引用，即使当前模块不使用该来源也不接受失效记录。 */
-function refs(repo, values, label) {
+/** 每次使用均从项目读取真实文件。证据允许二进制，普通文档额外检查有效正文。 */
+export function readCoverageSource(repo, value, label, { evidence = false } = {}) {
+  fields(value, ['path'], label);
+  const path = requireFile(repo, value.path, label);
+  const document = !evidence && isDocumentPath(path);
+  const bytes = readFileSync(repoPath(repo, path, label).absolute);
+  if (!bytes.length) throw new WorkflowError(`${label} 不能为空文件`);
+  if (document && (!isUtf8(bytes) || bytes.includes(0) || !bytes.toString('utf8').trim())) throw new WorkflowError(`${label} 须为非空 UTF-8 正文`);
+  return bytes;
+}
+
+/** 从实际覆盖关系反查当前文档的使用方。只传路径，避免复制正文后读到过时的规则。 */
+export function currentDocumentSources(repo, coverage) {
+  const sources = new Map();
+  const evidencePaths = new Set();
+  /** 同一路径兼作签署或复用依据时，不能提示执行者直接改写它。 */
+  function add(ref, ids) {
+    if (!ref?.path) return;
+    if (!ids || !isDocumentPath(ref.path)) {
+      evidencePaths.add(ref.path);
+      return;
+    }
+    const key = fileIdentityKey(repo, ref.path);
+    if (!sources.has(key)) sources.set(key, { path: ref.path, moduleIds: new Set() });
+    for (const id of ids) sources.get(key).moduleIds.add(id);
+  }
+  add(coverage?.requirementsRef, (coverage?.requirements ?? []).filter(row => row.scope === 'current').flatMap(row => row.moduleIds));
+  for (const row of coverage?.modules ?? []) {
+    for (const ref of row.designRefs ?? []) add(ref, ACTIVE_STATUSES.has(row.status) ? [row.moduleId] : []);
+    for (const ref of row.evidenceRefs ?? []) add(ref);
+  }
+  if (!sources.size) return [];
+  for (const path of evidencePaths) sources.delete(fileIdentityKey(repo, path));
+  return [...sources.values()].map(row => ({ path: row.path, moduleIds: [...row.moduleIds] }));
+}
+
+/** 设计允许混合日常规则和签署原件，证据列表一律要求冻结。 */
+function refs(repo, values, label, options) {
   if (!Array.isArray(values)) throw new WorkflowError(`${label} 必须为数组`);
-  values.forEach((value, index) => frozenRef(repo, value, `${label}[${index}]`));
+  values.forEach((value, index) => readCoverageSource(repo, value, `${label}[${index}]`, options));
 }
 
 /** 把具有唯一标识的对象数组建索引，避免同名条目互相覆盖。 */
@@ -113,7 +143,7 @@ function validateModule(repo, module, units, mappedUnits) {
   ids(module.dependsOn, `${label}.dependsOn`);
   ids(module.implementationUnitIds, `${label}.implementationUnitIds`);
   refs(repo, module.designRefs, `${label}.designRefs`);
-  refs(repo, module.evidenceRefs, `${label}.evidenceRefs`);
+  refs(repo, module.evidenceRefs, `${label}.evidenceRefs`, { evidence: true });
   if (!Array.isArray(module.verifications)) throw new WorkflowError(`${label}.verifications 必须为数组`);
 
   const active = ACTIVE_STATUSES.has(module.status);
@@ -174,7 +204,7 @@ function checkDisplayPlan(repo, work, impact) {
     if (!work.visual.moduleDesignRef || !work.visual.moduleDesignReviewRef) throw new WorkflowError(message);
     return;
   }
-  frozenRef(repo, work.productionGroupsRef, 'V2 生产分组');
+  readCoverageSource(repo, work.productionGroupsRef, 'V2 生产分组', { evidence: true });
   const { visualTarget } = readJson(repo, work.productionGroupsRef.path, 'V2 生产分组');
   if (visualTarget?.mode !== 'new' || !visualTarget.designDecisionRef) throw new WorkflowError(message + '，不得沿用旧稿审批');
 }
@@ -210,7 +240,7 @@ export function validateSystemCoverage(repo, work, pack) {
   // 仅计划允许省略已冻结的显示判断。实施包后续会被最终集成独立读取，必须自带完整评估。
   const coverage = pack?.workItemId ? pack.systemCoverage : resolvedSystemCoverage(work, pack?.systemCoverage);
   fields(coverage, ['requirementsRef', 'requirements', 'modules', 'areas', 'impact'], 'systemCoverage');
-  frozenRef(repo, coverage.requirementsRef, 'systemCoverage.requirementsRef');
+  readCoverageSource(repo, coverage.requirementsRef, 'systemCoverage.requirementsRef');
   const requirements = indexBy(coverage.requirements, 'requirementId', 'requirements', { nonEmpty: true });
   const modules = indexBy(coverage.modules, 'moduleId', 'modules', { nonEmpty: true });
   const areas = indexBy(coverage.areas, 'areaId', 'areas');
@@ -278,7 +308,7 @@ function assertReuseEvidenceSeparation(repo, coverage) {
   }
 }
 
-/** 收集覆盖合同中的冻结来源，供调用方保护文件与检测写入边界。 */
+/** 来源是实施输入，不能被结果、控制记录或实施单元覆盖。日常正文在实施之外原地维护。 */
 export function collectSystemCoverageReferences(pack) {
   const coverage = pack?.systemCoverage;
   if (!coverage || typeof coverage !== 'object') return [];

@@ -90,18 +90,18 @@ test('冻结校验拒绝漏态、换图、错位、跨轮复用和重签索引�
     assert.throws(() => checkStatePreviews(repo, context, { ...preview, statePreviewsRef }), /状态局部对照/);
   }
   const statePreviewsRef = await saveTargetJson(repo, preview.statePreviewsRef.path, index);
-  await writeFile(join(repo, index.states[1].assembledRef.path), targetPng(repo, index.states[1].materialRef, '合成夹具'));
-  assert.throws(() => checkStatePreviews(repo, context, { ...preview, statePreviewsRef }), /内容已变化/);
+  await writeFile(join(repo, index.states[1].assembledRef.path), '损坏的图像');
+  assert.throws(() => checkStatePreviews(repo, context, { ...preview, statePreviewsRef }), /审阅图片必须是 PNG/);
 });
 
-test('V3 不接受把无字对照图复制到运行证据目录', async t => {
+test('V3 不接受将无字对照图直接登记为运行证据', async t => {
   const { repo, context, preview, index } = await fixture(t);
   const target = { ...context.design, ...context.brief, ...preview,
     decompositionRef: await saveTargetJson(repo, 'components.json', { components: context.layout.components }),
     layoutRef: await saveTargetJson(repo, 'nodes.json', { nodes: context.layout.nodes }) };
-  const runtimeImageRef = await saveTargetPng(repo, 'proof/result.png', targetPng(repo, index.states[0].materialRef, '无字合成夹具'));
-  const work = { visual: { stage: 'V3' }, evidenceRoot: 'proof' };
+  const runtimeImageRef = index.states[0].materialRef;
+  const work = { visual: { stage: 'V3' }, evidenceRoot: 'run' };
   const manifest = { items: [{ path: runtimeImageRef.path, category: 'runtime-capture', status: 'PASS' }] };
   const report = { visualRestoration: { ...target, runtimeImageRef, source: 'runtime-capture' } };
-  assert.throws(() => assertVisualRestoration(repo, work, { visualTarget: target }, manifest, report), /不得复制/);
+  assert.throws(() => assertVisualRestoration(repo, work, { visualTarget: target }, manifest, report), /运行画面不得引用/);
 });

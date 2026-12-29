@@ -8,7 +8,7 @@
       "required": ["action", "version"],
       "properties": {
         "action": { "const": "reopen" },
-        "version": { "$ref": "#/$defs/hash" }
+        "version": { "$ref": "#/$defs/identifier" }
       }
     },
     {
@@ -24,7 +24,7 @@
           "const": "request"
         },
         "version": {
-          "$ref": "#/$defs/hash"
+          "$ref": "#/$defs/identifier"
         },
         "request": {
           "anyOf": [
@@ -52,7 +52,7 @@
           "const": "generate"
         },
         "version": {
-          "$ref": "#/$defs/hash"
+          "$ref": "#/$defs/identifier"
         },
         "groups": {
           "type": "array",
@@ -81,7 +81,7 @@
           "const": "draft"
         },
         "version": {
-          "$ref": "#/$defs/hash"
+          "$ref": "#/$defs/identifier"
         },
         "draft": {
           "$ref": "#/$defs/draft"
@@ -101,7 +101,7 @@
           "const": "confirm"
         },
         "version": {
-          "$ref": "#/$defs/hash"
+          "$ref": "#/$defs/identifier"
         },
         "userMessageRef": {
           "type": "string",
@@ -124,7 +124,7 @@
           "const": "skip"
         },
         "version": {
-          "$ref": "#/$defs/hash"
+          "$ref": "#/$defs/identifier"
         },
         "userMessageRef": {
           "type": "string",
@@ -136,14 +136,11 @@
     }
   ],
   "$defs": {
+    "identifier": {"type":"string","minLength":1},
     "key": {
       "type": "string",
       "minLength": 1,
       "maxLength": 80
-    },
-    "hash": {
-      "type": "string",
-      "pattern": "^[a-f0-9]{64}$"
     },
     "title": {
       "type": "string",
@@ -366,7 +363,7 @@
       "required": [
         "action",
         "userMessageRef",
-        "scopeHash"
+        "scope"
       ],
       "properties": {
         "action": {
@@ -381,9 +378,7 @@
           "maxLength": 1000,
           "pattern": "^[^\\r\\n\\u2028\\u2029]+$"
         },
-        "scopeHash": {
-          "$ref": "#/$defs/hash"
-        }
+        "scope": {"type":"object"}
       }
     },
     "record": {
@@ -391,7 +386,6 @@
       "additionalProperties": false,
       "required": [
         "identity",
-        "positionHash",
         "revision",
         "groups",
         "ideas",
@@ -400,10 +394,9 @@
       ],
       "properties": {
         "identity": {
-          "$ref": "#/$defs/hash"
+          "$ref": "#/$defs/identifier"
         },
-        "positionHash": { "$ref": "#/$defs/hash" },
-        "previousSection": { "$ref": "#/$defs/hash" },
+        "previousSection": { "type":"string" },
         "revision": {
           "type": "integer",
           "minimum": 1

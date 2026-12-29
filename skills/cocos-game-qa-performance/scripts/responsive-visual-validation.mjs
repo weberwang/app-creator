@@ -293,7 +293,6 @@ export function normalizeContract(raw = {}, options = {}) {
       states: trustedUiContract ? referenced ? referenced.identity.states : source.scope?.states ?? null : null,
       codeCandidate: trustedUiContract ? (referenced ? null : source.scope?.bindings?.code_candidate ?? null) : null,
       visualBaselineVersion: trustedUiContract ? referenced ? referenced.identity.visualBaselineVersion : source.frozen_visual_target?.visual_baseline_version ?? source.scope?.bindings?.visual_baseline ?? null : null,
-      targetSha256: trustedUiContract ? referenced?.scene?.target_conditions?.target_sha256 ?? referenced?.scene?.targetConditions?.targetSha256 ?? source.frozen_visual_target?.target_sha256 ?? null : null,
       sourceKind: referenced?.identity.sourceKind ?? "ordinary-ui-contract"
     },
     viewports: settings.viewports ?? settings.viewportMatrix ?? null,
@@ -622,7 +621,6 @@ export function summarizeReport(measurements, contract = {}, identity = null, co
     measurements,
     sceneId: identity?.scene_id ?? null,
     stateId: identity?.state_id ?? null,
-    candidateSha256: identity?.candidate_sha256 ?? null,
     layoutContractVersion: identity?.layout_contract_version ?? null,
     visualBaselineVersion: identity?.visual_baseline_version ?? null,
     layoutSource: normalized.layoutSource,

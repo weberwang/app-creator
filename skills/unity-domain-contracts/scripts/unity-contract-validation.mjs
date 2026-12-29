@@ -10,10 +10,10 @@ import { validateResourceHandoffPackage } from './runtime/resource-handoff-evide
 
 /** 校验并返回 Work Item 的只读规范化视图。 */
 export function validateWorkItem(work) {
-  const allowed = new Set(['schemaVersion', 'workItemId', 'projectId', 'workItemType', 'visualStageModel', 'moduleIds', 'domain', 'stageId', 'globalState', 'scene', 'displayLayer', 'responsiveContract', 'stageReviews', 'globalVisualBaselineSelectionRef', 'baselineId', 'baselineVersion', 'baselineHash', 'revision', 'objective', 'userOriginalText', 'inScope', 'outOfScope', 'approvedRequirements', 'allowedActions', 'allowedActionLevels', 'explicitApprovalActionLevels', 'prohibitedActions', 'allowedPaths', 'forbiddenPaths', 'allowedExternalTargets', 'protectedExternalTargets', 'requiredGates', 'gateStatus', 'assignedAgent', 'delegatedAgents', 'expectedOutputs', 'validationPlan', 'exitCriteria', 'nextGate', 'evidenceRoot', 'implementationPackage', 'implementationPackagePath', 'evidenceManifest', 'evidenceManifestPath', 'actionLevel', 'actionType', 'sideEffects', 'userDecisionRequired', 'decisionId', 'editorWriter', 'pendingApproval', 'approval', 'returnRecord', 'metadata', 'riggingDelivery']);
+  const allowed = new Set(['schemaVersion', 'workItemId', 'projectId', 'workItemType', 'visualStageModel', 'moduleIds', 'domain', 'stageId', 'globalState', 'scene', 'displayLayer', 'responsiveContract', 'stageReviews', 'globalVisualBaselineSelectionRef', 'baselineId', 'baselineVersion', 'revision', 'objective', 'userOriginalText', 'inScope', 'outOfScope', 'approvedRequirements', 'allowedActions', 'allowedActionLevels', 'explicitApprovalActionLevels', 'prohibitedActions', 'allowedPaths', 'forbiddenPaths', 'allowedExternalTargets', 'protectedExternalTargets', 'requiredGates', 'gateStatus', 'assignedAgent', 'delegatedAgents', 'expectedOutputs', 'validationPlan', 'exitCriteria', 'nextGate', 'evidenceRoot', 'implementationPackage', 'implementationPackagePath', 'evidenceManifest', 'evidenceManifestPath', 'actionLevel', 'actionType', 'sideEffects', 'userDecisionRequired', 'decisionId', 'editorWriter', 'pendingApproval', 'approval', 'returnRecord', 'metadata', 'riggingDelivery']);
   knownObject(work, allowed, 'Work Item');
   schemaVersion(work, 'Work Item');
-  for (const field of ['workItemId', 'projectId', 'baselineHash', 'objective']) if (typeof work[field] !== 'string' || !work[field].trim()) fail(`Work Item.${field} 必须为非空字符串`);
+  for (const field of ['workItemId', 'projectId', 'baselineId', 'objective']) if (typeof work[field] !== 'string' || !work[field].trim()) fail(`Work Item.${field} 必须为非空字符串`);
   if (!Number.isSafeInteger(work.revision) || work.revision < 0) fail('Work Item.revision 必须为不小于 0 的安全整数');
   enumValue(work.stageId, STAGES, 'Work Item.stageId');
   enumValue(work.globalState, STATES, 'Work Item.globalState');
@@ -73,9 +73,9 @@ export function validateWorkItem(work) {
 /** 校验待审批或已批准对象；两者合同分离，避免把意向误当成真实批准。 */
 function validateApprovalShape(approval, label, context = null, options = {}) {
   const pending = options.pending === true;
-  const allowed = new Set(['approvalId', 'workItemId', 'baselineHash', 'stageId', 'actionLevel', 'gate', 'actionType', 'object', 'impact', 'target', ...(pending ? [] : ['approvedAt', 'approvedBy'])]);
+  const allowed = new Set(['approvalId', 'workItemId', 'baselineId', 'stageId', 'actionLevel', 'gate', 'actionType', 'object', 'impact', 'target', ...(pending ? [] : ['approvedAt', 'approvedBy'])]);
   knownObject(approval, allowed, label);
-  for (const field of ['approvalId', 'workItemId', 'baselineHash', 'stageId', 'actionType', 'object']) if (typeof approval[field] !== 'string' || !approval[field].trim()) fail(`${label}.${field} 必须为非空字符串`);
+  for (const field of ['approvalId', 'workItemId', 'baselineId', 'stageId', 'actionType', 'object']) if (typeof approval[field] !== 'string' || !approval[field].trim()) fail(`${label}.${field} 必须为非空字符串`);
   if (!pending) for (const field of ['approvedAt', 'approvedBy']) if (typeof approval[field] !== 'string' || !approval[field].trim()) fail(`${label}.${field} 必须为非空字符串`);
   enumValue(approval.actionLevel, ['A4', 'A5', 'A6'], `${label}.actionLevel`);
   if (approval.gate !== 'F4') fail(`${label}.gate 必须为 F4`);
@@ -83,7 +83,7 @@ function validateApprovalShape(approval, label, context = null, options = {}) {
   stringArray(approval.target, `${label}.target`, true);
   if (!ACTION_LEVEL[approval.actionType] || ACTION_LEVEL[approval.actionType] !== approval.actionLevel) fail(`${label}.actionType 与 actionLevel 不一致`);
   if (context) {
-    for (const field of ['workItemId', 'baselineHash', 'stageId']) if (approval[field] !== context[field]) fail(`${label}.${field} 未绑定当前 Work Item`);
+    for (const field of ['workItemId', 'baselineId', 'stageId']) if (approval[field] !== context[field]) fail(`${label}.${field} 未绑定当前 Work Item`);
     if (approval.actionType !== context.actionType || approval.actionLevel !== context.actionLevel) fail(`${label} 动作未绑定当前 pending action`);
   }
 }
@@ -127,14 +127,14 @@ function isSharedUnityPath(file) {
 /** 校验 Unity 实施包、路径所有权、.meta/GUID/Importer 和单写者约束。 */
 export function validateImplementationPackage(pkg, work, repo = process.cwd()) {
   assertActiveReferences(work, { pkg });
-  const allowed = new Set(['schemaVersion', 'packageId', 'workItemId', 'workItemType', 'baselineHash', 'stageId', 'approvedRequirements', 'allowedPaths', 'forbiddenPaths', 'editorWriter', 'fileOwnership', 'unityOwnership', 'responsiveContractRef', 'uiLayoutPlanRef', 'resourceHandoff', 'expectedFiles', 'executionUnits', 'packageStatus', 'visualBaselineRequired', 'metadata']);
+  const allowed = new Set(['schemaVersion', 'packageId', 'workItemId', 'workItemType', 'baselineId', 'stageId', 'approvedRequirements', 'allowedPaths', 'forbiddenPaths', 'editorWriter', 'fileOwnership', 'unityOwnership', 'responsiveContractRef', 'uiLayoutPlanRef', 'resourceHandoff', 'expectedFiles', 'executionUnits', 'packageStatus', 'visualBaselineRequired', 'metadata']);
   knownObject(pkg, allowed, 'Implementation Package');
   schemaVersion(pkg, 'Implementation Package');
-  for (const field of ['packageId', 'workItemId', 'baselineHash']) if (typeof pkg[field] !== 'string' || !pkg[field].trim()) fail(`Implementation Package.${field} 必须为非空字符串`);
+  for (const field of ['packageId', 'workItemId', 'baselineId']) if (typeof pkg[field] !== 'string' || !pkg[field].trim()) fail(`Implementation Package.${field} 必须为非空字符串`);
   if (pkg.editorWriter !== undefined && (typeof pkg.editorWriter !== 'string' || !pkg.editorWriter.trim())) fail('Implementation Package.editorWriter 必须为非空字符串');
   enumValue(pkg.packageStatus, ['FROZEN', 'IN_PROGRESS', 'COMPLETE', 'BLOCKED'], 'Implementation Package.packageStatus');
   if (pkg.visualBaselineRequired !== undefined && typeof pkg.visualBaselineRequired !== 'boolean') fail('visualBaselineRequired 必须为布尔值');
-  if (pkg.workItemId !== work.workItemId || pkg.baselineHash !== work.baselineHash) fail('Implementation Package 未绑定当前 Work Item 或基线');
+  if (pkg.workItemId !== work.workItemId || pkg.baselineId !== work.baselineId) fail('Implementation Package 未绑定当前 Work Item 或基线');
   if (pkg.stageId !== undefined && pkg.stageId !== work.stageId) fail('Implementation Package.stageId 与 Work Item 不一致');
   if (!Array.isArray(pkg.executionUnits) || pkg.executionUnits.length === 0) fail('Implementation Package.executionUnits 不能为空');
   if (!pkg.fileOwnership || typeof pkg.fileOwnership !== 'object' || Array.isArray(pkg.fileOwnership) || !Object.keys(pkg.fileOwnership).length) fail('Implementation Package.fileOwnership 必须为非空对象');
@@ -249,7 +249,7 @@ function validateUnityOwnership(pkg, files, allowedPaths, forbiddenPaths) {
 /** 校验证据清单结构并绑定当前 Work Item 与实施包。 */
 export function validateEvidence(evidence, work, pkg = null, repo = process.cwd()) {
   assertActiveReferences(work, { evidence });
-  const allowed = new Set(['schemaVersion', 'evidenceId', 'workItemId', 'packageId', 'workItemType', 'visualStageModel', 'visualStage', 'contractVersions', 'baselineHash', 'recordedAt', 'verdict', 'gateResults', 'unityEvidence', 'responsiveEvidence', 'uiLayoutMeasurementRef', 'resourceHandoffInspectionRef', 'productionContractAudit', 'candidateId', 'artifacts', 'approval', 'metadata', 'riggingDelivery']);
+  const allowed = new Set(['schemaVersion', 'evidenceId', 'workItemId', 'packageId', 'workItemType', 'visualStageModel', 'visualStage', 'contractVersions', 'baselineId', 'recordedAt', 'verdict', 'gateResults', 'unityEvidence', 'responsiveEvidence', 'uiLayoutMeasurementRef', 'resourceHandoffInspectionRef', 'productionContractAudit', 'candidateId', 'artifacts', 'approval', 'metadata', 'riggingDelivery']);
   knownObject(evidence, allowed, 'Evidence Manifest');
   if (evidence.resourceHandoffInspectionRef !== undefined) {
     knownObject(evidence.resourceHandoffInspectionRef, new Set(['path']), 'Evidence Manifest.resourceHandoffInspectionRef');
@@ -262,8 +262,8 @@ export function validateEvidence(evidence, work, pkg = null, repo = process.cwd(
     if (!['SCENE', 'DISPLAY_LAYER'].includes(work.workItemType)) fail('非可见工作项不得携带布局运行证据');
   }
   schemaVersion(evidence, 'Evidence Manifest');
-  for (const field of ['evidenceId', 'workItemId', 'packageId', 'baselineHash', 'recordedAt']) if (typeof evidence[field] !== 'string' || !evidence[field].trim()) fail(`Evidence Manifest.${field} 必须为非空字符串`);
-  if (evidence.workItemId !== work.workItemId || evidence.baselineHash !== work.baselineHash) fail('Evidence Manifest 未绑定当前 Work Item 或基线');
+  for (const field of ['evidenceId', 'workItemId', 'packageId', 'baselineId', 'recordedAt']) if (typeof evidence[field] !== 'string' || !evidence[field].trim()) fail(`Evidence Manifest.${field} 必须为非空字符串`);
+  if (evidence.workItemId !== work.workItemId || evidence.baselineId !== work.baselineId) fail('Evidence Manifest 未绑定当前 Work Item 或基线');
   if (evidence.riggingDelivery !== undefined) {
     if (!work.riggingDelivery) fail('Evidence Manifest 含骨骼交付信息，但 Work Item 未声明 riggingDelivery', 2, { errorCode: 'RIGGING_DELIVERY_INVALID' });
     const riggingErrors = validateRiggingDeliveryEvidenceShape(evidence.riggingDelivery);
@@ -345,7 +345,7 @@ export function approvalMatches(work, approval) {
   const candidate = approval ?? work.approval ?? null;
   if (!candidate || !pending.approvalId) return false;
   validateApprovalShape(candidate, 'Approval', { ...work, actionType: pending.actionType, actionLevel: pending.actionLevel });
-  for (const field of ['approvalId', 'workItemId', 'baselineHash', 'stageId', 'actionType', 'actionLevel', 'gate', 'object']) if (candidate[field] !== (field === 'workItemId' ? work.workItemId : field === 'baselineHash' ? work.baselineHash : field === 'stageId' ? work.stageId : pending[field])) return false;
+  for (const field of ['approvalId', 'workItemId', 'baselineId', 'stageId', 'actionType', 'actionLevel', 'gate', 'object']) if (candidate[field] !== (field === 'workItemId' ? work.workItemId : field === 'baselineId' ? work.baselineId : field === 'stageId' ? work.stageId : pending[field])) return false;
   if (JSON.stringify(candidate.impact) !== JSON.stringify(pending.impact)) return false;
   if (JSON.stringify(candidate.target) !== JSON.stringify(pending.target)) return false;
   return Boolean(candidate.approvedAt && candidate.approvedBy);

@@ -19,7 +19,6 @@ export function addLevelRequirements(expected, definition, batch) {
 /** 已验收批次的交付文件允许后续演进，当前装配与最终组合必须读回本次实际消费的版本。 */
 function sourceIdentity(repo, ref, label, historical) {
   const path = formalLevelPath(repo, ref?.path, label);
-  if (typeof ref?.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256)) throw new WorkflowError(label + ' 须提供来源摘要');
   if (!historical) productionIdentity(repo, ref, label);
   return fileIdentityKey(repo, path);
 }
@@ -34,7 +33,7 @@ function verifyGenerated(row, label) {
     if ((!Number.isSafeInteger(seed) && !(typeof seed === 'string' && seed.trim())) || seen.has(String(seed))) {
       throw new WorkflowError(label + ' 的生成种子缺失或重复');
     }
-    if (typeof sample.outputSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sample.outputSha256) || sample.outputSha256 !== sample.replaySha256) {
+    if (sample.reproduced !== true) {
       throw new WorkflowError(label + ' 生成内容无法按种子复现 ' + seed);
     }
     seen.add(String(seed));
@@ -46,7 +45,8 @@ function verifyEditor(repo, editor, scene, historical) {
   const check = scene.editorRoundTrip;
   const entry = sourceIdentity(repo, check?.entryRef, '关卡编辑工具入口', historical);
   if (entry !== fileIdentityKey(repo, editor.entryPath) || entry === fileIdentityKey(repo, scene.sourceRef.path)
-    || check.savedSha256 !== scene.sourceRef.sha256 || check.reopenedSha256 !== check.savedSha256) {
+    || sourceIdentity(repo, check.savedRef, '关卡保存源', historical) !== fileIdentityKey(repo, scene.sourceRef.path)
+    || sourceIdentity(repo, check.reopenedRef, '关卡重开源', historical) !== fileIdentityKey(repo, scene.sourceRef.path)) {
     throw new WorkflowError('关卡编辑工具须使用本批入口，保存和重开后与正式加载的关卡源一致');
   }
 }

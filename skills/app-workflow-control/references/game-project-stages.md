@@ -4,13 +4,13 @@
 
 `init --type PROJECT --stack <游戏栈> --id <ID> --objective <构想>` 从阶段 1 启动。已建工程的局部任务按实际阶段选择工作项类型。从零项目的阶段 1–3 沿用同一个 PROJECT。阶段 1 的玩法题材构想确认后做一次 Grilling，阶段 2 在定位确认后勾选确认创意或跳过，分组确认 GDD 后试玩完整 HTML 循环，阶段 3 完成[游戏技术方案与下游交接](../../app-creator-workflow/references/game-architecture.md#stage-3-technical-plan)，登记固定架构模板。
 
-`game-stage --work-item <PROJECT路径> --spec <阶段记录.json>` 一次提交当前阶段。三份记录均填写 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack` 和数字 `stage`。文件引用为 `{path, sha256}`，路径相对项目根，摘要取实际非空文件。内联说明引用为 `{inline: true, sha256}`，直接沿用卡片返回的引用，最终构想使用对应的 `approval.targetRef`。人工确认写 `{decision: "APPROVED", targetRef, userMessageRef, userText}`，保留真实答复原文。
+`game-stage --work-item <PROJECT路径> --spec <阶段记录.json>` 一次提交当前阶段。三份记录均填写 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack` 和数字 `stage`。文件引用为 `{path}`，路径相对项目根，须指向真实非空文件。内联说明引用为 `{inline: true, text}`，直接沿用卡片返回的引用，最终构想使用对应的 `approval.targetRef`。人工确认写 `{decision: "APPROVED", targetRef, userMessageRef, userText}`，保留真实答复原文。
 
 | 阶段 | 记录字段 |
 | --- | --- |
 | 1 | `conceptRef` 最终构想、`approval` 初次人工确认、`grillingRef` 同一工作项的 CLOSED 决定记录、`grillingAfterUserMessageRef` 绑定初次决定。构想实质变化时加 `finalApproval` 指向最终构想。 |
 | 2 | `productRef` 产品定义、`prototypeRef` 可玩原型入口或候选文件、`gameLoop` 的 `start/action/resolution/feedback/result/next`。`next` 写实际结尾去向、继续或重试。`approval` 指向当前原型。`gddReviews` 以本节三个 GDD 分组 `kind` 为键记录各组完整 `approval`。`monetizationReview` 必填，记录本版当前有效的盈利模式卡片确认，包括「本版暂无商业化」。 |
-| 3 | `architectureRef` 引用走查完成的技术方案，`approval` 指向用户确认的方案，另填 `templateVersion` 和发行模板文件的 `templateSha256`。模块、接口、数据权威、运行与显示、风险、预算和交接均记录在方案文件。 |
+| 3 | `architectureRef` 引用走查完成的技术方案，`approval` 指向用户确认的方案，另填 `templateVersion`。模块、接口、数据权威、运行与显示、风险、预算和交接均记录在方案文件。 |
 
 <a id="stage-1-concept-review"></a>
 
@@ -22,7 +22,7 @@
 
 游戏与非游戏共用立项 Grilling。将已关闭的记录保存为独立 JSON，包含 `schemaVersion`、`workItemId`、`status: "CLOSED"`、走查答复的 `userMessageRef` 和非空 `decisions`。每项填写 `question`、`answer` 和实际答复的 `userMessageRef`，不能重复使用立项批准消息。走查仍有未决问题时暂停推进。
 
-非游戏项目调用 `advance_workshop_project_review` 登记立项时，传入 `projectPath`、`workItemPath`、走查记录的 `grillingRef`（路径和 SHA-256）及初次立项确认的 `grillingAfterUserMessageRef`（卡片返回的 `approval.userMessageRef`）。构想有实质修订时，`decisionRef` 使用下述合并卡决定，否则使用初次立项决定。立项、走查、需求与技术方案共同构成生产基线。重审后需按新基线重新登记受影响的生产任务，禁止原地替换旧引用。
+非游戏项目调用 `advance_workshop_project_review` 登记立项时，传入 `projectPath`、`workItemPath`、走查记录的 `grillingRef`（路径）及初次立项确认的 `grillingAfterUserMessageRef`（卡片返回的 `approval.userMessageRef`）。构想有实质修订时，`decisionRef` 使用下述合并卡决定，否则使用初次立项决定。立项、走查、需求与技术方案共同构成生产基线。重审后需按新基线重新登记受影响的生产任务，禁止原地替换旧引用。
 
 没有具体设定时，先按[游戏设计默认推荐稿](../../app-creator-workflow/references/workflow.md#game-recommended-design)给出一套原创玩法与题材构想，直接用本卡供用户检查和修改。
 
@@ -147,7 +147,7 @@
 
 按[方案取舍与依赖](../../app-architecture/references/task-details.md#方案取舍与依赖)走查代表路径和适用异常。游戏依据已确认的 GDD、试玩结果和固定模板，应用、设备 GUI、服务器依据已确认的 PRD 和实际平台。把模块职责、接口、共享状态归属、运行方式、适用的显示、风险预算及交接写入 UTF-8 技术方案。已明确且仍适用的用户决定直接写入正文。只有一条可行路线时写明依据。没有待选目标时省略候选文件及链接，卡片直接展示技术方案。
 
-对尚需决定且至少有两条可行路线的目标，按推荐路线写正文，并将所有目标放进同一份 JSON 候选文件。在方案中单独写一行 `[技术路线](./technical-routes.json)`，路径相对技术方案且限项目内。可选的 `- 待选路线：report-export` 每个目标最多一行，必须对应文件中的目标 ID。候选文件与写入决定后的技术方案各不超过 64 KiB。工坊按当前方案与候选文件的版本和摘要核对送审材料。
+对尚需决定且至少有两条可行路线的目标，按推荐路线写正文，并将所有目标放进同一份 JSON 候选文件。在方案中单独写一行 `[技术路线](./technical-routes.json)`，路径相对技术方案且限项目内。可选的 `- 待选路线：report-export` 每个目标最多一行，必须对应文件中的目标 ID。候选文件与写入决定后的技术方案各不超过 64 KiB。工坊按当前方案与候选文件的路径及所属批次核对送审材料。
 
 参照[完整候选文件示例](./technical-routes.json)生成项目自己的 `technicalRoutes` 数组，放在技术方案旁。示例中的「报表导出」会影响「模块规划」和「验证方法」两个章节。每个目标写 `id`、`title`、`description`、`recommendedId`、`recommendationReason`、`affectedSections` 和 `options`。每项方案写 `id`、`title`、`description`、`advantages`、`disadvantages` 和 `impact`，其中 `impact` 包含 `production`、`performance`、`maintenance` 和 `experience`。
 
@@ -164,7 +164,7 @@
 | `PENDING` | 等待用户确认，不重复发卡，不冻结。 |
 | `ROUTES_SELECTED` | 路线已确认，技术方案待同步。按下述步骤同步并校验，此时不能冻结或推进。 |
 | `REJECTED` | 按普通修改意见和已确认的实体处理计划返修，保留有效路线选择，再送原卡。 |
-| `APPROVED` | 工坊将已确认的技术路线和选择依据写入最终方案。核对 `reviewRef`、`approval.targetRef` 与实际文件一致，后续阶段沿用本次选择。禁止事后改写已批准文件再替换摘要。 |
+| `APPROVED` | 工坊将已确认的技术路线和选择依据写入最终方案。核对 `reviewRef`、`approval.targetRef` 与实际文件一致，后续阶段沿用本次选择。不得伪造历史确认。 |
 
 收到 `ROUTES_SELECTED` 后，按原选择完成以下步骤。
 
@@ -173,7 +173,7 @@
 3. 用原项目、工作项和方案路径调用 `refresh_app_workshop`，传 `review: "stage3_review"` 及领取续作时的 `previousReview: {workItemPath, requestId, claimId}`。校验一致后工坊沿用原决定自动返回 `APPROVED`，直接按下述流程推进，无需再次确认。
 4. 仅在新增选项、出现待决问题或改动超出已授权范围（如需修改其他章节、图件或实体）时，在原卡说明差异并询问，保留仍有效的选择。用户明确退回的方案仍须返修后送审。
 
-整卡通过后，游戏项目按 [C07 技术方案确认与版本冻结](../../app-creator-workflow/references/game-architecture.md#architecture-approval)核对阶段 2 基线、方案、关联材料与固定模板。将完整 `approval`、`templateVersion` 和 `templateSha256` 写入阶段记录，沿用 `approval.targetRef` 作为 `architectureRef`，通过 `game-stage` 提交。非游戏项目将本轮 `decisionRef` 连同 `projectPath`、`workItemPath` 交给 `advance_workshop_project_review`。核对阶段 3 已完成后进入阶段 4。
+整卡通过后，游戏项目按 [C07 技术方案确认与版本冻结](../../app-creator-workflow/references/game-architecture.md#architecture-approval)核对阶段 2 基线、方案、关联材料与固定模板。将完整 `approval`、`templateVersion` 写入阶段记录，沿用 `approval.targetRef` 作为 `architectureRef`，通过 `game-stage` 提交。非游戏项目将本轮 `decisionRef` 连同 `projectPath`、`workItemPath` 交给 `advance_workshop_project_review`。核对阶段 3 已完成后进入阶段 4。
 
 ### 设计图与全局实体
 
@@ -196,7 +196,7 @@
 
 仅增删源文件末尾的 XML 空白字符时，重新导出的 PNG 可以保持相同字节。新一轮仍按实际源文件重新绑定和确认。
 
-两条链接任意一条出现时，须同时提供另一条并核对文件实际内容。卡片在当前审阅中直接展示图像，可切换原始尺寸并显示源文件位置。图件的版本摘要随正文和审阅轮次绑定，内容改变后同步修改受影响的方案与预览，再重新送审。用户直接在原卡提交确认或修改意见。简单直线路径、纯文字调整及已有仍有效的图件按实际影响复用。
+两条图件链接须成对提供并核对内容。修改时同步原图、预览和实际使用的方案，沿用仍有效的决定。需要用户选择的部分在原卡提交。
 
 ## 等待确认与回退
 
@@ -206,7 +206,7 @@
 
 有界面的项目在阶段 4 全局视觉确定后，先按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析场景内加载、前台远程请求和导航。广告准备属后台任务，不制作显示状态。共用等待层与独立跳转加载进度页分别交设计稿。场景内默认用透明紧凑组件。全屏跳转默认用全局组件，提交含独立背景、主题主体和进度反馈的完整画面稿，说明分层适配与失败回退。纯本地加载不设重试，仅远程数据或资源加载失败且可安全重试时按需提供。确认后在基础工程落实宿主、显示、调度和进度来源。按本阶段证据范围回读，尚未实施的业务接入和运行验证交给对应模块。
 
-阶段 3 完成后，标准目录中的同一 `projectId`、同栈后续工作项自动绑定 PROJECT 的阶段 1–3 整体摘要，自定义 PROJECT 路径用 `init --game-project <PROJECT路径>`。正式基础工程放入标准工作项目录。阶段 5–7 开始生产前须有同基线的已完成基础工程。核心循环重新确认后，即使技术方案相同，旧工作项也须复核受影响范围并按当前基线重新登记。`SCENE` 默认挂到 `content`，独立的屏幕 HUD 使用 `--mount-layer hud`，自动走 `game-ui`，在 V2 单列 `hud` 组并复用宿主世界和关卡。瞬态层按类型挂到 `popups` 或 `toasts`。阶段 4 有视觉范围时选择适用的图片路线。
+阶段 3 完成后，标准目录中的同一 `projectId`、同栈后续工作项自动绑定 PROJECT 的项目路径，自定义 PROJECT 路径用 `init --game-project <PROJECT路径>`。正式基础工程放入标准工作项目录。阶段 5–7 开始生产前须有同基线的已完成基础工程。核心循环重新确认后，即使技术方案相同，旧工作项也须复核受影响范围并同步修改相关文件。`SCENE` 默认挂到 `content`，独立的屏幕 HUD 使用 `--mount-layer hud`，自动走 `game-ui`，在 V2 单列 `hud` 组并复用宿主世界和关卡。瞬态层按类型挂到 `popups` 或 `toasts`。阶段 4 有视觉范围时选择适用的图片路线。
 
 <a id="game-display-evidence"></a>
 

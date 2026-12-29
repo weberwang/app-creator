@@ -103,13 +103,13 @@ async function setup(t, options = {}) {
     const args = { repo, workItem: path, scope, loadWork };
     const before = await exploreRequirements(args);
     if (!update) return before;
-    const basisSha256 = before.metadata.requirementExploration[scope].basisSha256;
+    const basisVersion = before.metadata.requirementExploration[scope].basisVersion;
     const shown = ['analyze', 'propose'].includes(update.action) ? presentation(scope) : {};
     if (shown.flow && before.metadata.requirementExploration[scope].playDepthRequired) {
       shown.playDepth = miningDepth();
       if (update.playDepth?.type !== 'support') shown.liveOps = launchAssessment();
     }
-    const spec = await putJson(repo, 'round-' + ++index + '.json', { basisSha256, ...shown, ...update });
+    const spec = await putJson(repo, 'round-' + ++index + '.json', { basisVersion, ...shown, ...update });
     return exploreRequirements({ ...args, spec });
   }
   /** 使用实际评估和登记入口，验证变更归档与文档同步不会改写讨论。 */
@@ -117,7 +117,7 @@ async function setup(t, options = {}) {
     const plan = { reason: '落实用户明确要求', paths: ['lib/rule.dart'], changes: [change], ...extra };
     const spec = await putJson(repo, 'change.json', plan);
     const { impact } = assessChange({ repo, workItem, spec }).metadata;
-    plan.assessment = { basisSha256: impact.basisSha256, noDisplayReason: '仅业务规则' };
+    plan.assessment = { basisVersion: impact.basisVersion, noDisplayReason: '仅业务规则' };
     await putJson(repo, spec, plan);
     return reviseModule({ repo, workItem, spec });
   }
@@ -367,8 +367,8 @@ test('项目讨论跨模块复用，模块、项目、技术栈和批准版本�
   const second = (await run('project', undefined, path)).metadata.requirementExploration.project;
   assert.deepEqual(second.proposals, first.proposals);
   const decide = { action: 'decide', userMessageRef: '用户答复', choices: [{ id: 'bag', decision: 'accepted' }] };
-  const results = await Promise.allSettled([run('project', { ...decide, basisSha256: first.basisSha256 }),
-    run('project', { ...decide, basisSha256: second.basisSha256 }, path)]);
+  const results = await Promise.allSettled([run('project', { ...decide, basisVersion: first.basisVersion }),
+    run('project', { ...decide, basisVersion: second.basisVersion }, path)]);
   assert.equal(results.filter(row => row.status === 'fulfilled').length, 1);
   assert.match(results.find(row => row.status === 'rejected').reason.message, /依据已变化/);
   await run('module', { action: 'analyze', analysis: '开采后立即入包，满包时保持余矿' });
@@ -377,7 +377,7 @@ test('项目讨论跨模块复用，模块、项目、技术栈和批准版本�
   assert.equal(current.module.state, 'suggest');
   assert.equal(current.handoff[0].scope, 'project');
   const work = loadWork(repo, workItem);
-  for (const patch of [{ projectId: 'other' }, { stack: 'expo' }, { productProjectRef: { path: 'project.json', sha256: 'a'.repeat(64) } }]) {
+  for (const patch of [{ projectId: 'other' }, { stack: 'expo' }, { productProjectRef: { path: 'project.json' } }]) {
     const isolated = requirementExploration(repo, { ...work, ...patch }, workItem);
     assert.deepEqual(isolated.handoff, []);
     assert.equal(isolated.module.revision, 0);
@@ -524,7 +524,7 @@ test('探索按已核验的商业模式保护免费承诺，未知时不推断�
   const { repo, workItem, result } = await setup(t);
   assert.match(result.next[0], /未知时不推断盈利机会/);
   assert.match(result.next[0], /比较适合的盈利模式.*推荐一个方向.*monetization.*offer/);
-  const work = { ...loadWork(repo, workItem), productProjectRef: { path: 'project.json', sha256: 'b'.repeat(64) } };
+  const work = { ...loadWork(repo, workItem), productProjectRef: { path: 'project.json' } };
   const view = requirementExploration(repo, work, workItem);
   bindMonetizationSource(work.productProjectRef, 'none');
   assert.match(explorationInstruction(view, work, 'module'), /本版暂无商业化.*不新增收费或广告/);
@@ -549,7 +549,7 @@ test('拒绝未授权状态、陈旧决定及改写已选项，讨论文件损�
   await run('module', propose);
   const accept = { action: 'decide', choices: [{ id: 'reward', decision: 'accepted' }] };
   await assert.rejects(run('module', accept), /userMessageRef/);
-  await assert.rejects(run('module', { ...accept, userMessageRef: '原反馈', basisSha256: '0'.repeat(64) }), /依据已变化/);
+  await assert.rejects(run('module', { ...accept, userMessageRef: '原反馈', basisVersion: '0'.repeat(64) }), /依据已变化/);
   await run('module', { ...accept, userMessageRef: '用户反馈' });
   await assert.rejects(run('module', propose), /已决定/);
   const directory = '.workflow-control/requirement-exploration';
@@ -605,7 +605,7 @@ test('两级建议未确认时阻止送审，送审后出现新建议或丢失�
   async function record(scope, round) {
     const args = { repo, workItem, scope, loadWork };
     const { metadata } = await exploreRequirements(args);
-    const spec = await putJson(repo, 'analysis.json', { basisSha256: metadata.requirementExploration[scope].basisSha256,
+    const spec = await putJson(repo, 'analysis.json', { basisVersion: metadata.requirementExploration[scope].basisVersion,
       ...(['analyze', 'propose'].includes(round.action) && presentation(scope)), ...round });
     return exploreRequirements({ ...args, spec });
   }
@@ -743,7 +743,7 @@ test('CLI 支持读取和写入，轻量修复与设计提案均从 V0 开始，
   assert.equal(read.changed, false);
   const spec = await putJson(repo, 'analysis.json', { action: 'analyze', analysis: '先处理入包，再核对余额更新',
     ...presentation('module'),
-    basisSha256: read.metadata.requirementExploration.module.basisSha256 });
+    basisVersion: read.metadata.requirementExploration.module.basisVersion });
   const saved = command(['--spec', spec]);
   assert.equal(saved.changed, true);
   assert.equal(saved.metadata.requirementExploration.module.state, 'settled');

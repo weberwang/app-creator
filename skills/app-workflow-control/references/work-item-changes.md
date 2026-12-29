@@ -12,7 +12,7 @@ node .agents/skills/app-workflow-control/scripts/work-item-changes.mjs apply --r
 node .agents/skills/app-workflow-control/scripts/work-item-changes.mjs apply --repo "/project" --work-item ".workflow-control/work-items/example.json" --id "<记录ID>" --direction reapply --path "src/a.ts"
 ```
 
-`preview` 只读并显示冻结版本和当前版本的摘要、大小、模式与状态。UTF-8 文本显示最多 4096 个字符供核对，二进制文件显示摘要。`ready` 可应用，`already` 已处于目标版本，`conflict` 表示存在其他版本。执行前核对预览和受影响文件，实际恢复按受保护文件操作授权执行。`apply` 必须指定文件，先检查全部选定路径。冲突文件不覆盖，可以单独选择其余文件。
+工作项变更展示文件路径、大小、模式和状态。文本按原文核对，二进制文件以实际保存的副本核对。恢复前先确认没有覆盖后续修改。
 
 每个文件写入前登记待恢复信息，将原文件暂存于同目录，独占创建目标并回读核对。执行中断时调用 `recover --repo ... --work-item ... --id ...`。已有第三版时保留目标和暂存文件，检查后再处理。多文件操作可能部分完成，预览及中断记录提供实际状态。完成后由现有工作项流程登记复验结果。外部编辑器应在恢复期间停止写入对应文件，工作项锁用于协调工坊控制器。
 

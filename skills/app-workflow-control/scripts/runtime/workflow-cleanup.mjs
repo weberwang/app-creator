@@ -14,8 +14,8 @@ function evidenceRoots(work) {
 /** 仅回收已撤销且仍对应原冻结版本的自动快照，业务方案、素材与验收原件均不按路径推断。 */
 function expiredSnapshots(repo, work, roots) {
   const files = [];
-  for (const { path, sha256 } of work.invalidatedRefs ?? []) {
-    if (!/^[a-f0-9]{64}$/.test(sha256 ?? '') || !roots.includes(posix.dirname(path))) continue;
+  for (const { path } of work.invalidatedRefs ?? []) {
+    if (!roots.includes(posix.dirname(path))) continue;
     const name = posix.basename(path);
     if (!/^(?:module-plan|module-runtime|function-baseline)-r\d+\.json$/.test(name)) continue;
     const target = repoPath(repo, path);
@@ -27,7 +27,7 @@ function expiredSnapshots(repo, work, roots) {
     if (name.startsWith('module-runtime-')) {
       if (!record.planRef?.path || !Array.isArray(record.evidence)) continue;
     } else if (record.objectId !== work.visual?.objectId || record.projectId !== work.projectId) continue;
-    files.push({ path, sha256 });
+    files.push({ path, fileState: { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs } });
   }
   return files;
 }
@@ -50,8 +50,8 @@ export function progressCleanup(repo, workItemPath, work, finishedStage) {
         manifests.set(batch.manifestPath, batch);
       }
     }
-    const candidates = files.map(({ path, sha256 }) => ({
-      path, hash: sha256, identities: [posix.basename(path).toLowerCase(), sha256],
+  const candidates = files.map(({ path, fileState }) => ({
+    path, fileState, identities: [posix.basename(path).toLowerCase()],
     }));
     const cleanup = removeUnreferenced(repo, candidates, workItemPath, manifests);
     cleanup.warnings.push(...warnings);

@@ -48,7 +48,7 @@ V1 按[属性与资源](../app-domain-toolkit/references/module-design/mechanism
 
 | 模型字段 | 配置方式 |
 | --- | --- |
-| `gdd` | `path` 相对于模型文件所在目录，`section` 填写项目内 Markdown 的实际一级或二级标题。卡片核对唯一章节，并在导出时记录该章节的内容哈希。 |
+| `gdd` | `path` 相对于模型文件所在目录，`section` 填写项目内 Markdown 的实际一级或二级标题。卡片核对唯一章节，并在导出时记录所在文件路径和章节标题。 |
 | `axis` | 定义横轴的变量 ID、名称、可选单位和节点。每个节点有稳定 ID、名称、严格递增的数值坐标及可选的同名输入字段。公式可引用轴变量、节点输入和从 1 开始的 `index`。 |
 | `parameters` | 全局公式变量，卡片允许直接调值。 |
 | `metrics` | 每项定义 ID、名称、单位、可选上下界和小数精度。有 `strategy` 的是可编辑的共享指标。用 `expression` 定义情景指标，`visibleWhen` 可按条件隐藏结果，内部仍参与计算。 |

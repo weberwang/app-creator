@@ -9,14 +9,14 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { registerVisualManifestUsabilityCases } from "./visual-manifest-usability-cases.mjs";
 import { technicalRegionSnapshot } from "./generate_effect_image_annotation.mjs";
-import { checkManifestFiles as runManifestFileCheck, computeRegionDefinitionSha256, main, readPngDimensions, validateManifest } from "./validate_visual_manifest.mjs";
+import { checkManifestFiles as runManifestFileCheck, normalizeVisualRegionDefinition, main, readPngDimensions, validateManifest } from "./validate_visual_manifest.mjs";
 import { annotationProductionContract, decodePngRgba } from "./effect_image_raster.mjs";
 import { renderEffectImageAnnotation } from "./effect_image_annotation_core.mjs"; import { buildDecompositionElements } from "./decomposition-elements.mjs";
 import { deriveAtomicImageRequirements } from "../../threejs-domain-contracts/scripts/visual-atomic-contract.mjs";
 import { buildEffectImageAssetPrompt, buildEffectImageFullPrompt, EFFECT_IMAGE_GLOBAL_PROMPT_PREFIX, EFFECT_IMAGE_NEGATIVE_PROMPT, resolveProductionContract } from "../../threejs-domain-contracts/scripts/visual-production-contract.mjs";
 import { configureManifestTransparentFixture, writeManifestTransparentFixtures } from "./visual-manifest-transparent-fixtures.mjs";
 import { IMAGE_PRODUCTION_DPR } from "../../threejs-domain-contracts/scripts/workflow-dpr-contract.mjs";
-import { loadVisualConfirmationAuthority } from "../../threejs-domain-contracts/scripts/visual-confirmation-authority.mjs"; import { computeLayoutAnnotationConfirmationSha256, computeLayoutUserMessageSha256 } from "../../threejs-domain-contracts/scripts/layout_annotation_confirmation.mjs"; import { writeLayoutReviewFixtureArtifacts } from "./layout-review-fixtures.mjs";
+import { loadVisualConfirmationAuthority } from "../../threejs-domain-contracts/scripts/visual-confirmation-authority.mjs"; import { writeLayoutReviewFixtureArtifacts } from "./layout-review-fixtures.mjs";
 import { CORE_TEMPLATES, OPTIONAL_TEMPLATES } from "../../app-stack-threejs/scripts/project_doc_templates.mjs";
 import { EMPTY_DOCUMENT_FINGERPRINT, STRUCTURAL_FILE_GATE_OPTIONS, visualComponentContract, addManualConfirmationRecords, nonEmptyString, imageNormalizationRecord, validManifest, attachSceneReconstructionContract, validOrdinaryManifest, validAiManifest, bitmapManifest, multiConfirmationGroupManifest, sha256Bytes, canonicalJson, canonicalSha, prerequisiteListSha, pngCrc32, minimalPng, reuseSnapshot, writeConfirmationFixtureFiles, loadFixtureAuthority, checkManifestFiles, refreshRegionDerivedContracts, createFixtureFiles } from "./visual-manifest-test-fixtures.mjs";
 import { prepareReuseFixture } from "./visual-manifest-test-fixtures.mjs";
@@ -149,7 +149,7 @@ test("资产 coverage_region_ids 不得重复", () => { const manifest = validMa
 test("effect-image 清单允许同时包含未映射普通资产", () => { const manifest = validManifest(); const ordinary = { ...manifest.assets[0], id: "boot-logo", texture_key: "boot-logo", scene_id: "boot", runtime_outputs: ["public/assets/boot-logo.png"] }; delete ordinary.ownership_type; delete ordinary.coverage_region_ids; manifest.assets.push(ordinary); assert.deepEqual(validateManifest(manifest, STRUCTURAL_FILE_GATE_OPTIONS), []); });
 test("孤立还原字段不得伪造映射", () => { const manifest = validManifest(); const isolated = { ...manifest.assets[0], id: "boot-logo", texture_key: "boot-logo", scene_id: "boot", runtime_outputs: ["public/assets/boot-logo.png"], coverage_region_ids: ["region-hero"] }; manifest.assets.push(isolated); assert(validateManifest(manifest).some((item) => item.includes("未被 fixed coverage 引用"))); });
 test("人工确认仍要求标注、提案和决定路径，不要求文件摘要", () => { const manifest = validManifest(); manifest.coverage_audit.regions[0].confirmation = { confirmation_schema: "visual-decomposition-confirmation/1.0", status: "accepted", confirmation_mode: "manual" }; const errors = validateManifest(manifest); assert(errors.some((item) => item.includes("proposal_file"))); assert(!errors.some((item) => item.includes("sha256") || item.includes("SHA"))); assert(errors.some((item) => item.includes("decision_record_file"))); });
-test("拆解区域身份哈希对属性顺序稳定且拒绝所有权漂移", () => { const manifest = bitmapManifest(); const region = manifest.coverage_audit.regions[1]; const hash = computeRegionDefinitionSha256(region); const reordered = structuredClone(region); reordered.bounds = { height: region.bounds.height, width: region.bounds.width, y: region.bounds.y, x: region.bounds.x }; assert.equal(computeRegionDefinitionSha256(reordered), hash); for (const field of ["owner_id", "asset_id", "production_origin"]) { const changed = structuredClone(region); changed[field] = `${changed[field]}-changed`; assert.notEqual(computeRegionDefinitionSha256(changed), hash); } });
+test("拆解区域身份哈希对属性顺序稳定且拒绝所有权漂移", () => { const manifest = bitmapManifest(); const region = manifest.coverage_audit.regions[1]; const hash = structuredClone(normalizeVisualRegionDefinition(region)); const reordered = structuredClone(region); reordered.bounds = { height: region.bounds.height, width: region.bounds.width, y: region.bounds.y, x: region.bounds.x }; assert.deepEqual(normalizeVisualRegionDefinition(reordered), hash); for (const field of ["owner_id", "asset_id", "production_origin"]) { const changed = structuredClone(region); changed[field] = `${changed[field]}-changed`; assert.notDeepEqual(normalizeVisualRegionDefinition(changed), hash); } });
 test("拆解资产只有显式 图像生成 才要求 AI 路线且独立生产不得直接复用冻结原图", () => { const bitmap = validManifest(); const region = bitmap.coverage_audit.regions[1]; region.production_origin = "bitmap-decomposition"; region.production_method = "image-generation"; region.delivery_kind = "raster-image"; region.image_generation_required = true; region.generation_record_required = true; const asset = bitmap.assets[0]; asset.production_origin = "bitmap-decomposition"; asset.production_method = "image-generation"; asset.delivery_kind = "raster-image"; asset.image_generation_required = true; asset.generation_record_required = true; assert(validateManifest(bitmap).some((item) => item.includes("route 必须为 ai-composite-raster"))); const independent = validManifest(); independent.assets[0].source_file = independent.reference_target.original_file; assert(validateManifest(independent).some((item) => item.includes("不得直接把冻结效果图"))); });
 test("重复合同领域、覆盖和 fidelity ID 失败", () => { const gate = validManifest(); gate.contract_reconciliation.checks.push(structuredClone(gate.contract_reconciliation.checks[0])); assert(validateManifest(gate).some((item) => item.includes("domain 重复"))); const coverage = validManifest(); coverage.coverage_audit.regions.push(structuredClone(coverage.coverage_audit.regions[0])); assert(validateManifest(coverage).some((item) => item.includes("id 重复"))); const fidelity = validManifest(); fidelity.fidelity_cases.push(structuredClone(fidelity.fidelity_cases[0])); assert(validateManifest(fidelity).some((item) => item.includes("id 重复"))); });
 test("parity 目标与候选摘要缺失或漂移不阻断", () => { const target = validManifest(); target.fidelity_cases[0].target_sha256 = "bad-target"; delete target.fidelity_cases[0].candidate_sha256; assert(!validateManifest(target).some((item) => item.includes("target_sha256") || item.includes("candidate_sha256"))); });
@@ -250,22 +250,23 @@ test("reuse-existing 文件身份必须绑定 accepted 源快照、源文件和�
   snapshot.source_manifest_file = alternateManifest;
   const replacedSnapshotErrors = await checkManifestFiles(manifest, root);
   assert(replacedSnapshotErrors.some((item) => item.includes("technical_definition") || item.includes("复用快照")), replacedSnapshotErrors.join("\n"));
-  // 即使同步改写原路径提案，已冻结的用户确认仍指向旧提案内容。
+  // 同路径改写提案仍不能借用其他业务编号的确认。
   const proposalPath = join(root, region.confirmation.proposal_file);
   const originalProposal = await readFile(proposalPath);
   const modifiedProposal = JSON.parse(originalProposal.toString("utf8"));
+  modifiedProposal.proposal_id = "other-proposal";
   const proposalRegion = modifiedProposal.technical_analysis.regions.find((item) => item.region_id === region.id);
   proposalRegion.technical_definition.reuse_snapshot = structuredClone(snapshot);
   await writeFile(proposalPath, JSON.stringify(modifiedProposal));
   const modifiedProposalErrors = await checkManifestFiles(manifest, root, { authority: originalAuthority });
-  assert(modifiedProposalErrors.some((item) => item.includes("ledger.proposal_sha256")), modifiedProposalErrors.join("\n"));
+  assert(modifiedProposalErrors.some((item) => item.includes("proposal_file 未绑定")), modifiedProposalErrors.join("\n"));
   await writeFile(proposalPath, originalProposal);
   snapshot.source_manifest_file = previousManifest;
 
-  // 合法 PNG 被原地替换也必须使来源版本失效，不能只凭文件头放行。
+  // 实际运行副本必须与复用源图一致。
   await writeFile(join(root, snapshot.source_file), minimalPng(128, 192));
   const errors = await checkManifestFiles(manifest, root);
-  assert(errors.some((item) => item.includes("source") && (item.includes("sha256") || item.includes("SHA-256") || item.includes("摘要"))), errors.join("\n"));
+  assert(errors.some((item) => item.includes("运行文件与复用源图内容不一致")), errors.join("\n"));
 });
 test("拆解人工确认绑定用户原文和 accepted 身份，不要求消息摘要", () => { const missingDigest = bitmapManifest(); const confirmation = missingDigest.coverage_audit.regions[1].confirmation; delete confirmation.user_message_sha256; confirmation.confirmation_sha256 = { stale: true }; confirmation.target_sha256 = 23; assert(!validateManifest(missingDigest).some((item) => item.includes("user_message_sha256") || item.includes("confirmation_sha256") || item.includes("target_sha256"))); const missingText = bitmapManifest(); delete missingText.coverage_audit.regions[1].confirmation.user_original_text; assert(validateManifest(missingText).some((item) => item.includes("user_original_text"))); const forged = bitmapManifest(); forged.coverage_audit.regions[1].confirmation.confirmation_mode = "auto"; assert(validateManifest(forged).some((item) => item.includes("confirmation_mode 必须为 manual"))); });
 
@@ -378,28 +379,26 @@ test("runtime_implementation 按生产方法校验，不依赖区域摘要", () 
   assert(validateManifest(manifest).filter((item) => item.includes("runtime_implementation")).length >= errorsBefore.length);
 });
 
-test("nested production_contract 与 camel stateAnalysis 纳入同一确认哈希并拒绝别名冲突", async () => {
+test("nested production_contract 与 camel stateAnalysis 纳入同一确认范围并拒绝别名冲突", async () => {
   const nested = validManifest();
   const region = nested.coverage_audit.regions[1];
   const productionFields = ["production_origin", "production_method", "delivery_kind", "image_generation_required", "generation_record_required", "substitution_policy", "expected_assets"];
   region.production_contract = Object.fromEntries(productionFields.map((field) => [field, region[field]]));
   productionFields.forEach((field) => delete region[field]);
-  region.confirmation.region_definition_sha256 = computeRegionDefinitionSha256(region);
   assert.deepEqual(validateManifest(nested, STRUCTURAL_FILE_GATE_OPTIONS), []);
   const methodDrift = structuredClone(nested);
   methodDrift.coverage_audit.regions[1].production_contract.production_method = "reuse";
-  assert.notEqual(computeRegionDefinitionSha256(methodDrift.coverage_audit.regions[1]), region.confirmation.region_definition_sha256);
+  assert.notDeepEqual(normalizeVisualRegionDefinition(methodDrift.coverage_audit.regions[1]), normalizeVisualRegionDefinition(region));
   assert(validateManifest(methodDrift).some((item) => item.includes("reuse-existing") || item.includes("production_method")), "nested production_method 与实现方式不一致仍失败");
 
   const camel = validManifest();
   const camelRegion = camel.coverage_audit.regions[1];
   camelRegion.stateAnalysis = camelRegion.state_analysis;
   delete camelRegion.state_analysis;
-  camelRegion.confirmation.region_definition_sha256 = computeRegionDefinitionSha256(camelRegion);
   assert.deepEqual(validateManifest(camel, STRUCTURAL_FILE_GATE_OPTIONS), []);
   const evidenceDrift = structuredClone(camel);
   evidenceDrift.coverage_audit.regions[1].stateAnalysis.evidence = "evidence/coverage/changed-state-analysis.md";
-  assert.notEqual(computeRegionDefinitionSha256(evidenceDrift.coverage_audit.regions[1]), camelRegion.confirmation.region_definition_sha256);
+  assert.notDeepEqual(normalizeVisualRegionDefinition(evidenceDrift.coverage_audit.regions[1]), normalizeVisualRegionDefinition(camelRegion));
   assert(!validateManifest(evidenceDrift).some((item) => item.includes("region_definition_sha256")), "evidence 路径变更不因旧区域摘要阻断");
   const conflict = structuredClone(camel);
   conflict.coverage_audit.regions[1].state_analysis = structuredClone(conflict.coverage_audit.regions[1].stateAnalysis);
@@ -413,7 +412,6 @@ test("camel stateAnalysis 与 snake state_analysis 共用文件存在门，不�
   const region = manifest.coverage_audit.regions[1];
   region.stateAnalysis = region.state_analysis;
   delete region.state_analysis;
-  region.confirmation.region_definition_sha256 = computeRegionDefinitionSha256(region);
   await createFixtureFiles(root);
   await writeConfirmationFixtureFiles(root, manifest);
   assert.deepEqual(await checkManifestFiles(manifest, root), []);
@@ -422,7 +420,6 @@ test("camel stateAnalysis 与 snake state_analysis 共用文件存在门，不�
   assert(!errors.some((item) => item.includes("evidence_sha256")), errors.join("\n"));
   const missing = structuredClone(manifest);
   missing.coverage_audit.regions[1].stateAnalysis.evidence = "evidence/coverage/missing-state-analysis.md";
-  missing.coverage_audit.regions[1].confirmation.region_definition_sha256 = computeRegionDefinitionSha256(missing.coverage_audit.regions[1]);
   assert((await checkManifestFiles(missing, root)).some((item) => item.includes("state_analysis.evidence 文件不存在")), "camel stateAnalysis 缺失证据文件必须失败");
 });
 

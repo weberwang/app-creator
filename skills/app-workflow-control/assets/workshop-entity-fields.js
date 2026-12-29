@@ -259,7 +259,7 @@ function renderWorkshopEntityFieldRow({
   const change = entity.pendingFieldChanges?.find((item) => item.fieldId === field.id);
   const key = JSON.stringify([entity.key, field.id]);
   const draft = fieldDrafts.get(key);
-  const stale = Boolean(draft && draft.sha256 !== entity.sha256);
+  const stale = Boolean(draft && draft.original !== (field.meaning || ''));
   const disabled = busy || frozen;
   if (!frozen && !change && !entity.pendingEntityChange && editingFields.get(entity.key) === field.id && draft) {
     const input = document.createElement('textarea');
@@ -278,7 +278,6 @@ function renderWorkshopEntityFieldRow({
       note.textContent = '实体已更新，请核对后基于当前版本继续编辑。';
       meaning.append(note);
       group.append(fieldButton('使用当前版本', label, disabled, () => {
-        draft.sha256 = entity.sha256;
         draft.original = field.meaning || '';
         onRender();
       }));
@@ -309,7 +308,7 @@ function renderWorkshopEntityFieldRow({
       group.append(fieldButton('修改', label, busy, () => {
         if (!fieldDrafts.has(key)) {
           const original = field.meaning || '';
-          fieldDrafts.set(key, { original, description: original, sha256: entity.sha256 });
+          fieldDrafts.set(key, { original, description: original });
         }
         editingFields.set(entity.key, field.id);
         onRender();

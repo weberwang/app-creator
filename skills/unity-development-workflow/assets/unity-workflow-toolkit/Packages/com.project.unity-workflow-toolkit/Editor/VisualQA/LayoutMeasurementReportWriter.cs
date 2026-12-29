@@ -57,7 +57,7 @@ namespace Project.UnityWorkflow.VisualQA
             return targetPath;
         }
 
-        /// <summary>与独立布局报告采用完全相同的序列化设置，供同帧事务计算摘要。</summary>
+        /// <summary>与独立布局报告采用完全相同的序列化设置，供同帧事务保存。</summary>
         public static byte[] Serialize(LayoutMeasurementReport report)
         {
             if (report == null) throw new ArgumentNullException(nameof(report));

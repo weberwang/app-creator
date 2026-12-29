@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
@@ -41,11 +41,11 @@ test('V2.1 采用本地调整 PNG，复用原任务和简报，重新确认才�
   assert.equal(visualStandardsFor(repo, loadWork(repo, workItem)), undefined);
   const manifest = await readWork(repo, revised.reviewManifestRef.path);
   assert.deepEqual(manifest.briefRef, master.briefRef);
-  assert.equal(manifest.items[0].image.sha256, saved.imageRef.sha256);
+  assert.deepEqual(await readFile(join(repo, manifest.items[0].image.path)), await readFile(join(repo, saved.imageRef.path)));
   const confirmed = await reviewTarget(context, revised);
   const [applied] = visualStandardsFor(repo, loadWork(repo, workItem));
   assert.deepEqual(applied.decisionRef, confirmed.decisionRef);
-  assert.equal(applied.imageRef.sha256, saved.imageRef.sha256);
+  assert.deepEqual(await readFile(join(repo, applied.imageRef.path)), await readFile(join(repo, saved.imageRef.path)));
   assert.match(applied.summary, /对比.*-18/);
   // 同一工作项换简报后，不能借用先前的批准身份。
   const { verifyTuningReference } = await import('../../skills/app-workflow-control/scripts/runtime/visual-tuning.mjs');
@@ -123,6 +123,6 @@ test('已批控件规范随简报交接，主稿与差异稿分别向实际使�
   const [asset] = visualWorkshopTargets(repo, current, { formalImageMethod: 'direct-image-generation' });
   assert.deepEqual(asset.visualStandards.map(row => row.itemId).sort(), ['panel', 'variant-1']);
   assert.deepEqual((await readWork(repo, issued.briefRef.path)).visualStandards, [standard]);
-  await put(repo, standard.technicalRef.path, '替换技术方案');
+  await put(repo, standard.technicalRef.path, '');
   assert.throws(() => visualWorkshopTargets(repo, current, {}), /技术方案/);
 });

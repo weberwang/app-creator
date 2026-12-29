@@ -144,7 +144,7 @@ test('V2.1 连续切页并发不超过三张，合并往返中的请求，跳过
 
 test('V2.1 内容摘要相同只读一次，但每个条目都必须在当前画面解码', async () => {
   const state = design(2);
-  for (const item of state.items) item.imageSha256 = 'a'.repeat(64);
+  for (const item of state.items) item.imagePath = 'a'.repeat(64);
   let finish;
   const ui = await panel(undefined, false, () => new Promise(resolve => { finish = resolve; }));
   await open(ui, state);

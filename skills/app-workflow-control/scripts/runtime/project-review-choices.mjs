@@ -42,7 +42,7 @@ function checkGameplayChoices(groups, kind) {
   }
 }
 
-/** 只转换紧随问题的平级列表。正文另行展示，原文及其摘要不因卡片排版而改变。 */
+/** 只转换紧随问题的平级列表。正文另行展示，原文及其路径不因卡片排版而改变。 */
 export function projectReviewChoices(text, variant = {}) {
   if (variant.kind !== 'gdd-positioning' && !/单选|多选|请选择|选项|备选方案|[二三]选一/u.test(text)) return;
   const lines = text.split(/\r?\n/u);

@@ -21,7 +21,7 @@ async function fixture(t) {
     tuningRecommendations: [{ title: '降低亮度', reason: '控制高光', params: { highlights: -20 } }] };
   /** 更换同一槽的清单来检验旧令牌与版本是否失效。 */
   async function review(row) {
-    const manifestPath = await save({ stage: '4', kind: 'global-visual-baseline', reviewId: 'final', artDecisionRef, items: [row] }, 'approval/global.json');
+    const manifestPath = await save({ stage: '4', kind: 'global-visual-baseline', reviewId: 'final', artDecisionRef, items: [row] }, row.tuningRef ? 'approval/global-revised.json' : 'approval/global.json');
     return call('show_art_review', { workItemPath: workPath, manifestPath });
   }
   return { ...helper, review, item };
@@ -83,8 +83,8 @@ test('只有确认后的精调稿产生两份规范和参数清单，按原图�
   assert.match(visualPrompt(refs), /不重复调色/);
   assert.equal(visualStandardsFor(repo, work, { kind: next.kind, reviewId: next.reviewId, itemId: item.id }).length, 2);
   assert.equal(inspect({ repo, workItem: workPath }).metadata.visualStandards.length, 2);
-  await put(repo, technicalRef.path, '擅改参数');
-  assert.throws(() => visualStandardsFor(repo, work), /技术方案内容已变化/);
+  await put(repo, technicalRef.path, '');
+  assert.throws(() => visualStandardsFor(repo, work), /技术方案.*空/);
 });
 
 /** 专项题目的答案由固定候选编号及图页标题决定。 */
@@ -140,7 +140,7 @@ test('控件、动效和模型试调只追加返修意见，保留可直接用�
     const controls = kind === 'controls';
     await open(ui, sample({ stage: model ? 'V4' : '4', kind: model ? 'asset-review' : controls ? 'global-ui-standards' : 'global-art-boards',
       ...(controls && { uiReference: { id: 'ui-b', title: '方案 b', features: { colors: '蓝' }, impact: '用于所有模块',
-        image: { path: 'approved/ui-b.png', sha256: 'b'.repeat(64) } } }),
+        image: { path: 'approved/ui-b.png' } } }),
       mode: 'all', items: [{ id, title: '待审对象', hasImage: !model, hasModel: model,
         ...(controls && { category: '按钮', controlIds: ['buy'] }) }] }));
     const details = ui.getNode('visual-finish').children.find(row => row.className === 'finish-controls');

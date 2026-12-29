@@ -54,7 +54,7 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-生成记录按实际路线记录 `generator`/`generator_version`、工具参数、输入/输出路径及 SHA、`edge_profile`、`edge_evidence` 和后处理；未暴露的版本、参数或种子记录 `not-provided`。边缘连通去背路线限定 `hard-edge`，记录 `source_background_mode=opaque`、`source_background_color`、`color_separation_verified=true` 及真实 `background_removal_attempts`。每次尝试记录状态、源/输出路径、Alpha、背景颜色、时间、失败原因和证据。绿底毛发按[透明处理路线](../../app-asset-workflow/references/transparency-rounds.md)生成软 Alpha 遮罩，绑定 `mask-composition` 和 `edge_profile=hair`。其它复杂透明边缘按实际 Alpha 或独立遮罩方案处理。
+生成记录按实际路线记录 `generator`/`generator_version`、工具参数、输入/输出路径、`edge_profile`、`edge_evidence` 和后处理；未暴露的版本、参数或种子记录 `not-provided`。边缘连通去背路线限定 `hard-edge`，记录 `source_background_mode=opaque`、`source_background_color`、`color_separation_verified=true` 及真实 `background_removal_attempts`。每次尝试记录状态、源/输出路径、Alpha、背景颜色、时间、失败原因和证据。绿底毛发按[透明处理路线](../../app-asset-workflow/references/transparency-rounds.md)生成软 Alpha 遮罩，绑定 `mask-composition` 和 `edge_profile=hair`。其它复杂透明边缘按实际 Alpha 或独立遮罩方案处理。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -160,7 +160,7 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-完整效果图中的小部件往往只占少量像素。生产时应同时提供从同一冻结原图按已确认 region bounds 导出的局部细节参考，作为额外的 `reference_inputs`；完整原图仍须同时发送，以保留构图、尺度和相邻关系。细节参考只供模型观察，不能当作资产输出或可复用素材。记录裁取范围、冻结原图 SHA、细节图路径与 SHA，以及实际发送的输入顺序；不得放大裁图后声称获得了原图中不存在的细节。原图分辨率不足以辨认轮廓或纹饰时，先标记该视觉事实不确定并修正 V2 目标或取得更清晰的参考，不能让模型自由补画。
+完整效果图中的小部件往往只占少量像素。生产时应同时提供从同一冻结原图按已确认 region bounds 导出的局部细节参考，作为额外的 `reference_inputs`；完整原图仍须同时发送，以保留构图、尺度和相邻关系。细节参考只供模型观察，不能当作资产输出或可复用素材。记录裁取范围、冻结原图路径、细节图路径，以及实际发送的输入顺序；不得放大裁图后声称获得了原图中不存在的细节。原图分辨率不足以辨认轮廓或纹饰时，先标记该视觉事实不确定并修正 V2 目标或取得更清晰的参考，不能让模型自由补画。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -168,7 +168,7 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-记录必须保存实际发送的完整提示词（`full_prompt` 或 `actual_prompt`）和真实 `reference_inputs`，不能在生成后拼一份未实际使用的文本。完整提示词至少可复核地包含 canonical 全局段、当前 region 事实资产段、状态段和 canonical 负向段；透明资产的提示词段按冻结策略生成：纯色背景段只用于符合条件的 `background-removal + hard-edge`，直接 Alpha 需表达透明输出与边缘保留，遮罩合成需分别说明主体和 mask 输入。记录绑定实际目标文件、`region_id`、候选版本与实际 `record_id`；`target_sha256`、`candidate_sha256`、`diff_fingerprint` 仅作可选追踪。`generator`/`generator_version` 必须记录系统按提示词、参考输入、材质、透明需求和已验证能力实际选择的工具身份；未暴露时写 `not-provided`。
+记录必须保存实际发送的完整提示词（`full_prompt` 或 `actual_prompt`）和真实 `reference_inputs`，不能在生成后拼一份未实际使用的文本。完整提示词至少可复核地包含 canonical 全局段、当前 region 事实资产段、状态段和 canonical 负向段；透明资产的提示词段按冻结策略生成：纯色背景段只用于符合条件的 `background-removal + hard-edge`，直接 Alpha 需表达透明输出与边缘保留，遮罩合成需分别说明主体和 mask 输入。记录绑定实际目标文件、`region_id`、候选版本与实际 `record_id`。`generator`/`generator_version` 必须记录系统按提示词、参考输入、材质、透明需求和已验证能力实际选择的工具身份；未暴露时写 `not-provided`。
 
 公共 V2 资产评审直接使用同一份[正式生图记录](../../app-asset-workflow/references/style-and-production.md#选稿后的正式生图)，并核对实际附件的完整顺序和最终解码尺寸。
 
@@ -186,17 +186,17 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-所有生成式位图首次输出比例不符时最多重生一次；第二次仍不符时，若冻结裁切焦点和安全事实允许，使用 `crop-and-resize-to-contract`，记录 `aspect_ratio_correction` 中两次真实原始生成 attempt、SHA、尺寸、focus 和最大目标比例 `crop_rect`；若裁切会损伤主体、文字、透明轮廓或关键构图，则报告能力缺口或重新制定路线，不得把棋盘格烘焙背景当作真实透明。`padding_policy=none`，禁止非等比拉伸、padding、contain、复制边缘或裁切冻结 `reference_target`；透明目标归一化前后都必须保留真实 Alpha。
+所有生成式位图首次输出比例不符时最多重生一次；第二次仍不符时，若冻结裁切焦点和安全事实允许，使用 `crop-and-resize-to-contract`，记录 `aspect_ratio_correction` 中两次真实原始生成 attempt、尺寸、focus 和最大目标比例 `crop_rect`；若裁切会损伤主体、文字、透明轮廓或关键构图，则报告能力缺口或重新制定路线，不得把棋盘格烘焙背景当作真实透明。`padding_policy=none`，禁止非等比拉伸、padding、contain、复制边缘或裁切冻结 `reference_target`；透明目标归一化前后都必须保留真实 Alpha。
 
 ## 全局视觉基线绑定
 
 > 适用技术栈：cocos、phaser、threejs。
 
-effect-image 生成必须在生成前绑定已完成人工选稿且由 `globalVisualBaselineSelectionRef` 支持的当前 `visual_baseline`，而不是只绑定局部冻结效果图。基线只能处于 `global-static-baseline-frozen`，身份必须包含 `id`、`version`、`document=docs/visual-baseline.md` 和全部 `anchor_evidence`。原子资产的 `reference_inputs` 仍必须包含完整冻结效果图；`style_reference_inputs` 逐项继承全部全局锚点并记录实际文件，SHA 仅作可选追踪，不能用锚点替代完整冻结图。
+effect-image 生成必须在生成前绑定已完成人工选稿且由 `globalVisualBaselineSelectionRef` 支持的当前 `visual_baseline`，而不是只绑定局部冻结效果图。基线只能处于 `global-static-baseline-frozen`，身份必须包含 `id`、`version`、`document=docs/visual-baseline.md` 和全部 `anchor_evidence`。原子资产的 `reference_inputs` 仍必须包含完整冻结效果图；`style_reference_inputs` 逐项继承全部全局锚点并记录实际文件，不能用锚点替代完整冻结图。
 
 > 适用技术栈：cocos、phaser、threejs。
 
-实际生成记录至少包含 `origin=generated`、四个基线身份字段、`global_visual_consistency_prompt`、`style_drift_policy=forbid`、实际发送的 `full_prompt`、`consistency_status=passed` 与实际文件路径的 `consistency_evidence`；`target_sha256`、`output_sha256` 及证据 SHA 仅作可选追踪。`full_prompt` 必须同时含本文件既有的忠实重建 canonical 段、全局一致性段、asset/state/negative 段；缺少实际发送证明、漏传/多传锚点、允许风格迁移或身份漂移均失败。用户/外部提供图使用 `origin=provided`，不得补写伪生成记录。共享常量和合同位于 `global-visual-consistency-contract.mjs`。
+实际生成记录至少包含 `origin=generated`、基线 ID、版本和文件路径、`global_visual_consistency_prompt`、`style_drift_policy=forbid`、实际发送的 `full_prompt`、`consistency_status=passed` 与实际文件路径的 `consistency_evidence`。`full_prompt` 必须同时含本文件既有的忠实重建 canonical 段、全局一致性段、asset/state/negative 段；缺少实际发送证明、漏传/多传锚点、允许风格迁移或身份漂移均失败。用户/外部提供图使用 `origin=provided`，不得补写伪生成记录。共享常量和合同位于 `global-visual-consistency-contract.mjs`。
 
 ## V3 同屏组合
 

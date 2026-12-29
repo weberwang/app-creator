@@ -53,7 +53,7 @@ test("绿底毛发输出真实灰度遮罩，输出和预览篡改会阻止人�
   assert(output.pixels[19] > 0 && output.pixels[19] < 255);
   assert.equal(mask.pixels[16], output.pixels[19]);
   await writeFile(result.light, "tampered");
-  await assert.rejects(decideTransparencyRound({ round: result.round, decision: "adopt", userRef: "chat:message:1" }), /内容已变化/);
+  await assert.rejects(decideTransparencyRound({ round: result.round, decision: "adopt", userRef: "chat:message:1" }), /PNG/);
 });
 
 test("已有真实 Alpha 按原像素保留，拒绝伪透明或空主体", async (t) => {
@@ -89,7 +89,7 @@ test("人工升级后硬边可使用独立遮罩，已有透明源只减少 Alph
   assert.equal(pixels[19], 128);
   const alphaRound = await loadRound(alpha);
   await writeFile(alphaRound.mask_record.mask_file, "tampered");
-  await assert.rejects(decideTransparencyRound({ round: alpha.round, decision: "adopt", userRef: "chat:message:3" }), /内容已变化/);
+  await assert.rejects(decideTransparencyRound({ round: alpha.round, decision: "adopt", userRef: "chat:message:3" }), /PNG/);
 });
 
 test("同一素材根必须串行获得人工决定，失败预约可以重试", async (t) => {

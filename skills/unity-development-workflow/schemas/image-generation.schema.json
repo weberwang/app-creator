@@ -237,10 +237,9 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["path", "sha256"],
+        "required": ["path"],
         "properties": {
-          "path": {"$ref": "./common.schema.json#/$defs/projectRelativePath"},
-          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          "path": {"$ref": "./common.schema.json#/$defs/projectRelativePath"}
         }
       }
     },

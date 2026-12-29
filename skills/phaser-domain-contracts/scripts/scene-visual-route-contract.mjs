@@ -407,7 +407,7 @@ function validateBoundProductionFields(region, analysis, bound, sourceLabel, con
   const returnStage = sourceLabel.includes("visualProductionUnit") ? "ASSETS/V3" : "V2/PROPOSAL";
   const rootCause = sourceLabel.includes("visualProductionUnit") ? "执行问题" : "方案缺失";
   if (analysis.selected_route === SCENE_VISUAL_ROUTES.PHASER_NATIVE && (bound.production_method ?? bound.production_contract?.production_method) !== undefined) {
-    // 参数进入既有 runtime_implementation 确认哈希，不能在行为装配阶段悄悄改变外观。
+    // 参数进入既有 runtime_implementation 确认范围，不能在行为装配阶段悄悄改变外观。
     const implementation = bound.runtime_implementation ?? bound.production_contract?.runtime_implementation;
     if (!isDeepStrictEqual(implementation?.render_contract, analysis.native_suitability?.render_contract)) errors.push(routeError(stage, contract, region, `${sourceLabel} runtime_implementation.render_contract 必须精确镜像冻结原生参数`, { returnStage, rootCause }));
   }

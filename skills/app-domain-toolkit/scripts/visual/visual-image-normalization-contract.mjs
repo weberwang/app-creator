@@ -73,7 +73,7 @@ export function createVisualNormalizationContract({ normalizeProjectRelativePath
     return JSON.stringify(value);
   }
   
-  /** 摘要字段仅供追踪；复制的 normalization_record 以尺寸、路径和操作事实比较。 */
+  /** 复制的 normalization_record 以尺寸、路径和操作事实比较。 */
   function withoutSummaryDigests(value) {
     if (Array.isArray(value)) return value.map(withoutSummaryDigests);
     if (!isObject(value)) return value;
@@ -249,7 +249,7 @@ export function createVisualNormalizationContract({ normalizeProjectRelativePath
         } else if (secondAttemptPath !== generationRawSourcePath) {
           errors.push("透明背景移除路线的第二次 raw 图像生成 attempt 必须绑定 generation_record.raw_source_file");
         }
-        // 去背输出是独立的 normalization source；这里仅通过尺寸绑定 raw attempt，不能要求路径或 SHA 相同。
+        // 去背输出是独立的 normalization source；这里仅通过尺寸绑定 raw attempt，不能要求文件路径相同。
       } else if (generationSourcePath) {
         if (secondAttemptPath !== generationSourcePath) errors.push("普通 图像生成 路线的第二次 raw 图像生成 attempt 必须绑定 generation_record.source_file");
       }

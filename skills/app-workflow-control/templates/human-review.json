@@ -10,8 +10,7 @@
   "decision": "REJECTED",
   "userMessageRef": "replace-with-real-message-reference",
   "targetRef": "art/candidates/candidate.png",
-  "targetSha256": "0000000000000000000000000000000000000000000000000000000000000000",
-  "referenceTarget": {"path": "art/candidates/candidate.png", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+  "referenceTarget": {"path": "art/candidates/candidate.png"},
   "qualityChecks": [
     {"dimension": "themeFit", "status": "NOT_RUN", "evidenceRef": ""},
     {"dimension": "audienceFit", "status": "NOT_RUN", "evidenceRef": ""},

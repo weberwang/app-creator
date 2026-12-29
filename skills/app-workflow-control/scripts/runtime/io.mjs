@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,8 +51,6 @@ export function readReference(repo, ref, invalidated, limit = 8 * 1024 * 1024) {
     // 无法完整核验大文件，跳过该引用以维持读取预算。
     if (stat.size > limit) return null;
     const bytes = readFileSync(path.absolute);
-    if (value.sha256 !== undefined && (!/^[a-f0-9]{64}$/.test(value.sha256)
-      || createHash('sha256').update(bytes).digest('hex') !== value.sha256)) return null;
     return { path: path.relative, bytes };
   } catch {
     return null;

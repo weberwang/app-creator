@@ -5,7 +5,6 @@ import { readFile } from "node:fs/promises";
 import { validateSvgRasterManifest, checkSvgRasterManifestFiles } from "../../app-domain-toolkit/scripts/visual/svg-raster-contract.mjs";
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { isDeepStrictEqual } from "node:util";
 import { realpathSync, statSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 import { getVisualRegionDefinitionAliasConflicts, normalizeVisualRegionDefinition, PLAN_COLORS, PLAN_LABELS } from "./effect_image_annotation_core.mjs";
@@ -29,7 +28,7 @@ import { VISUAL_STAGE_IDS, VISUAL_STAGE_STATES } from "../../threejs-domain-cont
 import { validateEffectImageLayoutBindings, validatePngLayoutMetadata, validateTechnicalLayoutNodeIds, validateTechnicalRegionLayout, validateV3LayoutMeasurements } from "./validate_visual_layout_mapping.mjs";
 import { checkFrameAnimationWorkflowFiles, validateFrameAnimationWorkflowContract } from "./frame-animation-workflow-contract.mjs";
 import { validateAssetRuntimeBindings } from "./runtime-resource-contract.mjs";
-export { computeRegionDefinitionSha256 } from "./effect_image_annotation_core.mjs";
+export { normalizeVisualRegionDefinition } from "./effect_image_annotation_core.mjs";
 export { atomicImageRequirementsEqual, auditProductionContract, deriveAtomicImageRequirements, manifestEvidenceIdentity, normalizeComponentExpectedAsset, normalizeProjectRelativePath, resolveOutputMetadata, resolveProductionContract, validateEvidenceIdentity, validateImageGenerationContract, validateProductionAuditShape, validateProductionMethodChangeRequest, validateProductionContract, validateVisualComponentContract, validateVisualProductionCoverage, validateV3ProductionGate } from "../../threejs-domain-contracts/scripts/visual-production-contract.mjs";
 export { validateSceneReconstructionGate, validateSceneReconstructionContract, validateStructuredFidelityCases } from "../../threejs-domain-contracts/scripts/scene-reconstruction-contract.mjs";
 export { calculateComponentDisplaySize, validateImageGenerationSizeContract, validateImageGenerationSizeManifest } from "../../threejs-domain-contracts/scripts/visual-generation-size-contract.mjs";
@@ -83,7 +82,7 @@ function validateReferenceTarget(target, errors, baseline = null) {
   if (target.status !== "reference-target-frozen") errors.push("reference_target.status 必须为 reference-target-frozen；裸 frozen 不代表 LAYOUT");
   for (const field of ["scene_ids", "state_ids"]) if (!Array.isArray(target[field]) || target[field].length === 0 || !target[field].every(nonEmptyString)) errors.push(`reference_target.${field} 必须是非空字符串列表`);
   // 外部提供的冻结图只记录 provided 身份；只有真正由生成器产出的目标才能声明生成记录。
-  errors.push(...validateVisualEffectImageOrigin(target, { label: "reference_target", visual_baseline: baseline, target_sha256: target.target_sha256, output_sha256: target.target_sha256 }));
+  errors.push(...validateVisualEffectImageOrigin(target, { label: "reference_target", visual_baseline: baseline }));
   return target;
 }
 
@@ -184,7 +183,7 @@ function validateCoverageAudit(audit, target, assetIds, errors, assetById = new 
     }
     const planMode = validateImplementationPlan(region.implementation_plan, region, assetById, baseline, label, errors);
     // 区域先完成状态分析，再按可复用部件建立资产清单；编号本身不代表资产数量。
-    errors.push(...validateVisualComponentContract(region, { stage: "LAYOUT", annotation_number: region.annotation_number, region_id: region.id }, { requireImageAssets: true, referenceTargetSha: target?.target_sha256, canvas: canvases.get(pair) }));
+    errors.push(...validateVisualComponentContract(region, { stage: "LAYOUT", annotation_number: region.annotation_number, region_id: region.id }, { requireImageAssets: true, canvas: canvases.get(pair) }));
     const confirmation = region.confirmation;
     // 效果图的每个编号都必须等待同一套人工 accepted 确认；编号、生产标签和文件身份
     // 由 workflow-control 文件门继续复算，旧 AUTO/USER_DECISION 记录不再兼容。
@@ -253,7 +252,7 @@ function validateBudgetBlock(budgets, errors) {
 function validateVisualBaseline(baseline, errors) {
   if (!isObject(baseline)) { errors.push("visual_baseline 必须是对象"); return null; }
   for (const field of ["id", "version", "document"]) if (!nonEmptyString(baseline[field])) errors.push(`visual_baseline.${field} 必须是非空字符串`);
-  if (nonEmptyString(baseline.document) && baseline.document !== GLOBAL_VISUAL_BASELINE_DOCUMENT) errors.push(`visual_baseline.document 必须指向不可变 ${GLOBAL_VISUAL_BASELINE_DOCUMENT}，阶段证据不得参与哈希`);
+  if (nonEmptyString(baseline.document) && baseline.document !== GLOBAL_VISUAL_BASELINE_DOCUMENT) errors.push(`visual_baseline.document 必须指向不可变 ${GLOBAL_VISUAL_BASELINE_DOCUMENT}`);
   if (baseline.status !== "global-static-baseline-frozen") errors.push("visual_baseline.status 必须为 global-static-baseline-frozen；静态基线冻结不代表 LAYOUT 拆解方案完成");
   // 共享合同负责锚点去重、对象格式和全局身份，避免资产文件门与提示词门各自解释基线。
   errors.push(...validateGlobalVisualBaseline(baseline, { label: "visual_baseline" }));
@@ -449,8 +448,6 @@ export function validateManifest(data, options = {}) {
       if (assetContract.image_generation_required !== true || !isPlannedVisualAsset(asset, stage)) errors.push(...validateVisualEffectImageOrigin(asset, {
         label,
         visual_baseline: baseline,
-        target_sha256: data.reference_target?.target_sha256,
-        output_sha256: asset.sha256 ?? asset.file_sha256,
       }));
       if (assetContract.image_generation_required === true && asset.origin !== "generated") errors.push(`${label} image_generation_required=true 必须声明 origin=generated`);
     }
@@ -471,9 +468,7 @@ export function validateManifest(data, options = {}) {
         errors.push(...validateImageGenerationContract(asset, assetContract, { ...assetContext, region: promptRegion }, {
           effectImage: strictProductionContract,
           referenceOriginalFile: data.reference_target?.original_file,
-          referenceOriginalSha256: data.reference_target?.target_sha256,
           verifiedHistoricalPromptApprovals: options.verifiedHistoricalPromptApprovals,
-          referenceTargetSha: data.reference_target?.target_sha256,
           visual_baseline: baseline,
           identity: manifestEvidenceIdentity(data),
           candidateVersion: data.candidateVersion,
@@ -663,8 +658,8 @@ function validateTechnicalProposal(proposal, regions, canvas, label, errors) {
     if (!isObject(item.state_analysis) && region.owner_type === "fixed-production-visual") errors.push(`${label}.proposal 技术文件 ${region.id} 缺少 state_analysis`);
     // confirmation 是可变的人工记录，技术定义比较只覆盖区域合同本身。
     const { confirmation: _confirmation, ...technicalDefinition } = region;
-    // 复用来源的摘要属于冻结身份，不能被普通注释元数据的摘要忽略规则剔除。
-    if (!isDeepStrictEqual(item.technical_definition?.reuse_snapshot, region.reuse_snapshot)) errors.push(`${label}.proposal 技术文件 ${region.id} reuse_snapshot 与当前区域不一致`);
+    // 核对复用来源的实际路径、资产编号和适用结论。
+    if (canonicalAnnotationJson(item.technical_definition?.reuse_snapshot) !== canonicalAnnotationJson(region.reuse_snapshot)) errors.push(`${label}.proposal 技术文件 ${region.id} reuse_snapshot 与当前区域不一致`);
     if (canonicalAnnotationJson(item.technical_definition) !== canonicalAnnotationJson(technicalDefinition)) errors.push(`${label}.proposal 技术文件 ${region.id} technical_definition 与当前区域不一致`);
   }
 }
@@ -717,7 +712,7 @@ export function validateAnnotatedPng(bytes, targetBytes, regions, proposal, labe
 /** 与栅格渲染器保持相同中英文步进，验证用户说明不会被裁掉。 */
 function annotationTextWidthForValidation(value, scale) { return [...String(value ?? "")].reduce((sum, character) => sum + (/[^\x00-\x7f]/u.test(character) ? 18 * scale : 6 * scale), 0); }
 
-/** 读取绑定证据文件，检查项目边界、存在性和实际文件结构；摘要仅作可选记录。 */
+/** 读取绑定证据文件，检查项目边界、存在性和实际文件结构。 */
 async function loadEvidenceFile(projectRoot, label, relativePath, kind, errors) {
   try {
     const path = projectPath(projectRoot, relativePath);
@@ -905,7 +900,7 @@ export async function checkManifestFiles(data, projectRoot, options = {}) {
     if (asset.route === "ai-composite-raster" && BASELINE_BOUND_STATUSES.has(asset.status) && isObject(asset.generation_record) && Array.isArray(asset.generation_record.reference_inputs)) for (const value of asset.generation_record.reference_inputs) if (nonEmptyString(value)) assetPaths.push(["generation_record.reference_inputs", value]);
     for (const [field, path] of assetPaths) { try { if (!isFile(projectPath(projectRoot, path))) errors.push(`assets[${index}].${field} 文件不存在：${path}`); } catch (error) { errors.push(`assets[${index}].${field}：${error.message}`); } }
   });
-  // 序列帧专用文件门读取报告并核验资源路径与实际帧结构，不要求外部摘要。
+  // 序列帧专用文件门读取报告并核验资源路径与实际帧结构。
   for (const [index, asset] of data.assets.entries()) {
     if (!isObject(asset) || asset.route !== "frame-animation" || asset.status !== "accepted") continue;
     errors.push(...await checkFrameAnimationWorkflowFiles(asset, {

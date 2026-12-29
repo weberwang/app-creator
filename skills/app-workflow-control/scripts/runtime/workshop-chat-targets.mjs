@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { recordKey } from './reference-keys.mjs';
 import { isAbsolute } from 'node:path';
 import { readAppWorkshop } from './app-workshop-state.mjs';
 import { readJson, WorkflowError } from './io.mjs';
@@ -8,7 +8,7 @@ import { reviewRecheck } from './workshop-recheck.mjs';
 import { pendingInCurrentStage, projectRoundId, reviewLocation } from './workshop-entry.mjs';
 import { readWorkshopContinuationForSource } from './workshop-continuation.mjs';
 import { reviewDecisionSource } from './workshop-review-decision.mjs';
-import { historyDigest, historyRows, historyScope } from './workshop-history-store.mjs';
+import { historyRows, historyScope } from './workshop-history-store.mjs';
 
 /** 已有专用逐项确认和封存的实体不能用整卡批准替代。 */
 const entities = new Set(['entity-review', 'foundation-data']);
@@ -22,7 +22,7 @@ export function signedReview(decision) {
 
 /** 公开标识只用于定位。决定必须经宿主确认，服务端仍要重读同一轮的真实材料。 */
 function targetKey(parts) {
-  return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+  return recordKey(...parts);
 }
 
 /** 只投影可供用户辨别工作项的字段，避免把控制器内部引用带到聊天。 */
@@ -64,9 +64,9 @@ function describeReview(context, row, rows, isEditing) {
   const stale = Boolean(row.sourceChanged || recheck || (current && item.staleStageIds?.length));
   // 决定前后保留同一代次的定位，以便并发操作或响应丢失时返回真实结果。撤回必须使用已决定的标识。
   const roundId = targetKey([repo, item.projectId, item.path, item.id, item.reviewRound, row.phaseId,
-    row.visualStage, kind, row.id, row.reviewId, version ?? row.fingerprint, row.routeDraftVersion]);
+    row.visualStage, kind, row.id, row.reviewId, version ?? row.decisionKey, row.routeDraftVersion]);
   const targetId = row.decision === 'PENDING' && !stale ? roundId
-    : targetKey([roundId, row.fingerprint, row.decision, recheck?.key, stale]);
+    : targetKey([roundId, row.decisionKey, row.decision, recheck?.key, stale]);
   const pending = current && !stale && pendingInCurrentStage(item, row)
     && Boolean(row.pendingSource || row.manifestRef || entities.has(kind) || (kind === 'display-plan' && version != null));
   const editing = editingCheck(repo, item, row, version, isEditing);
@@ -84,7 +84,7 @@ function describeReview(context, row, rows, isEditing) {
   // 资产纯文字意见只进入历史。聊天回读既显示待审状态也显示同轮意见，不能把历史状态用作批准依据。
   if (pending && kind === 'asset-review') {
     context.history ??= historyRows(historyScope(repo, item.path));
-    const revision = historyDigest(version);
+    const revision = version;
     const latest = context.history.find((entry) => entry.current && entry.kind === kind && entry.batchId === row.reviewId
       && entry.stageId === row.phaseId && entry.visualStage === row.visualStage && entry.revision === revision);
     if (latest?.status === 'REJECTED' && latest.feedback) {
@@ -120,7 +120,7 @@ export function chatReviewContext({ projectPath, workItemPath }, isEditing) {
 function revisionAction(reviews) {
   if (!reviews.length) return { status: 'inspected', message: '未找到审阅记录，请核对工作项和实际影响范围。' };
   if (reviews.length > 1) return { status: 'choose-review',
-    message: '按用户所指的阶段、内容和批次定位，不能默认选待审项。修改已确认内容须在改稿前用该行的 targetId 请求 revise 并传 feedback。' };
+    message: '按用户所指的阶段、内容和批次定位，不能默认选待审项。撤回原决定时用该行的 targetId 请求 revise 并传 feedback。' };
   const [row] = reviews;
   if (row.editing) return { status: 'editing', message: '请先处理原卡未提交的输入或附件。' };
   if (row.stale) return { status: 'stale', message: row.reason };
@@ -128,7 +128,7 @@ function revisionAction(reviews) {
   if (row.pendingFeedback) return { status: 'feedback', message: '本轮已有资产修改意见，请核对并合并新要求，不重复提交相同意见。' };
   if (row.revisionIntent || row.pending) return { status: 'revise', targetId: row.targetId, intent: 'revise',
     message: row.revisionIntent
-      ? '修改已确认内容前调用 request_workshop_chat_review，传本次 targetId、intent=revise 和 feedback。用户确认影响范围后修订原批次并重新送审，等待新确认。'
+      ? '仅撤回原决定时调用 request_workshop_chat_review，传本次 targetId、intent=revise 和 feedback。用户确认影响范围后修订原批次并重新送审，等待新确认。'
       : '按本轮修改意见请求 revise，修订同一批次后重新送审。' };
   if (row.decision === 'REJECTED') return { status: 'feedback', message: '按已退回的意见修订同一批次并重新送审。' };
   return { status: 'blocked', message: '请先在工坊核对当前阶段和可回退范围，不沿用旧确认修改。' };
@@ -156,7 +156,7 @@ function nextAction(reviews, purpose, item) {
     return { status: 'claim', requestId: tasks[0].workshopContinuation.requestId, message: '先领取原续作请求，领取成功后再执行。' };
   }
   if (reviews.some((row) => row.revisionIntent)) return { status: 'inspected',
-    message: '如用户要求改变已确认内容，改稿前按原决定的 targetId 请求 revise 并传 feedback，改后重新送审。仅讨论时保留原决定。' };
+    message: '明确的日常规则按原路径修改，同步受影响的文件并复验，沿用原确认和绑定。仅撤回原决定时按 targetId 请求 revise 并传 feedback，改后重新送审。' };
   return { status: 'inspected', message: '按控制器状态及原续作进度处理，勿重复提交或领取。' };
 }
 

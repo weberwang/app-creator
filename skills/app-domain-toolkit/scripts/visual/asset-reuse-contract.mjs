@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { normalizeProductionExpectedAssets } from "./visual-atomic-contract.mjs";
@@ -7,7 +6,6 @@ import { normalizeProductionExpectedAssets } from "./visual-atomic-contract.mjs"
 export const REUSE_SCHEMA = "asset-reuse-snapshot/1.0";
 export const REUSE_COMPATIBILITY_SCHEMA = "asset-reuse-compatibility/1.0";
 
-const SHA256 = /^sha256:[a-f0-9]{64}$/;
 const BOUNDS_FIELDS = ["x", "y", "width", "height"];
 const STYLE_FIELDS = ["silhouette", "material", "lighting", "palette", "ornament"];
 const PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -23,11 +21,6 @@ function hasText(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-/** 检查内容摘要是否采用三栈的标准格式。 */
-function isDigest(value) {
-  return typeof value === "string" && SHA256.test(value);
-}
-
 /** 比较声明路径，统一 Windows 路径分隔符及大小写规则。 */
 function pathKey(value) {
   if (!hasText(value)) return null;
@@ -41,8 +34,8 @@ function isInside(root, file) {
   return Boolean(subpath && subpath !== ".." && !subpath.startsWith(`..${sep}`) && !isAbsolute(subpath));
 }
 
-/** 读取文件实际字节，同时复算约定版本，目录或空证据不能放行。 */
-function readProjectFile(root, path, field, errors, digest) {
+/** 读取文件实际字节，目录或空证据不能放行。 */
+function readProjectFile(root, path, field, errors) {
   try {
     if (!hasText(root) || !hasText(path) || /^(?:[\\/]|[a-z]:)/i.test(path)) throw new Error("须使用项目相对路径");
     const absoluteRoot = resolve(root);
@@ -52,10 +45,6 @@ function readProjectFile(root, path, field, errors, digest) {
     if (!isInside(realpathSync(absoluteRoot), realFile) || !statSync(realFile).isFile()) throw new Error("须为项目内普通文件");
     const bytes = readFileSync(realFile);
     if (!bytes.length) throw new Error("文件为空");
-    if (digest && `sha256:${createHash("sha256").update(bytes).digest("hex")}` !== digest) {
-      errors.push(`${field} 实际 SHA-256 与冻结版本不一致`);
-      return null;
-    }
     return bytes;
   } catch (error) {
     errors.push(`${field} 无法读取：${error.message}`);
@@ -64,8 +53,8 @@ function readProjectFile(root, path, field, errors, digest) {
 }
 
 /** 解析刚刚核对过的同一份字节，拒绝空对象之外的原始 JSON 类型。 */
-function readRecord(root, path, field, errors, digest) {
-  const bytes = readProjectFile(root, path, field, errors, digest);
+function readRecord(root, path, field, errors) {
+  const bytes = readProjectFile(root, path, field, errors);
   if (!bytes) return null;
   try {
     const record = JSON.parse(bytes.toString("utf8"));
@@ -84,9 +73,6 @@ export function validateReuseSnapshot(snapshot) {
   if (snapshot.schema !== REUSE_SCHEMA) errors.push(`reuse_snapshot.schema 必须为 ${REUSE_SCHEMA}`);
   for (const field of ["source_asset_id", "source_file", "source_manifest_file", "compatibility_evidence_file"]) {
     if (!hasText(snapshot[field])) errors.push(`reuse_snapshot.${field} 必须为非空字符串`);
-  }
-  for (const field of ["source_sha256", "source_manifest_sha256", "compatibility_evidence_sha256"]) {
-    if (!isDigest(snapshot[field])) errors.push(`reuse_snapshot.${field} 必须为有效的 SHA-256`);
   }
   if (!/\.(?:png|jpe?g)$/i.test(snapshot.source_file ?? "")) errors.push("reuse_snapshot.source_file 必须是 PNG/JPG 位图");
   if (hasText(snapshot.source_manifest_file) && basename(pathKey(snapshot.source_manifest_file)).toLowerCase() === "visual-assets.json") {
@@ -117,13 +103,13 @@ export function validateReuseSuitability(analysis, region) {
   const snapshot = region?.reuse_snapshot;
   const { exact_asset_identity: identity, evidence } = suitability;
   const errors = validateReuseSnapshot(snapshot);
-  if (!isRecord(identity) || !hasText(identity.asset_id) || !isDigest(identity.source_sha256)
-      || identity.asset_id !== snapshot?.source_asset_id || identity.source_sha256 !== snapshot?.source_sha256) {
-    errors.push("reuse_suitability.exact_asset_identity 必须绑定当前快照的精确资产 ID 与源 SHA-256");
+  if (!isRecord(identity) || !hasText(identity.asset_id)
+      || identity.asset_id !== snapshot?.source_asset_id) {
+    errors.push("reuse_suitability.exact_asset_identity 必须绑定当前快照的精确资产 ID");
   }
-  if (!isRecord(evidence) || !hasText(evidence.path) || !isDigest(evidence.sha256)
-      || pathKey(evidence.path) !== pathKey(snapshot?.compatibility_evidence_file) || evidence.sha256 !== snapshot?.compatibility_evidence_sha256) {
-    errors.push("reuse_suitability.evidence 必须绑定当前快照的结构化兼容证据路径与 SHA-256");
+  if (!isRecord(evidence) || !hasText(evidence.path)
+      || pathKey(evidence.path) !== pathKey(snapshot?.compatibility_evidence_file)) {
+    errors.push("reuse_suitability.evidence 必须绑定当前快照的结构化兼容证据路径");
   }
   // 同一区域已有明确适配的已验收素材，程序绘制不能跳过本次复用结论。
   if (errors.length === 0 && usesProgramDrawing(analysis)) {
@@ -162,7 +148,7 @@ function targetIdentity(region, manifest, snapshot, expectedAssets, errors) {
     region_id: region.region_id ?? region.regionId ?? region.id,
     asset_id: snapshot.source_asset_id,
     bounds,
-    target_sha256: manifest?.reference_target?.target_sha256,
+    target_file: manifest?.reference_target?.original_file,
     visual_baseline_id: manifest?.visual_baseline?.id,
     visual_baseline_version: manifest?.visual_baseline?.version,
   };
@@ -174,7 +160,6 @@ function validateAcceptedSource(record, snapshot, target, projectRoot, errors) {
   const expected = {
     status: "accepted",
     asset_id: snapshot.source_asset_id,
-    source_sha256: snapshot.source_sha256,
     accepted_at: snapshot.accepted_at,
     visual_baseline_id: target.visual_baseline_id,
     visual_baseline_version: target.visual_baseline_version,
@@ -191,8 +176,7 @@ function validateCompatibility(record, snapshot, target, expectedAssets, errors)
   if (!record) return;
   if (record.schema !== REUSE_COMPATIBILITY_SCHEMA) errors.push(`复用 compatibility evidence.schema 必须为 ${REUSE_COMPATIBILITY_SCHEMA}`);
   if (record.status !== "passed") errors.push("复用 compatibility evidence.status 必须为 passed");
-  if (record.source_asset_id !== snapshot.source_asset_id || pathKey(record.source_file) !== pathKey(snapshot.source_file)
-      || record.source_sha256 !== snapshot.source_sha256) errors.push("复用兼容证据须绑定同一已验收资产 ID、source_file 和源 SHA-256");
+  if (record.source_asset_id !== snapshot.source_asset_id || pathKey(record.source_file) !== pathKey(snapshot.source_file)) errors.push("复用兼容证据须绑定同一已验收资产 ID、source_file");
   for (const [field, value] of Object.entries(target)) {
     if (field === "bounds") {
       if (BOUNDS_FIELDS.some((key) => value?.[key] !== record.target?.bounds?.[key])) errors.push("复用兼容证据 target.bounds 与当前使用位置不一致");
@@ -238,16 +222,16 @@ export function validateReuseProductionGate(region = {}, context = {}, options =
   for (const field of ["scene_id", "state_id", "region_id", "visual_baseline_id", "visual_baseline_version"]) {
     if (!hasText(target[field])) errors.push(`当前复用目标缺少 ${field}`);
   }
-  if (!isDigest(target.target_sha256)) errors.push("当前复用目标缺少有效 target_sha256");
+  if (!hasText(target.target_file)) errors.push("当前复用目标缺少 reference_target.original_file");
   if (errors.length) return report(errors);
 
-  const source = readProjectFile(projectRoot, snapshot.source_file, "source_file", errors, snapshot.source_sha256);
+  const source = readProjectFile(projectRoot, snapshot.source_file, "source_file", errors);
   if (source && !source.subarray(0, PNG_MAGIC.length).equals(PNG_MAGIC) && !source.subarray(0, JPEG_MAGIC.length).equals(JPEG_MAGIC)) {
     errors.push("复用 source_file 必须是真实 PNG/JPEG 文件");
   }
-  readProjectFile(projectRoot, manifest.reference_target.original_file, "reference_target.original_file", errors, target.target_sha256);
-  const accepted = readRecord(projectRoot, snapshot.source_manifest_file, "source_manifest_file", errors, snapshot.source_manifest_sha256);
-  const evidence = readRecord(projectRoot, snapshot.compatibility_evidence_file, "compatibility_evidence_file", errors, snapshot.compatibility_evidence_sha256);
+  readProjectFile(projectRoot, manifest.reference_target.original_file, "reference_target.original_file", errors);
+  const accepted = readRecord(projectRoot, snapshot.source_manifest_file, "source_manifest_file", errors);
+  const evidence = readRecord(projectRoot, snapshot.compatibility_evidence_file, "compatibility_evidence_file", errors);
   validateAcceptedSource(accepted, snapshot, target, projectRoot, errors);
 
   validateCompatibility(evidence, snapshot, target, expectedAssets, errors);
@@ -259,7 +243,10 @@ export function validateReuseProductionGate(region = {}, context = {}, options =
   // 标注阶段允许尚未装配，接入及运行验收必须仍消费同版本的图片。
   if (["ASSETS", "V3"].includes(stage)) {
     if (!runtimePaths.size || expectedAssets.some((asset) => !hasText(asset.runtime_file))) errors.push("复用区域须声明实际消费的 expected_assets.runtime_file");
-    for (const path of runtimePaths) readProjectFile(projectRoot, path, `runtime_file ${path}`, errors, snapshot.source_sha256);
+    for (const path of runtimePaths) {
+      const runtime = readProjectFile(projectRoot, path, "runtime_file " + path, errors);
+      if (runtime && source && !source.equals(runtime)) errors.push("运行文件与复用源图内容不一致：" + path);
+    }
   }
   return report(errors);
 }

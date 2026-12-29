@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { isValidFrameAnimationFps, MAX_FRAME_ANIMATION_FPS } from "./frame-rate.mjs";
@@ -23,7 +22,7 @@ export function createImageFrameSourceTools({ schema, loadSharpModule } = {}) {
     return typeof value === "string" && value.trim().length > 0;
   }
   
-  /** 文件来源链按实际项目路径关联；声明摘要仅作可选记录。 */
+  /** 文件来源链按实际项目路径关联。 */
   function sameFileIdentity(first, second) {
     return isObject(first)
       && isObject(second)
@@ -46,7 +45,7 @@ export function createImageFrameSourceTools({ schema, loadSharpModule } = {}) {
     return null;
   }
   
-  /** 校验文件引用对象的真实项目相对路径；摘要不参与验收。 */
+  /** 校验文件引用对象的真实项目相对路径。 */
   function validateFileReference(value, field, errors) {
     if (!isObject(value)) {
       errors.push(`${field} 必须是包含 file 的对象`);
@@ -312,11 +311,6 @@ export function createImageFrameSourceTools({ schema, loadSharpModule } = {}) {
     });
   }
   
-  /** 计算字节的 sha256:<hex> 身份。 */
-  function sha256Bytes(bytes) {
-    return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-  }
-  
   let sharpImport;
   
   /** 首次需要解码真实图片时才加载 Sharp，使静态合同校验无需图像依赖。 */
@@ -557,7 +551,6 @@ export function createImageFrameSourceTools({ schema, loadSharpModule } = {}) {
     return {
       source,
       manifestPath,
-      manifestSha256: sha256Bytes(manifestBytes),
       files,
     };
   }

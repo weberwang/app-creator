@@ -2,7 +2,7 @@ import { confirmFixtureArt } from './foundation-art-fixture.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile, rm } from 'node:fs/promises';
+import { readFile, readdir, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { verifyFoundation } from '../../skills/app-workflow-control/scripts/runt
 import { currentRequirements } from '../../skills/app-workflow-control/scripts/runtime/current-requirements.mjs';
 import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
 import { exportCurrentRequirements } from '../../skills/app-workflow-control/scripts/runtime/current-requirements-export.mjs';
+import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
 import { gameArchitectureTemplate, readGameRequirements } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
 import { advanceVisual, assessChange, completeUnit, initializeWork, loadWork, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
@@ -21,6 +22,55 @@ import { productionAnalysisFixture } from './module-rules-fixture.mjs';
 import { miningPlan } from './stage2-gdd-fixture.mjs';
 import { requirementExploration } from '../../skills/app-workflow-control/scripts/runtime/requirement-exploration.mjs';
 import { routeFixture } from './stage3-route-fixture.mjs';
+
+test('两版导出使用固定文件，重试不写相同内容，部分发布后可按索引恢复', async t => {
+  const { repo } = await createFixture({ type: 'MODULE', id: 'orders' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const folder = '.workflow-control/current-requirements/orders';
+  const index = folder + '/.index.json';
+  const markdown = { PRD: '产品', architecture: '架构', dataDictionary: '数据', design: '设计' };
+  const workingMarkdown = { ...markdown };
+  const result = { metadata: { workItemId: 'orders', markdown, workingMarkdown } };
+  assert.equal(exportCurrentRequirements(repo, result).changed, true);
+  const { files, workingFiles } = result.metadata;
+  for (const key of Object.keys(markdown)) {
+    assert.equal(files[key], folder + '/' + key + '.md');
+    assert.equal(workingFiles[key], folder + '/working-' + key + '.md');
+  }
+  const paths = [...Object.values(files), ...Object.values(workingFiles), index];
+  // 固定到整秒，不依赖文件系统时钟精度区分相邻的两次写入。
+  const epoch = 946684800;
+  for (const path of paths) await utimes(join(repo, path), epoch, epoch);
+  assert.equal(exportCurrentRequirements(repo, result).changed, false);
+  for (const path of paths) assert.equal((await stat(join(repo, path))).mtimeMs, epoch * 1000);
+  const prior = await readWork(repo, index);
+  workingMarkdown.PRD = '调整产品';
+  workingMarkdown.architecture = '调整架构';
+  await withWorkLock(repo, index, () => {
+    assert.throws(() => exportCurrentRequirements(repo, result), { code: 'BUSY' });
+  });
+  assert.deepEqual(await readWork(repo, index), prior);
+  assert.equal(exportCurrentRequirements(repo, result).changed, true);
+  assert.deepEqual(result.metadata.files, files);
+  assert.deepEqual(result.metadata.workingFiles, workingFiles);
+  for (const path of paths) {
+    if (![workingFiles.PRD, workingFiles.architecture, index].includes(path)) {
+      assert.equal((await stat(join(repo, path))).mtimeMs, epoch * 1000);
+    }
+  }
+  // 模拟刚替换第一份正文时进程退出。续写前若发现额外手改，其他文件也不能被提前替换。
+  const latest = await readWork(repo, index);
+  await putJson(repo, index, { ...prior, pending: latest.files });
+  await put(repo, workingFiles.architecture, markdown.architecture);
+  await put(repo, workingFiles.design, '手改');
+  assert.throws(() => exportCurrentRequirements(repo, result), /拒绝覆盖/);
+  assert.equal(await readFile(join(repo, workingFiles.architecture), 'utf8'), markdown.architecture);
+  await put(repo, workingFiles.design, markdown.design);
+  assert.equal(exportCurrentRequirements(repo, result).changed, true);
+  assert.deepEqual(await readWork(repo, index), latest);
+  assert.equal(await readFile(join(repo, workingFiles.architecture), 'utf8'), workingMarkdown.architecture);
+  assert.deepEqual((await readdir(join(repo, folder))).sort(), paths.map(path => path.slice(folder.length + 1)).sort());
+});
 
 /** 用真实增量冻结入口登记点位和实体。改变产品承诺的指令必须和本轮同步记录一致。 */
 async function freezeReward(repo, workItem) {
@@ -117,7 +167,7 @@ for (const stack of ['flutter', 'phaser']) {
     if (stack === 'phaser') assert.equal(readGameRequirements(repo, work), original);
     const v0 = requirementExploration(repo, work, workItem, { resolvePlan: true });
     assert.equal(v0.project.state, 'inherited');
-    assert.equal(v0.project.basisSha256, snapshot.metadata.baseline.projectRef.sha256);
+    assert.equal(v0.project.basisVersion, snapshot.metadata.baseline.projectRef.path);
     assert.equal(v0.module.moduleOnly, true);
     assert.doesNotMatch(JSON.stringify(v0), /只对照最近一次记录|手动保存本轮结果/);
     assert.deepEqual(v0.handoff, []);
@@ -139,7 +189,7 @@ for (const stack of ['flutter', 'phaser']) {
         source: '本批需求', verification: ['验证完成条件'] }] };
     const spec = await putJson(repo, 'new-module.json', plan);
     const { impact } = assessChange({ repo, workItem, spec }).metadata;
-    plan.assessment = { basisSha256: impact.basisSha256, noDisplayReason: '仅登记独立逻辑' };
+    plan.assessment = { basisVersion: impact.basisVersion, noDisplayReason: '仅登记独立逻辑' };
     await putJson(repo, spec, plan);
     const created = await reviseModule({ repo, workItem, spec });
     const next = currentRequirements(repo, created.metadata.workItemPath, loadWork, verifyFoundation);
@@ -184,16 +234,15 @@ for (const stack of ['flutter', 'phaser']) {
     assert.match(awaiting.workingMarkdown.dataDictionary, /护盾发放记录[\s\S]*唯一领取号/);
     assert.equal(await readFile(join(repo, 'docs/product.md'), 'utf8'), original);
     assert.deepEqual(await originals(), before);
-    // 已选创意属于正式需求，改动原文应使文档和模块的同一份上游依据失效。
+    // 同一产品文件按路径读取新条款，保留项目决定和模块归属。
     await put(repo, 'docs/product.md', original.replace('只对照最近一次记录', '对照所有历史记录'));
-    assert.throws(() => currentRequirements(repo, workItem, loadWork, verifyFoundation), /阶段 2 的确认依据已变化|产品定义.*SHA-256 不符/);
+    assert.match(currentRequirements(repo, workItem, loadWork, verifyFoundation).metadata.markdown[product], /对照所有历史记录/);
     const invalid = requirementExploration(repo, work, workItem, { resolvePlan: true });
     assert.equal(invalid.project.state, 'inherited');
-    assert.ok(invalid.project.error);
-    assert.equal(invalid.gameContent, undefined);
+    assert.equal(invalid.project.error, undefined);
     await put(repo, 'docs/product.md', original);
     await put(repo, architecturePath, body.replace('业务模块', '结果模块'));
-    assert.throws(() => currentRequirements(repo, workItem, loadWork, verifyFoundation), /阶段 3 的确认依据已变化|项目架构方案.*SHA-256 不符/);
+    assert.match(currentRequirements(repo, workItem, loadWork, verifyFoundation).metadata.markdown.architecture, /结果模块/);
   });
 }
 
@@ -205,7 +254,7 @@ async function propose(repo, workItem, overrides) {
   const plan = { reason: '细化订单规则', paths: ['lib/new.dart'], changes, ...overrides };
   const spec = await putJson(repo, 'changes.json', plan);
   const { impact } = assessChange({ repo, workItem, spec }).metadata;
-  plan.assessment = { basisSha256: impact.basisSha256, decisions: [], noDisplayReason: '仅涉及逻辑模块',
+  plan.assessment = { basisVersion: impact.basisVersion, decisions: [], noDisplayReason: '仅涉及逻辑模块',
     relatedWorkItems: impact.relatedWorkItems.map(row => ({ workItemPath: row.workItemPath, action: 'verify', reason: '复核关联入口' })) };
   await putJson(repo, spec, plan);
   return reviseModule({ repo, workItem, spec });
@@ -286,6 +335,7 @@ test('工程通过后自动交付，续做时保留旧交付，撤回只还原�
     object: '订单/空组', before: '不显示', after: '空组提示无订单' }] });
   assert.equal(second.metadata.documentSyncError, undefined);
   const { files, workingFiles } = second.metadata.currentRequirements;
+  assert.deepEqual(second.metadata.currentRequirements, passed.metadata.currentRequirements);
   assert.equal(await readFile(join(repo, files.PRD), 'utf8'), prior);
   assert.equal(await readFile(join(repo, files.architecture), 'utf8'), priorArchitecture);
   const updated = await readFile(join(repo, workingFiles.architecture), 'utf8');
@@ -301,8 +351,14 @@ test('工程通过后自动交付，续做时保留旧交付，撤回只还原�
   assert.equal(await readFile(join(repo, files.PRD), 'utf8'), prior);
   const withdrawn = await propose(repo, workItem, { changes: [{ ...change, id: 'cancel', kind: 'withdraw',
     before: change.after, after: change.before }] });
-  assert.equal(withdrawn.metadata.documentSyncError, undefined);
-  const { markdown, workingMarkdown } = currentRequirements(repo, workItem, loadWork, verifyFoundation).metadata;
+  assert.match(withdrawn.metadata.documentSyncError, /已登记.*拒绝覆盖/);
+  assert.equal(await readFile(join(repo, workingFiles.PRD), 'utf8'), '手工修改');
+  // 归档已经生效，恢复被手改的旧正文后只重试导出，不重复登记撤回。
+  await put(repo, workingFiles.PRD, pending);
+  const recovered = exportCurrentRequirements(repo, currentRequirements(repo, workItem, loadWork, verifyFoundation));
+  assert.equal(recovered.changed, true);
+  const { markdown, workingMarkdown } = recovered.metadata;
+  assert.equal(await readFile(join(repo, workingFiles.PRD), 'utf8'), workingMarkdown.PRD);
   assert.equal(markdown.PRD, prior);
   assert.match(workingMarkdown.PRD, /按订单分组/);
   assert.doesNotMatch(workingMarkdown.PRD, /按客户分组/);

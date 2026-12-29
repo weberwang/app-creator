@@ -6,4 +6,4 @@
 
 每个 invariant 与 critical alignment 的 `test_ids` 必须在矩阵中实际执行。高保真关系测试使用稳定 Flutter key 测量 element 与 reference 的双方中心，复算双轴 delta；容差按被检属性、逻辑单位、参考条件及目标/测量精度论证并记录 `tolerance_basis`，不套用统一像素上限。
 
-每个 `parity_cases` 条目只对应一张明确冻结的目标图及其 viewport/state/orientation/SHA。Golden、validator、“No layout problems”或截图采集不能代替实际 Widget 测量与用户对组合画面的人工确认；未经明确授权，代理不自动分析截图。
+每个 `parity_cases` 条目只对应一张明确冻结的目标图及其 viewport/state/orientation/candidate_id。Golden、validator、“No layout problems”或截图采集不能代替实际 Widget 测量与用户对组合画面的人工确认；未经明确授权，代理不自动分析截图。

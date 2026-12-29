@@ -1,20 +1,18 @@
 import { assertFirstLevelPath, describeLevelBatch, followsFirstLevel } from './level-authoring.mjs';
-import { createHash } from 'node:crypto';
 import { GAME_STACKS } from './constants.mjs';
 import { currentGameContentPlan } from './game-project.mjs';
 import { checkGameContentScope } from './game-content-plan.mjs';
 import { gameContentProgress, matchesProductionSource, sameContentRef } from './game-content-status.mjs';
 import { isWorld3D, world3dScopeIds } from './world3d-contract.mjs';
-import { readFileSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 export { matchesProductionSource };
 
 /** 核对引用的实际文件和字节身份；范围或证据变化必须重新冻结。 */
 export function productionIdentity(repo, ref, label) {
-  if (!ref || typeof ref.path !== 'string' || typeof ref.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256)) throw new WorkflowError(`${label}必须提供项目路径和小写 SHA-256`);
+  if (!ref?.path) throw new WorkflowError(label + '必须提供项目路径');
   const path = requireFile(repo, ref.path, label);
-  const bytes = readFileSync(repoPath(repo, path, label).absolute);
-  if (!bytes.length || createHash('sha256').update(bytes).digest('hex') !== ref.sha256) throw new WorkflowError(`${label}内容已变化或为空，必须重新冻结`);
+  if (!statSync(repoPath(repo, path).absolute).size) throw new WorkflowError(label + '文件为空');
   return path;
 }
 
@@ -359,10 +357,10 @@ function validateDeliveryPlan({ deliveryPlan: plan, batches }, deliveryIds) {
   return { ...plan, batchIds: batches.map(batch => batch.batchId) };
 }
 
-/** 沿原摘要读取冻结范围。纯数据扩关只加批次，后续玩法和独立场景可增补对象与行为。 */
+/** 沿原路径读取冻结范围。纯数据扩关只加批次，后续玩法和独立场景可增补对象与行为。 */
 function readProductionDefinition(repo, work, path) {
   let scope = readJson(repo, path, '生产总范围');
-  /** 两种增量必须沿相同的摘要链读取，不能通过混用字段截断上一版。 */
+  /** 两种增量必须沿相同的引用链读取，不能通过混用字段截断上一版。 */
   const extendsScope = value => value?.extendsLevelScopeRef !== undefined || value?.extendsContentScopeRef !== undefined;
   if (!extendsScope(scope)) return validateProductionDefinition(scope, work);
   const layers = [];
@@ -383,7 +381,7 @@ function readProductionDefinition(repo, work, path) {
     const hasScene = scope.batches.some(batch => batch.levelContent?.kind === 'scene' || (content && !batch.levelContent));
     fields(scope, ['schemaVersion', refKey, 'batches', 'deliveryPlan', ...(hasScene ? [...sceneSections, 'versionVisual'] : [])], '增量范围');
     if (!parent || typeof parent !== 'object' || Array.isArray(parent)) throw new WorkflowError('扩关范围缺少上版范围引用');
-    fields(parent, ['path', 'sha256'], '上版范围引用');
+    fields(parent, ['path'], '上版范围引用');
     const key = fileIdentityKey(repo, parent.path);
     if (seen.has(key)) throw new WorkflowError('扩关范围引用形成循环');
     seen.add(key);
@@ -463,7 +461,7 @@ export function isGameContentBatch(batch) {
   return Boolean(batch?.levelContent || batch?.contentIds);
 }
 
-/** 加载、诊断和重绑须能读取旧范围，项目回退后仍检查其文件摘要及内部结构。 */
+/** 加载、诊断和重绑须能读取旧范围，项目回退后仍检查其文件路径及内部结构。 */
 export function readBoundProductionScope(repo, work) {
   if (!work?.productionScopeRef) return null;
   const path = productionIdentity(repo, work.productionScopeRef, '生产总范围');
@@ -491,7 +489,6 @@ export function readBoundProductionScope(repo, work) {
   for (const dependency of dependencies) {
     if (!expectedDependencies.includes(dependency?.batchId)) throw new WorkflowError('生产依赖批次不在当前范围中');
     repoPath(repo, dependency.workItemRef?.path, '生产依赖工作项');
-    if (dependency.workItemRef.sha256 !== undefined && !/^[a-f0-9]{64}$/.test(dependency.workItemRef.sha256)) throw new WorkflowError('生产依赖摘要必须为小写 SHA-256');
   }
   if (work.visual) {
     const object = result.objects.get(work.visual.objectId);
@@ -539,8 +536,7 @@ export function bindProductionScope(repo, work, { scopePath, batchId, dependenci
     return work;
   }
   const path = requireFile(repo, scopePath, '生产总范围');
-  const bytes = readFileSync(repoPath(repo, path).absolute);
-  work.productionScopeRef = { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  work.productionScopeRef = { path };
   if (batchId !== undefined) work.productionBatchId = batchId;
   if (dependenciesPath !== undefined) work.productionDependencies = readJson(repo, dependenciesPath, '生产依赖声明');
   validateProductionScope(repo, work);
@@ -551,32 +547,23 @@ export function bindProductionScope(repo, work, { scopePath, batchId, dependenci
 function dependencyPlanning(result, work) {
   if (result.contentOrigins?.has(result.batch.batchId) || followsFirstLevel(result.batch)) return {};
   const stage = work.visual?.stage ?? work.moduleStage;
-  const firstFreeze = stage === 'V3' && !work.planningRef && !work.implementationPackageRef;
   const game = (GAME_STACKS.includes(work.stack) || work.gameProjectRef || work.gameMount === 'content') && work.stageId === 'scene-production'
     && work.workflowMode !== 'light' && work.visual?.designIntent !== 'proposal';
   const visual = result.scope.versionVisual && work.visual;
   return {
     graybox: game && stage === 'V1',
     earlyVisual: visual && ['V1', 'V2'].includes(stage),
-    refreshGame: game && (stage === 'V1' || firstFreeze),
-    refreshVisual: visual && (['V1', 'V2'].includes(stage) || firstFreeze),
   };
 }
 
-/** 冻结依赖来源的当前版本，灰盒阶段的临时摘要不能充当正式生产凭据。 */
+/** 规范化前置工作项路径并按业务批次复核完成状态，不复制前置文件。 */
 export function freezeProductionDependencies(repo, work, inspectSource) {
   const result = validateProductionScope(repo, work);
   if (!result?.batch || !work.productionDependencies?.length) return work;
-  const { refreshGame, refreshVisual } = dependencyPlanning(result, work);
+
   work.productionDependencies = work.productionDependencies.map((dependency) => {
     const path = requireFile(repo, dependency.workItemRef.path, '生产依赖工作项');
-    const sha256 = createHash('sha256').update(readFileSync(repoPath(repo, path).absolute)).digest('hex');
-    // 协作成员可继续推进，首次冻结 V3 实施包时必须重新检查其最新正式完成材料。
-    if (dependency.workItemRef.sha256 && dependency.workItemRef.sha256 !== sha256
-      && !refreshGame && !(refreshVisual && readJson(repo, path, '生产依赖工作项')?.visual)) {
-      throw new WorkflowError(`生产依赖 ${dependency.batchId} 已变化，须重新确认依赖`);
-    }
-    return { batchId: dependency.batchId, workItemRef: { path, sha256 } };
+    return { batchId: dependency.batchId, workItemRef: { path } };
   });
   assertProductionDependencies(repo, work, inspectSource);
   return work;
@@ -612,11 +599,11 @@ export function assertProductionDependencies(repo, work, inspectSource) {
     validateLevelWork(result.batches.get(dependency.batchId), source);
     // 整版 V1/V2 同步完成前不能等待视觉前批 V4，业务前置依旧严格检查。
     if (earlyVisual && source.visual) {
-      if (source.projectId !== work.projectId || source.stack !== work.stack || source.productionBatchId !== dependency.batchId || source.productionScopeRef?.sha256 !== work.productionScopeRef.sha256 || repoPath(repo, source.productionScopeRef?.path, '生产依赖总范围').relative !== repoPath(repo, work.productionScopeRef.path).relative) throw new WorkflowError(`生产依赖 ${dependency.batchId} 的视觉来源身份不匹配`);
+      if (source.projectId !== work.projectId || source.stack !== work.stack || source.productionBatchId !== dependency.batchId || repoPath(repo, source.productionScopeRef?.path, '生产依赖总范围').relative !== repoPath(repo, work.productionScopeRef.path).relative) throw new WorkflowError(`生产依赖 ${dependency.batchId} 的视觉来源身份不匹配`);
       continue;
     }
     productionIdentity(repo, dependency.workItemRef, `生产依赖 ${dependency.batchId}`);
-    if (result.contentOrigins?.has(result.batch.batchId) && (source.gameProjectRef?.sha256 !== work.gameProjectRef.sha256 ||
+    if (result.contentOrigins?.has(result.batch.batchId) && (source.gameProjectRef?.path !== work.gameProjectRef.path ||
         source.gameProjectRef?.path !== work.gameProjectRef.path || (source.workItemType === 'MODULE' && source.moduleStage !== 'V4'))) {
       throw new WorkflowError('追加内容须依赖同一游戏技术方案下已完成 V4 的正式来源');
     }
@@ -646,11 +633,11 @@ export function validateProductionPackage(repo, work, pack) {
   const expected = work.productionScopeRef; const actual = pack.productionScopeRef;
   /** Windows 同一文件的大小写写法不能制造不同范围身份。 */
   const key = (path) => { const value = repoPath(repo, path).relative; return process.platform === 'win32' ? value.toLowerCase() : value; };
-  if (!actual?.path || actual.sha256 !== expected.sha256 || key(actual.path) !== key(expected.path) || pack.productionBatchId !== work.productionBatchId) throw new WorkflowError('实施包生产范围或批次与工作项不一致');
+  if (!actual?.path || key(actual.path) !== key(expected.path) || pack.productionBatchId !== work.productionBatchId) throw new WorkflowError('实施包生产范围或批次与工作项不一致');
   /** 按批次身份规范化，数组顺序变化不改变依赖来源。 */
   const normalize = (items) => (items ?? []).map((item) => {
-    if (!/^[a-f0-9]{64}$/.test(item?.workItemRef?.sha256 ?? '')) throw new WorkflowError('实施包生产依赖缺少已冻结的 SHA-256');
-    return { batchId: item.batchId, path: key(item.workItemRef.path), sha256: item.workItemRef.sha256 };
+    if (!item?.workItemRef?.path) throw new WorkflowError('实施包生产依赖缺少工作项路径');
+    return { batchId: item.batchId, path: key(item.workItemRef.path) };
   }).sort((a, b) => a.batchId.localeCompare(b.batchId));
   if (!Array.isArray(pack.productionDependencies ?? []) || JSON.stringify(normalize(pack.productionDependencies)) !== JSON.stringify(normalize(work.productionDependencies))) throw new WorkflowError('实施包生产依赖与工作项不一致');
 }

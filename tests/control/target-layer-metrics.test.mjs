@@ -67,12 +67,12 @@ test('按原稿声明的主体阈值复算投影，保留外部柔边而不计�
   assert.deepEqual(icon.subjectBounds, { x: 14, y: 9, width: 1, height: 1 });
 });
 
-test('字体交付在 V2.3 核对文字归属、实际摘要和文件类型', async t => {
+test('字体交付在 V2.3 核对文字归属、文件路径和文件类型', async t => {
   const { layout, repo, assets } = await fixture(t);
   const fontRef = assets[0].assetRef;
   assert.throws(() => bindTargetFonts(repo, {}, layout, [{ componentId: 'icon', fontRef }]), /文字组件/);
   assert.throws(() => bindTargetFonts(repo, {}, layout, [{ componentId: 'left', fontRef }]), /字体文件格式/);
-  assert.throws(() => bindTargetFonts(repo, {}, layout, [{ componentId: 'left', fontRef: { ...fontRef, sha256: '0'.repeat(64) } }]));
+  assert.throws(() => bindTargetFonts(repo, {}, layout, [{ componentId: 'left', fontRef: { path: 'missing.ttf' } }]));
   assert.equal(layout.components.find(row => row.id === 'left').text.fontRef, undefined);
 });
 
@@ -92,14 +92,14 @@ test('文字使用真实墨迹及排版起点，不依赖特定字库的精确�
   assert.match(right.fontWarning, /系统字体/);
 });
 
-test('冻结复查拒绝串用预览、换版输入、漏层及重签摘要后的虚报墨迹和图层偏移', async t => {
+test('冻结复查拒绝串用预览、换版输入、漏层及虚报墨迹和图层偏移', async t => {
   const context = await fixture(t);
   const { repo } = context;
   const preview = await assembleTarget(repo, 'run', context);
   const metrics = checkTargetLayerMetrics(repo, context, preview);
   assert.throws(() => checkTargetLayerMetrics(repo, context, { ...preview, layerMetricsRef: undefined }), /图层实测证据/);
   const switched = structuredClone(preview);
-  switched.assembledPreviewRef.sha256 = '0'.repeat(64);
+  switched.assembledPreviewRef.path = 'other/preview/assembled.png';
   assert.throws(() => checkTargetLayerMetrics(repo, context, switched), /图层实测证据/);
   const changed = structuredClone(context);
   changed.assets[0].fit = 'contain';
@@ -118,11 +118,11 @@ test('冻结复查拒绝串用预览、换版输入、漏层及重签摘要后�
   }
 });
 
-test('排版不接受失效摘要或冒充字体的资源', async t => {
+test('排版不接受缺失文件或冒充字体的资源', async t => {
   const context = await fixture(t);
   const component = context.layout.components.find(row => row.id === 'left');
-  component.text.fontRef = { ...context.assets[0].assetRef, sha256: '0'.repeat(64) };
-  await assert.rejects(assembleTarget(context.repo, 'run', context), /字体文件内容已变化/);
+  component.text.fontRef = { path: 'gone.ttf' };
+  await assert.rejects(assembleTarget(context.repo, 'run', context), /不存在|缺少/);
   component.text.fontRef = context.assets[0].assetRef;
   await assert.rejects(assembleTarget(context.repo, 'run', context), /字体文件格式无效/);
 });

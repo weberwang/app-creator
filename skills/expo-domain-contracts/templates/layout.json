@@ -2,8 +2,7 @@
   "schemaVersion": "1.0",
   "objectId": "REPLACE",
   "platformProfileRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "unit": "logical-pixel",
   "viewport": {
@@ -12,8 +11,7 @@
   },
   "sourcePath": "REPLACE",
   "decompositionRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "rootId": "screen",
   "safeAreaStrategy": "REPLACE",

@@ -1,14 +1,5 @@
 #!/usr/bin/env node
 
-/**
- * 效果图原子拆解的人工确认合同。
- *
- * 该合同只允许一次明确的人工确认，并把编号 PNG、提案、冻结目标、
- * 区域定义、状态与资产需求绑定到同一身份。复用区域另以受信提案摘要锁定素材版本，
- * 其余检查使用实际文件结构、区域事实和人工决定。旧的 AUTO 或隐式推断记录
- * 不会被转换为新记录；缺少新字段时必须重新生成并确认。
- */
-import { createHash } from "node:crypto";
 import { existsSync, statSync, readFileSync, realpathSync } from "node:fs";
 import { resolve, relative, isAbsolute } from "node:path";
 import { normalizeVisualRegionDefinition } from "../../threejs-game-asset-integration/scripts/effect_image_annotation_core.mjs";
@@ -159,8 +150,8 @@ function validateProposalDecompositionElements(proposal, regions, canvas, contex
     const expected = elements.filter((element) => element.region_id === regionIdOf(region));
     const item = technicalRegions.find((candidate) => candidate?.region_id === regionIdOf(region));
     if (!item || canonicalJson(item.decomposition_elements) !== canonicalJson(expected)) errors.push(confirmationError({ ...context, annotation_number: region.annotation_number, region_id: regionIdOf(region) }, "proposal_file technical_analysis 区域未保留同一语义元素与父级", { missing: "technical_analysis.regions.decomposition_elements" }));
-    // 复用快照的摘要就是已审阅素材版本，必须与权威提案逐值一致。
-    if (canonicalJson(item?.technical_definition?.reuse_snapshot) !== canonicalJson(region.reuse_snapshot)) {
+    // 复用素材必须与已确认提案中的来源、路径和适用结论一致。
+    if (canonicalJson(withoutSummaryDigests(item?.technical_definition?.reuse_snapshot)) !== canonicalJson(withoutSummaryDigests(region.reuse_snapshot))) {
       errors.push(confirmationError({ ...context, annotation_number: region.annotation_number, region_id: regionIdOf(region) },
         "proposal_file 未冻结当前区域的 reuse_snapshot，素材或兼容结论变更后须更新原提案确认",
         { missing: "technical_analysis.regions.technical_definition.reuse_snapshot" }));
@@ -196,7 +187,7 @@ export function buildVisualConfirmationAuthorityByRegion(manifest = {}, base = {
       return [`${region.annotation_number}\0${regionIdOf(region)}`, authority];
   }));
 }
-/** 以稳定键序列化权威确认，避免属性顺序成为哈希旁路。 */
+/** 以稳定键序列化权威确认，避免仅因字段顺序变化误判。 */
 function canonicalJson(value) {
   if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
   if (isObject(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
@@ -209,24 +200,6 @@ function withoutSummaryDigests(value) {
   if (!isObject(value)) return value;
   const summaryKey = /(^|[_-])(sha1|sha256|hash|checksum|fingerprint|digest|diff_identity)([_-]|$)/i;
   return Object.fromEntries(Object.entries(value).filter(([key]) => !summaryKey.test(key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`))).map(([key, item]) => [key, withoutSummaryDigests(item)]));
-}
-/** 可选生成规范化确认摘要，仅用于追踪记录，不参与确认验收。 */
-export function computeVisualConfirmationSha256(record = {}) {
-  const payload = { ...record };
-  delete payload.confirmation_sha256;
-  return `sha256:${createHash("sha256").update(canonicalJson(payload), "utf8").digest("hex")}`;
-}
-/** 可选生成用户原文摘要，仅用于追踪记录，不参与人工确认判断。 */
-export function computeVisualUserMessageSha256(text) {
-  return `sha256:${createHash("sha256").update(String(text ?? ""), "utf8").digest("hex")}`;
-}
-/** 计算标准标注 metadata 身份；JSON 属性顺序不影响确认哈希。 */
-export function computeVisualAnnotationMetadataSha256(metadata = {}) {
-  return `sha256:${createHash("sha256").update(canonicalJson(metadata), "utf8").digest("hex")}`;
-}
-/** 计算 PNG 字节、尺寸和 metadata 的标准重建身份。 */
-export function computeVisualAnnotationIdentitySha256(annotationSha256, width, height, metadataSha256, schema, layout) {
-  return `sha256:${createHash("sha256").update(canonicalJson({ annotation_sha256: annotationSha256, width, height, metadata_sha256: metadataSha256, schema, layout }), "utf8").digest("hex")}`;
 }
 /** 校验路径是项目内文件路径，避免确认记录指向仓库外证据。 */
 function safeEvidencePath(projectRoot, value) {
@@ -281,8 +254,8 @@ function resolveAuthority(region, options = {}, context = {}, errors = []) {
     ledgerFile: source.ledgerFile,
     receiptId: source.receiptId,
     receiptFile: source.receiptFile,
+    proposalId: source.proposalId,
     proposalFile: source.proposalFile,
-    reuseProposalSha256: source.reuseProposalSha256,
     userDecisionReceipt: source.userDecisionReceipt ?? source.user_decision_receipt,
     sceneId: current.sceneId ?? current.scene_id ?? source.sceneId ?? source.scene_id,
     stateId: current.stateId ?? current.state_id ?? source.stateId ?? source.state_id,
@@ -361,12 +334,11 @@ export function validateVisualDecompositionConfirmationRecord(record, region, co
     const proposal = readConfirmationFile(authority.projectRoot, record.proposal_file, "proposal_file", local, errors, true);
     const decision = readConfirmationFile(authority.projectRoot, record.decision_record_file, "decision_record_file", local, errors, true);
     const receipt = readConfirmationFile(authority.projectRoot, record.user_decision_receipt_file, "user_decision_receipt_file", local, errors, true);
-    // 保护已确认的复用决定，即使当前清单和原路径提案同时被改写也须重新审阅。
+    // 将本轮复用提案绑定到受保护的账本，下面再核对文件中的实际区域与决定。
     const groupedReuse = Array.isArray(options.allRegions) && options.allRegions.some((item) => planModeOf(item) === "reuse-existing");
     if (planModeOf(region) === "reuse-existing" || groupedReuse) {
-      const digest = proposal && `sha256:${createHash("sha256").update(proposal.bytes).digest("hex")}`;
-      if (!digest || digest !== authority.reuseProposalSha256 || record.proposal_file !== authority.proposalFile) {
-        error("复用提案必须匹配受保护 ledger 的 proposal_file 与 proposal_sha256", { missing: "ledger.proposal_sha256" });
+      if (!proposal || record.proposal_id !== authority.proposalId || record.proposal_file !== authority.proposalFile) {
+        error("复用提案必须匹配受保护 ledger 的 proposal_file 与 proposal_id", { missing: "ledger.proposal_id" });
       }
     }
     const proposalData = proposal?.json;

@@ -25,7 +25,7 @@ async function setup(t, type = 'MODULE', stack = 'flutter') {
   async function preview(plan, name = 'delta') {
     const spec = await putJson(repo, name + '.json', plan);
     const impact = assessChange({ repo, workItem, spec }).metadata.impact;
-    plan.assessment = { basisSha256: impact.basisSha256, noDisplayReason: '独立业务规则',
+    plan.assessment = { basisVersion: impact.basisVersion, noDisplayReason: '独立业务规则',
       relatedWorkItems: impact.relatedWorkItems.map(({ workItemPath }) =>
         plan.assessment?.relatedWorkItems.find(row => row.workItemPath === workItemPath)
         ?? { workItemPath, action: 'verify', reason: '仅复验接入路径' }) };
@@ -195,7 +195,7 @@ test('共享实体按同版实际引用发现，其他实体、旧版本和未�
     const plan = { dataLayer: { moduleData: [{ workItemPath: workItem, id: id === 'quest' ? 'other' : 'item' }] } };
     const modulePlanRef = id === 'draft' ? { path: 'missing.json' } : await frozenReview(repo, await putJson(repo, id + '.json', plan));
     await putJson(repo, '.workflow-control/work-items/' + id + '.json', { ...base, workItemId: id, modulePlanRef,
-      ...(id === 'old' && { productProjectRef: { path: 'old.json', sha256: 'a'.repeat(64) } }) });
+      ...(id === 'old' && { productProjectRef: { path: 'old.json' } }) });
   }
   const plan = expansion('quests', true);
   delete plan.newModule;

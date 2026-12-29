@@ -46,8 +46,8 @@
     "fileRef": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["path", "sha256"],
-      "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+      "required": ["path"],
+      "properties": {"path": {"type": "string", "minLength": 1}}
     }
   },
   "allOf": [

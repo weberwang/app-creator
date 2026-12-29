@@ -17,7 +17,7 @@ function layoutFixture() {
     };
   }
   return {
-    decompositionReview: { path: 'evidence/decomposition.json', sha256: 'a'.repeat(64) },
+    decompositionReview: { path: 'evidence/decomposition.json' },
     canvas: { width: 400, height: 300 },
     nodes: [node('a', null, [200, 100]), node('b', 'a'), node('c', null)],
   };
@@ -198,7 +198,7 @@ test('删完最后一项后可送审有说明的空拆解范围与空布局', ()
   assert.deepEqual(normalizeV3Review('decomposition', { elements: [], noElementsReason: '仅保留背景画布' }),
     { elements: [], noElementsReason: '仅保留背景画布' });
   assert.deepEqual(normalizeV3Review('layout', {
-    decompositionReview: { path: 'decomposition.json', sha256: 'a'.repeat(64) },
+    decompositionReview: { path: 'decomposition.json' },
     canvas: { width: 400, height: 300 }, nodes: [],
   }).nodes, []);
 });
@@ -270,8 +270,8 @@ test('锚点、枢轴、尺寸、坐标和拆解决定均要求有效', () => {
     assert.throws(() => normalizeV3Review('layout', { ...review, nodes }), pattern);
   }
   assert.throws(() => normalizeV3Review('layout', {
-    ...review, decompositionReview: { path: 'a', sha256: 'bad' },
-  }), /SHA-256/);
+    ...review, decompositionReview: {},
+  }), /拆解清单路径/);
   assert.throws(() => normalizeV3Changes('layout', review, [
     change(review.nodes[0]), change(review.nodes[0]),
   ]), /重复/);

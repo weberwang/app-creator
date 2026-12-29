@@ -94,7 +94,7 @@ Page `pma: true` 时，把 straight-alpha RGB 按 `rgb = rgb * alpha / 255` 预�
 
 > 适用技术栈：cocos、phaser。
 
-3. 所有生成图、源参考、审阅证据、运行态证据和输出 Atlas/Page 按实际路径、批次和任务归属核对，不要求哈希绑定；
+3. 所有生成图、源参考、审阅证据、运行态证据和输出 Atlas/Page 按实际路径、批次和任务归属核对；
 
 > 适用技术栈：cocos、phaser。
 

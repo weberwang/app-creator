@@ -11,7 +11,7 @@
     "additionalProperties": false,
     "required": ["sourcePackageRef", "requirementId", "moduleIds", "objectIds", "verifications"],
     "properties": {
-      "sourcePackageRef": {"$ref": "#/$defs/frozenRef"},
+      "sourcePackageRef": {"$ref": "#/$defs/sourceRef"},
       "requirementId": {"$ref": "#/$defs/text"},
       "moduleIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
       "objectIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
@@ -27,9 +27,9 @@
   },
   "$defs": {
     "text": {"type": "string", "pattern": "\\S"},
-    "frozenRef": {
-      "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
-      "properties": {"path": {"$ref": "#/$defs/text"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+    "sourceRef": {
+      "type": "object", "additionalProperties": false, "required": ["path"],
+      "properties": {"path": {"$ref": "#/$defs/text"}}
     }
   }
 }

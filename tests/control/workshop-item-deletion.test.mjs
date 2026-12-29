@@ -39,7 +39,7 @@ async function setup(t) {
     } });
     return metadata.workItemPath;
   }
-  /** 以实时扫描返回的版本发起预览，避免绑定内部摘要算法。 */
+  /** 以实时扫描返回的版本发起预览，避免依赖内部版本格式。 */
   async function inspect() {
     return call(review, { projectId, mode: 'inspect' });
   }

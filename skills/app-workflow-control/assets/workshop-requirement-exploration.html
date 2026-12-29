@@ -84,20 +84,20 @@
   /** 讨论、补充和确认都先核对范围。仅显式发送补充时才读取对应字段的附件。 */
   async function requestWorkshopExploration(args, scope, view, action, rawRequest, callTool, button, choices, field) {
     const { projectPath, workItemPath, stageId = 'scene-production', visualStage = 'V0' } = args;
-    const { revision, basisSha256 } = view;
+    const { revision, basisVersion } = view;
     const fresh = await callTool('read_app_workshop_stage', args);
     const current = fresh.requirementExploration?.[scope];
     const pending = current?.proposals?.filter(row => row.decision === 'pending') ?? [];
     // 同一轮讨论的工作项也可能已换稿。切走后不再代替已卸载的卡片投递。
     if (button.isConnected === false || fresh.stageId !== stageId || fresh.visualStage !== visualStage
       || fresh.workItemPath !== workItemPath || !current || current.error || current.state !== view.state
-      || current.revision !== revision || current.basisSha256 !== basisSha256 || !canSendWorkshopFeedback()
-      || (field && (!basisSha256 || !Number.isInteger(revision)))
-      || (choices && (!basisSha256 || !Number.isInteger(revision) || choices.length !== pending.length
+      || current.revision !== revision || current.basisVersion !== basisVersion || !canSendWorkshopFeedback()
+      || (field && (!basisVersion || !Number.isInteger(revision)))
+      || (choices && (!basisVersion || !Number.isInteger(revision) || choices.length !== pending.length
         || choices.some((choice, index) => choice.id !== pending[index].id)))) {
       throw new Error('需求拓展记录或当前工作项已变化，请刷新工坊。');
     }
-    const location = { projectPath, workItemPath, stageId, visualStage, scope, revision, basisSha256 };
+    const location = { projectPath, workItemPath, stageId, visualStage, scope, revision, basisVersion };
     // 绑定项目只讨论模块差异。用回读结果判断，不能把系统级建议或附件原文拼进指令。
     const inherited = scope === 'module' && fresh.requirementExploration.project?.state === 'inherited';
     const guidance = scope === 'project'
@@ -119,8 +119,8 @@
         + '单列盈利模式推荐，项目比较备选与理由，模块设计触发、所得、频控、拒绝和恢复。新增或变更策略逐项附 offer 流程，保留免费及已购承诺。';
     const instruction = choices
       ? '我已确认本范围的 V0 建议。请用 explore-requirements --scope ' + scope
-        + ' 复核工作项、revision、basisSha256 和全部待决 ID，变化时停止并刷新工坊，不沿用旧选择。'
-        + '一致时以本条用户消息为 userMessageRef，按原 basisSha256 和 choices 执行 decide。adjustment 是改写后的完整范围。'
+        + ' 复核工作项、revision、basisVersion 和全部待决 ID，变化时停止并刷新工坊，不沿用旧选择。'
+        + '一致时以本条用户消息为 userMessageRef，按原 basisVersion 和 choices 执行 decide。adjustment 是改写后的完整范围。'
         + '刷新工坊，仍有待决建议时等待用户确认。本次仅确认建议，不授权审批、发布或付费。'
       : '请在阶段 5 的 V0 需求拓展对话中' + action + '。先阅读 skills/app-workflow-control/references/requirement-exploration.md，'
       + '按以下定位数据用 explore-requirements --scope ' + scope + ' 读取最新状态，核对讨论版本和依据。'

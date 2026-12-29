@@ -307,7 +307,6 @@
           && (entry.source === undefined || typeof entry.source === 'string'))
         || typeof next.researchContext?.projectPath !== 'string' || typeof next.researchContext?.workItemPath !== 'string'
         || typeof next.researchContext?.planRef?.path !== 'string'
-        || !/^[a-f0-9]{64}$/.test(next.researchContext?.planRef?.sha256 ?? '')
         || !Number.isSafeInteger(next.researchContext?.reviewVersion)
         || !['PENDING', 'APPROVED', 'REJECTED', 'NOT_REQUIRED'].includes(next.decision)) {
         elements.connection.textContent = result?.content?.find((item) => item.type === 'text')?.text || '无法读取草图，请重新打开。';

@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { recordKey } from './reference-keys.mjs';
+import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { STAGES, STAGE_LABELS } from './constants.mjs';
 import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
@@ -63,10 +64,10 @@ export const advanceWorkshopProjectTool = {
   name: ADVANCE_PRODUCT, title: '登记非游戏项目阶段确认', description: '读回已批准的非游戏决定并推进。阶段 1 先完成 Grilling，必传 grillingRef 和本次立项确认的 grillingAfterUserMessageRef。',
   inputSchema: { type: 'object', additionalProperties: false, required: ['projectPath', 'workItemPath', 'decisionRef'], properties: {
     grillingAfterUserMessageRef: { type: 'string', minLength: 1 },
-    grillingRef: { type: 'object', additionalProperties: false, required: ['path', 'sha256'],
-      properties: { path: { type: 'string' }, sha256: { type: 'string', pattern: '^[a-f0-9]{64}$' } } },
+    grillingRef: { type: 'object', additionalProperties: false, required: ['path'],
+      properties: { path: { type: 'string' } } },
     projectPath: { type: 'string' }, workItemPath: { type: 'string' }, decisionRef: { type: 'object', additionalProperties: false,
-      required: ['path', 'sha256'], properties: { path: { type: 'string' }, sha256: { type: 'string', pattern: '^[a-f0-9]{64}$' } } },
+      required: ['path'], properties: { path: { type: 'string' } } },
   } },
 };
 
@@ -118,7 +119,7 @@ function reviewInstruction(intent, snapshot) {
   if (snapshot.decision === 'ROUTES_SELECTED') {
     return '核对 source 中的技术路线选择，按 routeSyncRequired 同步相关章节并刷新原卡，仅有新问题时再等待审阅。';
   }
-  if (snapshot.selectionDetails?.technicalRoutes && intent === 'advance') return '沿用已确认的技术路线与最终方案摘要推进，不重复送审。';
+  if (snapshot.selectionDetails?.technicalRoutes && intent === 'advance') return '沿用已确认的技术路线与最终方案路径推进，不重复送审。';
   const next = intent === 'revise' ? '按意见修订并重新送审受影响的同一节点。核对实际依赖，保留无关任务的进度、确认和绑定。' : '完成控制器许可的实际工作，再打开下一张符合依赖的审阅卡。';
   return `核对 source 引用的真实决定。${next}`;
 }
@@ -128,11 +129,11 @@ function specializedRegistration(text, snapshot, view) {
   const actionMarker = '当前选择 ';
   const marker = text.indexOf(actionMarker + '{');
   if (marker !== -1) {
-    const { action, planRef, reviewVersion, state, proposalPath, proposalSha256,
+    const { action, planRef, reviewVersion, state, proposalPath,
       styleId, customDirection, keywords } = JSON.parse(text.slice(marker + actionMarker.length));
     if (action === 'stage4-style-source') return { payload: { action, context: { keywords } } };
     const sketch = action.startsWith('v2-');
-    const context = sketch ? { planRef, reviewVersion, state } : { proposalPath, proposalSha256, styleId, customDirection };
+    const context = sketch ? { planRef, reviewVersion, state } : { proposalPath, styleId, customDirection };
     return { payload: { action, context: Object.fromEntries(Object.entries(context).filter(([, value]) => value !== undefined)) } };
   }
   if (view === 'stage3-review-entities.html') {
@@ -140,8 +141,8 @@ function specializedRegistration(text, snapshot, view) {
   }
   if (VIEW_REVIEW[view] === 'entities') {
     const entities = snapshot.entities ?? (snapshot.entity ? [snapshot.entity] : []);
-    const pending = entities.map(({ key, pendingFieldChanges, pendingEntityChange }) => [key, pendingFieldChanges, pendingEntityChange]);
-    const dedupeKey = createHash('sha256').update(JSON.stringify([snapshot.token, snapshot.planSha256, pending])).digest('hex');
+    const pending = entities.map(({ key, pendingFieldChanges, pendingEntityChange }) => [key, pendingFieldChanges?.map(row => row.requestId), pendingEntityChange?.id]);
+    const dedupeKey = recordKey(snapshot.token, snapshot.reviewVersion, pending);
     return { dedupeKey, payload: { action: 'entity-revision', context: { linkToken: snapshot.token } } };
   }
   const task = Object.entries(TASKS).find(([, reader]) => text.includes(` 调用 ${reader}`));
@@ -172,9 +173,6 @@ export async function prepareWorkshopContinuation(session, text, authorize) {
     : specializedRegistration(text, snapshot, scope.view);
   const { task, ...request } = registration;
   const node = reviewNode(work, snapshot, task ?? kind);
-  if (!review && !request.dedupeKey) {
-    request.dedupeKey = createHash('sha256').update(JSON.stringify([request.payload, snapshot.planSha256, snapshot.pendingCount])).digest('hex');
-  }
   const record = await registerWorkshopContinuation(projectPath, { workItemPath, node, intent,
     ...request,
     summary: review || entityAdvance ? workshopReviewText(snapshot) : specializedSummary(text, work),
@@ -359,14 +357,13 @@ export function canAdvance(entry, candidate, sameWork, target, repo, source, { s
     const { briefRef } = steps.brief.result;
     const brief = readTargetJson(repo, briefRef, 'V2.1 审阅简报');
     const review = readTargetReview(repo, target, brief, briefRef, steps.master.result);
-    if (review.decision !== 'APPROVED' || review.designDecisionRef.sha256 !== steps.layout.result.designDecisionRef?.sha256) return false;
+    if (review.decision !== 'APPROVED' || review.designDecisionRef.path !== steps.layout.result.designDecisionRef?.path) return false;
     if (entry.intent === 'task' || (review.inherited && fromVisual === 'V1')) return true;
     // 图集和用户主动打开的中间材料可以是最后一张确认卡。它们只能接续本轮已冻结的母稿，不能替代母稿批准。
     if (fromVisual === 'V2' && entry.intent === 'advance' && sourceDecision?.stage === 'V2'
       && sourceDecision.kind === fromKind && sourceDecision.decision === 'APPROVED' && sourceDecision.slotKey
       && sourceDecision.workItemId === target.workItemId && (isContentDesign(sourceDecision) || fromKind !== 'formal-design')) return true;
-    return fromKind === 'formal-design' && fromVisual === 'V2' && entry.source?.path === review.designDecisionRef.path
-      && entry.source.sha256 === review.designDecisionRef.sha256;
+    return fromKind === 'formal-design' && fromVisual === 'V2' && entry.source?.path === review.designDecisionRef.path;
   }
   if (sameWork && (target.visual || target.moduleStage) && fromVisual && toVisual) return Number(toVisual[1]) - Number(fromVisual[1]) <= 1
     && Number(toVisual[1]) >= Number(fromVisual[1]) && (entry.node !== candidate || entry.intent === 'task');
@@ -413,7 +410,7 @@ function resumesDesignRepair(current, entry, receipt) {
   const before = readTargetJson(repo, work.moduleRevision.archiveRef, 'V4 设计返修归档').work;
   if (before?.workItemId !== work.workItemId || before.projectId !== work.projectId || before.stack !== work.stack
     || before.visual?.stage !== 'V4' || before.globalState !== 'VALIDATING') return false;
-  // 请求的指纹包含原工作项版本和全部退回决定。不能凭相同批次名跨轮次接续。
+  // 请求绑定原工作项版本和全部退回决定。不能凭相同批次名跨轮次接续。
   const { repairKey, batchId } = entry.payload.context;
   verifyModuleRepair(repo, workItemPath, bindWorkSource(before, workItemPath), repairKey, batchId, { historical: true });
   return true;

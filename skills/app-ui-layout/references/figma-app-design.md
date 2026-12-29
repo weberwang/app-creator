@@ -40,7 +40,7 @@
 
 设计分析形成已有 brief／交付任务书：目标用户、主要任务、真实内容、关键状态 `keyStates`、平台和输入约束 `platformConstraints`；按[共同设计依据](../../app-asset-workflow/references/interface-intent.md#design-basis)形成有理由的层级、可读性及一致性方向，分清业务硬约束、视觉方向与探索空间。实际发送的提示词执行[实机运行画面约束](../../app-asset-workflow/references/style-and-production.md#runtime-view-image)，只呈现目标设备视口内的真实页面状态、内容和可操作界面。布局、字体、配色、比例、组件形态和留白由生成模型探索，代理不先把估计的视觉答案写成硬约束。已确认品牌、真实平台限制和用户明确指定的样式仍须遵守。
 
-按初始化冻结的[生图执行方式](../../app-asset-workflow/references/image-generation.md)调用本机 Codex、使用宿主工具或交付提示词，涉及生图时遵守项目的 image_generator 委派规则。保存实际图片、完整实际提示词、生成工具及版本、来源、版本和 SHA-256；使用[视觉来源模板](../../app-workflow-control/templates/app-visual-source.json)冻结。提示词交付或工具失败时等待实际原图，收到后按来源登记。第 4 阶段提供原图供用户人工检查，按反馈修订并保留修前版本、反馈消息与转换关系，再选稿。V2 复用目标未变的实际来源，核对文件、摘要和适用范围，原样复用已确认稿免重审。新稿、补图或从未确认的旧稿须整卡送审。不可沿用其他模块的工程结果。
+按初始化冻结的[生图执行方式](../../app-asset-workflow/references/image-generation.md)调用本机 Codex、使用宿主工具或交付提示词，涉及生图时遵守项目的 image_generator 委派规则。保存实际图片、完整实际提示词、生成工具及版本、来源、版本；使用[视觉来源模板](../../app-workflow-control/templates/app-visual-source.json)冻结。提示词交付或工具失败时等待实际原图，收到后按来源登记。第 4 阶段提供原图供用户人工检查，按反馈修订并保留修前版本、反馈消息与转换关系，再选稿。V2 复用目标未变的实际来源，核对文件、摘要和适用范围，原样复用已确认稿免重审。新稿、补图或从未确认的旧稿须整卡送审。不可沿用其他模块的工程结果。
 
 源图和节点按组保留版本、摘要、实际来源和必要授权。
 
@@ -79,9 +79,9 @@ Flutter、Expo、Taro 由控制器默认设置 figma-app 设计路线。ESP32 �
 
 阶段 5 按[正式视觉实现优先级](../../app-domain-toolkit/references/reference-asset-asset-production-routes.md#正式视觉实现优先级)分开交接设计属性与工程实现。原稿保留可编辑的渐变、纹理、装饰轮廓及阴影等属性，工程复用或导出对应部件素材。程序绘制美术仅限单一均匀的纯色基础填充，可带统一透明度。保留原生文字排版、数据容器、布局、交互与裁切。
 
-公共 [Figma Schema](../../app-workflow-control/schemas/figma-app-design.schema.json)与控制器语义校验共同约束本地证据。模板在 [控制器 templates](../../app-workflow-control/templates/)。实际图、重建预览和结构导出各自在产生时冻结新版本及 SHA-256，历史确认不改写。远端编辑后重采集实际节点并核对源图与任务书；忠实修复更新载体引用、保留有效原图确认。模块内调整随当前候选在 V4 审阅。新版本不代表用户看过重建预览或当前运行已通过。
+公共 [Figma Schema](../../app-workflow-control/schemas/figma-app-design.schema.json)与控制器语义校验共同约束本地证据。模板在 [控制器 templates](../../app-workflow-control/templates/)。实际图、重建预览和结构导出各自在产生时冻结新版本，历史确认不改写。远端编辑后重采集实际节点并核对源图与任务书；忠实修复更新载体引用、保留有效原图确认。模块内调整随当前候选在 V4 审阅。新版本不代表用户看过重建预览或当前运行已通过。
 
-领域封套的 `referenceTarget:{path,sha256}` 指向真实 Figma 预览冻结，`figmaDesignRef:{path,sha256}` 指向可编辑设计快照；位图不再是唯一设计来源。快照记录 projectId、stack、objectId、candidateId、实际 fileKey、nodeId、nodeUrl、stateId、viewport、language、textScale、previewRef、briefRef、captureRef、nodes、variables、assets。节点包括真实父子、尺寸、排布、文字、字体和消费属性；变量通过节点 bindings 关联实际值，独立图片关联实际素材范围。
+领域封套的 `referenceTarget:{path}` 指向真实 Figma 预览冻结，`figmaDesignRef:{path}` 指向可编辑设计快照；位图不再是唯一设计来源。快照记录 projectId、stack、objectId、candidateId、实际 fileKey、nodeId、nodeUrl、stateId、viewport、language、textScale、previewRef、briefRef、captureRef、nodes、variables、assets。节点包括真实父子、尺寸、排布、文字、字体和消费属性；变量通过节点 bindings 关联实际值，独立图片关联实际素材范围。
 
 `captureRef` 是真实 MCP 结构采集的原始结果或可追溯规范化导出，记录实际 toolName、capturedAt、fileKey、nodeId、stateId、viewport、nodes、variables、assets；控制器逐项核对快照与原始结构。`briefRef` 关联任务书。图片路线的快照通过 `reconstruction` 绑定已确认的 `sourceTargetRef`、忠实还原 `authorizationRef`、真实 method 与 toolName；`previewRef` 单独冻结重建导出，不能与原图共用同一文件身份。独立导出可以恰好同字节，不能仅凭摘要相同否定合法还原，也不能将原图文件冒充新预览。
 

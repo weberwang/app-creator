@@ -4,7 +4,7 @@ import { isDeclaredTextNode } from './text-fidelity-contract.mjs';
 const ACTUAL_OUTPUT_FIELDS = [
   "generation_record", "generationRecord", "runtime_consumption", "runtimeConsumption",
   "output_file", "outputFile", "runtime_output_file", "runtimeOutputFile",
-  "width", "height", "alpha", "sha256", "output_sha256", "file_sha256",
+  "width", "height", "alpha",
   "normalization_record", "normalizationRecord", "output", "output_metadata", "outputMetadata",
 ];
 

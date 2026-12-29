@@ -9,11 +9,9 @@
   "objectId": "REPLACE",
   "candidateId": "REPLACE",
   "referenceTarget": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "platformProfileRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   }
 }

@@ -91,7 +91,7 @@ export async function panel(uri = 'ui://app-workshop/v5/stage1-concept-review.ht
 export function sample(overrides = {}) {
   return {
     title: '玩法与题材构想', conceptText: '探索森林\n<script>保留原文</script>',
-    conceptRef: { path: 'concept.md', sha256: 'a'.repeat(64) },
+    conceptRef: { path: 'concept.md' },
     token: 'b'.repeat(32), decision: 'PENDING', ...overrides,
   };
 }

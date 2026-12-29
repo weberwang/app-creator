@@ -15,9 +15,9 @@ const notices = { business: 'Toast', decision: '确认弹窗', technical: '技�
 /** 同一事件重复触发时的控制方式。 */
 const policies = { merge: '合并', throttle: '限频', replace: '替换', stack: '叠加', queue: '排队' };
 
-/** 同时供纯文本和原卡 Markdown 简述使用，避免带入路径、链接、标签和哈希。 */
+/** 同时供纯文本和原卡 Markdown 简述使用，避免带入路径、链接、标签。 */
 function plain(value) {
-  if (typeof value !== 'string' || /[\\/<>\[\]\x60]|[a-f0-9]{64}|\.(?:png|jpe?g|webp|svg|glb|wav|mp3|ogg|json|md|js|ts|cs|lua)\b/iu.test(value)) return '';
+  if (typeof value !== 'string' || /[\\/<>\[\]\x60]|\.(?:png|jpe?g|webp|svg|glb|wav|mp3|ogg|json|md|js|ts|cs|lua)\b/iu.test(value)) return '';
   return value.replace(/\s+/gu, ' ').replace(/[\p{Cf}\p{Cc}*_~]/gu, '').trim();
 }
 

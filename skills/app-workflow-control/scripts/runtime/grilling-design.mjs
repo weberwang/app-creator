@@ -17,7 +17,7 @@ export function assertModuleDesignDecisions(repo, work, record) {
     throw new WorkflowError('模块设计决策只能绑定可视工作项');
   }
   if (record.status !== 'CLOSED') throw new WorkflowError('模块设计未决项须选择调研或人工调整并确认方案');
-  if (!work.grillingRef.sha256) throw new WorkflowError('已关闭的模块设计决策须冻结 grillingRef 的 SHA-256');
+  if (!work.grillingRef.path) throw new WorkflowError('已关闭的模块设计决策须提供 grillingRef.path');
   for (const [index, decision] of designDecisions.entries()) {
     const label = `模块设计决策 ${index + 1}`;
     const resolution = decision.resolution;

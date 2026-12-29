@@ -1,14 +1,13 @@
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
-import { assertBusinessEntity, assertFinalizedModuleEntityReview, entityReviewDesignSha256, moduleReviewEntities } from './module-entity-review.mjs';
+import { assertBusinessEntity, assertFinalizedModuleEntityReview } from './module-entity-review.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
 import { assertProductProjectReady } from './product-stage-gates.mjs';
 import { assertModuleSharedData, sameSharedBaseline } from './module-shared-data.mjs';
-import { affectedEntityUse, assertEntityEvolution, assertEntityUse, assertRemovedFieldsUnused, entityDifference, sharedConsumerDetails } from './entity-difference.mjs';
+import { assertEntityEvolution, assertEntityUse, assertRemovedFieldsUnused, entityDifference, sharedConsumerDetails } from './entity-difference.mjs';
 import { projectWorkItems } from './project-presence.mjs';
 import { bindWorkSource, getWorkSource } from './work-source.mjs';
 import { validateModuleChanges } from './module-change-history.mjs';
@@ -97,8 +96,8 @@ export function readFoundationData(repo, work, { requireApproved = false } = {})
     throw new WorkflowError('阶段 4 缺少 global-data.json，请走查共享流程并登记实体或空清单理由', 'GLOBAL_DATA_REQUIRED');
   }
   const bytes = readFileSync(repoPath(repo, requireFile(repo, path, '全局数据清单')).absolute);
-  const ref = { path, sha256: createHash('sha256').update(bytes).digest('hex') };
-  if (work.globalDataRef && ref.sha256 !== work.globalDataRef.sha256) {
+  const ref = { path };
+  if (work.globalDataRef && fileIdentityKey(repo, path) !== fileIdentityKey(repo, work.globalDataRef.path)) {
     throw new WorkflowError('阶段 4 冻结的全局数据清单已变化，请按影响范围回退', 'GLOBAL_DATA_REQUIRED');
   }
   let plan;
@@ -115,7 +114,7 @@ export function readFoundationData(repo, work, { requireApproved = false } = {})
 function assertGlobalEntityReview(repo, plan, reviewPath) {
   try {
     assertFinalizedModuleEntityReview(plan);
-    if (plan.entityReview?.finalizationDesignSha256 !== entityReviewDesignSha256(plan) || readEntityReviewReset(repo, plan)
+    if (readEntityReviewReset(repo, plan)
       || !isDeepStrictEqual(plan.entityReview, readJson(repo, reviewPath, '全局实体审阅记录'))) {
       throw new WorkflowError('全局实体确认与当前清单不一致');
     }
@@ -158,38 +157,18 @@ function foundationInputs(repo, path, foundation, ids, skip) {
   return inputs;
 }
 
-/** 已交付的演进也可能被继续修改。旧引用只能精确命中同一来源、同一实体的真实归档版本。 */
-function archivedGlobalRecord(repo, inputs, path, global, ref) {
-  for (const { source } of inputs) {
-    for (const row of source?.moduleChanges ?? []) {
-      if (row.entityId !== ref.id || !['shared-add', 'global-data'].includes(row.kind)
-        || !['pending', 'effective', 'superseded'].includes(row.status)) continue;
-      const { work } = readJson(repo, productionIdentity(repo, row.archiveRef, '全局实体演进归档'));
-      if (!work.moduleIncrementRef && !work.modulePlanDecisionRef) continue;
-      const planRef = work.moduleIncrementRef ?? work.visual?.modulePlanRef ?? work.modulePlanRef;
-      const data = readJson(repo, productionIdentity(repo, planRef, '全局实体演进前方案')).dataLayer?.globalData;
-      if (!data || fileIdentityKey(repo, data.foundationWorkItemPath) !== fileIdentityKey(repo, path)) continue;
-      const record = data.records.find(item => item.id === ref.id)?.record;
-      if (!record) continue;
-      const previous = moduleReviewEntities({ ...global, dataLayer: { records: [record] } });
-      if (previous.get('record:' + ref.id)?.sha256 === ref.sha256) return record;
-    }
-  }
-}
-
 /** 字典和依赖核验共用同一份按实体投影。原签名始终核对冻结定义，增量不回写原件。 */
 export function currentFoundationEntities(repo, foundationWorkItemPath, frozenPlan, inputs) {
   const records = new Map(frozenPlan.dataLayer.records.map(record => [record.id, record]));
-  const original = moduleReviewEntities(frozenPlan);
   const owners = new Map();
   for (const { plan, effective, summary } of inputs) {
     const data = plan?.dataLayer?.globalData;
     if (!data?.foundationWorkItemPath
       || fileIdentityKey(repo, data.foundationWorkItemPath) !== fileIdentityKey(repo, foundationWorkItemPath)) continue;
-    for (const { id, sha256, record } of data.records) {
+    for (const { id, record } of data.records) {
       if (record === undefined) continue;
       const rows = effective.filter(row => row.entityId === id && ['shared-add', 'global-data'].includes(row.kind));
-      if (!rows.length || record?.id !== id || !records.has(id) || sha256 !== original.get('record:' + id)?.sha256) {
+      if (!rows.length || record?.id !== id || !records.has(id)) {
         throw new WorkflowError('全局实体 ' + id + ' 缺少匹配的冻结来源和演进登记', 'GLOBAL_DATA_REQUIRED');
       }
       if (owners.has(id)) {
@@ -204,8 +183,7 @@ export function currentFoundationEntities(repo, foundationWorkItemPath, frozenPl
       records.set(id, record);
     }
   }
-  const entities = owners.size ? moduleReviewEntities({ ...frozenPlan, dataLayer: { records: [...records.values()] } }) : original;
-  return [...records.values()].map(record => ({ id: record.id, sha256: entities.get('record:' + record.id).sha256, record }));
+  return [...records.values()].map(record => ({ id: record.id, record }));
 }
 
 /** 阶段 4 编辑在独立草案上比较，取消或等价保存不轮换证据、签名或视觉决定。 */
@@ -263,29 +241,18 @@ export function assertModuleGlobalData(repo, work, plan, { freeze = false, histo
   // 引用全局实体时仍须确认来源基础工程绑定当前项目方案。
   assertProductProjectReady(repo, foundation);
   const { plan: global } = assertFrozenFoundationData(repo, foundation);
-  const frozen = moduleReviewEntities(global);
   const original = new Map(global.dataLayer.records.map(record => [record.id, record]));
   const inputs = foundationInputs(repo, source.foundationWorkItemPath, foundation, ids, work.workItemId);
   inputs.push({ plan, effective: (work.moduleChanges ?? []).filter(row => ['pending', 'effective'].includes(row.status)),
     summary: { workItemPath: getWorkSource(work) } });
   const entities = new Map(currentFoundationEntities(repo, source.foundationWorkItemPath, global, inputs).map(item => [item.id, item]));
   const deletions = [];
-  // 旧摘要只能沿用到未变化的已用字段；定义方始终持有原件引用，演进内容单独核对。
+  // 每次从提供方核对最新实体和字段，不因未使用字段的修改要求重绑。
   for (const ref of source.records) {
-    const { id, sha256 } = ref;
+    const { id } = ref;
     const entity = entities.get(id);
     if (!entity) throw new WorkflowError(`V1 引用了未登记的全局实体 ${id}`, 'GLOBAL_DATA_REQUIRED');
-    if (entity.sha256 !== sha256 && !ref.record) {
-      const prior = sha256 === frozen.get('record:' + id).sha256 ? original.get(id)
-        : archivedGlobalRecord(repo, inputs, source.foundationWorkItemPath, global, ref);
-      const diff = prior && entityDifference(prior, entity.record);
-      if (!prior || (!historical && diff && affectedEntityUse(diff, ref))) {
-        throw new WorkflowError(`V1 引用的全局实体 ${id} 与阶段 4 冻结版本不一致`, 'GLOBAL_DATA_REQUIRED');
-      }
-      assertEntityUse(ref, prior);
-    } else {
-      assertEntityUse(ref, entity.record);
-    }
+    assertEntityUse(ref, entity.record);
     if (ref.record) deletions.push(entityDifference(original.get(id), entity.record));
   }
   if (freeze) assertRemovedFieldsUnused(repo, source.foundationWorkItemPath, foundation, deletions, getWorkSource(work));

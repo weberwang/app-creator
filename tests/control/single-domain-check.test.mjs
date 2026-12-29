@@ -1,7 +1,6 @@
 import test from 'node:test';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -27,7 +26,7 @@ function write(repo, path, contents) {
   const bytes = Buffer.isBuffer(contents) ? contents : Buffer.from(typeof contents === 'string' ? contents : JSON.stringify(contents));
   mkdirSync(dirname(join(repo, path)), { recursive: true });
   writeFileSync(join(repo, path), bytes);
-  return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { path };
 }
 
 /** 构造只覆盖单对象领域输入的临时项目；文件不代表用户真实验收。 */
@@ -45,7 +44,7 @@ function fixture(t, { stack = 'flutter', type = 'PAGE', stage = 'V2' } = {}) {
     if (stack === 'flutter' && !doc.figmaDesignRef && (doc.visualStage === 'V2' || doc.designReconstructionRef)) attachFigmaAppFixture(repo, work, doc, { designOnly: doc.visualStage === 'V2' });
     if (stack === 'flutter' && doc.figmaHandoffRef && doc.layoutSpecRef) {
       const handoff = JSON.parse(readFileSync(join(repo, doc.figmaHandoffRef.path), 'utf8'));
-      if (handoff.layoutSpecRef.sha256 !== doc.layoutSpecRef.sha256) {
+      if (handoff.layoutSpecRef.path !== doc.layoutSpecRef.path) {
         handoff.layoutSpecRef = doc.layoutSpecRef;
         doc.figmaHandoffRef = write(repo, doc.figmaHandoffRef.path, handoff);
       }
@@ -75,7 +74,6 @@ function addFidelityLayout(f) {
   const spec = yaml.parse(source);
   for (const item of spec.parity_cases) {
     item.target_screenshot = f.referenceTarget.path;
-    item.target_sha256 = f.referenceTarget.sha256;
     item.flutter_screenshot = 'runtime.txt';
   }
   for (const item of spec.critical_alignments) {
@@ -104,8 +102,6 @@ test('Flutter LAYOUT 执行真实布局合同并校验对象与文件身份', (t
   const f = fixture(t, { stage: 'LAYOUT' }); addLayout(f); attachFlutterDesignFixture(f.repo, f.work, f.doc); f.save();
   assert.equal(validateSingleDomainTarget(f.repo, f.work, 'LAYOUT'), true);
   writeFileSync(join(f.repo, 'layout.yaml'), 'phase: sketch\npage: {id: example-page}\n');
-  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'LAYOUT'), /布局规格.*内容/);
-  f.doc.layoutSpecRef = write(f.repo, 'layout.yaml', 'phase: sketch\npage: {id: example-page}\n'); f.save();
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'LAYOUT'), /布局合同失败/);
   addLayout(f); f.work.visual.objectId = 'other-page'; f.doc.objectId = 'other-page'; f.save();
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'LAYOUT'), /Figma objectId 错绑/);
@@ -128,11 +124,9 @@ test('Flutter fidelity 对照目标与实际截图和测量文件均须有效', 
   assert.equal(validateSingleDomainTarget(f.repo, f.work, 'V3'), true);
   const wrongTarget = write(f.repo, 'wrong-target.txt', '非当前视觉目标');
   spec.parity_cases[0].target_screenshot = wrongTarget.path;
-  spec.parity_cases[0].target_sha256 = wrongTarget.sha256;
   f.doc.layoutSpecRef = write(f.repo, 'layout.yaml', spec); f.save();
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /未绑定已确认目标/);
   spec.parity_cases[0].target_screenshot = f.referenceTarget.path;
-  spec.parity_cases[0].target_sha256 = f.referenceTarget.sha256;
   spec.parity_cases[0].flutter_screenshot = 'missing-runtime.txt';
   f.doc.layoutSpecRef = write(f.repo, 'layout.yaml', spec); f.save();
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /实际运行证据.*不存在/);
@@ -149,9 +143,9 @@ test('Flutter fidelity 多视口分别绑定已确认目标，拒绝未经确认
   const secondReview = write(f.repo, 'second-review.json', {
     schemaVersion: '1.0', workItemId: f.work.workItemId, objectId: f.work.visual.objectId, candidateId: f.work.visual.candidateId,
     stage: 'V2', purpose: 'target', decision: 'APPROVED', userMessageRef: '合成确认', scope: { kind: 'full-object', designItemIds: [], conditionIds: [] },
-    referenceTarget: secondTarget, targetRef: secondTarget.path, targetSha256: secondTarget.sha256,
+    referenceTarget: secondTarget, targetRef: secondTarget.path,
   });
-  spec.parity_cases.push({ ...spec.parity_cases[0], id: 'landscape-case', orientation: 'landscape', viewport: { width: 844, height: 390 }, target_screenshot: secondTarget.path, target_sha256: secondTarget.sha256 });
+  spec.parity_cases.push({ ...spec.parity_cases[0], id: 'landscape-case', orientation: 'landscape', viewport: { width: 844, height: 390 }, target_screenshot: secondTarget.path });
   f.doc.layoutSpecRef = write(f.repo, 'layout.yaml', spec);
   f.doc.additionalTargets = [{ referenceTarget: secondTarget, reviewRef: secondReview }]; attachFlutterDesignFixture(f.repo, f.work, f.doc); f.save();
   assert.equal(validateSingleDomainTarget(f.repo, f.work, 'V3'), true);
@@ -160,10 +154,10 @@ test('Flutter fidelity 多视口分别绑定已确认目标，拒绝未经确认
   const unrelatedReview = write(f.repo, 'second-review.json', {
     schemaVersion: '1.0', workItemId: 'other-work', objectId: f.work.visual.objectId, candidateId: f.work.visual.candidateId,
     stage: 'V2', purpose: 'target', decision: 'APPROVED', userMessageRef: '合成确认', scope: { kind: 'full-object', designItemIds: [], conditionIds: [] },
-    referenceTarget: secondTarget, targetRef: secondTarget.path, targetSha256: secondTarget.sha256,
+    referenceTarget: secondTarget, targetRef: secondTarget.path,
   });
   f.doc.additionalTargets = [{ referenceTarget: secondTarget, reviewRef: unrelatedReview }]; f.save();
-  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /Figma 节点冻结 缺少路径和摘要/);
+  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /Figma 节点冻结 缺少路径/);
 });
 
 test('Flutter 显示层额外目标确认不能跨宿主或层类型复用', (t) => {
@@ -184,8 +178,8 @@ test('Flutter 显示层额外目标确认不能跨宿主或层类型复用', (t)
   const target = write(f.repo, 'extra-target.png', syntheticDesignPng('extra-target', 844, 390));
   const review = { schemaVersion: '1.0', workItemId: f.work.workItemId, objectId: f.work.visual.objectId, candidateId: f.work.visual.candidateId,
     stage: 'V2', purpose: 'target', decision: 'APPROVED', userMessageRef: '合成确认', scope: { kind: 'full-object', designItemIds: [], conditionIds: [] }, hostId: 'host', layerType: 'modal',
-    referenceTarget: target, targetRef: target.path, targetSha256: target.sha256 };
-  spec.parity_cases.push({ ...spec.parity_cases[0], id: 'extra', orientation: 'landscape', viewport: { width: 844, height: 390 }, target_screenshot: target.path, target_sha256: target.sha256 });
+    referenceTarget: target, targetRef: target.path };
+  spec.parity_cases.push({ ...spec.parity_cases[0], id: 'extra', orientation: 'landscape', viewport: { width: 844, height: 390 }, target_screenshot: target.path });
   f.doc.layoutSpecRef = write(f.repo, 'layout.yaml', spec);
   f.doc.additionalTargets = [{ referenceTarget: target, reviewRef: write(f.repo, 'extra-review.json', review) }]; attachFlutterDesignFixture(f.repo, f.work, f.doc); f.save();
   assert.equal(validateSingleDomainTarget(f.repo, f.work, 'V3'), true);
@@ -203,9 +197,9 @@ test('人工确认 schema 接受显示层宿主和运行上下文身份', () => 
   const validate = new Ajv2020({ strict: false }).compile(schema);
   const review = { schemaVersion: '1.0', objectId: 'dialog', stage: 'V3', purpose: 'runtime-acceptance',
     decision: 'APPROVED', userMessageRef: 'test', hostId: 'home', layerType: 'modal',
-    runtimeContextRef: { path: 'context.json', sha256: 'a'.repeat(64) } };
+    runtimeContextRef: { path: 'context.json' } };
   assert.equal(validate(review), true, JSON.stringify(validate.errors));
-  review.runtimeContextRef.sha256 = 'invalid';
+  delete review.runtimeContextRef.path;
   assert.equal(validate(review), false);
 });
 
@@ -216,9 +210,9 @@ test('Flutter fidelity 可以沿已验证的 V2 来源链复用额外视口目�
   const secondReview = write(f.repo, 'reuse-review.json', {
     schemaVersion: '1.0', workItemId: 'source-work', objectId: f.work.visual.objectId, candidateId: f.work.visual.candidateId,
     stage: 'V2', purpose: 'target', decision: 'APPROVED', userMessageRef: '合成原始确认', scope: { kind: 'full-object', designItemIds: [], conditionIds: [] },
-    referenceTarget: secondTarget, targetRef: secondTarget.path, targetSha256: secondTarget.sha256,
+    referenceTarget: secondTarget, targetRef: secondTarget.path,
   });
-  spec.parity_cases.push({ ...spec.parity_cases[0], id: 'reused-landscape', orientation: 'landscape', viewport: { width: 844, height: 390 }, target_screenshot: secondTarget.path, target_sha256: secondTarget.sha256 });
+  spec.parity_cases.push({ ...spec.parity_cases[0], id: 'reused-landscape', orientation: 'landscape', viewport: { width: 844, height: 390 }, target_screenshot: secondTarget.path });
   f.doc.layoutSpecRef = write(f.repo, 'layout.yaml', spec);
   f.doc.additionalTargets = [{ referenceTarget: secondTarget, reviewRef: secondReview }];
 
@@ -228,7 +222,7 @@ test('Flutter fidelity 可以沿已验证的 V2 来源链复用额外视口目�
   source.globalState = 'COMPLETE'; source.visual.stage = 'V3'; source.visual.candidateId = f.work.visual.candidateId;
   source.visual.reviews.V2 = write(f.repo, 'source-v2-review.json', { referenceTarget: f.referenceTarget, scope: { kind: 'full-object', designItemIds: [], conditionIds: [] } });
   const baselineCandidate = write(f.repo, 'baseline-candidate.png', syntheticDesignPng('baseline-candidate'));
-  const baselineReview = write(f.repo, 'baseline-review.json', { targetRef: baselineCandidate.path, targetSha256: baselineCandidate.sha256 });
+  const baselineReview = write(f.repo, 'baseline-review.json', { targetRef: baselineCandidate.path });
   source.globalVisualBaselineRef = write(f.repo, 'baseline.json', { schemaVersion: '1.0', projectId: f.work.projectId, stack: 'flutter', selectedCandidateId: 'a', candidates: [{ candidateId: 'a', path: baselineCandidate.path }], selectionReviewRef: baselineReview });
   // 来源确认须实际冻结图片、任务书及忠实还原授权，不能用空的范围对象冒充。
   const sourceDoc = { ...f.doc, workItemId: source.workItemId, visualStage: 'V2', additionalTargets: structuredClone(f.doc.additionalTargets) };
@@ -252,12 +246,12 @@ test('Flutter fidelity 可以沿已验证的 V2 来源链复用额外视口目�
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /额外状态源效果图.*范围/);
 });
 
-test('目标内容变化后不能继续引用原有确认', (t) => {
+test('空目标或更换目标路径后拒绝沿用原有确认', (t) => {
   const f = fixture(t); f.save();
-  writeFileSync(join(f.repo, f.referenceTarget.path), '已更换的目标');
-  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V2'), /目标.*内容/);
+  writeFileSync(join(f.repo, f.referenceTarget.path), '');
+  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V2'), /目标.*空/);
   f.doc.referenceTarget = write(f.repo, 'new-target.png', syntheticDesignPng('new-target')); f.save();
-  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V2'), /V2 目标.*内容|未绑定/);
+  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V2'), /V2 目标.*空|未绑定/);
 });
 
 test('Unity 显示层必须匹配宿主且不能只提交外层记录', (t) => {
@@ -296,7 +290,7 @@ test('Unity V2 显示层可通过真实原生合同且不能错绑宿主', (t) =
     schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', workItemId: f.work.workItemId, projectId: f.work.projectId,
     workItemType: 'DISPLAY_LAYER', stageId: 'scene-production', globalState: 'REVIEW',
     displayLayer: { displayLayerId: f.work.visual.objectId, hostSceneId: f.work.visual.hostId, type: 'modal', stage: 'V2', status: 'IN_PROGRESS' },
-    responsiveContract: unityResponsiveContract(), baselineHash: 'sha256:abc', revision: 0, objective: '显示层合同测试', moduleIds: ['dialog'],
+    responsiveContract: unityResponsiveContract(), baselineId: 'baseline-abc', revision: 0, objective: '显示层合同测试', moduleIds: ['dialog'],
     allowedPaths: ['Assets/**'], forbiddenPaths: ['Library/**'], allowedActions: ['unity-code-change'], actionLevel: 'A3', actionType: 'unity-code-change',
     gateStatus: { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' },
   };
@@ -316,7 +310,7 @@ test('Unity V3 显示层绑定真实原生运行与人工验收情境', (t) => {
     schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', workItemId: f.work.workItemId, projectId: f.work.projectId,
     workItemType: 'DISPLAY_LAYER', stageId: 'scene-production', globalState: 'REVIEW',
     displayLayer: { displayLayerId: f.work.visual.objectId, hostSceneId: f.work.visual.hostId, type: 'modal', stage: 'V3', status: 'IN_PROGRESS' },
-    responsiveContract: unityResponsiveContract(), baselineHash: 'sha256:abc', revision: 0, objective: '显示层运行合同测试', moduleIds: ['dialog'],
+    responsiveContract: unityResponsiveContract(), baselineId: 'baseline-abc', revision: 0, objective: '显示层运行合同测试', moduleIds: ['dialog'],
     allowedPaths: ['Assets/**'], forbiddenPaths: ['Library/**'], allowedActions: ['unity-code-change'], actionLevel: 'A3', actionType: 'unity-code-change',
     gateStatus: { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'PASS', F4: 'NOT_RUN' },
   };
@@ -324,7 +318,7 @@ test('Unity V3 显示层绑定真实原生运行与人工验收情境', (t) => {
   const evidence = {
     schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', evidenceId: 'ev-1', workItemId: f.work.workItemId, packageId: 'pkg-1',
     workItemType: 'DISPLAY_LAYER', visualStage: 'V3', contractVersions: { responsiveContract: 'unity-responsive/1.0' },
-    baselineHash: 'sha256:abc', recordedAt: '2026-10-26T00:00:00.000Z', verdict: 'PASS',
+    baselineId: 'baseline-abc', recordedAt: '2026-10-26T00:00:00.000Z', verdict: 'PASS',
     gateResults: Object.fromEntries(['F0', 'F1', 'F2', 'F3', 'F4'].map((gate) => [gate, { status: gate === 'F4' ? 'NOT_RUN' : 'PASS', summary: '合成夹具', evidenceRefs: [] }])),
     unityEvidence: { editorStable: 'PASS', compile: 'PASS', domainReload: 'PASS', console: 'PASS', scenePrefabImporterGuid: 'PASS' },
     responsiveEvidence: {
@@ -379,7 +373,6 @@ for (const [stack, makeManifest, makePng] of [['cocos', cocosManifest, cocosPng]
     const conditions = manifest.scene_reconstruction_contract.target_conditions;
     const image = makePng(conditions.viewport.width, conditions.viewport.height);
     const target = write(f.repo, 'visual-target.png', image);
-    assert.equal(String(manifest.reference_target.target_sha256).replace(/^sha256:/, ''), target.sha256);
     manifest.reference_target.original_file = target.path;
     manifest.visualStage = 'V2'; manifest.visualStageState = 'in-progress';
     const layoutPath = manifest.scene_reconstruction_contract.layout_decomposition?.layout_source?.nodes_file;
@@ -394,12 +387,11 @@ for (const [stack, makeManifest, makePng] of [['cocos', cocosManifest, cocosPng]
     write(f.repo, 'v2-review.json', { referenceTarget: target });
     const planning = manifest.scene_reconstruction_contract.display_layer_planning;
     planning.scene_master.persistent_layer_ids = [];
-    const sha = manifest.reference_target.target_sha256;
     planning.inventory = [{
-      layer_id: f.work.visual.objectId, type: 'modal', host_scene_id: conditions.scene_id, target_sha256: sha,
+      layer_id: f.work.visual.objectId, type: 'modal', host_scene_id: conditions.scene_id,
       persistence: 'transient', states: [{ state_id: conditions.state_id, required: true, contextual_effect_image: {
-        evidence: 'pause-context.png', sha256: sha, origin: 'provided', host_scene_id: conditions.scene_id,
-        host_target_sha256: sha, layer_target_sha256: sha, viewport: conditions.viewport, kind: 'host-scene-context', isolated_only: false,
+        evidence: 'pause-context.png', origin: 'provided', host_scene_id: conditions.scene_id,
+        viewport: conditions.viewport, kind: 'host-scene-context', isolated_only: false,
       } }], in_scene_master: false, trigger: { event: 'pause' }, dismiss: { event: 'resume' }, input_blocking: true,
       z_order: 20, backdrop: { mode: 'dim' }, focus_restore: { mode: 'previous' }, responsive: { rule: 'safe-area' },
       relations: { mutually_exclusive_layer_ids: [], coexists_with_layer_ids: [] },
@@ -426,13 +418,12 @@ test('Cocos V3 显示层以真实 ledger 通过领域合同并验证宿主轨迹
   f.doc.referenceTarget = target;
   write(f.repo, 'v2-review.json', { referenceTarget: target });
   const planning = manifest.scene_reconstruction_contract.display_layer_planning;
-  const sha = manifest.reference_target.target_sha256;
   planning.scene_master.persistent_layer_ids = [];
   planning.inventory = [{
-    layer_id: f.work.visual.objectId, type: 'modal', host_scene_id: f.work.visual.hostId, target_sha256: sha,
+    layer_id: f.work.visual.objectId, type: 'modal', host_scene_id: f.work.visual.hostId,
     persistence: 'transient', states: [{ state_id: 'default', required: true, contextual_effect_image: {
-      evidence: 'evidence/display/context.png', sha256: sha, origin: 'provided', host_scene_id: f.work.visual.hostId,
-      host_target_sha256: sha, layer_target_sha256: sha, viewport: { width: 390, height: 844 }, kind: 'host-scene-context', isolated_only: false,
+      evidence: 'evidence/display/context.png', origin: 'provided', host_scene_id: f.work.visual.hostId,
+      viewport: { width: 390, height: 844 }, kind: 'host-scene-context', isolated_only: false,
     } }], in_scene_master: false, trigger: { event: 'pause' }, dismiss: { event: 'resume' }, input_blocking: true,
     z_order: 20, backdrop: { mode: 'dim' }, focus_restore: { mode: 'previous' }, responsive: { rule: 'safe-area' },
     relations: { mutually_exclusive_layer_ids: [], coexists_with_layer_ids: [] },
@@ -476,7 +467,7 @@ for (const stack of ['cocos', 'phaser', 'threejs']) {
   test(`${stack} 显示层不能仅凭外层记录或错绑宿主通过`, (t) => {
     const f = fixture(t, { stack, type: 'DISPLAY_LAYER' }); f.save();
     assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V2'), /显示层视觉清单/);
-    const manifest = { visualStageModel: 'module-four-phase-v1', visualStage: 'V2', workItemId: 'work-a', candidateVersion: 'candidate-a', reference_target: { original_file: f.referenceTarget.path, target_sha256: f.referenceTarget.sha256 }, scene_reconstruction_contract: { display_layer_planning: { inventory: [{ layer_id: 'dialog', host_scene_id: 'wrong', type: 'modal' }] } } };
+    const manifest = { visualStageModel: 'module-four-phase-v1', visualStage: 'V2', workItemId: 'work-a', candidateVersion: 'candidate-a', reference_target: { original_file: f.referenceTarget.path }, scene_reconstruction_contract: { display_layer_planning: { inventory: [{ layer_id: 'dialog', host_scene_id: 'wrong', type: 'modal' }] } } };
     f.doc.manifestRef = write(f.repo, 'manifest.json', manifest); f.save();
     assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V2'), /唯一对象、宿主和层类型/);
     manifest.scene_reconstruction_contract.display_layer_planning.inventory[0].host_scene_id = 'host';

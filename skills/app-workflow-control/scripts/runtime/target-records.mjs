@@ -8,8 +8,7 @@ import { crc32 as portableCrc32 } from '../../../app-asset-workflow/scripts/png-
 import { atomicWriteJson, readJson, repoPath, WorkflowError } from './io.mjs';
 import { isDesignProposal } from './figma-app-contract.mjs';
 import { inspectGenerationFile } from './generation-files.mjs';
-import { productionIdentity } from './production-scope.mjs';
-import { digest, readReferenced, imageType } from './stage5-review-records.mjs';
+import { readReferenced, imageType } from './stage5-review-records.mjs';
 
 /** 简报和交稿是 V2.1 的两次机器调用，任务编号用于证明设计稿承接本轮输入。 */
 export const TARGET_STEPS = Object.freeze(['brief', 'master', 'layout', 'assets', 'preview', 'freeze']);
@@ -25,9 +24,9 @@ export function acceptedWithoutTarget(work, data) {
     && work.visual?.stage === 'V4' && ['PASSED', 'INTEGRATING', 'RELEASING', 'COMPLETE'].includes(work.globalState);
 }
 
-/** 读取前验证完整引用，禁止依据扩展名或路径字符串推定角色。 */
+/** 由阅读器一次完成项目边界、普通文件和 JSON 校验，避免每层生产收据重复解析路径。 */
 export function readTargetJson(repo, ref, label) {
-  return readJson(repo, productionIdentity(repo, ref, label), label);
+  return readJson(repo, ref?.path, label);
 }
 
 /** 防止同名文件、不同轮次和数据类型间发生隐式转换。 */
@@ -35,7 +34,7 @@ export function requireEqual(left, right, label) {
   if (!isDeepStrictEqual(left, right)) throw new WorkflowError(label + ' 与本轮冻结依据不一致');
 }
 
-/** 登记新产物时拒绝早于本轮任务的旧文件。冻结后仅凭摘要复核，不受检出或迁移后的时间戳影响。 */
+/** 登记新产物时拒绝早于本轮任务的旧文件，后续读取不受检出或迁移时间影响。 */
 export function assertProducedAfter(repo, request, product, label) {
   const issued = statSync(repoPath(repo, request.path).absolute, { bigint: true });
   const output = statSync(repoPath(repo, product.path).absolute, { bigint: true });
@@ -106,7 +105,7 @@ export async function saveTargetBytes(repo, path, bytes) {
   const file = repoPath(repo, path, '视觉生产输出');
   await mkdir(dirname(file.absolute), { recursive: true });
   await writeFile(repoPath(repo, path).absolute, bytes, { flag: 'wx' });
-  return { path: file.relative, sha256: digest(bytes) };
+  return { path: file.relative };
 }
 
 /** 保存 PNG 时使用与关卡输入相同的一次性创建策略。 */
@@ -147,7 +146,7 @@ export function readTargetSteps(repo, work, before) {
   return steps;
 }
 
-/** 使用上一个收据的实际摘要串联五个阶段，禁止把下游文件回填到旧轮次。 */
+/** 使用上一个收据的路径串联生产阶段，禁止把下游文件回填到旧轮次。 */
 export async function recordTargetStep(repo, work, directory, step, previousRef, result) {
   const receipt = {
     kind: 'visual-production-step', schemaVersion: '1.0', step, binding: targetBinding(work),

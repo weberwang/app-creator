@@ -1,5 +1,6 @@
 import { reviewResetImpact } from './impact-plan.mjs';
-import { createHash } from 'node:crypto';
+import { decisionKey } from './reference-keys.mjs';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { STAGES, VISUAL_STAGES } from './constants.mjs';
@@ -19,13 +20,11 @@ import { inheritanceSources, planManifestInheritance } from './stage5-review-inh
 function pendingSlot(repo, row) {
   const path = row.evidenceRoot + '/stage5-card-reviews/' + row.id + '.json';
   const old = readJson(repo, path, '审阅槽');
-  const fingerprint = createHash('sha256').update(JSON.stringify(old)).digest('hex');
-  if (fingerprint !== row.fingerprint) throw new WorkflowError('审阅决定已变化，请重新预览');
-  const generation = createHash('sha256').update('reset:' + fingerprint).digest('hex').slice(0, 32)
-    .replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+  if (decisionKey(old) !== row.decisionKey) throw new WorkflowError('审阅决定已变化，请重新预览');
+  const generation = randomUUID();
   return { path, value: { schemaVersion: old.schemaVersion, slotKey: old.slotKey, generation, manifestRef: old.manifestRef,
     ...previewFields(old),
-    ...(old.moduleChangeHash && { moduleChangeHash: old.moduleChangeHash }),
+    ...(old.moduleChangeKey && { moduleChangeKey: old.moduleChangeKey }),
     ...(old.moduleRunRef && { moduleRunRef: old.moduleRunRef }),
     reviewStage: old.reviewStage, reviewKind: row.kind, reviewId: row.reviewId, resetStage: row.visualStage ?? String(STAGES.indexOf(row.phaseId) + 1),
     ...(old.invalidInputs?.length && { invalidInputs: old.invalidInputs }),
@@ -281,6 +280,7 @@ function collectReviewReset(repo, input) {
   }
   const locks = [...new Set(items.flatMap((item) => item.locks))].sort();
   const impactPlan = reviewResetImpact(items, selected, retained);
-  const hash = createHash('sha256').update(JSON.stringify([input, items, warnings, impactPlan])).digest('hex');
-  return { items, selected, impactPlan, affectedReviews, retainedReviews, warnings, locks, hash };
+  // 预览只绑定真实决定、工作项轮次与影响范围。新槽代次在提交时独立分配。
+  const decisions = items.map(item => [item.workItemPath, item.work.revision, item.affected.map(row => [row.id, row.decisionKey])]);
+  return { items, selected, impactPlan, affectedReviews, retainedReviews, warnings, locks, decisions };
 }

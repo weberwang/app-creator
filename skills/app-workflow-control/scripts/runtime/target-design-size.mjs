@@ -2,7 +2,7 @@ import { checkGenerationSize } from '../../../app-domain-toolkit/scripts/visual/
 import { WorkflowError } from './io.mjs';
 import { requireEqual, targetPng } from './target-records.mjs';
 
-/** 只接受已通过 PNG 结构、摘要和像素上限检查的原稿字节。设备与直接设计不能被生图声明降级。 */
+/** 只接受已通过 PNG 结构和像素上限检查的原稿字节。设备与直接设计不能被生图声明降级。 */
 export function designMappingFromPng(bytes, brief, inputs, label) {
   const actual = { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
   const issues = [];

@@ -15,7 +15,7 @@ import { invalidateWorld3DVisual } from '../../skills/app-workflow-control/scrip
 import { collectWorkReferencePaths } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { collectWorld3DMutableSourcePaths } from '../../skills/app-workflow-control/scripts/runtime/world3d-file-snapshots.mjs';
 
-/** 以新文件重新冻结修改后的封套，避免仅测出封套本身的摘要变化。 */
+/** 以新文件重新登记修改后的封套，单独验证字段绑定。 */
 function rebind(fixture, contract) {
   fixture.sequence += 1;
   fixture.work.visual.domainEvidenceRef = fixture.write(`mutations/contract-${fixture.sequence}.json`, contract);
@@ -42,7 +42,7 @@ test('V1 三维灰模和真实文件引用可独立通过合同检查，无需�
 test('V1 中风险可验证局部灰模或关键组件，验证文件必须来自当前证据目录', (t) => {
   const f = createWorld3DFixture(t, { spatialRisk: 'medium' });
   const { blockoutRef, ...withoutBlockout } = f.contract;
-  assert.ok(blockoutRef?.sha256);
+  assert.ok(blockoutRef?.path);
   assert.equal(f.contract.blockoutRunRef, undefined);
   assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'V1'));
   rebind(f, withoutBlockout);
@@ -53,7 +53,7 @@ test('V1 中风险可验证局部灰模或关键组件，验证文件必须来�
   for (const componentCheckRef of [
     f.write('outside/clearance.log', '合成外部测量'),
     f.write(`${f.work.evidenceRoot}/spec-copy.json`, spatial),
-    { ...log, sha256: '0'.repeat(64) },
+    { path: `${f.work.evidenceRoot}/missing.log` },
   ]) {
     const spatialSpecRef = f.write('spec/bad-check.json', { ...spatial, componentCheckRef });
     rebind(f, { ...withoutBlockout, spatialSpecRef });
@@ -69,7 +69,7 @@ test('V1 中风险可验证局部灰模或关键组件，验证文件必须来�
   rebind(f, { ...f.contract, spatialSpecRef: f.write('spec/lower-risk.json', { ...spatial, spatialRisk: 'low' }) });
   assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V2'), /功能基线空间依据/);
   rebind(f, f.contract);
-  f.write(log.path, '其他批次的测量');
+  f.write(log.path, '');
   assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V2'), /componentCheckRef/);
   const invalidated = [];
   invalidateWorld3DVisual(f.repo, f.work, 'visual:V1', invalidated);
@@ -120,8 +120,8 @@ test('高空间风险的三维模型样本规划和正式运行验收均保留�
 test('灰模源、实际运行场景和命令证据必须绑定当前内容', (t) => {
   const f = createWorld3DFixture(t);
   const original = readFileSync(resolve(f.repo, f.contract.blockoutRef.path));
-  writeFileSync(resolve(f.repo, f.contract.blockoutRef.path), '替换过的场景内容');
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V1'), /内容已变化/);
+  writeFileSync(resolve(f.repo, f.contract.blockoutRef.path), '');
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V1'), /为空/);
   writeFileSync(resolve(f.repo, f.contract.blockoutRef.path), original);
 
   const run = { ...f.run, sceneRef: f.write('src/game/other-scene.ts', '// 不同场景') };
@@ -210,7 +210,7 @@ test('LAYOUT 使用真实模型规格，不要求图片目标或两项拆图确�
   const contract = { ...f.contract };
   delete contract.modelSpecRef;
   rebind(f, contract);
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'LAYOUT'), /合同|路径|SHA/);
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'LAYOUT'), /合同|路径/);
 });
 
 test('LAYOUT 模型规格覆盖每个模型，外部建模路线必须记录用户选择', (t) => {
@@ -246,16 +246,16 @@ test('ASSETS 选择 Meshy 后拒绝直接建模，只验收保留 Meshy 生成�
   assert.throws(check, /hand-authored.*建模路线 meshy/);
 
   const review = f.read(f.assetReviewRef);
-  const originalOutputRef = { path: f.model.sourceRef, sha256: f.model.sourceSha256 };
+  const originalOutputRef = { path: f.model.sourceRef };
   const record = { provider: 'meshy', assetId: f.model.assetId, originalOutputRef };
   for (const [changes, expected] of [
     [{ provider: 'other' }, /Meshy 生成记录须标明/],
     [{ assetId: 'other-model' }, /生成记录未绑定当前资产/],
-    [{ originalOutputRef: { path: f.model.output, sha256: f.model.outputSha256 } }, /原始网格与资源评审来源不一致/],
+    [{ originalOutputRef: { path: f.model.output } }, /原始网格与资源评审来源不一致/],
     [{}, null],
   ]) {
     const generation = f.write('mutations/generation.json', { ...record, ...changes });
-    review.assets[0] = { ...f.model, sourceKind: 'ai-generated', generationRecord: generation.path, generationRecordSha256: generation.sha256 };
+    review.assets[0] = { ...f.model, sourceKind: 'ai-generated', generationRecord: generation.path };
     f.work.assetReviewRef = f.write('mutations/meshy-review.json', review);
     if (expected) assert.throws(check, expected);
     else assert.doesNotThrow(check);
@@ -268,10 +268,10 @@ test('低风险 ASSETS 无需首件，仍执行工程证据门和逐模型导入
   assert.doesNotThrow(() => validateWorld3DStage(f.repo, f.work, 'ASSETS', syntheticCallbacks(f)));
   assert.throws(() => validateWorld3DStage(f.repo, f.work, 'ASSETS'), /工程证据与资源评审/);
 
-  for (const field of ['sourceSha256', 'outputSha256', 'importEvidenceRef', 'consumerEvidenceRef']) {
+  for (const field of ['sourceRef', 'output', 'importEvidenceRef', 'consumerEvidenceRef']) {
     const asset = { ...f.model };
     delete asset[field];
-    assert.throws(() => validateWorld3DModel(f.repo, f.work, asset), /路径|SHA|证据/, field);
+    assert.throws(() => validateWorld3DModel(f.repo, f.work, asset), /路径|证据/, field);
   }
   const review = f.read(f.assetReviewRef);
   review.assets[0].assetType = 'native-component';
@@ -324,7 +324,7 @@ test('V3 必须绑定正式场景、已验收模型、运行记录和人工显�
     const contract = { ...f.contract };
     delete contract[field];
     rebind(f, contract);
-    assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), /合同|路径|SHA/, field);
+    assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V3', syntheticCallbacks(f)), /合同|路径/, field);
   }
   rebind(f, f.contract);
   const run = f.read(f.contract.formalRunRef);
@@ -409,7 +409,7 @@ test('已冻结的用户确认文件被篡改后不能继续作为空间依据',
   const approval = f.read(f.contract.spaceApprovalRef);
   approval.decision = 'REJECTED';
   f.write(f.contract.spaceApprovalRef.path, approval);
-  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V2'), /内容已变化/);
+  assert.throws(() => validateWorld3DStage(f.repo, f.work, 'V2'), /确认|批准/);
 });
 
 test('V1 缺少环境目标或帧预算、LAYOUT 省略关闭理由时阻断', (t) => {
@@ -449,7 +449,7 @@ test('V3 回读拒绝跨版本、缺失配置、阴影丢失接收者、未测�
   const output = f.read(run.environmentRef);
   const { settings } = output;
   for (const [change, error] of [
-    [{ engineSessionId: 'other' }, /运行会话/], [{ basisSha256: 'a'.repeat(64) }, /版本/],
+    [{ engineSessionId: 'other' }, /运行会话/], [{ basisPath: 'wrong.json' }, /版本/],
     [{ status: 'FAIL' }, /未通过/], [{ camera: ' ' }, /机位/],
     [{ measurement: undefined }, /采样口径/],
     ...Object.keys(settings).map(key => [{ settings: { ...settings, [key]: undefined } }, new RegExp(key)]),

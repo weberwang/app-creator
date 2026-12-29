@@ -72,12 +72,12 @@ function success(result) {
 function approveDeletion(repo, token, state, entity, impacts = [], cancelImpactIds = []) {
   const requestId = entity.pendingEntityChange.id;
   const registered = success(request(repo, [tool('prepare_v1_entity_deletion', {
-    linkToken: token, requestId, planSha256: state.planSha256, impacts,
+    linkToken: token, requestId, reviewVersion: state.reviewVersion, impacts,
     ...(!impacts.length && { noImpactReason: '此夹具没有关联功能、设计和验收。' }),
   })])[0]);
   const { deletionPlan } = registered.pendingRequests.find(({ id }) => id === requestId);
   return success(request(repo, [tool('submit_v1_entity_panel', {
-    token, key: entity.key, sha256: entity.sha256, planSha256: state.planSha256, action: 'approve_entity_deletion',
+    token, key: entity.key, reviewVersion: state.reviewVersion, action: 'approve_entity_deletion',
     requestId, planVersion: deletionPlan.version, cancelImpactIds,
   })])[0]);
 }
@@ -127,7 +127,7 @@ test('卡片动作通过 MCP 写入数据属性请求', { timeout: 15000 }, asyn
     await writeFile(join(repo, target.planPath), JSON.stringify(registrationPlan()));
     const card = success(request(repo, [tool('show_v1_entity', { ...target, key: 'record:registration' })])[0]);
     const outcome = success(request(repo, [tool('submit_v1_entity_panel', {
-      token: card.token, planSha256: card.planSha256, sha256: card.entity.sha256, ...args,
+      token: card.token, reviewVersion: card.reviewVersion, ...args,
     })])[0]);
     assert.equal(outcome.entity.status, 'change-requested');
     assert.equal(outcome.pendingCount, 1);
@@ -151,8 +151,8 @@ test('模块卡片一次统一确认并封存所有实体', { timeout: 15000 }, 
   assert.deepEqual(card.entities.map(({ key }) => key), ['record:registration', 'record:payment']);
   assert.equal(card.canFinalize, true);
   const submit = (args) => request(repo, [tool('submit_v1_entity_panel', { token: card.token, ...args })])[0];
-  assert.equal(submit({ action: 'finalize', planSha256: 'a'.repeat(64) }).isError, true);
-  const state = success(submit({ action: 'finalize', planSha256: card.planSha256 }));
+  assert.equal(submit({ action: 'finalize', reviewVersion: 'a'.repeat(64) }).isError, true);
+  const state = success(submit({ action: 'finalize', reviewVersion: card.reviewVersion }));
   assert.ok(state.finalizedAt);
   const frozen = JSON.parse(await readFile(join(repo, target.planPath), 'utf8'));
   assert.equal(frozen.entityReview.confirmations.length, 2);
@@ -187,44 +187,46 @@ async function prepareConfirmedEntities(t) {
   await writeFile(file, JSON.stringify(plan));
   const first = inspectEntityReview(repo, target);
   await finalizeEntityReview(repo, target, {
-    planSha256: first.planSha256, confirmAll: true, decisionRef: 'codex-panel:first',
+    reviewVersion: first.reviewVersion, confirmAll: true, decisionRef: 'codex-panel:first',
   });
   return { repo, target, file, frozen: JSON.parse(await readFile(file, 'utf8')) };
 }
 
-/** 回执写入会改变文件摘要，重复提交旧面板时不得覆盖现有证据。 */
-test('D20 封存后拒绝使用确认前的方案摘要重提', async (t) => {
+/** 封存后保留原决定，重复提交旧面板时不得覆盖现有证据。 */
+test('D20 封存后拒绝使用确认前的面板重提', async (t) => {
   const { repo, target, file, frozen } = await prepareConfirmedEntities(t);
-  const planSha256 = frozen.entityReview.finalizationPlanSha256;
-  assert.match(planSha256, /^[a-f0-9]{64}$/);
-  assert.notEqual(inspectEntityReview(repo, target).planSha256, planSha256);
+  const reviewVersion = frozen.entityReview.finalizationPlanVersion;
+  assert.match(reviewVersion, /^[A-Za-z0-9_-]+$/);
+  assert.equal(inspectEntityReview(repo, target).reviewVersion, reviewVersion);
   const evidence = join(repo, target.reviewPath);
   const before = await readFile(evidence, 'utf8');
   await assert.rejects(finalizeEntityReview(repo, target, {
-    planSha256, confirmAll: true, decisionRef: 'codex-panel:stale',
-  }), /模块方案已更新/);
+    reviewVersion, confirmAll: true, decisionRef: 'codex-panel:stale',
+  }), /已封存/);
   assert.equal(await readFile(evidence, 'utf8'), before);
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), frozen);
 });
 
 /** 无数据反馈时允许独立展示调整，仍须逐项校验最终确认凭据。 */
-test('D20 数据确认独立校验时间、决定来源和数据范围', async (t) => {
+test('D20 数据确认独立校验时间、决定来源和数据归属', async (t) => {
   const { frozen } = await prepareConfirmedEntities(t);
-  assert.equal(frozen.entityReview.finalizationDesignSha256, undefined);
   assert.doesNotThrow(() => assertFinalizedModuleEntityReview({ ...frozen, purpose: '调整显示说明' }));
+  const removed = structuredClone(frozen);
+  removed.dataLayer.records.pop();
+  assert.throws(() => assertFinalizedModuleEntityReview(removed), /确认删除影响/);
   for (const invalid of [
-    { finalizedAt: 'invalid' }, { finalizationDecisionRef: 'self' }, { finalizationDataSha256: '0'.repeat(64) },
+    { finalizedAt: 'invalid' }, { finalizationDecisionRef: 'self' },
   ]) {
     const entityReview = { ...frozen.entityReview, ...invalid };
     assert.throws(() => assertFinalizedModuleEntityReview({ ...frozen, entityReview }), /缺少有效的最终确认/);
   }
 });
 
-/** 新一轮保留全部标签，只有新版本和新增实体需要绑定本轮决定。 */
-test('D17 同卡展示未变、已改和新增实体，仅补确认当前缺失的版本', async (t) => {
+/** 新一轮保留全部标签，只有新增实体需要绑定本轮决定。 */
+test('D17 同卡展示未变、已改和新增实体，仅补确认新增实体', async (t) => {
   const { repo, target, file, frozen } = await prepareConfirmedEntities(t);
   const records = frozen.dataLayer.records;
-  // 只改变对象键顺序不影响报名记录，属性表之外的约束变化则改变支付实体版本。
+  // 只改变对象键顺序不影响报名记录，同一实体的约束变化也沿用原确认。
   records[0] = Object.fromEntries(Object.entries(records[0]).reverse());
   records[1].fields[0].constraints = '待支付、已支付或已退款';
   records.push({ id: 'invoice', meaning: '发票记录', fields: [{ id: 'number', type: '字符串', meaning: '发票号' }] });
@@ -232,36 +234,29 @@ test('D17 同卡展示未变、已改和新增实体，仅补确认当前缺失�
   const next = { ...target, reviewPath: 'evidence/next.json' };
   const current = inspectEntityReview(repo, next);
   assert.deepEqual(current.entities.map(({ key, status }) => [key, status]), [
-    ['record:registration', 'confirmed'], ['record:payment', 'pending'], ['record:invoice', 'pending'],
+    ['record:registration', 'confirmed'], ['record:payment', 'confirmed'], ['record:invoice', 'pending'],
   ]);
   assert.equal(current.finalizedAt, null);
   await finalizeEntityReview(repo, next, {
-    planSha256: current.planSha256, confirmAll: true, decisionRef: 'codex-panel:second',
+    reviewVersion: current.reviewVersion, confirmAll: true, decisionRef: 'codex-panel:second',
   });
   const updated = JSON.parse(await readFile(file, 'utf8'));
   assertFinalizedModuleEntityReview(updated);
-  // 历史决定仍可保留，只比较各实体当前摘要所对应的决定。
-  const decisions = current.entities.map(({ key, sha256 }) => updated.entityReview.confirmations
-    .filter((item) => item.key === key && item.sha256 === sha256).map((item) => item.decisionRef));
-  assert.deepEqual(decisions, [['codex-panel:first'], ['codex-panel:second'], ['codex-panel:second']]);
+  // 历史决定仍可保留，只比较各实体标识对应的决定。
+  const decisions = current.entities.map(({ key }) => updated.entityReview.confirmations
+    .filter((item) => item.key === key).map((item) => item.decisionRef));
+  assert.deepEqual(decisions, [['codex-panel:first'], ['codex-panel:first'], ['codex-panel:second']]);
 });
 
-/** 调整标签顺序只改变清单摘要，逐项决定仍然有效。 */
-test('D17 实体重排后重新封存，原有逐项确认保持不变', async (t) => {
+/** 调整标签顺序不改变归属，逐项决定仍然有效。 */
+test('D17 实体重排后无需重新封存，原有逐项确认保持不变', async (t) => {
   const { repo, target, file, frozen } = await prepareConfirmedEntities(t);
   frozen.dataLayer.records.reverse();
   await writeFile(file, JSON.stringify(frozen));
-  assert.throws(() => assertFinalizedModuleEntityReview(frozen), /缺少有效的最终确认/);
+  assertFinalizedModuleEntityReview(frozen);
   const current = inspectEntityReview(repo, target);
-  assert.equal(current.finalizedAt, null);
+  assert.equal(current.finalizedAt, frozen.entityReview.finalizedAt);
   assert.deepEqual(current.entities.map(({ status }) => status), ['confirmed', 'confirmed']);
-  await finalizeEntityReview(repo, target, {
-    planSha256: current.planSha256, confirmAll: true, decisionRef: 'codex-panel:reordered',
-  });
-  const updated = JSON.parse(await readFile(file, 'utf8'));
-  assertFinalizedModuleEntityReview(updated);
-  assert.deepEqual(updated.entityReview.confirmations, frozen.entityReview.confirmations);
-  assert.equal(updated.entityReview.finalizationDecisionRef, 'codex-panel:reordered');
 });
 
 test('同一实体的属性请求可独立撤销，全部处理后统一确认', { timeout: 15000 }, async (t) => {
@@ -273,7 +268,7 @@ test('同一实体的属性请求可独立撤销，全部处理后统一确认',
   const card = success(request(repo, [tool('show_v1_entity', target)])[0]);
   const entity = card.entities[0];
   const submit = (args) => request(repo, [tool('submit_v1_entity_panel', {
-    token: card.token, planSha256: card.planSha256, key: entity.key, sha256: entity.sha256, ...args,
+    token: card.token, reviewVersion: card.reviewVersion, key: entity.key, ...args,
   })])[0];
   let state = success(submit({ action: 'delete_field', fieldId: 'status' }));
   state = success(submit({ action: 'edit_field', fieldId: 'date', description: '记录确认时间' }));
@@ -306,27 +301,27 @@ test('模块令牌保留所有实体的待回写请求，单实体令牌不能�
   assert.equal(single.scopeName, 'form');
   const payment = module.entities[1];
   const forbidden = request(repo, [tool('submit_v1_entity_panel', {
-    token: single.token, planSha256: module.planSha256, key: payment.key, sha256: payment.sha256,
+    token: single.token, reviewVersion: module.reviewVersion, key: payment.key,
     action: 'edit_field', fieldId: 'amount', description: '越界修改',
   })])[0];
   assert.equal(forbidden.isError, true);
   assert.equal(request(repo, [tool('submit_v1_entity_panel', {
-    token: single.token, planSha256: module.planSha256, sha256: single.entity.sha256, action: 'finalize',
+    token: single.token, reviewVersion: module.reviewVersion, action: 'finalize',
   })])[0].isError, true);
   for (const action of ['confirm', 'confirm_all']) {
     assert.equal(request(repo, [tool('submit_v1_entity_panel', {
-      token: module.token, planSha256: module.planSha256, key: payment.key, sha256: payment.sha256, action,
+      token: module.token, reviewVersion: module.reviewVersion, key: payment.key, action,
     })])[0].isError, true);
   }
   const changed = success(request(repo, [tool('submit_v1_entity_panel', {
-    token: module.token, planSha256: module.planSha256, key: payment.key, sha256: payment.sha256,
+    token: module.token, reviewVersion: module.reviewVersion, key: payment.key,
     action: 'edit_field', fieldId: 'amount', description: '显示实际付款金额',
   })])[0]);
   assert.equal(changed.pendingCount, 1);
   assert.equal(changed.entities[1].status, 'change-requested');
   assert.equal(changed.canFinalize, false);
   assert.equal(request(repo, [tool('submit_v1_entity_panel', {
-    token: module.token, planSha256: changed.planSha256, action: 'finalize',
+    token: module.token, reviewVersion: changed.reviewVersion, action: 'finalize',
   })])[0].isError, true);
   const listed = success(request(repo, [tool('list_v1_entities', { linkToken: module.token })])[0]);
   assert.equal(listed.pendingRequests[0].key, payment.key);
@@ -351,7 +346,7 @@ test('实体删除须先确认接手方案，回写须保留功能与验收', { 
   await writeFile(join(repo, target.planPath), JSON.stringify(plan));
   const card = success(request(repo, [tool('show_v1_entity', target)])[0]);
   const submit = (state, entity, action, extra = {}) => request(repo, [tool('submit_v1_entity_panel', {
-    token: card.token, planSha256: state.planSha256, sha256: entity.sha256, key: entity.key, action, ...extra,
+    token: card.token, reviewVersion: state.reviewVersion, key: entity.key, action, ...extra,
   })])[0];
   let state = success(submit(card, card.entities[0], 'delete_entity'));
   assert.equal(state.entities[0].pendingEntityChange.operation, 'delete');
@@ -392,7 +387,7 @@ test('单实体链接支持删除回写，且不能处理其他实体', { timeou
   await writeFile(join(repo, target.planPath), JSON.stringify(plan));
   const single = success(request(repo, [tool('show_v1_entity', { ...target, key: 'record:registration' })])[0]);
   const changed = success(request(repo, [tool('submit_v1_entity_panel', {
-    token: single.token, planSha256: single.planSha256, sha256: single.entity.sha256, action: 'delete_entity',
+    token: single.token, reviewVersion: single.reviewVersion, action: 'delete_entity',
   })])[0]);
   const pending = changed.entity.pendingEntityChange;
   assert.equal(pending.operation, 'delete');
@@ -416,10 +411,10 @@ test('单实体链接支持删除回写，且不能处理其他实体', { timeou
   assert.deepEqual(current.entities, []);
   assert.equal(current.canFinalize, false);
   assert.equal(request(repo, [tool('submit_v1_entity_panel', {
-    token: single.token, planSha256: current.planSha256, action: 'finalize',
+    token: single.token, reviewVersion: current.reviewVersion, action: 'finalize',
   })])[0].isError, true);
   assert.equal(request(repo, [tool('submit_v1_entity_panel', {
-    token: single.token, planSha256: current.planSha256, key: 'record:payment', action: 'delete_entity',
+    token: single.token, reviewVersion: current.reviewVersion, key: 'record:payment', action: 'delete_entity',
   })])[0].isError, true);
 });
 
@@ -434,7 +429,7 @@ test('单实体链接仅可移除明确取消的功能与对应验收', { timeou
   await writeFile(join(repo, target.planPath), JSON.stringify(plan));
   const single = success(request(repo, [tool('show_v1_entity', { ...target, key: 'record:registration' })])[0]);
   const changed = success(request(repo, [tool('submit_v1_entity_panel', {
-    token: single.token, planSha256: single.planSha256, sha256: single.entity.sha256, action: 'delete_entity',
+    token: single.token, reviewVersion: single.reviewVersion, action: 'delete_entity',
   })])[0]);
   approveDeletion(repo, single.token, changed, changed.entity, [{
     id: 'register', function: '报名功能', design: '报名表单', acceptance: '可以提交报名',
@@ -459,35 +454,46 @@ test('单实体链接仅可移除明确取消的功能与对应验收', { timeou
   assert.equal(current.entityRemoved, true);
   assert.equal(current.canFinalize, true);
   const final = success(request(repo, [tool('submit_v1_entity_panel', {
-    token: single.token, planSha256: current.planSha256, action: 'finalize',
+    token: single.token, reviewVersion: current.reviewVersion, action: 'finalize',
   })])[0]);
   assert.ok(final.finalizedAt);
-  // 删至零项仍保留数据反馈对完整方案的约束。
+  // 删至零项保留删除确认，后续说明编辑不撤销决定。
   const saved = JSON.parse(await readFile(join(repo, target.planPath), 'utf8'));
   assert.deepEqual(saved.dataLayer.records, []);
   assert.doesNotThrow(() => assertFinalizedModuleEntityReview(saved));
   saved.dataLayer.noDataReason = '本模块不再提供凭证查询。';
-  assert.throws(() => assertFinalizedModuleEntityReview(saved), /数据反馈后的模块方案已变化/);
+  assert.doesNotThrow(() => assertFinalizedModuleEntityReview(saved));
 });
 
-test('模块实体全部删除后仍可对已有审阅记录最终确认', { timeout: 15000 }, async (t) => {
+test('模块最后一个已确认实体完成删除审批与回写后，仍可对已有审阅记录最终确认', { timeout: 15000 }, async (t) => {
   const { repo } = await workspaces(t);
   const target = { planPath: 'plan.json', reviewPath: 'evidence/review.json' };
   const plan = registrationPlan();
   await writeFile(join(repo, target.planPath), JSON.stringify(plan));
   const card = success(request(repo, [tool('show_v1_entity', target)])[0]);
-  // 构造已有独立审阅记录，以验证清空实体后的封存。
-  await recordEntityDecision(repo, target, { planSha256: card.planSha256, sha256: card.entities[0].sha256,
-    key: card.entities[0].key, description: card.entities[0].description }, 'codex-panel:test-entity-confirm');
+  // 先确认实体，再走同一模块卡的删除授权，不能用直接改空清单替代影响审批。
+  const [entity] = card.entities;
+  await recordEntityDecision(repo, target, { reviewVersion: card.reviewVersion,
+    key: entity.key, description: entity.description }, 'codex-panel:test-entity-confirm');
+  const pending = success(request(repo, [tool('submit_v1_entity_panel', {
+    token: card.token, reviewVersion: card.reviewVersion, key: entity.key, action: 'delete_entity',
+  })])[0]);
+  assert.equal(pending.canFinalize, false);
+  approveDeletion(repo, card.token, pending, pending.entities[0]);
   plan.dataLayer = { records: [], noDataReason: '复用其他模块的实体。' };
   await writeFile(join(repo, target.planPath), JSON.stringify(plan));
+  const requestId = pending.entities[0].pendingEntityChange.id;
+  success(request(repo, [tool('resolve_v1_entity_decision', { linkToken: card.token, requestId, keys: [entity.key] })])[0]);
   const current = success(request(repo, [tool('read_v1_entity_panel', { token: card.token })])[0]);
   assert.deepEqual(current.entities, []);
   assert.equal(current.canFinalize, true);
   const final = success(request(repo, [tool('submit_v1_entity_panel', {
-    token: card.token, planSha256: current.planSha256, action: 'finalize',
+    token: card.token, reviewVersion: current.reviewVersion, action: 'finalize',
   })])[0]);
   assert.ok(final.finalizedAt);
+  const { entityReview } = JSON.parse(await readFile(join(repo, target.planPath), 'utf8'));
+  assert.deepEqual(entityReview.confirmations, []);
+  assert.equal(entityReview.requests.find(row => row.id === requestId)?.status, 'applied');
 });
 
 test('首次无实体的模块无需最终确认', { timeout: 15000 }, async (t) => {
@@ -500,7 +506,7 @@ test('首次无实体的模块无需最终确认', { timeout: 15000 }, async (t)
   assert.deepEqual(card.entities, []);
   assert.equal(card.canFinalize, false);
   assert.equal(request(repo, [tool('submit_v1_entity_panel', {
-    token: card.token, planSha256: card.planSha256, action: 'finalize',
+    token: card.token, reviewVersion: card.reviewVersion, action: 'finalize',
   })])[0].isError, true);
 });
 
@@ -513,10 +519,10 @@ async function prepareFieldRequests(t, changes) {
   const fields = plan.dataLayer.records[0].fields;
   fields.push({ id: 'date', type: '日期', meaning: '报名日期' });
   await writeFile(file, JSON.stringify(plan));
-  const { planSha256, entities: [entity] } = inspectEntityReview(repo, target);
+  const { reviewVersion, entities: [entity] } = inspectEntityReview(repo, target);
   for (const [index, fieldChange] of changes.entries()) {
     await recordEntityDecision(repo, target, {
-      planSha256, key: entity.key, sha256: entity.sha256, fieldChange,
+      reviewVersion, key: entity.key, fieldChange,
     }, `codex-panel:field-change-${index}`);
   }
   const requests = inspectEntityReview(repo, target).pendingRequests;
@@ -547,7 +553,7 @@ test('D18 新增请求只接受实际新增且未被其他请求认领的属性 
   assert.equal(last.pendingRequests.length, 0);
 });
 
-/** 目标字段的存在性与摘要要分别核对，不能仅凭实体整体变化结清请求。 */
+/** 目标字段的存在性与说明要分别核对，不能仅凭实体整体变化结清请求。 */
 test('D18 修改须保留原属性 ID，删除须移除目标，两者均不传 fieldIds', async (t) => {
   const { fields, save, resolveField } = await prepareFieldRequests(t, [
     { action: 'edit', fieldId: 'status', description: '增加审核中状态' },
@@ -584,13 +590,13 @@ test('在插件外登记聊天决定、回写并复核 V1 最终确认', async (
   const previous = inspectEntityReview(repo, target);
   const [entity] = previous.entities;
   await recordEntityDecision(repo, target, {
-    planSha256: previous.planSha256, key: entity.key, sha256: entity.sha256,
+    reviewVersion: previous.reviewVersion, key: entity.key,
     fieldChange: { action: 'edit', fieldId: 'status', description: '加入处理中的状态' },
   }, 'codex-panel:test-change');
   const state = inspectEntityReview(repo, target);
   const [change] = state.pendingRequests;
   await assert.rejects(() => finalizeEntityReview(repo, target, {
-    planSha256: state.planSha256, decisionRef: 'codex-panel:test-early',
+    reviewVersion: state.reviewVersion, decisionRef: 'codex-panel:test-early',
   }), /待处理/);
   const resolution = { requestId: change.id, keys: [entity.key] };
   await assert.rejects(() => resolveEntityDecision(repo, target, resolution), /尚未写回/);
@@ -608,24 +614,24 @@ test('在插件外登记聊天决定、回写并复核 V1 最终确认', async (
   const revised = await resolveEntityDecision(repo, target, resolution);
   const [current] = revised.entities;
   await recordEntityDecision(repo, target, {
-    planSha256: revised.planSha256, key: current.key, sha256: current.sha256, description: current.description,
+    reviewVersion: revised.reviewVersion, key: current.key, description: current.description,
   }, 'codex-panel:test-entity-confirm');
-  const sealed = await finalizeEntityReview(repo, target, { planSha256: revised.planSha256, decisionRef: 'codex-panel:test-finalize' });
+  const sealed = await finalizeEntityReview(repo, target, { reviewVersion: revised.reviewVersion, decisionRef: 'codex-panel:test-finalize' });
   assert.ok(sealed.finalizedAt);
   const frozen = JSON.parse(await readFile(file, 'utf8'));
   assert.doesNotThrow(() => assertFinalizedModuleEntityReview(frozen));
   await writeFile(file, JSON.stringify({ ...frozen, purpose: '再次变化' }));
-  assert.equal(inspectEntityReview(repo, target).finalizedAt, null);
+  assert.equal(inspectEntityReview(repo, target).finalizedAt, sealed.finalizedAt);
 
-  // 新证据目录不复制旧请求，但不能因此解除完整设计的确认要求。
+  // 新证据目录不复制旧请求，编辑模块说明不应撤销确认。
   const next = { ...target, reviewPath: 'evidence/next.json' };
   await finalizeEntityReview(repo, next, {
-    planSha256: inspectEntityReview(repo, next).planSha256, confirmAll: true, decisionRef: 'codex-panel:next',
+    reviewVersion: inspectEntityReview(repo, next).reviewVersion, confirmAll: true, decisionRef: 'codex-panel:next',
   });
   const updated = JSON.parse(await readFile(file, 'utf8'));
   assert.deepEqual(updated.entityReview.requests, []);
   assert.doesNotThrow(() => assertFinalizedModuleEntityReview(updated));
-  assert.throws(() => assertFinalizedModuleEntityReview({ ...updated, purpose: '再次调整' }), /数据反馈后的模块方案已变化/);
+  assert.doesNotThrow(() => assertFinalizedModuleEntityReview({ ...updated, purpose: '再次调整' }));
 });
 
 test('工坊切换已登记工作项并显示阻断', { timeout: 15000 }, async (t) => {

@@ -130,10 +130,10 @@ function deliveredChanges(repo, { source, owner }) {
   if (!repo || !source?.moduleChanges) return history;
   const archives = new Set();
   // 仅变更说明而沿用同一计划时，不把该计划再当成上一版增量重放。
-  const plans = new Set([(source.moduleIncrementRef ?? source.visual?.modulePlanRef ?? source.modulePlanRef)?.sha256]);
+  const plans = new Set([(source.moduleIncrementRef ?? source.visual?.modulePlanRef ?? source.modulePlanRef)?.path]);
   for (const row of source.moduleChanges) {
-    if (row.status === 'rejected' || !row.archiveRef || archives.has(row.archiveRef.sha256)) continue;
-    archives.add(row.archiveRef?.sha256);
+    if (row.status === 'rejected' || !row.archiveRef || archives.has(row.archiveRef.path)) continue;
+    archives.add(row.archiveRef?.path);
     const before = readJson(repo, productionIdentity(repo, row.archiveRef, '盈利变更归档')).work;
     if (before?.workItemId !== source.workItemId || before.projectId !== source.projectId || before.stack !== source.stack
         || before.revision + 1 !== row.revision || (before.visual?.objectId ?? before.workItemId) !== owner) {
@@ -141,8 +141,8 @@ function deliveredChanges(repo, { source, owner }) {
     }
     if (!['COMPLETE', 'PASSED'].includes(before.globalState) || before.moduleChanges?.some(item => item.status === 'pending')) continue;
     const ref = before.moduleIncrementRef ?? before.visual?.modulePlanRef ?? before.modulePlanRef;
-    if (!ref || plans.has(ref.sha256)) continue;
-    plans.add(ref.sha256);
+    if (!ref || plans.has(ref.path)) continue;
+    plans.add(ref.path);
     const plan = readJson(repo, productionIdentity(repo, ref, '上次交付的盈利方案'));
     if (plan.monetizationAssessment?.changes !== undefined) history.push({ owner, plan, source: before });
   }

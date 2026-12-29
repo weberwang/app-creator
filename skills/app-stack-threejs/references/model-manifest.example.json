@@ -3,7 +3,6 @@
   "asset": {
     "assetId": "guard-character",
     "file": "public/assets/scenes/main/models/guard-character/v1/guard-character.glb",
-    "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
     "source": "assets-source/scenes/main/guard-character/v1/guard-character.blend",
     "license": "项目自有（示例，替换为实际许可）",
     "sceneId": "GuardCharacter",

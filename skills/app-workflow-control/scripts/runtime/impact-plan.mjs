@@ -5,10 +5,10 @@ import { changeInstruction } from './module-change-policy.mjs';
 /** 动作描述待办，不签发决定、工程修改权限或验收凭据。 */
 const labels = { keep: '无需处理', sync: '自动同步', verify: '仅需复验', modify: '局部修改', review: '重新审阅', pending: '暂待判断' };
 
-/** 计划只投影可读内容，文件身份、原始摘要和判定依据留在绑定的归档里。 */
+/** 计划只投影可读内容，文件身份、原始路径和判定依据留在绑定的归档里。 */
 function plain(text) {
   return String(text ?? '').replace(/(?:[a-z]:[\\/]|(?:[.\w-]+[\\/])+)[^\s，。；、]*/giu, '相关文件')
-    .replace(/[\da-f]{64}/giu, '内容摘要').replace(/\s+/gu, ' ').trim().slice(0, 160);
+    .replace(/\s+/gu, ' ').trim().slice(0, 160);
 }
 
 /** 同一对象可能保留批准、等待输入复核并重验交付，四类状态不能互相覆盖。 */
@@ -31,6 +31,7 @@ export function impactPlan(rows, next) {
 export function changeImpactPlan(repo, work, preview, spec) {
   const { route, groups, directGroupIds, relatedWorkItems } = preview;
   const rows = [];
+  if (preview.documentsOnly) rows.push(step('dependency', '当前规则文档', 'sync', '按固定路径读取最新正文，原地修改并同步实际使用方。保留原审阅与绑定。'));
   const decisions = new Map();
   for (const decision of spec.assessment?.decisions ?? []) {
     for (const id of decision.groupIds) decisions.set(id, decision);
@@ -44,12 +45,18 @@ export function changeImpactPlan(repo, work, preview, spec) {
   }
   for (const module of preview.modules ?? []) {
     const direct = module.relation === 'direct';
-    rows.push(step('execution', '工程模块 · ' + module.moduleId, direct ? 'modify' : 'verify',
+    rows.push(step('execution', '工程模块 · ' + module.moduleId, direct && !preview.documentsOnly ? 'modify' : 'verify',
+      preview.documentsOnly ? '核对实际使用的条款，受影响时同步实现和测试，无关时保留' :
       direct ? '命中本轮修改路径' : '核对实际接口、交付和验证结果，不自动扩大修改授权'));
   }
   for (const peer of relatedWorkItems) {
     const decision = peers.get(fileIdentityKey(repo, peer.workItemPath));
-    rows.push(step('dependency', '工作项 · ' + peer.workItemId, decision?.action, decision?.reason || '需核对实际消费关系和交付依据'));
+    if (peer.relations?.includes('frozen-document')) {
+      rows.push(step('dependency', '工作项 · ' + peer.workItemId, 'pending', '该文件还用作冻结依据。保留原件，核对实际需要同步的工作文档。'));
+      continue;
+    }
+    rows.push(step('dependency', '工作项 · ' + peer.workItemId, decision?.action ?? (preview.documentsOnly ? 'verify' : undefined),
+      decision?.reason || '需核对实际消费关系和交付依据'));
   }
   if (work.stageId === 'scene-production' && route && !route.upstream.length
     && route.rows.some(row => !['design', 'groups', 'fix'].includes(row.kind))) {
@@ -74,7 +81,8 @@ export function changeImpactPlan(repo, work, preview, spec) {
     rows.push(step('acceptance', 'V4 交付验收', 'verify', '实际交付须复验，人工验收和外部操作仍需授权'));
   }
   if (!rows.length) rows.push(step('dependency', STAGE_LABELS[work.stageId], 'pending', '仅凭路径无法确定改变了哪些决定，需核对改前与改后内容'));
-  const next = rows.some(row => row.action === 'pending') ? '先核对待判断项，可补充遗漏的关联组或工作项后重新评估。'
+  const next = preview.documentsOnly ? '先读原路径最新正文，写入前列全直接和间接受影响的路径与字段，补查未登记的使用方。原地同步相关文件后回查。仅文档变化无需登记新轮次、重审或重绑，行为变化按受影响范围复验。'
+    : rows.some(row => row.action === 'pending') ? '先核对待判断项，可补充遗漏的关联组或工作项后重新评估。'
     : route ? changeInstruction(route) : '按评估范围处理，保留既有审批和验收要求。';
   return impactPlan(rows, next);
 }

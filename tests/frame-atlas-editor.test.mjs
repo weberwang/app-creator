@@ -7,7 +7,7 @@ import test from "node:test";
 import { compileAtlas, getFramePlacement, prepareFrame, readAtlasFrame, validateAtlasManifest } from "../skills/app-domain-toolkit/scripts/animation/atlas-editor/core.mjs";
 import { checkEditedAtlasFiles } from "../skills/app-domain-toolkit/scripts/animation/atlas-editor/contract.mjs";
 import { createEditorServer, listAdapterFiles } from "../skills/app-domain-toolkit/scripts/animation/atlas-editor/server.mjs";
-import { buildWorkflowBundle, digest, encodePng, loadSourceSequence, loadWorkflow } from "../skills/app-domain-toolkit/scripts/animation/atlas-editor/workflow.mjs";
+import { buildWorkflowBundle, encodePng, loadSourceSequence, loadWorkflow } from "../skills/app-domain-toolkit/scripts/animation/atlas-editor/workflow.mjs";
 
 /** 建立可区分方向的测试像素，保留半透明样本。 */
 function rgba(width, height) {
@@ -68,7 +68,7 @@ test("V4 服务导出、重新读回与 Unity 原生序列来源相连", async (
     animation: { key: "walk", frame_rate: 12, loop: true },
     cell: { width: 2, height: 2, frame_count: 2, layout: "horizontal", target_anchor: { x: 1, y: 1 } },
     frames: [{ index: 0, width: 2, height: 2 }, { index: 1, width: 2, height: 2 }],
-    artifacts: { sheet: { file: "source.png", width: 4, height: 2, sha256: digest(png) } },
+    artifacts: { sheet: { file: "source.png", width: 4, height: 2 } },
   };
   await writeFile(join(root, "report.json"), JSON.stringify(report));
   const workflow = await loadWorkflow({ projectRoot: root, report: "report.json" });
@@ -96,7 +96,7 @@ test("V4 服务导出、重新读回与 Unity 原生序列来源相连", async (
   for (const [key, file, data] of [["project", "project.json", project], ["runtime", "animation.json", manifest]]) {
     const bytes = JSON.stringify(data);
     await writeFile(join(root, file), bytes);
-    bindings[key] = { file, sha256: digest(bytes) };
+    bindings[key] = { file };
   }
   const asset = {
     frame_animation: { quality_report: { file: "report.json" }, spritesheet: { file: "source.png" }, edited_atlas: bindings },
@@ -116,7 +116,7 @@ test("V4 服务导出、重新读回与 Unity 原生序列来源相连", async (
   await writeFile(join(root, "source.json"), JSON.stringify({
     schema: "frame-atlas-source/1", name: "unity-test", fps: 12, loop: true,
     canvas: { width: 4, height: 2 }, anchor: { x: 2, y: 1 },
-    frames: [{ file: "source.png", sha256: digest(await readFile(join(root, "source.png"))) }],
+    frames: [{ file: "source.png" }],
   }));
   const sequence = await loadSourceSequence({ projectRoot: root, source: "source.json" });
   assert.equal((await buildWorkflowBundle(sequence)).manifest.target, "unity");

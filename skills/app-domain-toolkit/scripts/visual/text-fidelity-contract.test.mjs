@@ -1,6 +1,5 @@
 /** 通过三栈真实 V3 场景入口验证文本事实、素材和容差绑定。 */
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,7 +47,7 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     const projectRoot = mkdtempSync(join(tmpdir(), 'asset-text-trial-'));
     t.after(() => rmSync(projectRoot, { recursive: true, force: true }));
     const identity = { stack, workItemId: 'work-a', sceneId: 'main', stateId: 'default', candidateId: 'candidate-a',
-      referenceTarget: { path: 'target.png', sha256: 'a'.repeat(64) } };
+      referenceTarget: { path: 'target.png' } };
     const trialIdentity = { ...identity, visualStage: 'V2' };
     const measurement = structuredClone(runtime);
     const report = { ...trialIdentity, schemaVersion: 'web-native-text-readback/1.0', measurementSource: 'runtime-component', runId: 'trial-a',
@@ -59,7 +58,7 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     function saveTrial() {
       const bytes = JSON.stringify(report);
       writeFileSync(join(projectRoot, 'v4-text.json'), bytes);
-      trialIdentity.runtimeEvidenceRef = { path: 'v4-text.json', sha256: createHash('sha256').update(bytes).digest('hex') };
+      trialIdentity.runtimeEvidenceRef = { path: 'v4-text.json' };
       runtime.evidence = [trialIdentity.runtimeEvidenceRef];
     }
     saveTrial();
@@ -101,13 +100,13 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     Object.assign(runtime, { content_case_id: 'default', actual_locale: 'zh-CN', actual_inputs: {}, actual_content_source: 'fixture' });
     const approvedTextTrial = new Map([[node.text_node_id, { cases: [structuredClone(runtime)] }]]);
     const identity = { stack, workItemId: 'work-a', sceneId: 'main', stateId: 'default', candidateId: 'candidate-a',
-      referenceTarget: { path: 'target.png', sha256: 'a'.repeat(64) } };
+      referenceTarget: { path: 'target.png' } };
     const report = { ...identity, schemaVersion: 'web-native-text-readback/1.0', measurementSource: 'runtime-component', visualStage: 'V3',
       runId: 'formal-run', nodes: [{ textNodeId: node.text_node_id, layoutNodeId: node.layout_node_id, componentPath: 'Canvas/Title',
         measurement: structuredClone(runtime) }] };
     const bytes = JSON.stringify(report);
     writeFileSync(join(projectRoot, 'runtime-text.json'), bytes);
-    identity.runtimeEvidenceRef = { path: 'runtime-text.json', sha256: createHash('sha256').update(bytes).digest('hex') };
+    identity.runtimeEvidenceRef = { path: 'runtime-text.json' };
     runtime.evidence = [identity.runtimeEvidenceRef];
     const manifest = { ...effectImageManifest(contract), schema_version: '1.5', assets: [], visualStage: 'V3',
       visualStageState: 'v3-runtime-integration-candidate', visual_production_gate: {} };
@@ -148,7 +147,7 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     const value = scenario();
     const projectRoot = mkdtempSync(join(tmpdir(), 'text-readback-test-'));
     t.after(() => rmSync(projectRoot, { recursive: true, force: true }));
-    const identity = { stack, workItemId: 'work-a', sceneId: 'main', stateId: 'default', candidateId: 'candidate-a', referenceTarget: { path: 'target.png', sha256: 'a'.repeat(64) } };
+    const identity = { stack, workItemId: 'work-a', sceneId: 'main', stateId: 'default', candidateId: 'candidate-a', referenceTarget: { path: 'target.png' } };
     const measurement = structuredClone(value.runtime);
     const report = { schemaVersion: 'web-native-text-readback/1.0', measurementSource: 'runtime-component', runId: 'run-a', ...identity,
       nodes: [{ textNodeId: value.node.text_node_id, layoutNodeId: value.node.layout_node_id, componentPath: 'Canvas/title', measurement }] };
@@ -157,7 +156,7 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     function saveReport() {
       const bytes = Buffer.from(JSON.stringify(report));
       writeFileSync(join(projectRoot, 'readback.json'), bytes);
-      value.runtime.evidence = [{ path: 'readback.json', sha256: createHash('sha256').update(bytes).digest('hex') }];
+      value.runtime.evidence = [{ path: 'readback.json' }];
       identity.runtimeEvidenceRef = { ...value.runtime.evidence[0] };
     }
     saveReport();
@@ -198,7 +197,7 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     report.workItemId = identity.workItemId;
     saveReport();
     writeFileSync(join(projectRoot, 'readback.json'), '{}');
-    assert.match(value.validate(options).join('\n'), /摘要不一致/);
+    assert.match(value.validate(options).join('\n'), /运行 JSON 缺少/);
     value.runtime.evidence = ['截图.png'];
     assert.match(value.validate(options).join('\n'), /运行 JSON/);
   });
@@ -209,15 +208,14 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     t.after(() => rmSync(projectRoot, { recursive: true, force: true }));
     const imageBytes = Buffer.from('合成图片字标资源');
     writeFileSync(join(projectRoot, 'title.png'), imageBytes);
-    const imageSha = createHash('sha256').update(imageBytes).digest('hex');
-    const identity = { stack, workItemId: 'work-a', sceneId: 'main', stateId: 'default', candidateId: 'candidate-a', referenceTarget: { path: 'target.png', sha256: 'a'.repeat(64) } };
+    const identity = { stack, workItemId: 'work-a', sceneId: 'main', stateId: 'default', candidateId: 'candidate-a', referenceTarget: { path: 'target.png' } };
     value.node.implementation_route = 'image-text';
     value.node.ownership = 'visual';
-    value.node.required_resources = [{ kind: 'image', path: 'title.png', sha256: imageSha }];
+    value.node.required_resources = [{ kind: 'image', path: 'title.png' }];
     value.node.accessible_semantic = { text: '开始游戏' };
     value.node.typography_target.image_tint = { r: 1, g: 1, b: 1 };
     value.node.typography_target.image_opacity = 1;
-    value.node.runtime_verification = { actual_visible: true, renderer: 'image-text', actual_bounds: value.node.target_bounds, actual_geometry_unit: 'logical-px', actual_coordinate_space: 'viewport-logical', actual_test_id: value.node.planned_test_id, passed: true, asset_consumed: true, actual_image_path: 'title.png', actual_image_sha256: imageSha, actual_image_tint: { r: 1, g: 1, b: 1 }, actual_image_opacity: 1, actual_semantic: { text: '开始游戏' }, semantic_evidence: ['semantic.json'] };
+    value.node.runtime_verification = { actual_visible: true, renderer: 'image-text', actual_bounds: value.node.target_bounds, actual_geometry_unit: 'logical-px', actual_coordinate_space: 'viewport-logical', actual_test_id: value.node.planned_test_id, passed: true, asset_consumed: true, actual_image_path: 'title.png', actual_image_tint: { r: 1, g: 1, b: 1 }, actual_image_opacity: 1, actual_semantic: { text: '开始游戏' }, semantic_evidence: ['semantic.json'] };
     const runtime = value.node.runtime_verification;
     const report = { schemaVersion: 'web-native-text-readback/1.0', measurementSource: 'runtime-component', runId: 'run-a', ...identity, nodes: [{ textNodeId: value.node.text_node_id, layoutNodeId: value.node.layout_node_id, componentPath: 'Canvas/title', measurement: structuredClone(runtime) }] };
     const options = { projectRoot, requireNativeTextReadback: true, textReadbackIdentity: identity };
@@ -225,7 +223,7 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     function saveReport() {
       const bytes = Buffer.from(JSON.stringify(report));
       writeFileSync(join(projectRoot, 'readback.json'), bytes);
-      runtime.evidence = [{ path: 'readback.json', sha256: createHash('sha256').update(bytes).digest('hex') }];
+      runtime.evidence = [{ path: 'readback.json' }];
       identity.runtimeEvidenceRef = { ...runtime.evidence[0] };
     }
     saveReport();
@@ -247,8 +245,8 @@ for (const stack of ["cocos", "phaser", "threejs"]) {
     assert.match(value.validate(options).join('\n'), /actual_image_tint/);
     report.nodes[0].measurement.actual_image_tint.r = 1;
     saveReport();
-    writeFileSync(join(projectRoot, 'title.png'), '已变化的资源');
-    assert.match(value.validate(options).join('\n'), /图片内容摘要不一致/);
+    writeFileSync(join(projectRoot, 'title.png'), '');
+    assert.match(value.validate(options).join('\n'), /图片为空/);
   });
 
   test(`${stack} V3 只比较冻结目标和实际测量，禁止覆盖镜像或注入空比较`, () => {

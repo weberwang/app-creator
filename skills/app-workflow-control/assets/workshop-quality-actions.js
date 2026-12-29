@@ -48,7 +48,7 @@ globalThis.workshopQualityActions = function showQuality(snapshot, rawRequest, d
     deliveryFailed,
     /** 图片只按当前快照中的资源摘要读取，禁止将文件路径或远程链接作为图源。 */
     async onCompare(assetId) {
-      if (typeof assetId !== 'string' || !/^[a-f0-9]{64}$/u.test(assetId)) throw new Error('设计图标识无效');
+      if (typeof assetId !== 'string' || !/^[A-Za-z0-9_-]+$/u.test(assetId)) throw new Error('设计图标识无效');
       const { dataUrl } = await request('compare', { assetId });
       if (typeof dataUrl !== 'string' || !/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/u.test(dataUrl)) {
         throw new Error('设计图格式无效');

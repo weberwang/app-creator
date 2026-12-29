@@ -1,21 +1,14 @@
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { ReskinError } from "../../app-domain-toolkit/scripts/spine/spine_atlas.mjs";
 
 /** 3.8 仅是默认审计目标；实际 Spine 分支必须由当前 Creator Runtime 证据确认。 */
 export const COCOS_SPINE_RUNTIME_DEFAULT = "3.8";
 
-/** 将 JSON 值按稳定键顺序编码，保证结构指纹不受导出器字段顺序影响。 */
+/** 将 JSON 值按稳定键顺序编码，保证结构比较不受导出器字段顺序影响。 */
 export function stableJson(value) {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (value && typeof value === "object") return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(",")}}`;
   return JSON.stringify(value);
-}
-
-/** 对 Mesh 的拓扑和 UV 数据生成独立指纹，升级审计不会只依赖总数量。 */
-export function meshSignature(mesh) {
-  const projection = { vertices: mesh.vertices ?? [], triangles: mesh.triangles ?? [], uvs: mesh.uvs ?? [] };
-  return createHash("sha256").update(stableJson(projection)).digest("hex");
 }
 
 /** 解析 Spine skeleton 字段中的版本字符串，未知格式保持未知而不是猜测。 */
@@ -33,7 +26,7 @@ function attachmentRecord(name, attachment, slotName, skinName) {
   const isMesh = ["mesh", "linkedmesh", "skinnedmesh", "weightedmesh"].includes(type) || Array.isArray(attachment?.triangles) || Array.isArray(attachment?.uvs);
   // 保留所有 Attachment 字段，尤其是 sequence、parent、deform、region 尺寸和 Mesh 锚点。
   const data = { ...(attachment ?? {}), type, path };
-  return { name, path, type, skin: skinName, slot: slotName, is_mesh: isMesh, mesh_sha256: isMesh ? meshSignature(data) : null, data };
+  return { name, path, type, skin: skinName, slot: slotName, is_mesh: isMesh, data };
 }
 
 /** 兼容 3.x 对象 skins 与 4.x 数组 skins，仅做结构读取，不转换 Spine 数据。 */
@@ -80,7 +73,7 @@ export async function readSkeleton(path) {
 export function skeletonProjection(value) {
   // JSON 对象与 4.x 数组导出顺序可能不同；按语义键排序，避免把纯格式迁移误判成结构漂移。
   const attachments = collectSkins(value.skins).sort((left, right) => stableJson([left.skin, left.slot, left.name]).localeCompare(stableJson([right.skin, right.slot, right.name])));
-  const meshes = attachments.filter((attachment) => attachment.is_mesh).map(({ name, path, type, skin, slot, mesh_sha256, data }) => ({ name, path, type, skin, slot, mesh_sha256, data }));
+  const meshes = attachments.filter((attachment) => attachment.is_mesh).map(({ name, path, type, skin, slot, data }) => ({ name, path, type, skin, slot, data }));
   return {
     version: parseSpineVersion(value.skeleton?.spine),
     skeleton_metadata: Object.fromEntries(Object.entries(value.skeleton ?? {}).filter(([key]) => key !== "spine")),
@@ -93,11 +86,10 @@ export function skeletonProjection(value) {
     meshes,
     animations: Object.keys(value.animations ?? {}).sort(),
     animation_semantics: value.animations ?? {},
-    animations_sha256: createHash("sha256").update(stableJson(value.animations ?? {})).digest("hex"),
   };
 }
 
-/** 审计 Skeleton、附件纹理路径与 Mesh 数组，并返回稳定统计和结构哈希。 */
+/** 审计 Skeleton、附件纹理路径与 Mesh 数组，并返回稳定统计和实际结构。 */
 export async function auditSkeleton(path, atlas = null, targetRuntime = COCOS_SPINE_RUNTIME_DEFAULT) {
   const value = await readSkeleton(path);
   const projection = skeletonProjection(value);
@@ -128,7 +120,6 @@ export async function auditSkeleton(path, atlas = null, targetRuntime = COCOS_SP
     animation_count: projection.animations.length,
     animation_names: projection.animations,
   };
-  const structureSha256 = createHash("sha256").update(stableJson(projection)).digest("hex");
   return {
     path,
     version,
@@ -147,12 +138,10 @@ export async function auditSkeleton(path, atlas = null, targetRuntime = COCOS_SP
     skins: projection.skins,
     attachments: projection.attachments,
     mesh_signatures: projection.meshes,
-    animations_sha256: projection.animations_sha256,
     atlas_region_mapping: atlasRegionMapping,
     missing_atlas_regions: missingAtlasRegions,
     unused_atlas_regions: unusedAtlasRegions,
     duplicate_atlas_regions: duplicateAtlasRegions,
-    structure_sha256: structureSha256,
   };
 }
 
@@ -170,10 +159,9 @@ export function compareUpgrade(before, after) {
   if (stableJson(before.constraints) !== stableJson(after.constraints)) unknown.push("ik_transform_path_physics_constraints");
   if (stableJson(before.skins) !== stableJson(after.skins)) unknown.push("skin_names");
   if (stableJson(before.skin_metadata) !== stableJson(after.skin_metadata)) unknown.push("skin_bones_constraints");
-  // 升级仍必须保留实际附件和关键帧语义；比较业务数据，不把追踪摘要作为验收条件。
-  const attachmentData = (items) => items.map(({ mesh_sha256, ...item }) => item);
-  if (stableJson(attachmentData(before.attachments)) !== stableJson(attachmentData(after.attachments))) unknown.push("attachment_path_or_type");
-  if (stableJson(attachmentData(before.mesh_signatures)) !== stableJson(attachmentData(after.mesh_signatures))) unknown.push("mesh_vertices_triangles_uvs");
+  // 升级仍必须保留实际附件和关键帧语义；比较业务数据。
+  if (stableJson(before.attachments) !== stableJson(after.attachments)) unknown.push("attachment_path_or_type");
+  if (stableJson(before.mesh_signatures) !== stableJson(after.mesh_signatures)) unknown.push("mesh_vertices_triangles_uvs");
   if (stableJson(before.stats.animation_names) !== stableJson(after.stats.animation_names)) unknown.push("animation_names_or_semantics");
   if (stableJson(before.animation_semantics) !== stableJson(after.animation_semantics)) unknown.push("animation_keyframes_values_interpolation_semantics");
   return { allowed_changes: allowed, unknown_changes: [...new Set(unknown)], passed: unknown.length === 0 };

@@ -83,8 +83,7 @@
       }
     },
     "requirementsRef": {
-      "path": "docs/requirements.md",
-      "sha256": "replace-with-real-sha256"
+      "path": "docs/requirements.md"
     },
     "requirements": [
       {
@@ -105,8 +104,7 @@
         "dependsOn": [],
         "designRefs": [
           {
-            "path": "docs/technical-design.md",
-            "sha256": "replace-with-real-sha256"
+            "path": "docs/technical-design.md"
           }
         ],
         "implementationUnitIds": [

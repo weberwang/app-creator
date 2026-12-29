@@ -24,7 +24,6 @@ async function prepareBaseline(repo, work) {
   const reviewPath = await putJson(repo, 'research-test/selection.json', {
     ...reviewRecord({ objectId: 'direction', stage: 'BASELINE', purpose: 'visual-baseline', userMessageRef: 'test://selected',
       targetRef: selected.path, candidateId: 'a', qualityChecks: checks }),
-    targetSha256: selected.sha256,
   });
   return { schemaVersion: '1.0', baselineId: 'direction', projectId: work.projectId, stack: work.stack,
     candidates, selectedCandidateId: 'a', selectionReviewRef: await frozenReview(repo, reviewPath) };
@@ -106,8 +105,8 @@ test('新全局方向可复用现有研究和美术参考，引用失效会重�
   // 新版本引用此前已经冻结的调研清单，当前仍按实际本地内容复核。
   await f.bind({ ...baseline, visualResearchRef: earlier.visualResearchRef }, 'research-test/current-baseline.json');
   assert(collectWorkReferencePaths(work, repo).includes(referencePath));
-  await put(repo, referencePath, '修改后的来源');
-  await f.reject(/美术设定参考第 1 项来源.*重新冻结/);
+  await rm(resolve(repo, referencePath));
+  await f.reject(/美术设定参考第 1 项来源.*不存在/);
   await put(repo, referencePath, '合成素材造型的观察记录');
   await transitionWork({ repo, workItem: workPath, to: 'PROPOSAL', args: {} });
   assert.equal((await readWork(repo, workPath)).globalState, 'PROPOSAL');
@@ -127,16 +126,13 @@ test('冻结基线可读取调研补充，同时保护补充记录与真实来�
   const supplementPath = 'research-test/baseline.research-supplement.json';
   const supplement = { schemaVersion: '1.0', baselineRef, visualResearchRef };
 
-  await putJson(repo, supplementPath, { ...supplement, baselineRef: { ...baselineRef, sha256: '0'.repeat(64) } });
+  await putJson(repo, supplementPath, { ...supplement, baselineRef: { path: 'research-test/bad.json' } });
   await f.reject(/调研补充.*baselineRef/);
   await putJson(repo, supplementPath, supplement);
   const protectedPaths = collectWorkReferencePaths(work, repo);
   for (const path of [supplementPath, researchPath, artPath]) assert(protectedPaths.includes(path));
 
-  await putJson(repo, researchPath, { ...research, basisRef: { ...baselineRef, sha256: '0'.repeat(64) } });
-  await f.reject(/调研清单内容已变化/);
-  const wrongResearchRef = await frozenReview(repo, researchPath);
-  await putJson(repo, supplementPath, { ...supplement, visualResearchRef: wrongResearchRef });
+  await putJson(repo, researchPath, { ...research, basisRef: { path: 'research-test/bad.json' } });
   await f.reject(/调研.*basisRef/);
   await putJson(repo, researchPath, { ...research, basisRef: baselineRef });
   await putJson(repo, supplementPath, supplement);
@@ -145,7 +141,7 @@ test('冻结基线可读取调研补充，同时保护补充记录与真实来�
   assert.deepEqual(await frozenReview(repo, baselineRef.path), baselineRef);
 });
 
-/** 创建已冻结基线及反向绑定的调研清单，全部引用均使用真实文件摘要。 */
+/** 创建已冻结基线及反向绑定的调研清单，全部引用均使用真实文件路径。 */
 async function supplementFixture(t, { nullRef = false } = {}) {
   const f = await fixture(t);
   const { repo, work, baseline } = f;
@@ -219,7 +215,7 @@ test('基线自身调研优先，且声明的反向绑定须通过文件身份�
   document.visualResearchRef = await frozenReview(repo, path);
   assert.throws(() => validateVisualResearch(repo, document, baselineRef), { name: 'WorkflowError' });
   assert.doesNotThrow(() => validateVisualResearch(repo, document));
-  research.basisRef.sha256 = '0'.repeat(64);
+  research.basisRef.path = 'research-test/missing.json';
   await putJson(repo, path, research);
   document.visualResearchRef = await frozenReview(repo, path);
   assert.throws(() => validateVisualResearch(repo, document), { name: 'WorkflowError' });
@@ -259,9 +255,9 @@ test('补充记录缺失、损坏、错绑或引用被篡改时拒绝基线校�
   const otherPath = await put(repo, 'research-test/other.json', await readFile(resolve(repo, baselineRef.path)));
   await putJson(repo, supplementPath, { ...supplement, baselineRef: await frozenReview(repo, otherPath) });
   assertInvalid();
-  await putJson(repo, supplementPath, { ...supplement, baselineRef: { ...baselineRef, sha256: '0'.repeat(64) } });
+  await putJson(repo, supplementPath, { ...supplement, baselineRef: { path: 'research-test/missing.json' } });
   assertInvalid();
-  await putJson(repo, supplementPath, { ...supplement, visualResearchRef: { ...supplement.visualResearchRef, sha256: '0'.repeat(64) } });
+  await putJson(repo, supplementPath, { ...supplement, visualResearchRef: { path: 'research-test/no-research.json' } });
   assertInvalid();
   await putJson(repo, researchPath, { ...research, artReferences: [] });
   await putJson(repo, supplementPath, { ...supplement, visualResearchRef: await frozenReview(repo, researchPath) });

@@ -113,7 +113,7 @@
 
 消息送达后，等命令执行完毕再回原卡点击「检查连接」。若发送超时，先核对当前对话，避免重复执行。若命令不可用，可在 Codex 的「插件」设置中关闭再启用「App 制作工坊」。检查连接会核对原项目和审阅版本，不会重放提交。同一份仍可编辑的审阅可在原窗口继续填写。遇到换稿或结果不明，先核对旧稿和实际决定。
 
-八阶段共用审阅入口。阶段 5 按模块和 V 节点组织，阶段 8 同时展示平台及准备状态。当前连接内可切换待审材料。Codex 重连后按当前证据重开。阶段 4 工程检查与阶段 6 集成检查默认依据工程证据自动核验，显式送审后必须确认，退回修改沿用同一 `reviewId` 重新送审。V2 资源批次可在条目设置 `media: {path, sha256}`，本地 WAV、MP3、MP4、WebM 单文件上限 8 MiB，支持按播放时间反馈。
+八阶段共用审阅入口。阶段 5 按模块和 V 节点组织，阶段 8 同时展示平台及准备状态。当前连接内可切换待审材料。Codex 重连后按当前证据重开。阶段 4 工程检查与阶段 6 集成检查默认依据工程证据自动核验，显式送审后必须确认，退回修改沿用同一 `reviewId` 重新送审。V2 资源批次可在条目设置 `media: {path}`，本地 WAV、MP3、MP4、WebM 单文件上限 8 MiB，支持按播放时间反馈。
 
 阶段 6 自动核验且未另开审阅卡时，阶段 7 的 `final-acceptance` 用末批 V4 验收或 `version-scope` 的 `previousReview` 接续。原工作项须完成归档，并能从最终集成的冻结范围追溯。游戏阶段 7 按[七项整体验收](game-final-acceptance.md)固定使用 `reviewId: "final-acceptance"`，一张卡最终确认。其余阶段 6–8 的独立批次使用不同的 `reviewId`。候选确认不授予签名、上传或发布权限。
 
@@ -149,7 +149,7 @@ Codex 卡片和本机工坊编辑器共用附件输入与交接状态。支持�
 
 ## 阶段 4 加载显示与 Toast 提示层设计稿
 
-完整合成稿获批、基线冻结后，沿用已确认的公共 UI 规范，按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析实际项目。使用原基础工程的美术审阅清单格式，另取稳定的 `reviewId`，用 `baselineDecisionRef` 引用同一工作项已通过的 `global-visual-baseline` 决定（路径与摘要）。在同一张 `loading-design` 卡中提交适用的加载视图和一份 Toast 提示层方案，用 `mode: "all"` 一起确认。每项均填写标题、独立稿件 `image` 和针对项目的 `description`。
+完整合成稿获批、基线冻结后，沿用已确认的公共 UI 规范，按[加载显示交接](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载显示任务拆解与交接)分析实际项目。使用原基础工程的美术审阅清单格式，另取稳定的 `reviewId`，用 `baselineDecisionRef` 引用同一工作项已通过的 `global-visual-baseline` 决定（路径）。在同一张 `loading-design` 卡中提交适用的加载视图和一份 Toast 提示层方案，用 `mode: "all"` 一起确认。每项均填写标题、独立稿件 `image` 和针对项目的 `description`。
 
 - `scene-wait` 在实际宿主中展示默认透明的紧凑等待组件，说明哪些资源、异步弹窗及前台远程请求会触发，如何退出。广告准备不触发等待层，也不计入跳转进度。
 - `navigation-progress` 按目标视口提交含独立背景、主题主体和进度反馈的完整画面稿。送审合成稿每帧应覆盖整幅画布，导出为不透明图像，拆分后的主体和动效素材可透明。用 `description` 说明跳转目标、真实进度或阶段来源、失败恢复及[分层适配](../../app-domain-toolkit/references/reference-domain-display-ownership.md#加载组件的表现与适配)。默认由全局全屏组件承载，确需独立加载场景时说明原因和交接方式。
@@ -241,7 +241,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 增量先检查[复用条件](content-production.md)。属于纯内容的 `content-delta` 和纯扩关的 `level-content` 仅提交差异、范围、方案和验证依据。首次制作或新增机制仍按下文提供模块设计图。
 
-首项的 `description` 概述体验、依据、范围与本轮重点。正式模块须先绑定 `visual.modulePlanRef` 或无视觉模块的 `modulePlanRef`，首项 `artifacts` 必须包含该路径与摘要。按需附上可直接阅读的完整 Markdown 方案。后续 `items` 以实际领域为标题、`description` 为摘要，领域内独立决定放入 `children`，单项也可直接使用父项。保留稳定 ID，标题开头可组合使用【新增】【变更】【推荐】【待决定】【沿用】【假设】，例如「【变更】【推荐】冲刺冷却」。说明中写明依据、推荐值、代价、关联影响与验收。
+首项的 `description` 概述体验、依据、范围与本轮重点。正式模块须先绑定 `visual.modulePlanRef` 或无视觉模块的 `modulePlanRef`，首项 `artifacts` 必须包含该路径。按需附上可直接阅读的完整 Markdown 方案。后续 `items` 以实际领域为标题、`description` 为摘要，领域内独立决定放入 `children`，单项也可直接使用父项。保留稳定 ID，标题开头可组合使用【新增】【变更】【推荐】【待决定】【沿用】【假设】，例如「【变更】【推荐】冲刺冷却」。说明中写明依据、推荐值、代价、关联影响与验收。
 
 总图下方按领域展开本轮重点，点击「打开审阅项」进入原标签编辑。已确认内容仅作为必要上下文，不重新要求选择。按[关联影响](../../app-domain-toolkit/references/module-design/design-dependencies.md)处理修改，再按差异送审。
 
@@ -255,11 +255,11 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 保存一页可编辑的 `.drawio` 源图，并从同一画布输出完整 PNG 预览。使用 `kind: "module-plan"` 和 `mode: "all"`，将首项设为 `id: "module-design-diagram"`，标题写「模块设计图」。在 `image` 绑定预览，在同项 `artifacts` 绑定源图及当前完整模块方案。说明写明 GDD 或产品规格依据、本轮着重确认的变化及必要图例。用户打开卡片即可查看整图，也可按原始尺寸查看细节，使用同一张卡确认或提出修改。
 
-在 `image.sourceHashes` 填入同项所有 `.drawio` 源图的 SHA-256 数组，去重后每个摘要保留一次，不包括模块方案。例如 `image: {path: "design/module.png", sha256: "<PNG 摘要>", sourceHashes: ["<drawio 摘要>"]}`。源图换版后重新导出 PNG 并同步两个摘要。只改路径或来源声明，沿用上轮预览，无法重新送审。
+在同一条目用 `image: {path: "design/module.png"}` 指向预览，在 `artifacts` 列出对应的 `.drawio` 源图和方案。
 
-仅在源图末尾增删 XML 空白字符时，重新导出的 PNG 可以与上一版完全相同。源文件仍按实际字节更新摘要并重新送审，原确认不会沿用。
+源图变化时检查预览是否仍准确，必要时原地重新导出。只调整 XML 空白无需重审。
 
-送审前按方案逐项核对覆盖、流程走向和分支标注。改动方案时同步更新源图、预览和摘要，沿用同一 `reviewId` 重新送审。卡片校验图件引用与摘要，图中规则与产品规格的符合性由执行者核对并由用户确认。
+送审前逐项核对覆盖、流程走向和分支标注。改方案时同步受影响的图源、预览和实现。仅有新取舍、正式视觉变化或用户主动要求时才按原 `reviewId` 送审。
 
 ## 提交清单
 
@@ -271,23 +271,23 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 | `workItemId`、`stage`、`kind`、`reviewId` | 当前工作项 ID、上表阶段及类型、本轮审阅范围的稳定 ID |
 | `title`、`mode` | 用户看到的审阅标题及审阅方式 |
 | `items` | 按审阅顺序填写 `{id,title,description?,image?,artifacts?,children?}`。可将流程或验收类别设为分组，在 `children` 记录网格子项 `{id,title,description?,artifacts?}`，整张卡各项 ID 唯一 |
-| `image` | `{path,sha256}`，绑定实际的 PNG、JPEG、WebP 或 GIF |
-| `artifacts` | `{path,sha256}` 数组，绑定相应的真实方案、正式设计源、节点、决策、采集报告或运行证据 |
+| `image` | `{path}`，绑定实际的 PNG、JPEG、WebP 或 GIF |
+| `artifacts` | `{path}` 数组，绑定相应的真实方案、正式设计源、节点、决策、采集报告或运行证据 |
 
-所有路径使用项目相对路径和 `/`，摘要为真实文件的 SHA-256 小写十六进制。V1 只列一次共用信息，各状态分别写差异。V4 使用 `mode: "all"`，清单顶层的 `productionGroupsRef` 和 `evidenceRef` 各自引用本轮实际文件路径及摘要，`items` 展示正式体验材料。即使工作项的 `evidenceRef` 只有路径，送审时也须补齐实际摘要。游戏卡首项自动补充适用的关卡批次与试玩关注点。可预览的分组清单最多摘录三个事件，供体验时参考，无需逐项送审或手工重复填写。
+所有路径使用项目相对路径和 `/`。V1 只列一次共用信息，各状态分别写差异。V4 使用 `mode: "all"`，清单顶层的 `productionGroupsRef` 和 `evidenceRef` 各自引用本轮实际文件路径，`items` 展示正式体验材料。即使工作项的 `evidenceRef` 只有路径，送审时也须补齐实际文件。游戏卡首项自动补充适用的关卡批次与试玩关注点。可预览的分组清单最多摘录三个事件，供体验时参考，无需逐项送审或手工重复填写。
 
 阶段 4、6、7 的证据卡仅在对应 FOUNDATION 或 INTEGRATION 工作项进入验证或通过时展示，使用 `mode: "all"`。核对正式工程记录或运行证据后制作清单，确认后用 `read_workflow_evidence_review` 读取决定。卡片确认供人工审阅记录使用，控制器仍核对原有工程证据和放行条件。
 
 阶段 4 正式全局基线可在方案和实施期间审阅。有图形界面的项目一律单独提交完整合成稿，使用 `all`。直接 Figma 设计按下列顺序提交实际节点导出图。无图 3D 的空间方向按其来源审阅，不能代替同项目的界面审阅。将人工决定绑定到实际代表稿、代表页或空间方向，再按原有全局基线合同冻结。阶段 8 候选卡在 RELEASE 工程验证或通过后展示，填 `platformCandidate: {platformId,requestId,mode}`，并在审阅工件中引用该导出的实际候选及构建证据。
 
-阶段 4 全局视觉出稿通过 `check-global-visual-draft` 后，用 `kind: "global-style-sketches"` 和 `mode: "select-one"` 提交三张独立草图。清单顶层的 `styleDecisionRef: {path,sha256}` 引用同一工作项对应首卡的当前决定，`hasCharacters` 根据项目是否涉及角色填写 `true` 或 `false`。每项绑定原图及实际制作来源。生图保留生成记录，直接 Figma 设计保留实际节点和独立导出记录。
+阶段 4 全局视觉出稿通过 `check-global-visual-draft` 后，用 `kind: "global-style-sketches"` 和 `mode: "select-one"` 提交三张独立草图。清单顶层的 `styleDecisionRef: {path}` 引用同一工作项对应首卡的当前决定，`hasCharacters` 根据项目是否涉及角色填写 `true` 或 `false`。每项绑定原图及实际制作来源。生图保留生成记录，直接 Figma 设计保留实际节点和独立导出记录。
 
 - 游戏引用 `read_stage4_style_review` 返回的画法决定。三张低细节草图分别探索配色、光影和氛围，比较适用的角色第一印象。
 - 有界面的非游戏 App 引用 `read_stage4_app_style_review` 返回的首卡确认记录。按[App 代表页草图与角色设定](stage4-style-review.md#app-style-sketches)提交同一核心任务的三张完整代表页，比较构图、配色、光影、氛围与控件形态。
 
 用户在草图卡选中一张后确认。填写修改意见时，提交 `REJECTED`、`feedback` 和适用的草图 `selectedId`。修订沿用原 `reviewId` 和各图 ID，在原卡展示整批当前稿件。所有图稿均在没有待修改意见时才提交 `APPROVED`。
 
-按[美术设定集](art-direction.md)准备一张 `global-art-boards` 卡，使用 `mode: "all"`。用 `sketchDecisionRef: {path,sha256}` 引用同一工作项已批准的选稿决定。至少启用一项，每项填写独立原图 `image`、标题 `title`、项目说明 `description` 和以下 `id`。
+按[美术设定集](art-direction.md)准备一张 `global-art-boards` 卡，使用 `mode: "all"`。用 `sketchDecisionRef: {path}` 引用同一工作项已批准的选稿决定。至少启用一项，每项填写独立原图 `image`、标题 `title`、项目说明 `description` 和以下 `id`。
 
 | 专项 | 图页 ID | 适用条件 |
 | --- | --- | --- |
@@ -298,11 +298,11 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 有 UI 时在清单顶层用 `uiContext` 说明共同场景或核心任务。三稿按[公共 UI 规范合同](global-ui-standards.md)填写同一 `comparison`、选中整体风格原图 `styleImageRef` 和相同的代表控件 `controlIds`，分别用 `features` 写明九类视觉特征。业务功能、物品身份与状态保持一致，允许在已选画风内探索层级、造型与细节。仅三个 UI 图页的标题依次映射到单选组 `q1` 的 `o1`、`o2`、`o3`，与图页排列顺序无关。批准时读取 `choiceAnswers` 和 `userText`，例如 `[{"groupId":"q1","optionIds":["o2"]}]` 选中 `ui-b`。混搭时提交退回意见并在原卡复审。确无 UI 时用 `uiOmittedReason` 说明省略依据，不提交 UI 图页、答案或公共 UI 规范卡。
 
-专项卡不生成或确认 `controls-icons`，不提前写公共控件分类、`generationRef` 或 `controls` 精调参数。有 UI 时，取得已签专项的实际选择后，另用 `global-ui-standards`、`mode: "all"` 和 `artDecisionRef: {path,sha256}` 提交[公共 UI 规范](global-ui-standards.md)。`artDecisionRef` 始终引用当前专项决定。按功能分组，每项以稳定的 `id`、`category`、`controlIds` 追踪实际用途，不复用三个候选 ID。每个控件只归一项，整组覆盖全部所需控件。修订一项后仍在原卡提交整组。推荐、勾选草稿和退回意见都不能启动规范制作。
+专项卡不生成或确认 `controls-icons`，不提前写公共控件分类、`generationRef` 或 `controls` 精调参数。有 UI 时，取得已签专项的实际选择后，另用 `global-ui-standards`、`mode: "all"` 和 `artDecisionRef: {path}` 提交[公共 UI 规范](global-ui-standards.md)。`artDecisionRef` 始终引用当前专项决定。按功能分组，每项以稳定的 `id`、`category`、`controlIds` 追踪实际用途，不复用三个候选 ID。每个控件只归一项，整组覆盖全部所需控件。修订一项后仍在原卡提交整组。推荐、勾选草稿和退回意见都不能启动规范制作。
 
 正式角色默认在阶段 5 V2.0 制作。仅当项目有角色且核心 IP、加载等确需提前使用时，在专项卡顶层填写 `earlyCharacterReason`。专项通过后用 `global-character-design` 整卡确认必需的角色，`artDecisionRef` 引用专项决定。
 
-最后用 `global-visual-baseline` 和 `mode: "all"` 单独确认完整画面合成稿。清单顶层的 `artDecisionRef: {path,sha256}` 引用专项决定，已提前确认角色时引用角色决定。有 UI 时另以 `uiStandardsDecisionRef: {path,sha256}` 绑定已批准的公共规范决定，两类引用不能互代。适用决定齐全后再合成，各轮均须提供独立新图，不得直接复用上游图页。有 UI 的规范与合成清单均须带 `uiReference`，逐稿用 `controlIds` 标明范围，并以 `generationRef` 绑定实际输入、提示词、检查依据和输出。合成稿仅引入该画面所用的规范图，必要时补状态稿覆盖其余控件。
+最后用 `global-visual-baseline` 和 `mode: "all"` 单独确认完整画面合成稿。清单顶层的 `artDecisionRef: {path}` 引用专项决定，已提前确认角色时引用角色决定。有 UI 时另以 `uiStandardsDecisionRef: {path}` 绑定已批准的公共规范决定，两类引用不能互代。适用决定齐全后再合成，各轮均须提供独立新图，不得直接复用上游图页。有 UI 的规范与合成清单均须带 `uiReference`，逐稿用 `controlIds` 标明范围，并以 `generationRef` 绑定实际输入、提示词、检查依据和输出。合成稿仅引入该画面所用的规范图，必要时补状态稿覆盖其余控件。
 
 需要检查运行录屏时，可在对应卡片呈现基于实际录屏的 GIF 和关键帧，关联原始录屏。需要原始声音或实时交互时，关联正式宿主及对应记录，在卡片登记对应范围的验收决定。
 

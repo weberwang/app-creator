@@ -154,7 +154,7 @@ try {
         $stagePath = Join-Path $work $name
         [IO.File]::Copy($source.FullName, $stagePath, $false)
         $stagedNames += $name
-        [pscustomobject]@{ path = $source.FullName; sha256 = (Get-FileHash -LiteralPath $stagePath).Hash.ToLowerInvariant() }
+        [pscustomobject]@{ path = $source.FullName }
     })
     $instruction = '使用 $imagegen 技能调用 Codex 内置生图工具一次，按下方图稿要求生成一张静态 PNG。调用端回收原图，工具调用完成后直接简短回复结果。'
     # 纯文本调用也要传递图形优先原则，同时保留已定稿的文案与无字要求。
@@ -219,13 +219,12 @@ try {
     } finally { $pngStream.Dispose() }
     $outputStream.Flush($true)
     $outputStream.Position = 0
-    $sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($outputStream)).ToLowerInvariant()
     $outputStream.Dispose()
     $outputStream = $null
     # 请求记录仅证明发送给 Codex 的内容，工具实际输入仍须由工具事件单独核对。
     $requestRecord = [pscustomobject]@{
         schemaVersion = 'codex-imagegen-request-v1'
-        path = $destination; width = $width; height = $height; sha256 = $sha256
+        path = $destination; width = $width; height = $height
         generator = 'codex-imagegen'; generatorVersion = $generatorVersion; authMode = 'ChatGPT'; threadId = $threadId
         submittedPrompt = $request; submittedReferenceInputs = $inputs
     }
@@ -233,7 +232,6 @@ try {
     $requestStream.Write($recordBytes, 0, $recordBytes.Length)
     $requestStream.Flush($true)
     $requestStream.Position = 0
-    $requestRecordSha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($requestStream)).ToLowerInvariant()
     $requestStream.Dispose()
     $requestStream = $null
     # 先提交完整请求记录，再交付原图；后一步失败时保留记录和缓存原图供恢复。
@@ -243,9 +241,9 @@ try {
     [IO.File]::Move($stagingFile, $destination, $false)
     $stagingFile = $null
     $result = [pscustomobject]@{
-        path = $destination; width = $width; height = $height; sha256 = $sha256
+        path = $destination; width = $width; height = $height
         generator = 'codex-imagegen'; generatorVersion = $generatorVersion; authMode = 'ChatGPT'; threadId = $threadId
-        requestRecordPath = $requestRecordPath; requestRecordSha256 = $requestRecordSha256
+        requestRecordPath = $requestRecordPath
     }
 
     # 交付后仅删除本会话已归档的缓存副本，其他任务的缓存与会话保持独立。

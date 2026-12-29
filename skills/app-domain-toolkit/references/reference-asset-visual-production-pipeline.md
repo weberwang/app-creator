@@ -82,11 +82,11 @@ F2 的机器出口必须由确定性验证执行，并绑定当前 baseline/diff
 
 > 适用技术栈：cocos、phaser、threejs。
 
-6. 建立全局视觉基线候选，记录基线 ID/版本、风格指纹、主锚点与分系统锚点、世界幻想及形状、比例、镜头、色彩、材质、光源、描边、密度、字体、图标、面板、动画和 VFX 规则，并明确允许变量与禁止项。未冻结内容不得作为批量生产依据。
+6. 建立全局视觉基线候选，记录基线 ID/版本、主锚点与分系统锚点、世界幻想及形状、比例、镜头、色彩、材质、光源、描边、密度、字体、图标、面板、动画和 VFX 规则，并明确允许变量与禁止项。未冻结内容不得作为批量生产依据。
 
 > 适用技术栈：cocos、phaser、threejs。
 
-8. 参考模式在 V2 基于第 4 阶段全局方向核对模块参考身份、版本、权属、文件指纹、目标视口/状态、对比条件、scene master/reference target 与必要的宿主上下文图。依据组内拆解结果建立区域关系和必要状态证据，字段、容差、冲突处理和失败条件以“视觉还原”（见本栈配套资料）为准。默认允许合理几何偏差，只有明确 `exact` 需求时才定义严格像素容差和全覆盖矩阵。
+8. 参考模式在 V2 基于第 4 阶段全局方向核对模块参考身份、版本、权属、文件路径、目标视口/状态、对比条件、scene master/reference target 与必要的宿主上下文图。依据组内拆解结果建立区域关系和必要状态证据，字段、容差、冲突处理和失败条件以“视觉还原”（见本栈配套资料）为准。默认允许合理几何偏差，只有明确 `exact` 需求时才定义严格像素容差和全覆盖矩阵。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -146,7 +146,7 @@ V2 依据稳定来源提取结构与资源，复用组件只维护一份设计�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-2. 将资源写入 `docs/visual-assets.json`，声明唯一资源 ID、纹理键、输出路径、路线、状态、证据、项目已定义预算，以及与根节点完全一致的基线 ID、版本；风格指纹仅作可选追踪。每个资源无论处于 `planned`、`producing`、`review`、`accepted`、`rejected` 还是 `replaced`，都必须二选一声明具体 `scene_id`，或 `shared: true` 及至少两个 `shared_scene_ids`；仅运行必需资源可用 `shared_reason: runtime-required` 免除两个场景条件。拒绝或替换资源仍保留原场景归属，确保审计链可追溯。
+2. 将资源写入 `docs/visual-assets.json`，声明唯一资源 ID、纹理键、输出路径、路线、状态、证据、项目已定义预算，以及与根节点完全一致的基线 ID、版本。每个资源无论处于 `planned`、`producing`、`review`、`accepted`、`rejected` 还是 `replaced`，都必须二选一声明具体 `scene_id`，或 `shared: true` 及至少两个 `shared_scene_ids`；仅运行必需资源可用 `shared_reason: runtime-required` 免除两个场景条件。拒绝或替换资源仍保留原场景归属，确保审计链可追溯。
 
 > 适用技术栈：cocos、phaser。
 
@@ -180,7 +180,7 @@ V2 的生产合同字段必须逐 `annotation_number/region_id` 显式记录 `pr
 
 > 适用技术栈：cocos、phaser、threejs。
 
-生成式位图单图按“保留原始输出 → 执行冻结的透明路线（如适用） → Sharp 尺寸归一化 → V2/final/runtime”执行。`normalization_record.source_file` 绑定当前处理输入；最终 `actual_output`、`runtime_file` 和 `normalization_record.output_file` 指向归一化后的 PNG/JPEG（`alpha=true` 只允许 PNG，`alpha=false` 可用 JPEG）。归一化保留透明 Alpha、画布比例和主体边界，禁止把棋盘格预览烘焙为背景。首次输出比例不符时最多重生一次；第二次仍不符时，若已冻结裁切焦点和安全事实，使用 `crop-and-resize-to-contract` 并记录两次真实原始生成 attempt、SHA、尺寸、focus 和最大目标比例 `crop_rect`；若裁切会损伤主体、文字、透明轮廓或关键构图，则报告能力缺口并重新制定输入/路线，不执行有损处理。该分流适用于所有生成式位图，`expected_assets.width/height` 最终必须精确匹配，`padding_policy=none`，禁止非等比拉伸、裁剪冻结 `reference_target`、补边、contain、复制边缘或静默变形。尺寸已满足时也要记录 `operation=not-required`；透明素材归一化前后均须解码验证真实 Alpha。归一化记录缺失、失败、实际尺寸或路径不满足要求时阻断 V2，SHA 不参与验收。
+生成式位图单图按“保留原始输出 → 执行冻结的透明路线（如适用） → Sharp 尺寸归一化 → V2/final/runtime”执行。`normalization_record.source_file` 绑定当前处理输入；最终 `actual_output`、`runtime_file` 和 `normalization_record.output_file` 指向归一化后的 PNG/JPEG（`alpha=true` 只允许 PNG，`alpha=false` 可用 JPEG）。归一化保留透明 Alpha、画布比例和主体边界，禁止把棋盘格预览烘焙为背景。首次输出比例不符时最多重生一次；第二次仍不符时，若已冻结裁切焦点和安全事实，使用 `crop-and-resize-to-contract` 并记录两次真实原始生成 attempt、尺寸、focus 和最大目标比例 `crop_rect`；若裁切会损伤主体、文字、透明轮廓或关键构图，则报告能力缺口并重新制定输入/路线，不执行有损处理。该分流适用于所有生成式位图，`expected_assets.width/height` 最终必须精确匹配，`padding_policy=none`，禁止非等比拉伸、裁剪冻结 `reference_target`、补边、contain、复制边缘或静默变形。尺寸已满足时也要记录 `operation=not-required`；透明素材归一化前后均须解码验证真实 Alpha。归一化记录缺失、失败、实际尺寸或路径不满足要求时阻断 V2，SHA 不参与验收。
 
 > 适用技术栈：cocos、phaser、threejs。
 

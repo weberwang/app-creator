@@ -148,7 +148,7 @@ test('概览将关卡计划作为工作项内的纯文本显示', async () => {
   assert.match(source, /card\.append\(makeElement\('p', 'workshop-review-text', [^\n]+item\.levelPlan/u);
 });
 
-test('扩关 V4 原卡只补充本批关卡，用流式核验大分组且不接受改写的文件', async t => {
+test('扩关 V4 原卡只补充本批关卡，核验分组路径且不接受空文件', async t => {
   // 预览可以查看尚在规划的批次，正式开卡必须来自已完成的首关，不能复用待验收的占位来源。
   const context = await prepareFirstLevel(t);
   const { repo, workPath } = context;
@@ -182,6 +182,6 @@ test('扩关 V4 原卡只补充本批关卡，用流式核验大分组且不接�
   assert.equal(items.length, 1);
   assert.match(items[0].description, /本批关卡计划.*120 个关卡.*仅扩充数据/u);
   assert.doesNotMatch(items[0].description, /试玩关注点|private-|通过/u);
-  await putJson(repo, work.productionGroupsRef.path, { ...groups, groups: [] });
-  assert.throws(open, /内容已变化/);
+  await put(repo, work.productionGroupsRef.path, '');
+  assert.throws(open, /空/);
 });

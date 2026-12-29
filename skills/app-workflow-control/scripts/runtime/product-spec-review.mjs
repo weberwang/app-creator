@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { ideaSection } from './product-idea-document.mjs';
 import { workshopMarkdownHeadingRanges } from './app-workshop-markdown.mjs';
 import { WorkflowError } from './io.mjs';
@@ -38,7 +37,7 @@ export function productMonetizationScope(kind, text, selectedId) {
   return readMonetizationScope(section, selectedId);
 }
 
-/** 每组共用一次人工决定，标题列表规定卡片展示顺序及参与摘要的原始章节。 */
+/** 每组共用一次人工决定，标题列表规定卡片展示顺序及使用的原始章节。 */
 const reviewGroups = {
   'gdd-positioning': ['产品方案', ['产品定位与体验目标', '体验表达']],
   'gdd-game-loop': ['核心玩法与流程', ['完整游戏循环', '核心规则与状态']],
@@ -110,7 +109,7 @@ export function gameCameraExemption(text) {
   return reason;
 }
 
-/** 新送审始终按分组摘要绑定各章边界，末组绑定全文字节。 */
+/** 新送审始终按章节标题提取各组，末组关联完整路径。 */
 export function productReviewSource(kind, text, ref) {
   const titles = reviewGroups[kind][1];
   const sections = sectionTexts(kind, text, titles);
@@ -121,7 +120,6 @@ export function productReviewSource(kind, text, ref) {
   }
   // 只解析合并卡中「内容与进程」的表格，避免把验收示例误作本版承诺。
   const inventory = kind === GDD_FINAL_REVIEW ? gameContentInventory(sections[titles.indexOf('内容与进程')]) : undefined;
-  const groupRef = productFinalSections(kind) ? ref
-    : { path: ref.path, sha256: createHash('sha256').update(JSON.stringify(sections)).digest('hex') };
+  const groupRef = ref;
   return { ref: groupRef, text: sections.join('\n\n'), inventory };
 }

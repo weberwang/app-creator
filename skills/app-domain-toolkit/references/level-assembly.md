@@ -132,7 +132,7 @@ node .agents/skills/app-domain-toolkit/scripts/scene-placement-check.mjs scene-m
 
 先读取冻结的 V1 `levelAssembly`，根据本批正式消费者判断每个部件复用、生产还是采用引擎原生资源。再对照 V2 已确定的方向和该稿适用状态，交接颜色、轮廓、材质、尺寸、锚点、碰撞、连接与必要动画。图中多个实例可以对应同一素材或预制件；不同实例的摆放由场景或关卡数据负责。根据 V1 必要玩法识别但代表画面未出现的新增或修改部件，先补对象稿或差异图并确认，再制作，需改变视觉方向或核心规则时沿原流程处理。
 
-`scope: "assembly"` 的工作项在现有 V2 清单或支持资料中关联 `visual.levelAssemblyRef`。记录使用 `schemaVersion: "1.0"`、当前 `workItemId`、`objectId`、与冻结 V1 相同的 `modulePlanRef: {path, sha256}` 和 `bindings`。每项绑定 `partId`、`assetId`、`source`（`reuse`、`produce` 或 `native`）、项目相对 `resourcePath` 及正式 `consumerPath`。同一部件只登记一条绑定。可用 `placements` 中的 `placementId` 与 `partId` 指出代表图中实例，多个实例引用同一部件。复用资源核对真实来源、许可和适用性；生产资源在 V2 取得正式文件并验证导入。沿用既有资源、模型、布局与人工审阅合同，机器引用不证明显示效果。
+`scope: "assembly"` 的工作项在现有 V2 清单或支持资料中关联 `visual.levelAssemblyRef`。记录使用 `schemaVersion: "1.0"`、当前 `workItemId`、`objectId`、与冻结 V1 相同的 `modulePlanRef: {path}` 和 `bindings`。每项绑定 `partId`、`assetId`、`source`（`reuse`、`produce` 或 `native`）、项目相对 `resourcePath` 及正式 `consumerPath`。同一部件只登记一条绑定。可用 `placements` 中的 `placementId` 与 `partId` 指出代表图中实例，多个实例引用同一部件。复用资源核对真实来源、许可和适用性；生产资源在 V2 取得正式文件并验证导入。沿用既有资源、模型、布局与人工审阅合同，机器引用不证明显示效果。
 
 `scope: "unchanged"` 沿用原装配来源及覆盖当前范围的有效证据，V2 只处理实际变化的素材或设计。二维世界仍按[拆解卡规范](../../app-workflow-control/references/stage5-review-cards.md#按需查看生产材料)注明原有装配来源。二维场景交给 `level_designer_2d`，三维场景交给 `level_designer_3d`。固定空间、动态棋盘和关卡实体均留在场景源中，不在界面树中登记。配置驱动时由关卡设计师使用同一组模板读取首关数据，临时调整本关实例位置或数量并还原。扩关时再用新增数据验证不同关卡的装配差异。场景结构、正式入口或绑定发生变化时，回 V1 修订方案并按实际影响重新交接。
 

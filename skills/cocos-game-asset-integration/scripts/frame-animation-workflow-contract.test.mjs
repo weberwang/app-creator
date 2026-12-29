@@ -10,7 +10,6 @@ import {
   FRAME_ANIMATION_REPORT_SCHEMA,
   FRAME_ANIMATION_WORKFLOW_SCHEMA,
   checkFrameAnimationWorkflowFiles,
-  sha256Bytes,
   validateFrameAnimationWorkflowContract,
 } from "./frame-animation-workflow-contract.mjs";
 
@@ -123,11 +122,10 @@ function buildFixtureFiles({ dynamicResources = false } = {}) {
   const sheet = minimalPng(16, 4);
   const video = Buffer.from("test video bytes");
   const prompt = Buffer.from("A small hero runs in place, side view, transparent background.\n");
-  const preview = Buffer.from("<!doctype html><html><head><meta name=\"cocos-atlas-sha256\" content=\"" + sha256Bytes(sheet) + "\"><title>Preview</title></head><body>hero</body></html>\n");
+  const preview = Buffer.from("<!doctype html><html><head><title>Preview</title></head><body>hero</body></html>\n");
   const frames = Array.from({ length: frameCount }, (_, index) => ({
     index,
     source_timestamp: index / fps,
-    source_sha256: sha256Bytes(Buffer.from("source-frame-" + index)),
   }));
   const cell = {
     width: 4,
@@ -143,7 +141,6 @@ function buildFixtureFiles({ dynamicResources = false } = {}) {
     status: "PASS",
     input: {
       video_path: "input/hero.mp4",
-      video_sha256: sha256Bytes(video),
       fps,
       remove_background: true,
       width: 4,
@@ -158,7 +155,7 @@ function buildFixtureFiles({ dynamicResources = false } = {}) {
     animation,
     cc: creatorContract(animation, cell, frameCount, creatorResourcePath),
     artifacts: {
-      sheet: { file: sheetFile, width: 16, height: 4, sha256: sha256Bytes(sheet) },
+      sheet: { file: sheetFile, width: 16, height: 4 },
       preview: { file: "reports/hero-preview.html" },
       report: { file: "reports/hero-atlas.json" },
     },
@@ -171,7 +168,7 @@ function buildFixtureFiles({ dynamicResources = false } = {}) {
     ["reports/hero-preview.html", preview],
     [sheetFile, sheet],
   ]);
-  const artifact = (file, bytes, extra = {}) => ({ file, sha256: sha256Bytes(bytes), ...extra });
+  const artifact = (file, bytes, extra = {}) => ({ file, ...extra });
   const contract = {
     schema: FRAME_ANIMATION_WORKFLOW_SCHEMA,
     status: "accepted",
@@ -230,7 +227,6 @@ async function withFixture(callback, options) {
 async function writeReport(root, fixture) {
   const bytes = Buffer.from(JSON.stringify(fixture.report, null, 2) + "\n");
   await writeFile(join(root, fixture.asset.frame_animation.quality_report.file), bytes);
-  fixture.asset.frame_animation.quality_report.sha256 = sha256Bytes(bytes);
 }
 
 /** 绑定共享视频中的固定动画区域，输出 cell 尺寸独立于源区域尺寸。 */
@@ -313,7 +309,6 @@ test("质量报告必须声明 PASS", async () => {
 test("预览文件必须可读且为 HTML，但摘要陈旧不阻断", async () => {
   await withFixture(async (root, fixture) => {
     await writeFile(join(root, fixture.asset.frame_animation.preview.file), "<html>changed</html>");
-    fixture.asset.frame_animation.preview.sha256 = "sha256:stale";
     const errors = await runGate(root, fixture.asset);
     assert.deepEqual(errors, []);
   });
@@ -323,7 +318,6 @@ test("可读取的视频来源即使摘要不匹配也不会阻断", async () =>
   await withFixture(async (root, fixture) => {
     const replacement = Buffer.from("replacement video bytes");
     await writeFile(join(root, fixture.asset.frame_animation.source_video.file), replacement);
-    fixture.asset.frame_animation.source_video.sha256 = "stale-video-digest";
     const errors = await runGate(root, fixture.asset);
     assert.deepEqual(errors, []);
   });
@@ -365,9 +359,7 @@ test("抽帧 cell 尺寸必须匹配设置且 PNG 尺寸必须匹配帧数", asy
 
     const wrongSizeSheet = minimalPng(20, 4);
     await writeFile(join(root, fixture.asset.frame_animation.spritesheet.file), wrongSizeSheet);
-    fixture.asset.frame_animation.spritesheet.sha256 = sha256Bytes(wrongSizeSheet);
     fixture.report.artifacts.sheet.width = 20;
-    fixture.report.artifacts.sheet.sha256 = sha256Bytes(wrongSizeSheet);
     fixture.report.cell.width = 4;
     fixture.report.cc.texture.width = 16;
     await writeReport(root, fixture);
@@ -392,7 +384,6 @@ test("是否移除背景必须是布尔值并与合同设置一致", async () =>
 
 test("质量报告中的图集 SHA 缺失或陈旧不阻断真实 PNG 结构验收", async () => {
   await withFixture(async (root, fixture) => {
-    fixture.report.artifacts.sheet.sha256 = "stale";
     await writeReport(root, fixture);
     const errors = await runGate(root, fixture.asset);
     assert.deepEqual(errors, []);
@@ -438,11 +429,9 @@ test("提示词 JSON 必须可解析且网页预览必须是 HTML", async () => 
     const promptBytes = Buffer.from("{invalid");
     await writeFile(join(root, fixture.asset.frame_animation.video_prompt.file), promptBytes);
     fixture.asset.frame_animation.video_prompt.file = promptFile;
-    fixture.asset.frame_animation.video_prompt.sha256 = sha256Bytes(promptBytes);
     await mkdir(dirname(join(root, promptFile)), { recursive: true });
     await writeFile(join(root, promptFile), promptBytes);
     await writeFile(join(root, fixture.asset.frame_animation.preview.file), "not html");
-    fixture.asset.frame_animation.preview.sha256 = sha256Bytes(Buffer.from("not html"));
     const errors = await runGate(root, fixture.asset);
     assert(errors.some((message) => message.includes("video_prompt JSON 格式无效")));
     assert(errors.some((message) => message.includes("preview 必须包含 HTML 根元素")));
@@ -453,7 +442,6 @@ test("解析成功但根节点不是对象的报告不能通过", async () => {
   await withFixture(async (root, fixture) => {
     const bytes = Buffer.from("null\n");
     await writeFile(join(root, fixture.asset.frame_animation.quality_report.file), bytes);
-    fixture.asset.frame_animation.quality_report.sha256 = sha256Bytes(bytes);
     const errors = await runGate(root, fixture.asset);
     assert(errors.some((message) => message.includes("解析结果必须是普通 JSON 对象")));
   });
@@ -511,9 +499,8 @@ test("报告相对工件路径必须匹配 manifest，绝对路径作为诊断�
 
 test("网页预览保留 HTML 检查但不要求图集 SHA meta", async () => {
   await withFixture(async (root, fixture) => {
-    const badPreview = Buffer.from("<html><head><meta name=\"cocos-atlas-sha256\" content=\"sha256:" + "0".repeat(64) + "\"></head></html>");
+    const badPreview = Buffer.from("<html><head></head></html>");
     await writeFile(join(root, fixture.asset.frame_animation.preview.file), badPreview);
-    fixture.asset.frame_animation.preview.sha256 = sha256Bytes(badPreview);
     const errors = await runGate(root, fixture.asset);
     assert.deepEqual(errors, []);
   });

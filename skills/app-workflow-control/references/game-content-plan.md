@@ -50,21 +50,20 @@
 ### 首批
 
 1. 按[生产总范围](../schemas/production-scope.schema.json)登记首批实际对象、步骤、状态、转移及批次。`batches[].contentIds` 按模块填首批编号，表中用例须对应本批步骤、转移或路径的 `caseId`。例如 B01 覆盖 L01，B02 覆盖 H01。单独的辅助工程可以不占内容编号。
-2. 用 `--production-scope` 和 `--production-batch` 绑定工作项。V1 `module-plan` 顶层写 `productionBatchId`，首项 `artifacts` 包含当前范围和方案的实际路径及摘要。卡片从原件展示本批内容，与模块设计图、适用实体和技术取舍一并确认。
+2. 用 `--production-scope` 和 `--production-batch` 绑定工作项。V1 `module-plan` 顶层写 `productionBatchId`，首项 `artifacts` 包含当前范围和方案的实际路径。卡片从原件展示本批内容，与模块设计图、适用实体和技术取舍一并确认。
 3. 落实首批解锁条件、存档和恢复、反馈、适用的盈利触发及验收。依次完成适用的 V2 设计与生产、V3 实现与验证和 V4 人工体验验收。已确认的首批全部完成 V4 并归档前，不开始后续内容的正式审阅或制作。
 
 ### 验收后决定下一批
 
 每轮 V4 后对照实际工作量、返工与玩家反馈，核对已交付清单、最低目标差额和可复用部分。按[依赖和风险](../../app-domain-toolkit/references/level-assembly.md#delivery-sizing)滚动规划下一批关卡，说明目标、改动、解锁方式、成本和验收条件。用户可以选择本批制作、暂缓、取消，或在符合交付条件时结束本版。没有新增需求时不要为凑预计规模继续生产。
 
-一个交付批次保存一份增量 JSON，以 `extendsContentScopeRef` 引用上一版范围的真实路径及小写 SHA-256，保留之前的原件和决定。只追加新编号。涉及关卡时在顶层写[交付计划](level-batches.md#验收后才追加的关卡)，`batches` 列出各生产批次。以下示例复用 B01 的 `battle` 场景、`fight` 步骤和 `play` 用例，假设 B01、B02 都已完成。请替换示例摘要并用项目中实际标识。
+一个交付批次保存一份增量 JSON，以 `extendsContentScopeRef` 引用上一版范围的真实路径，保留之前的原件和决定。只追加新编号。涉及关卡时在顶层写[交付计划](level-batches.md#验收后才追加的关卡)，`batches` 列出各生产批次。以下示例复用 B01 的 `battle` 场景、`fight` 步骤和 `play` 用例，假设 B01、B02 都已完成。请使用项目中的实际路径和标识。
 
 ```json
 {
   "schemaVersion": "1.0",
   "extendsContentScopeRef": {
-    "path": "docs/production/first.json",
-    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    "path": "docs/production/first.json"
   },
   "deliveryPlan": {
     "deliveryId": "battle-02-03",

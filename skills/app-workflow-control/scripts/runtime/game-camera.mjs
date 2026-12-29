@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { readReference, WorkflowError } from './io.mjs';
-import { digest, HASH, imageType } from './stage5-review-records.mjs';
+import { imageType } from './stage5-review-records.mjs';
 import { validPngStructure } from './target-records.mjs';
 
 /** 视角属于候选身份，可调参数只描述选定视角内的行为。 */
@@ -110,11 +110,11 @@ function checkImage(bytes, type, path) {
   }
 }
 
-/** 送审与回读共用相同的项目路径、摘要和总量约束，仅送审构建预览。 */
+/** 送审与回读共用相同的项目路径和总量约束，仅送审构建预览。 */
 function imageReader(root) {
-  const seen = new Set();
+  const seen = [];
   let total = 0;
-  return (path, expectedHash) => {
+  return path => {
     const type = typeof path === 'string' && imageTypes.get(posix.extname(path).toLowerCase());
     if (!type || /[:?#]/u.test(path)) throw new WorkflowError('视角图须使用项目内 PNG、JPEG 或 WebP 文件路径');
     const file = readReference(root, path, new Set(), imageLimit);
@@ -123,12 +123,10 @@ function imageReader(root) {
     }
     total += file.bytes.length;
     if (total > totalLimit) throw new WorkflowError('本次视角图总量超过 8 MiB');
-    const sha256 = digest(file.bytes);
-    if (expectedHash !== undefined && sha256 !== expectedHash) throw new WorkflowError('视角图内容已变化：' + path);
-    if (seen.has(sha256)) throw new WorkflowError('不同视角或用途的图片不能重复：' + path);
-    seen.add(sha256);
+    if (seen.some(bytes => bytes.equals(file.bytes))) throw new WorkflowError('不同视角或用途的图片不能重复：' + path);
+    seen.push(file.bytes);
     checkImage(file.bytes, type, path);
-    return { bytes: file.bytes, type, ref: { path, sha256 } };
+    return { bytes: file.bytes, type, ref: { path } };
   };
 }
 
@@ -137,9 +135,8 @@ export function assertCameraRefs(root, refs) {
   if (!Array.isArray(refs) || refs.length < 2 || refs.length > 4 * imageLabels.length) throw new WorkflowError('视角图引用列表无效');
   const read = imageReader(root);
   for (const ref of refs) {
-    fields(ref, ['path', 'sha256'], '视角图引用');
-    if (typeof ref.sha256 !== 'string' || !HASH.test(ref.sha256)) throw new WorkflowError('视角图引用须包含 SHA-256');
-    read(ref.path, ref.sha256);
+    fields(ref, ['path'], '视角图引用');
+    read(ref.path);
   }
 }
 
@@ -215,7 +212,7 @@ function readCandidate(item, dimension, used, read, refs, preview) {
   return candidate;
 }
 
-/** 只解析本轮送审的 JSON 原文，图片由控制器在同一次读取中产生预览和冻结摘要。 */
+/** 只解析本轮送审的 JSON 原文，图片由控制器在同一次读取中产生预览和登记路径。 */
 export function readGameCamera(root, text, { preview = true } = {}) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > 64 * 1024) throw new WorkflowError('游戏视角清单须为 64 KiB 以内的 JSON 文本');
   let source;

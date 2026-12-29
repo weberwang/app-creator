@@ -1,15 +1,14 @@
-import { createHash } from 'node:crypto';
 import { WorkflowError } from './io.mjs';
 
 /** 暂停时固定动作、批准与准备材料的身份。平台回执可随后追加到原证据清单。 */
 export function releaseIdentity(work) {
   const { action, finalIntegrationRef, implementationPackageRef, evidenceRef } = work;
   const approval = action?.approval;
-  return createHash('sha256').update(JSON.stringify([
+  return JSON.stringify([
     work.projectId, work.workItemId, work.stack, work.stageId, work.releaseIntent,
     action?.actionId, action?.target, action?.effects, approval?.userMessageRef,
-    finalIntegrationRef?.path, finalIntegrationRef?.sha256, work.evidenceRoot, evidenceRef?.path, implementationPackageRef?.path,
-  ])).digest('hex');
+    finalIntegrationRef?.path, work.evidenceRoot, evidenceRef?.path, implementationPackageRef?.path,
+  ]);
 }
 
 /** 限制 RELEASE 意图与全局状态的组合，不改变共享迁移图。 */

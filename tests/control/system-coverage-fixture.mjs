@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -14,7 +13,7 @@ export function createSystemCoverage(repo, work, executionUnits) {
   const path = `${base}/scope.md`;
   mkdirSync(join(repo, base), { recursive: true });
   writeFileSync(join(repo, path), source);
-  const ref = { path, sha256: createHash('sha256').update(source).digest('hex') };
+  const ref = { path };
   const requirements = [];
   const modules = [];
   for (const [index, unit] of executionUnits.entries()) {

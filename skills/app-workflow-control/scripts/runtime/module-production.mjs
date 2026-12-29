@@ -2,7 +2,6 @@ import { changeImpactPlan } from './impact-plan.mjs';
 import { assertRetainedSources, assertRevisionGroups, retainedSources } from './change-boundary.mjs';
 import { confirmRevisionImpact } from './change-assessment.mjs';
 import { registerChanges } from './module-change-history.mjs';
-import { changeFileIdentity } from './change-peers.mjs';
 import { checkLayoutPeers } from './change-groups.mjs';
 export { revisionImpact } from './change-groups.mjs';
 import { assertGameFeedback } from './module-feedback.mjs';
@@ -108,7 +107,7 @@ export function checkGroupCoverage(plan, data) {
       requireText(variant.difference, '变体差异');
     }
     requireText(group.sourceRef?.path, '生产组来源');
-    if (!/^[a-f0-9]{64}$/.test(group.sourceRef.sha256)) throw new WorkflowError('生产组来源缺少摘要 ' + group.id);
+    if (!group.sourceRef?.path) throw new WorkflowError('生产组来源缺少路径 ' + group.id);
   }
   checkLayoutPeers(data.groups);
   return productionBatches(data.groups);
@@ -223,7 +222,7 @@ export async function reviseModuleLocked(repo, workItem, work, spec, confirmed) 
   // 归档实际来源、完整判断和上一轮工作项。后续复验仍以修改前的依据为准。
   const retained = retainedSources(repo, data, impact, preview);
   await atomicWriteJson(repo, archive, { work, preview, impact, retainedSources: retained });
-  work.moduleRevision = { ...impact, archiveRef: changeFileIdentity(repo, archive) };
+  work.moduleRevision = { ...impact, archiveRef: { path: archive } };
   const first = repairStep(work);
   if (repair) {
     // 原稿仍在，作废范围从实际返修点开始。运行采集、验收和交付门则每次都要重走。

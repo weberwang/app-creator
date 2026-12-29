@@ -6,7 +6,7 @@
 
 通过 `show_app_workshop`（`review: "production_frame_animation_review"`） 打开项目工作项对应的卡片。图片补帧和视频抽帧均使用现有图集脚本产生的 `PASS` 报告和实际 PNG。若图集已换位置，在卡片清单通过 `sheet` 指定对应文件，字节仍须与报告相符。
 
-Unity 或直接交接 PNG 序列的项目可将已确认的帧写入下列来源清单，按实际顺序填写全部条目。路径相对项目根目录，摘要使用现有工作流的 `sha256:<小写十六进制>` 格式。所有 PNG 采用相同画布。
+Unity 或直接交接 PNG 序列的项目可将已确认的帧写入下列来源清单，按实际顺序填写全部条目。路径相对项目根目录。所有 PNG 采用相同画布。
 
 ```json
 {
@@ -16,7 +16,7 @@ Unity 或直接交接 PNG 序列的项目可将已确认的帧写入下列来源
   "anchor": { "x": 64, "y": 88 },
   "fps": 12,
   "loop": true,
-  "frames": [{ "file": "art/frames/walk-01.png", "sha256": "sha256:<实际摘要>" }]
+  "frames": [{ "file": "art/frames/walk-01.png" }]
 }
 ```
 
@@ -38,8 +38,8 @@ Cocos、Phaser 和 Three.js 的 `visual-manifest` 继续通过源图集 `sprites
 ```json
 {
   "edited_atlas": {
-    "project": { "file": "artifacts/walk-edit/project.json", "sha256": "sha256:<实际摘要>" },
-    "runtime": { "file": "artifacts/walk-edit/animation.json", "sha256": "sha256:<实际摘要>" }
+    "project": { "file": "artifacts/walk-edit/project.json" },
+    "runtime": { "file": "artifacts/walk-edit/animation.json" }
   }
 }
 ```

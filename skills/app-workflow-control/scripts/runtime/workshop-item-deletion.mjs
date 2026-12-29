@@ -1,10 +1,11 @@
+import { recordKey } from './reference-keys.mjs';
 import { deletionImpact } from './impact-plan.mjs';
 import { lstatSync, mkdirSync, renameSync, rmdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { atomicWriteJson, readJson, repoPath, withInspectionPaths, WorkflowError } from './io.mjs';
 import { validateWork } from './validation.mjs';
 import { archivedWorkPath } from './work-source.mjs';
-import { historyDigest } from './workshop-history-store.mjs';
+import { storageKey } from './workshop-history-store.mjs';
 import { readResetPreview, saveResetPreview, saveResetReceipt } from './workshop-reset-previews.mjs';
 import { workItemConsumers } from './workshop-review-consumers.mjs';
 import { withReviewLocks } from './workshop-review-transaction.mjs';
@@ -47,7 +48,7 @@ export const workshopDeletionTools = [
 
 /** 通过项目标识隔离建议，项目名中的路径字符不进入文件名。 */
 function reviewPath(projectId) {
-  return '.workflow-control/workshop-cleanup/' + historyDigest(projectId) + '.json';
+  return '.workflow-control/workshop-cleanup/' + storageKey(projectId) + '.json';
 }
 
 /** 不可核实的来源不能靠手动删除绕开，已完成本身不禁止用户主动归档。 */
@@ -90,10 +91,10 @@ function savedSuggestions(repo, projectId, basis, items) {
   } catch { /* 尚未提交或文件损坏，按未分析处理。 */ }
 }
 
-/** 同时绑定工作项正文、有效依赖和审阅版本。归档后只可沿用其余依据完全未变的建议。 */
+/** 同时绑定工作项身份、有效依赖和审阅版本。归档后只可沿用其余依据完全未变的建议。 */
 function basisFor(repo, projectId, files, items) {
-  return historyDigest([projectId, workshopStageStamp(repo, files), [...files.values()].map(entry => entry.work),
-    items.map(item => [item.workItemPath, item.blockedReason])]);
+  return recordKey(projectId, workshopStageStamp(repo, files),
+    items.map(item => [item.workItemPath, item.revision, item.eligible, item.referencedBy]));
 }
 
 /** 其他项目只参与引用保护，清单和下一项都不得切换到其他项目。 */
@@ -123,7 +124,9 @@ function scan(repo, projectId) {
     if (saved) Object.assign(item, saved.get(item.workItemPath) ?? {
       recommendation: 'keep', reason: item.blockedReason || '未提供删除依据，默认保留。',
     });
-    item.version = historyDigest([basis, item.workItemPath, item.recommendation, item.reason]);
+    // 列表按行携带目标版本，整批变更依据只在确认预览时保存一次，避免大项目重复传输。
+    const { dev, ino, ctimeMs } = files.get(item.workItemPath).file;
+    item.version = recordKey(projectId, item.workItemPath, item.revision, dev, ino, ctimeMs, item.recommendation, item.reason);
   }
   return { files, review: { projectId, basis, assessed: Boolean(saved), items } };
 }
@@ -161,12 +164,13 @@ async function applyDeletion(repo, token, signal, isEditing) {
   return withReviewLocks(repo, initial.locks, async () => {
     signal?.throwIfAborted();
     const preview = readResetPreview(repo, token);
-    if (preview.mode !== 'delete-item' || preview.hash !== initial.hash || historyDigest(preview.input) !== preview.hash) {
+    if (preview.mode !== 'delete-item' || JSON.stringify(preview.input) !== JSON.stringify(initial.input) || JSON.stringify(preview.locks) !== JSON.stringify(initial.locks)) {
       throw new WorkflowError('删除预览已变化，请重新预览');
     }
     if (preview.result) return preview.result;
     const { projectId, workItemPath } = preview.input;
     const { review, files } = withInspectionPaths(() => scan(repo, projectId));
+    if (review.basis !== preview.basis) throw new WorkflowError('工作项或分析结果已变化，请刷新后重新预览');
     const item = checkTarget(repo, preview.input, review, isEditing);
     const { file } = files.get(workItemPath);
     files.delete(workItemPath);
@@ -214,7 +218,7 @@ export async function callWorkshopDeletion(repo, name, args, signal, { isEditing
   const { review, files } = withInspectionPaths(() => scan(repo, projectId));
   if (name === PREVIEW) {
     const item = checkTarget(repo, args, review, isEditing);
-    const token = await saveResetPreview({ repo, mode: 'delete-item', input: args, hash: historyDigest(args), locks: [...files.keys()] });
+    const token = await saveResetPreview({ repo, mode: 'delete-item', input: args, basis: review.basis, locks: [...files.keys()] });
     const warnings = ['删除后将从阶段 5 列表和进度统计中移除，原 ID 保留给存档，不能用于新工作项。'];
     if (item.revision || item.state !== 'INTAKE') warnings.push('该项已有进展，归档后将无法从当前列表继续审阅。');
     return { token, workItemPath: item.workItemPath, title: item.title, warnings, impactPlan: deletionImpact(item) };

@@ -8,7 +8,7 @@
 | --- | --- |
 | `init` | `--stack <技术栈> --id <ID> --type <类型> --objective <目标>`。PROJECT 使用默认登记路径，从立项开始。已有非游戏工程可用 `--stage requirements-scope` 进入需求阶段。INTEGRATION 用 `--integration-purpose feature\|final`，已登记项目最终集成需绑定 `--production-scope`。有显示对象时另读[视觉初始化](../references/version-visual-gate.md#视觉路由与初始化)。 |
 | `status`、`check`、`run` | 读取当前状态、检查门禁或推进安全控制状态。`status --progress` 只输出一行，用于最终回复缺少当前进度时。 |
-| `git-commit` | 工程验收通过后控制器自动尝试一次[本地 Git 提交](../../app-creator-workflow/references/workflow.md#工作流记录与提交范围)。查看 `metadata.gitCommit` 中的状态、提交号及被忽略的交付文件 `ignored`。失败时用 `git-commit --repo . --work-item <路径>` 重试，只接受当前分支与验证时一致、文件未变的同一版交付。 |
+| `git-commit` | 工程验收通过后控制器自动尝试一次[本地 Git 提交](../../app-creator-workflow/references/workflow.md#工作流记录与提交范围)。查看 `metadata.gitCommit` 中的状态、提交号及被忽略的交付文件 `ignored`。失败时用 `git-commit --repo . --work-item <路径>` 重试，只接受当前分支与验证时一致、文件未变的同一版交付。Git 在私有目录的 `workshop-delivery-<随机编号>/index` 中按验收轮次保留交付索引，独立于用户暂存区。删除该索引后将无法重试对应交付。 |
 | `visual-stage` | V1 带 `--to V2 --decision <决定>`，V2 带 `--to V3 --groups <分组>`，V3 验证通过后带 `--to V4` |
 | `assess-change` | 修改前用 `--spec <修改文件>` 只读预览组、文件、宿主和消费者的[影响范围](change-impact.md) |
 | `expand-product` | [阶段 2 创意拓展](product-expansion.md)。定位通过后、视角和核心流程送审前读 `metadata.productExpansion`。工坊已登记的请求直接处理，聊天请求用 `request` 登记。按[记录格式](product-expansion.md#记录格式)带最新 `version` 和 `--spec` 写入，`generate` 仅追加本次新创意，`draft` 保存用户改动。用户明确确认或跳过用 `confirm` 或 `skip`，附真实 `userMessageRef`。状态为 `confirmed` 后重读同一份 GDD／PRD，再继续阶段 2。阶段 2 内用户要求补充创意时用 `reopen` 重开。 |

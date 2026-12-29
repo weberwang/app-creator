@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,11 +8,6 @@ import {
   animationCardState, exportV4Animation, loadV4Animation, normalizeV4Animation,
   readV4AnimationFrame, verifyV4AnimationExport,
 } from '../../skills/app-workflow-control/scripts/runtime/v4-frame-animation.mjs';
-
-/** 计算工作项中约定的裸 SHA-256。 */
-function hash(bytes) {
-  return createHash('sha256').update(bytes).digest('hex');
-}
 
 /** 生成含可辨别像素和透明边的帧。 */
 function pixels(seed) {
@@ -37,15 +31,15 @@ async function fixture(t, target = 'threejs') {
     const path = `sources/${index}.png`;
     const bytes = await encodePng({ width: 8, height: 8, data: pixels(30 + index) });
     await writeFile(join(repo, path), bytes);
-    frames.push({ file: path, sha256: `sha256:${hash(bytes)}` });
+    frames.push({ file: path });
   }
   const source = Buffer.from(JSON.stringify({ schema: 'frame-atlas-source/1', name: 'walk',
     fps: 12, loop: true, canvas: { width: 8, height: 8 }, anchor: { x: 4, y: 7 }, frames }));
   await writeFile(join(repo, 'source.json'), source);
   const manifest = Buffer.from('当前审阅清单');
   await writeFile(join(repo, 'manifest.json'), manifest);
-  const declaration = { sourceKind: 'source', source: { path: 'source.json', sha256: hash(source) }, target };
-  const context = { workItemId: 'sample', manifestRef: { path: 'manifest.json', sha256: hash(manifest) }, generation: 'current' };
+  const declaration = { sourceKind: 'source', source: { path: 'source.json' }, target };
+  const context = { workItemId: 'sample', manifestRef: { path: 'manifest.json' }, generation: 'current' };
   return { repo, declaration, context };
 }
 
@@ -76,7 +70,7 @@ test('选帧排序、逐帧位移、裁透明和适配器均随导出复建', as
   await assert.rejects(exportV4Animation(repo, workflow, { frames: [{ id: 'frame-1', x: 0, y: 0 }] },
     'exports/walk', context), /已存在/);
   await writeFile(join(repo, 'exports/walk/adapter/threejs/frame-atlas.mjs'), 'changed');
-  await assert.rejects(verifyV4AnimationExport(repo, result.exportRef, context), /内容已变化/);
+  await assert.rejects(verifyV4AnimationExport(repo, result.exportRef, context), /适配器/);
 });
 
 test('来源变化、审阅身份不符和不支持旋转时阻断导出', async (t) => {
@@ -92,6 +86,6 @@ test('来源变化、审阅身份不符和不支持旋转时阻断导出', async
   ] }, 'exports/no', context), /帧标识/);
   await writeFile(join(repo, 'sources/0.png'), 'changed');
   await assert.rejects(exportV4Animation(repo, workflow, { frames: [{ id: 'frame-0', x: 0, y: 0 }] },
-    'exports/no', context), /SHA-256/);
-  assert.throws(() => normalizeV4Animation({ ...declaration, sheet: { path: 'x', sha256: 'a'.repeat(64) } }), /不能指定图集/);
+    'exports/no', context), /图片|格式|图像|image|PNG/i);
+  assert.throws(() => normalizeV4Animation({ ...declaration, sheet: { path: 'x' } }), /不能指定图集/);
 });

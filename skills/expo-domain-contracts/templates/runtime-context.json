@@ -8,35 +8,27 @@
   "buildKind": "REPLACE",
   "runtimeKind": "REPLACE",
   "platformProfileRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "layoutSpecRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "layoutSourceRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "assetManifestRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "buildIdentityRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "runEvidenceRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "textReadbackRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   },
   "interactionEvidenceRef": {
-    "path": "REPLACE",
-    "sha256": "REPLACE"
+    "path": "REPLACE"
   }
 }

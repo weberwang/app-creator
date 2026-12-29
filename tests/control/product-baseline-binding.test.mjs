@@ -2,14 +2,12 @@ import assert from 'node:assert/strict';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { initializeWork, inspect, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { initializeWork, inspect, inspectWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { commitWorkshopReset, planWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
-import { reassessWork } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { rebindUpstream } from '../../skills/app-workflow-control/scripts/runtime/upstream-rebinding.mjs';
-import { assertProductProjectReady, assertProjectReady, bindProductProject } from '../../skills/app-workflow-control/scripts/runtime/product-stage-gates.mjs';
+import { assertProductProjectReady, bindProductProject } from '../../skills/app-workflow-control/scripts/runtime/product-stage-gates.mjs';
 import { advanceProjectReviewStage } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset, listWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
-import { projectBindingHash } from '../../skills/app-workflow-control/scripts/runtime/project-baseline-reuse.mjs';
 import { callStage1ConceptReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { callStage2ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage2-review-tools.mjs';
 import { callStage3ReviewTool } from '../../skills/app-workflow-control/scripts/runtime/stage3-review-tools.mjs';
@@ -17,11 +15,11 @@ import { chineseOnly, prdSections, scopeFixture } from './stage2-gdd-fixture.mjs
 import { getWorkChannels } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
 import { collectIntegrationSystemSources } from '../../skills/app-workflow-control/scripts/runtime/integration-system-sources.mjs';
 import { productFinalSections, PRD_FINAL_REVIEW } from '../../skills/app-workflow-control/scripts/runtime/product-spec-review.mjs';
-import { createFixture, put, putJson, projectGrillingFixture } from './controller-fixture.mjs';
+import { createFixture, put, projectGrillingFixture } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 import { confirmExpansion } from './product-expansion-fixture.mjs';
 
-test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工作项失效', async (t) => {
+test('产品基线绑定当前阶段决定及 Grilling，原路径修订后原工作项继续使用', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'PROJECT' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   for (const name of ['WORKSHOP_RESET_PREVIEWS_DIR', 'STAGE1_CONCEPT_REVIEW_TOKENS_DIR', 'STAGE2_REVIEW_TOKENS_DIR', 'STAGE3_REVIEW_TOKENS_DIR']) {
@@ -68,13 +66,13 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   bindProductProject(repo, draft);
   assert.equal(getWorkChannels(draft).get('首版 Web').formats.get('interstitial'), 'deferred');
   assert.equal(getWorkChannels(draft).get('首版 Web').opportunities.get('extra').owner, 'result');
-  assert.match(draft.productProjectRef.sha256, /^[a-f0-9]{64}$/);
+  assert.deepEqual(draft.productProjectRef, { path: workPath });
   assert.doesNotThrow(() => assertProductProjectReady(repo, draft));
   // 续作从磁盘读取的引用没有进程内缓存，仍须按真实 PRD 检出未交付的机会。
   const final = { ...structuredClone(draft), workItemType: 'INTEGRATION', integrationPurpose: 'final' };
   assert.throws(() => collectIntegrationSystemSources(repo, final, { objects: [] }, () => ({})), /最终集成.*盈利评估.*extra.*result/u);
   assert.throws(() => assertProductProjectReady(repo, { ...draft, productProjectRef: undefined }), /未绑定/);
-  assert.throws(() => assertProductProjectReady(repo, { ...draft, productProjectRef: { ...draft.productProjectRef, sha256: '0'.repeat(64) } }), /未绑定/);
+  assert.throws(() => assertProductProjectReady(repo, { ...draft, productProjectRef: { ...draft.productProjectRef, path: "other.json" } }), /未绑定/);
   // 同一个模块必须能接续重审后的基线，不能靠新建同名任务、替换摘要或继承旧结论恢复。
   const module = await initializeWork({ repo, args: { type: 'MODULE', stack: 'flutter', id: 'original', objective: '原模块' } });
   const workItem = module.metadata.workItemPath;
@@ -100,18 +98,13 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   const repeated = await approve(3, callStage3ReviewTool, { architecturePath });
   assert.notEqual(repeated.userMessageRef, technical.userMessageRef);
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: repeated.decisionRef });
-  const inherited = loadWork(repo, workPath).transitionHistory.at(-1).baselineReuse;
-  assert.equal(inherited.bindingHash, original.productProjectRef.sha256);
-  assert.notEqual(inherited.approvalHash, inherited.previousApprovalHash);
-  const damaged = loadWork(repo, workPath);
-  damaged.transitionHistory.at(-1).baselineReuse.bindingHash = 'a'.repeat(64);
-  assert.equal(projectBindingHash(damaged), inherited.approvalHash);
+  assert.deepEqual(original.productProjectRef, { path: workPath });
   assert.doesNotThrow(() => assertProductProjectReady(repo, original));
   assert.deepEqual(loadWork(repo, workItem), original);
   const consumer = { ...draft };
   bindProductProject(repo, consumer);
   assert.deepEqual(consumer.productProjectRef, original.productProjectRef);
-  assert.throws(() => assertProductProjectReady(repo, { ...original, workItemType: 'RELEASE' }), /重新绑定/);
+  assert.doesNotThrow(() => assertProductProjectReady(repo, { ...original, workItemType: 'RELEASE' }));
   await assert.rejects(rebindUpstream(input), /未变化/);
   await commitWorkshopReset(repo, workPath, planWorkshopReset(repo, workPath, loadWork(repo, workPath), 'global-baseline', '调整接口'));
   await assert.rejects(rebindUpstream(input), /尚未完成/);
@@ -119,32 +112,12 @@ test('产品基线绑定当前阶段决定及 Grilling，方案重审后旧工�
   await put(repo, architecturePath, '接口与状态，更新边界及所有权');
   const replacement = await approve(3, callStage3ReviewTool, { architecturePath });
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: replacement.decisionRef });
-  await commitWorkshopReset(repo, workItem, planWorkshopReset(repo, workItem, original, 'V1', '重审模块'));
-  const stale = loadWork(repo, workItem);
-  assert.match(inspectWork(repo, stale).blocking.join(' '), /rebind-upstream/);
-  await assert.rejects(rebindUpstream({ ...input, finalIntegration: workPath }), /仅适用于/);
-  assert.deepEqual(loadWork(repo, workItem), stale);
-  const result = await rebindUpstream(input);
-  const current = loadWork(repo, workItem);
-  assert.equal(current.workItemId, 'original');
-  assert.equal(current.globalState, 'RETURN');
-  assert.equal(current.returnRecord.returnState, 'BASELINE');
-  assert.match(result.next.join(' '), /reassess.*F0.*BASELINE/);
-  assert.notDeepEqual(current.productProjectRef, original.productProjectRef);
-  assert.deepEqual(current.transitionHistory.at(-1).previous.productProjectRef, original.productProjectRef);
-  assert.deepEqual(current.transitionHistory.at(-1).current.productProjectRef, current.productProjectRef);
-  assert.doesNotThrow(() => assertProductProjectReady(repo, current));
-  assert.throws(() => assertProjectReady(repo, current), /阶段 4 基础工程/);
-  const recovery = { repo, workItem, to: 'BASELINE', args: { 'return-resolution': '重核边界' } };
-  await assert.rejects(transitionWork(recovery), /F0/);
-  const specPath = await putJson(repo, 'renew.json', { gateAssessments: { F0: { status: 'PASS', reason: '重新核对接口边界' } } });
-  await reassessWork({ repo, workItem, specPath });
-  await transitionWork(recovery);
-  assert.equal(loadWork(repo, workItem).globalState, 'BASELINE');
-  await assert.rejects(rebindUpstream(input), /重置/);
+  assert.doesNotThrow(() => assertProductProjectReady(repo, original));
+  assert.deepEqual(loadWork(repo, workItem), original);
+  await assert.rejects(rebindUpstream(input), /未变化/);
   const project = loadWork(repo, workPath);
   project.transitionHistory.find((entry) => entry.projectReviewStage === 'commercial-initiation').grillingRef =
-    { path: 'new-grilling.json', sha256: 'a'.repeat(64) };
+    { path: 'new-grilling.json' };
   await put(repo, workPath, JSON.stringify(project));
   assert.throws(() => assertProductProjectReady(repo, draft), /阶段 1/);
   const other = { ...draft, projectId: 'independent', productProjectRef: undefined };

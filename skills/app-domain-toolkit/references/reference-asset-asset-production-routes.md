@@ -14,7 +14,7 @@
 
 > 适用技术栈：cocos、phaser、threejs。
 
-V2 为每个资源确定主路线，V2 按计划制作，并在机器清单记录场景或 shared 归属、源文件、运行时输出、接入对象/图层、关键验收、预算，以及当前冻结全局视觉基线的 ID、版本和适用锚点。风格指纹可选。所有路线执行“全局视觉控制约束”（见本栈配套资料）。正式资源继承当前有效基线并保留可编辑源文件，纯生成资产保留足以重现和审计的生成记录。局部资源沿用已确认的材质、光源、描边、角色比例和图标语法。
+V2 为每个资源确定主路线，V2 按计划制作，并在机器清单记录场景或 shared 归属、源文件、运行时输出、接入对象/图层、关键验收、预算，以及当前冻结全局视觉基线的 ID、版本和适用锚点。所有路线执行“全局视觉控制约束”（见本栈配套资料）。正式资源继承当前有效基线并保留可编辑源文件，纯生成资产保留足以重现和审计的生成记录。局部资源沿用已确认的材质、光源、描边、角色比例和图标语法。
 
 > 适用技术栈：cocos、phaser。
 
@@ -38,7 +38,7 @@ V2 为每个资源确定主路线，V2 按计划制作，并在机器清单记�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-对应实施单元的 `runtime_implementation.render_contract` 必须逐值镜像已冻结的 `native_suitability.render_contract`，并进入组内区域记录。改参后重验受影响的消费者。V3 每个原生区域还须提供 `native_runtime_evidence`，记录实际 `observed_method`、`observed_delivery_kind`、镜像冻结参数的 `render_contract`、`status=passed`、指向消费报告 JSON 的 `evidence`；`evidence_sha256`、`candidate_sha256`、`target_sha256`、`baseline_sha256` 和 `diff_fingerprint` 仅作可选追踪。`projectRoot` 可用时必须读取该 JSON 并复核实际内容：报告须声明 `report_schema='native-render-consumption/1.0'`、`consumed=true`，`region_id`、`scene_id`、`state_id` 必须匹配当前区域；`observed_method`、`observed_delivery_kind`、`render_contract`必须与 `native_runtime_evidence` 逐值一致。缺失、不可读、格式错误、任务归属或业务字段不匹配均失败；无关 JSON 文件即使 SHA 已登记也不能证明实际消费。只有规划参数而没有实际渲染与运行消费证据，或实际方法/参数/身份不一致，均不能通过。
+对应实施单元的 `runtime_implementation.render_contract` 必须逐值镜像已冻结的 `native_suitability.render_contract`，并进入组内区域记录。改参后重验受影响的消费者。V3 每个原生区域还须提供 `native_runtime_evidence`，记录实际 `observed_method`、`observed_delivery_kind`、镜像冻结参数的 `render_contract`、`status=passed`、指向消费报告 JSON 的 `evidence`。`projectRoot` 可用时必须读取该 JSON 并复核实际内容：报告须声明 `report_schema='native-render-consumption/1.0'`、`consumed=true`，`region_id`、`scene_id`、`state_id` 必须匹配当前区域；`observed_method`、`observed_delivery_kind`、`render_contract`必须与 `native_runtime_evidence` 逐值一致。缺失、不可读、格式错误、任务归属或业务字段不匹配均失败；无关 JSON 文件不能证明实际消费。只有规划参数而没有实际渲染与运行消费证据，或实际方法/参数/身份不一致，均不能通过。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -86,14 +86,14 @@ V2 为每个资源确定主路线，V2 按计划制作，并在机器清单记�
 
 | 记录 | 必须绑定的内容 |
 | --- | --- |
-| 区域 `reuse_snapshot` | `schema: asset-reuse-snapshot/1.0`、`source_asset_id`、`source_status: accepted`、`accepted_at`、`source_file`、`source_manifest_file`、`compatibility_evidence_file`，以及三个文件各自的 `source_sha256`、`source_manifest_sha256`、`compatibility_evidence_sha256`。摘要格式为 `sha256:<64 位小写十六进制>`。 |
-| `source_manifest_file` | 独立的已验收来源 JSON，记录 `status: accepted`、`asset_id`、`source_file`、`source_sha256`、`accepted_at`、`visual_baseline_id`、`visual_baseline_version` 和项目内有效的 `license_ref`。 |
-| `compatibility_evidence_file` | `schema: asset-reuse-compatibility/1.0`、`status: passed`、`source_asset_id`、`source_file`、`source_sha256` 与 `target`。目标记录包括 `scene_id`、`state_id`、`region_id`、`asset_id`、`bounds`（`x/y/width/height`）、`target_sha256`、`visual_baseline_id` 和 `visual_baseline_version`。 |
-| V2 `reuse_suitability` | `eligible: true`，并用 `exact_asset_identity: {asset_id, source_sha256}` 和 `evidence: {path, sha256}` 引用区域快照中的同一素材和证据。 |
+| 区域 `reuse_snapshot` | `schema: asset-reuse-snapshot/1.0`、`source_asset_id`、`source_status: accepted`、`accepted_at`、`source_file`、`source_manifest_file`、`compatibility_evidence_file`。 |
+| `source_manifest_file` | 独立的已验收来源 JSON，记录 `status: accepted`、`asset_id`、`source_file`、`accepted_at`、`visual_baseline_id`、`visual_baseline_version` 和项目内有效的 `license_ref`。 |
+| `compatibility_evidence_file` | `schema: asset-reuse-compatibility/1.0`、`status: passed`、`source_asset_id`、`source_file` 与 `target`。目标记录包括 `scene_id`、`state_id`、`region_id`、`asset_id`、`bounds`（`x/y/width/height`）、`target_file`、`visual_baseline_id` 和 `visual_baseline_version`。 |
+| V2 `reuse_suitability` | `eligible: true`，并用 `exact_asset_identity: {asset_id}` 和 `evidence: {path}` 引用区域快照中的同一素材和证据。 |
 
 兼容证据的 `checks.purpose/state/size` 必须为 `match`。按目标规格给 `checks.alpha/slicing` 填 `match` 或 `not-applicable`。样式逐项检查 `checks.style.silhouette/material/lighting/palette/ornament`，可填 `match`、`minor-difference` 或 `material-difference`。任一项明显不同，或仍缺少结论，该区域应独立制作或继续评估。比如两个按钮都用于确认，同一个勾选图标可以在核对后共用，木纹底板与玻璃底板应分别制作。可在 `notes` 记录对照依据及允许的轻微差异。
 
-标注前读取真实文件并复算摘要，核对目标原图、复用位置和实际对照。V2、V3 重新核对正式图片字节与证据，来源或兼容结论变化时更新受影响区域及消费者。用户明确要求专项审阅且工具要求 ledger 时，记录提案实际 `proposal_sha256` 和真实决定。V4 由用户检查实际显示。
+标注前读取真实文件，核对目标原图、复用位置和实际对照。V2、V3 重新核对正式图片字节与证据，来源或兼容结论变化时更新受影响区域及消费者。用户明确要求专项审阅且工具要求 ledger 时，记录提案路径、`proposal_id` 和真实决定。V4 由用户检查实际显示。
 
 ## 其他资产路线约束
 
@@ -192,11 +192,11 @@ V2 为每个资源确定主路线，V2 按计划制作，并在机器清单记�
 
 > 适用技术栈：cocos、phaser、threejs。
 
-所有生成式位图单图均先保留真实原始输出，再按已冻结路线生产透明结果，最后执行尺寸归一化。`raw_source_file` 与 `raw_source_sha256` 绑定实际生成输入；`source_file` 和 `source_sha256` 绑定归一化后的运行时 PNG，并与 `runtime_file`、`runtime_outputs` 和 `normalization_record.output_file` 对齐。背景去除、直接 Alpha、遮罩合成三条路线都必须保留比例、Alpha 和主体边界；归一化禁止把棋盘格或网格预览烘焙进素材。首次输出比例不符时最多重生一次；第二次仍不符时，若 V2 已冻结裁切焦点和安全事实，可用 `operation=crop-and-resize-to-contract`（CLI 使用 `--attempt-one`、`--attempt-two`、`--focus-x`、`--focus-y` 及每个 attempt 的身份元数据）：CLI/API 必须读取两个真实原始生成 attempt 的 `attempt_id`、`generation_record_id`、`generated_at`、文件、实际宽高，确认两者都与目标比例不符、实际来源路径互不相同；旧的仅路径数组结构拒绝，不要求两次尺寸相同但第二次实际宽高必须等于当前归一化输入。受控裁切按归一化输入的实际尺寸和约分目标比例计算最大整数 `crop_rect`，再等比 resize；若裁切会损伤主体、文字、透明轮廓或关键构图，则报告当前路线的能力缺口并重新制定输入或生产路线。`padding_policy=none`，禁止非等比拉伸、padding、contain、复制边缘或裁切冻结 `reference_target`；原图尺寸已经正确时记录 `operation=not-required`。透明素材归一化前后都必须解码检查 Alpha，并保持主体边界。归一化记录缺失、失败、实际路径或尺寸不满足要求先 `repair` 并重验当前门；只有冻结生产规格或上游事实真实变化时才 `return` 到最早受影响阶段。
+所有生成式位图单图均先保留真实原始输出，再按已冻结路线生产透明结果，最后执行尺寸归一化。`raw_source_file` 绑定实际生成输入；`source_file` 绑定归一化后的运行时 PNG，并与 `runtime_file`、`runtime_outputs` 和 `normalization_record.output_file` 对齐。背景去除、直接 Alpha、遮罩合成三条路线都必须保留比例、Alpha 和主体边界；归一化禁止把棋盘格或网格预览烘焙进素材。首次输出比例不符时最多重生一次；第二次仍不符时，若 V2 已冻结裁切焦点和安全事实，可用 `operation=crop-and-resize-to-contract`（CLI 使用 `--attempt-one`、`--attempt-two`、`--focus-x`、`--focus-y` 及每个 attempt 的身份元数据）：CLI/API 必须读取两个真实原始生成 attempt 的 `attempt_id`、`generation_record_id`、`generated_at`、文件、实际宽高，确认两者都与目标比例不符、实际来源路径互不相同；旧的仅路径数组结构拒绝，不要求两次尺寸相同但第二次实际宽高必须等于当前归一化输入。受控裁切按归一化输入的实际尺寸和约分目标比例计算最大整数 `crop_rect`，再等比 resize；若裁切会损伤主体、文字、透明轮廓或关键构图，则报告当前路线的能力缺口并重新制定输入或生产路线。`padding_policy=none`，禁止非等比拉伸、padding、contain、复制边缘或裁切冻结 `reference_target`；原图尺寸已经正确时记录 `operation=not-required`。透明素材归一化前后都必须解码检查 Alpha，并保持主体边界。归一化记录缺失、失败、实际路径或尺寸不满足要求先 `repair` 并重验当前门；只有冻结生产规格或上游事实真实变化时才 `return` 到最早受影响阶段。
 
 > 适用技术栈：cocos、phaser、threejs。
 
-每轮透明处理保留同版的浅底（`#F2E9DF`）和深底（`#16202E`）预览。使用实际归一化输出绑定 `candidate_sha256`、`source_file/source_sha256`、两张预览 SHA 及 `subject_integrity`、`background_residue`、`color_fringe`、`semi_transparency` 检查项。V3 核对真实预览和正式消费，允许 `inspection.status=pending`。V4 集中交用户检查，只有真实视觉检查通过并附证据时才可记 `passed`。单独委托逐轮抠图时，各轮采用、返修或升级必须先取得对应的真实用户回复。
+每轮透明处理保留同版的浅底（`#F2E9DF`）和深底（`#16202E`）预览。使用实际归一化输出绑定 `source_file`、两张预览路径 及 `subject_integrity`、`background_residue`、`color_fringe`、`semi_transparency` 检查项。V3 核对真实预览和正式消费，允许 `inspection.status=pending`。V4 集中交用户检查，只有真实视觉检查通过并附证据时才可记 `passed`。单独委托逐轮抠图时，各轮采用、返修或升级必须先取得对应的真实用户回复。
 
 > 适用技术栈：cocos、phaser、threejs。
 
@@ -218,7 +218,7 @@ V2 按每个 `annotation_number/region_id` 写入上述合同和错误定位；I
 
 > 适用技术栈：cocos、phaser、threejs。
 
-固定区域必须声明 `production_origin`：`bitmap-decomposition` 代表从冻结效果图拆解位图，必须先完成状态分析和唯一原子 component/placements 登记，再在冻结原图上生成绑定实际目标、region ID 和区域定义 的 PNG 提案并等待 USER_DECISION；`independent-production` 是独立生产，不得用 `effect-image-extraction` 原因伪装。对应 `confirmation` 必须记录 `proposal_id`、目标文件、`region_id`、实际区域定义、提案/决定记录文件、PNG 文件、MIME、版本和 `decision_id`；决定记录还要绑定 `decision_source=user-message`、thread/work item 和可解析时间；用户消息 SHA 仅作可选追踪。开始任何拆解生产前必须运行带 `--check-files --project-root .` 的资产校验；文件检查会核对实际 PNG 格式、尺寸、元数据和区域覆盖，正式流程不生成或接受 SVG 标注。`bitmap-decomposition` 映射资产必须使用 `ai-composite-raster`；独立生产的 source_file/source_files 不得指向冻结效果图 `original_file` 的真实路径；独立生产按实际内容判断，不比较内容 SHA。
+固定区域必须声明 `production_origin`：`bitmap-decomposition` 代表从冻结效果图拆解位图，必须先完成状态分析和唯一原子 component/placements 登记，再在冻结原图上生成绑定实际目标、region ID 和区域定义 的 PNG 提案并等待 USER_DECISION；`independent-production` 是独立生产，不得用 `effect-image-extraction` 原因伪装。对应 `confirmation` 必须记录 `proposal_id`、目标文件、`region_id`、实际区域定义、提案/决定记录文件、PNG 文件、MIME、版本和 `decision_id`；决定记录还要绑定 `decision_source=user-message`、thread/work item 和可解析时间。开始任何拆解生产前必须运行带 `--check-files --project-root .` 的资产校验；文件检查会核对实际 PNG 格式、尺寸、元数据和区域覆盖，正式流程不生成或接受 SVG 标注。`bitmap-decomposition` 映射资产必须使用 `ai-composite-raster`；独立生产的 source_file/source_files 不得指向冻结效果图 `original_file` 的真实路径；独立生产按实际内容判断，不比较内容 SHA。
 
 > 适用技术栈：cocos、phaser、threejs。
 

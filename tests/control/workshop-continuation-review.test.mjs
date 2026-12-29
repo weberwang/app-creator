@@ -66,7 +66,7 @@ async function reviewBatches(t) {
   return { repo, show, submit, reset, receive, moduleCard };
 }
 
-test('单独伪造批准文件及内容摘要不能代替真实审阅槽', async (t) => {
+test('单独伪造批准文件不能代替真实审阅槽', async (t) => {
   const { repo, workPath } = await fixture(t, 'PAGE');
   const path = await putJson(repo, 'proposal/fake.json', { decision: 'APPROVED' });
   await assert.rejects(attachWorkshopContinuation('submit_stage5_review', {}, { structuredContent: {
@@ -81,8 +81,9 @@ test('旧批准被重置、换版或附件失效后不能领取，其他活动�
   const c = await submit(await show('c'));
   const independent = await submit(await show('d'));
   await reset('a');
-  await show('b', '新版本');
-  await put(repo, 'review/c.md', '换稿');
+  await show('b', '新版本', 'new-b');
+  await rm(join(repo, 'review/c.md'));
+  await put(repo, 'review/d.md', '同路径修改');
   for (const expired of [a, b, c]) {
     await assert.rejects(callWorkshopContinuation('claim_workshop_continuation', expired), /交接依据/);
     await assert.rejects(callWorkshopContinuation('begin_workshop_continuation_delivery', expired), /交接依据/);
@@ -141,7 +142,7 @@ test('同类返修只绑定原批次的新待审版本，响应丢失后不能�
   const receipt = await receive(previous, changed);
   assert.deepEqual(await receive(previous, await show('a', '修订稿')), receipt);
   await assert.rejects(receive(previous, sibling), /审阅卡|批次/);
-  await assert.rejects(receive(previous, await show('a', '再次修订')), /审阅卡|版本/);
+  await assert.rejects(receive(previous, await show('a', '再次修订', 'new-a')), /审阅卡|版本/);
   await assert.rejects(callWorkshopContinuation('ack_workshop_continuation_opened', receipt), /审阅卡|版本/);
   assert.equal(callWorkshopContinuation('read_workshop_continuation', id).status, 'review-ready');
 });
@@ -154,7 +155,7 @@ test('返修被重置后仅换代次的原稿不能充当修订稿', async (t) =
   await assert.rejects(receive(previous, await show('a')), /审阅卡|版本|交接依据/);
 });
 
-test('项目卡原决定正文未动，立项来源失效后仍不可领取', async (t) => {
+test('项目卡立项原路径修改不阻止领取，删除来源后不能续领', async (t) => {
   const { repo, workPath } = await fixture(t, 'PROJECT');
   const conceptPath = await put(repo, 'concept.md', '初始立项构想');
   const card = await callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', { workItemPath: workPath, conceptPath });
@@ -162,5 +163,8 @@ test('项目卡原决定正文未动，立项来源失效后仍不可领取', as
   const output = await attachWorkshopContinuation('submit_stage1_concept_review', {}, { structuredContent: result });
   const { requestId } = output.structuredContent.workshopContinuation;
   await put(repo, conceptPath, '新的立项构想');
-  await assert.rejects(callWorkshopContinuation('claim_workshop_continuation', { requestId, claimId: randomUUID() }), /交接依据/);
+  const claim = { requestId, claimId: randomUUID() };
+  assert.equal((await callWorkshopContinuation('claim_workshop_continuation', claim)).claimed, true);
+  await rm(join(repo, conceptPath));
+  await assert.rejects(callWorkshopContinuation('claim_workshop_continuation', claim), /交接依据/);
 });

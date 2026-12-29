@@ -38,10 +38,6 @@ export function nonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-/** 判断标准 sha256 身份。 */
-export function isSha256(value) {
-  return typeof value === "string" && /^sha256:[a-f0-9]{64}$/.test(value);
-}
 
 /** 读取 snake_case/camelCase 合同字段，避免同一个字段出现两套语义。 */
 function field(value, ...names) {
@@ -163,8 +159,8 @@ function validateLayoutLayoutStage(contract, targetInfo, stage, errors, requireF
     errors.push(contractError(stage, contract, decomposition, "LAYOUT 缺少后置布局标注图产物；拆解确认后才可生成布局图", { missing: "layout_decomposition.layout_annotation", returnStage: "LAYOUT/PROPOSAL", rootCause: "方案缺失" }));
   } else {
     for (const key of ["layout_annotation_file", "layout_annotation_width", "layout_annotation_height", "layout_annotation_schema", "layout_annotation_layout", "layout_nodes_file", "decomposition_confirmation_id", "layout_decision_file", "layout_decision_id", "scene_id", "state_id"]) if (!hasContractField(annotation, [key])) errors.push(contractError(stage, contract, annotation, `LAYOUT 布局标注图缺少 ${key}`, { missing: `layout_annotation.${key}`, returnStage: "LAYOUT/PROPOSAL", rootCause: "方案缺失" }));
-    // 可选网页及摘要不能以半声明形式绕过身份关联。
-    if ((Object.hasOwn(annotation, "layout_review_file") && (!nonEmptyString(annotation.layout_review_file) || !/\.html?$/i.test(annotation.layout_review_file))) || (!Object.hasOwn(annotation, "layout_review_file") && ["layout_review_sha256", "layout_review_identity_sha256"].some((key) => Object.hasOwn(annotation, key)))) errors.push(contractError(stage, contract, annotation, "布局审阅页字段不完整", { missing: "layout_annotation.layout_review_file", returnStage: "LAYOUT/PROPOSAL" }));
+    // 申报审阅页时也要检查 HTML 文件路径。
+    if ((Object.hasOwn(annotation, "layout_review_file") && (!nonEmptyString(annotation.layout_review_file) || !/\.html?$/i.test(annotation.layout_review_file)))) errors.push(contractError(stage, contract, annotation, "布局审阅页字段不完整", { missing: "layout_annotation.layout_review_file", returnStage: "LAYOUT/PROPOSAL" }));
     if (annotation.decomposition_confirmation_id !== decompositionConfirmation?.confirmation_id) errors.push(contractError(stage, contract, annotation, "布局标注图未绑定当前已确认拆解 ID", { missing: "decomposition_confirmation_id", returnStage: "LAYOUT/PROPOSAL", rootCause: "方案缺失" }));
     if (!nonEmptyString(layoutSource?.nodes_file) || annotation.layout_nodes_file !== layoutSource.nodes_file) errors.push(contractError(stage, contract, annotation, "布局标注必须引用唯一 layout_source.nodes_file", { expected: layoutSource?.nodes_file ?? "layout_source.nodes_file", actual: annotation.layout_nodes_file, returnStage: "LAYOUT/PROPOSAL", rootCause: "方案缺失" }));
   }

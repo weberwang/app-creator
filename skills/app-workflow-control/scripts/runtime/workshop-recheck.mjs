@@ -1,5 +1,5 @@
 import { retainedReviewStages } from './project-review-revision.mjs';
-import { createHash } from 'node:crypto';
+import { recordKey } from './reference-keys.mjs';
 import { GAME_STACKS, STAGES, STAGE_LABELS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
 import { inspectStageHistory } from './app-workshop-state.mjs';
@@ -46,7 +46,7 @@ function dependencyBlock(row, siblings, returning) {
   }
 }
 
-/** 展示与点击均按当前工作项、原槽、材料摘要和前置决定计算，过期按钮不能创建下一轮。 */
+/** 展示与点击均按当前工作项、原槽、材料路径和前置决定计算，过期按钮不能创建下一轮。 */
 export function reviewRecheck(root, work, path, row, siblings, staleStageIds = []) {
   if (!row.recheckSource) return;
   const returning = staleStageIds.includes(row.phaseId);
@@ -69,10 +69,10 @@ export function reviewRecheck(root, work, path, row, siblings, staleStageIds = [
   const dependency = dependencyBlock(row, siblings, returning);
   if (dependency) return dependency;
   if (returning && row.kind === 'monetization' && !row.sourceChanged && row.decision === 'APPROVED') return;
-  const key = createHash('sha256').update(JSON.stringify([
+  const key = recordKey(
     root, path, work.projectId, work.workItemId, work.revision, work.stageId, work.globalState, row.id,
-    siblings.map((item) => [item.fingerprint, item.recheckSource.currentRefs]),
-  ])).digest('hex');
+    siblings.map((item) => [item.decisionKey, item.recheckSource.currentRefs]),
+  );
   return { key, ...(returning && { returnRequired: true }),
     message: row.recheckSource.materialChanged ? '审阅材料已变化，请核对当前版本。'
       : '原确认依据已变化。材料仍适用时，可直接重新审阅。' };

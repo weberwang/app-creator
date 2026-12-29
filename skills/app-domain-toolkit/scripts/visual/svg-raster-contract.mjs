@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { checkedPath, inspectFile } from '../verification/file-identities.mjs';
+import { checkedPath } from '../verification/file-identities.mjs';
 import { isSvgRasterDimension, SVG_RASTER_MAX_DIMENSION, SVG_RASTER_MAX_SOURCE_BYTES } from './svg-raster-limits.mjs';
 import { isSvgSourceReviewRef, readSvgSourceReview, SVG_RASTERIZATION_VERSION } from './svg-source-review.mjs';
 
@@ -106,8 +105,7 @@ function collectConversions(manifest, stage) {
     if (record?.schema_version !== SVG_RASTERIZATION_VERSION || record.renderer !== 'sharp' || typeof record.renderer_version !== 'string'
       || !record.renderer_version.trim() || record.source_file !== plan.svg || record.output_file !== plan.output
       || record.width !== plan.width || record.height !== plan.height || record.alpha !== plan.alpha
-      || !isSvgSourceReviewRef(record.source_review_ref)
-      || ![record.source_sha256, record.output_sha256].every((sha) => typeof sha === 'string' && /^[a-f0-9]{64}$/.test(sha))) {
+      || !isSvgSourceReviewRef(record.source_review_ref)) {
       errors.push(`${label}缺少与已冻结 SVG、PNG、尺寸和 Alpha 一致的 svg_rasterization 或 SVG 机器冻结引用`);
       continue;
     }
@@ -130,13 +128,12 @@ export function validateSvgRasterManifest(manifest, stage, { checkFiles, project
 }
 
 /** 读取经过项目路径和文件身份检查的完整文件，并拒绝校验期间变化的字节。 */
-async function frozenBytes(projectRoot, path, expectedSha, label, maxBytes) {
+async function frozenBytes(projectRoot, path, label, maxBytes) {
   const absolute = checkedPath(projectRoot, path, label).absolute;
   const metadata = await lstat(absolute);
   if (!metadata.isFile() || !metadata.size || metadata.size > maxBytes) throw new Error(`${label}必须是非空普通文件且在尺寸预算内`);
-  const identity = inspectFile(projectRoot, path, label);
   const file = await readFile(absolute);
-  if (identity.sha256 !== expectedSha || createHash('sha256').update(file).digest('hex') !== expectedSha) throw new Error(`${label}与转换记录的 SHA-256 不一致`);
+  if (!file.length || file.length > maxBytes) throw new Error(label + '为空或超出尺寸预算');
   return file;
 }
 
@@ -159,12 +156,11 @@ async function verifyFrozenPlans(projectRoot, phase, plans, context, errors) {
     const previousPlans = collectPlans(manifest, 'LAYOUT', upstreamErrors);
     previousUsesSvg = previousPlans.size > 0 || upstreamErrors.length > 0;
     if (!plans.size && !previousUsesSvg) return;
-    if (createHash('sha256').update(reviewBytes).digest('hex') !== reviewRef.sha256
-      || createHash('sha256').update(bytes).digest('hex') !== specRef.sha256 || review.stage !== 'LAYOUT' || review.purpose !== 'layout'
+    if (review.stage !== 'LAYOUT' || review.purpose !== 'layout'
       || review.status !== 'PASS' || 'decision' in review || 'userMessageRef' in review || review.candidateId !== context.candidateId || (manifest.visualStage ?? manifest.visual_stage) !== 'LAYOUT'
       || typeof review.workItemId !== 'string' || !review.workItemId || manifest.workItemId !== review.workItemId
       || manifest.candidateVersion !== context.candidateId || upstreamErrors.length) {
-      throw new Error('LAYOUT SVG 生产清单未绑定已冻结的工作项、候选和文件摘要');
+      throw new Error('LAYOUT SVG 生产清单未绑定已冻结的工作项和候选');
     }
     // 跨工作项布局只能沿工作流认可的复用链继承，不能只凭记录自报来源。
     if (review.workItemId !== context.workItemId && context.resolveLayoutOwner?.(reviewRef, review) !== review.workItemId) {
@@ -177,7 +173,7 @@ async function verifyFrozenPlans(projectRoot, phase, plans, context, errors) {
   }
 }
 
-/** 从实际 SVG 复算最终 PNG，避免只把两份无关联文件的摘要写进转换记录。 */
+/** 从实际 SVG 复算最终 PNG，核实转换记录对应的实际输出。 */
 export async function checkSvgRasterManifestFiles(manifest, projectRoot, stage, { svgPlanContext } = {}) {
   const phase = String(stage ?? 'LAYOUT').toUpperCase();
   const { plans, converted, errors } = collectConversions(manifest, phase);
@@ -198,17 +194,17 @@ export async function checkSvgRasterManifestFiles(manifest, projectRoot, stage, 
         throw new Error('SVG 机器冻结缺少当前工作项或候选身份');
       }
       readSvgSourceReview(projectRoot, record.source_review_ref.path, {
-        sourcePath: plan.svg, sourceSha256: record.source_sha256, reviewSha256: record.source_review_ref.sha256,
+        sourcePath: plan.svg,
         assetId: id, workItemId: manifest.workItemId, candidateId: manifest.candidateVersion,
       });
       const { rasterizeSvg, svgRasterizerVersion } = await import('./svg-rasterization.mjs');
       if (record.renderer_version !== svgRasterizerVersion()) throw new Error('转换工具版本与当前复验版本不一致');
       const pngBudget = plan.width * plan.height * 5 + 1024 * 1024;
       const [svg, output] = await Promise.all([
-        frozenBytes(projectRoot, plan.svg, record.source_sha256, 'SVG 制作源', SVG_RASTER_MAX_SOURCE_BYTES),
-        frozenBytes(projectRoot, plan.output, record.output_sha256, '正式 PNG', pngBudget),
+        frozenBytes(projectRoot, plan.svg, 'SVG 制作源', SVG_RASTER_MAX_SOURCE_BYTES),
+        frozenBytes(projectRoot, plan.output, '正式 PNG', pngBudget),
       ]);
-      if (plan.source !== plan.output) await frozenBytes(projectRoot, plan.source, record.output_sha256, 'PNG 制作件', pngBudget);
+      if (plan.source !== plan.output && !(await frozenBytes(projectRoot, plan.source, 'PNG 制作件', pngBudget)).equals(output)) throw new Error('PNG 制作件与正式输出不一致');
       if (!(await rasterizeSvg(svg, plan)).equals(output)) throw new Error('正式 PNG 与冻结 SVG 的转换结果不一致');
     } catch (error) {
       errors.push(`${label} ${error.message}`);

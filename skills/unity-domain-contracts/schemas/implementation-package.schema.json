@@ -9,7 +9,7 @@
     "packageId",
     "workItemId",
     "workItemType",
-    "baselineHash",
+    "baselineId",
     "executionUnits",
     "fileOwnership",
     "unityOwnership",
@@ -85,7 +85,7 @@
         "RELEASE"
       ]
     },
-    "baselineHash": {
+    "baselineId": {
       "type": "string",
       "minLength": 1
     },

@@ -4,7 +4,7 @@ import { readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 
 /** 将阶段引用和确认文件绑定到相同路径及内容，阻止换稿后沿用旧决定。 */
 function sameRef(repo, actual, expected, label, identity) {
-  if (identity(repo, actual, label) !== identity(repo, expected, label) || actual.sha256 !== expected.sha256) {
+  if (identity(repo, actual, label) !== identity(repo, expected, label)) {
     throw new WorkflowError(`Taro ${label} 未绑定当前文件`);
   }
 }

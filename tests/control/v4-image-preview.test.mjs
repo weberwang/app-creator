@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import sharp from '../../skills/app-skill-runtime/sharp.mjs';
-import { createReviewReader, digest } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-records.mjs';
+import { createReviewReader } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-records.mjs';
 import { readAssetImage, setFormalImageDimensions, verifyAssetImage } from '../../skills/app-workflow-control/scripts/runtime/v4-image-preview.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
@@ -17,7 +17,7 @@ function setup(t) {
   /** 用实际写入的字节生成正式引用，便于区分同名文件的不同版本。 */
   function put(path, bytes) {
     writeFileSync(join(repo, path), bytes);
-    return { path, sha256: digest(bytes) };
+    return { path };
   }
   return { repo, put };
 }
@@ -46,8 +46,8 @@ test('普通正式图与多帧 GIF 同步原样返回，每次读取都验证当
     verifyAssetImage(repo, image, '正式图', read);
     assert.deepEqual(readAssetImage(repo, image), { mimeType: 'image/' + type, data: bytes.toString('base64') });
     put(image.path, Buffer.alloc(bytes.length));
-    assert.throws(() => readAssetImage(repo, image), /内容已变化/);
-    assert.throws(() => verifyAssetImage(repo, image, '正式图', read), /内容已变化/);
+    assert.throws(() => readAssetImage(repo, image), /格式|图片|图像/);
+    assert.throws(() => verifyAssetImage(repo, image, '正式图', read), /格式|图片|图像/);
   }
 });
 
@@ -72,11 +72,12 @@ test('大图总览流式核验，送审和读取使用同一正式版本的实�
   assert.equal(metadata.hasAlpha, true);
   assert.deepEqual([metadata.width, metadata.height], [1024, 2048]);
   assert.deepEqual(readdirSync(repo), [image.path]);
-  // 即使命中预览缓存，换稿也必须使旧引用即时失效。
+  // 返修仍使用原路径，下一次读图和尺寸检查均须读取最新内容。
   const revised = syntheticDesignPng('返修', 8, 12);
   const next = put(image.path, revised);
-  assert.throws(() => readAssetImage(repo, image), /内容已变化/);
-  await assert.rejects(setFormalImageDimensions(repo, content), /内容已变化/);
+  assert.equal(readAssetImage(repo, image).data, revised.toString('base64'));
+  await setFormalImageDimensions(repo, content);
+  assert.deepEqual(content.items[0].imageDimensions, { width: 8, height: 12 });
   assert.equal(readAssetImage(repo, next).data, revised.toString('base64'));
 });
 
@@ -94,11 +95,11 @@ test('超限动图不能退化为静态首帧，解码失败的大图也不能�
   }
 });
 
-test('外部路径、摘要缺失、非位图或伪造扩展名均不能作为正式图片展示', async (t) => {
+test('外部路径、路径缺失、非位图或伪造扩展名均不能作为正式图片展示', async (t) => {
   const { repo, put } = setup(t);
   const valid = put('valid.png', syntheticDesignPng('正式图', 4, 3));
   const invalid = put('invalid.png', Buffer.from('<svg></svg>'));
-  for (const image of [invalid, { ...valid, path: '../escape.png' }, { path: valid.path }, { ...valid, path: 'missing' }]) {
+  for (const image of [invalid, { ...valid, path: '../escape.png' }, {}, { ...valid, path: 'missing' }]) {
     assert.throws(() => verifyAssetImage(repo, image, '正式图'), { name: 'WorkflowError' });
     assert.throws(() => readAssetImage(repo, image), { name: 'WorkflowError' });
     await assert.rejects(setFormalImageDimensions(repo, { manifest: { items: [{ image }] }, items: [{}] }),

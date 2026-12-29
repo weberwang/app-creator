@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
 
-const legacyHash = 'sha256:3347ae013f4b70c7d6e5a4d14584fc5d8c68df40dd23347e48402336b84563e8';
 
 /** 使用同一冻结部件检查三栈候选的语义身份。 */
 function region() {
@@ -18,21 +17,16 @@ function region() {
 
 for (const [stack, adapter] of [['cocos', 'cocos'], ['phaser', 'phaser4'], ['threejs', 'threejs']]) {
   test(`${stack} 的 SVG 制作源绑定区域确认和实施包`, async () => {
-    const base = new URL(`../../${adapter}-game-asset-integration/scripts/effect_image_annotation_core.mjs`, import.meta.url);
     const contract = new URL(`../../${stack}-domain-contracts/scripts/visual-component-contract.mjs`, import.meta.url);
     const schemaUrl = new URL(`../../${stack}-domain-contracts/references/implementation-package.schema.json`, import.meta.url);
-    const { computeRegionDefinitionSha256 } = await import(base);
     const { visualComponentContractDifferences, normalizeComponentExpectedAsset } = await import(contract);
     const original = region();
-    assert.equal(computeRegionDefinitionSha256(original), legacyHash);
     assert.equal(Object.hasOwn(normalizeComponentExpectedAsset(original.expected_assets[0]), 'svg_source_file'), false);
     const withSvg = structuredClone(original);
     withSvg.expected_assets[0].svg_source_file = 'art/source/button.svg';
-    assert.notEqual(computeRegionDefinitionSha256(withSvg), legacyHash);
     assert.deepEqual(visualComponentContractDifferences(original, withSvg), ['expected_assets']);
     const changed = structuredClone(withSvg);
     changed.expected_assets[0].svg_source_file = 'art/source/other.svg';
-    assert.notEqual(computeRegionDefinitionSha256(changed), computeRegionDefinitionSha256(withSvg));
     assert.deepEqual(visualComponentContractDifferences(withSvg, changed), ['expected_assets']);
     const schema = JSON.parse(readFileSync(schemaUrl, 'utf8'));
     const validator = new Ajv2020({ strict: false }).compile({ $schema: schema.$schema, $defs: schema.$defs, $ref: '#/$defs/visualExpectedAsset' });

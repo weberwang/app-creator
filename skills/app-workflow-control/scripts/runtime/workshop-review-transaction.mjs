@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { atomicWriteJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 
@@ -9,7 +9,7 @@ export function withReviewLocks(repo, paths, operation, index = 0) {
   return withWorkLock(repo, paths[index], () => withReviewLocks(repo, paths, operation, index + 1));
 }
 
-/** 方案预览与回滚均替换原始字节，避免重新序列化使冻结引用的摘要失效。 */
+/** 方案预览与回滚均替换原始字节，避免重新序列化覆盖用户的原始格式。 */
 function replaceBytes(entry, bytes) {
   if (!bytes) return unlinkSync(entry.absolute);
   const temporary = entry.absolute + '.' + randomUUID() + '.tmp';
@@ -24,7 +24,7 @@ function replaceBytes(entry, bytes) {
 export async function commitReviewWrites(repo, items, verify) {
   const entries = new Map();
   for (const { writes } of items) {
-    for (const { path, value, bytes, expectedSha256 } of writes) {
+    for (const { path, value, bytes, expectedBytes } of writes) {
       const { absolute, relative } = repoPath(repo, path, '重置记录');
       const key = process.platform === 'win32' ? absolute.toLowerCase() : absolute;
       if (entries.has(key)) throw new WorkflowError('多个审阅指向同一份重置记录，请核对工作项引用');
@@ -32,7 +32,7 @@ export async function commitReviewWrites(repo, items, verify) {
       if (stat && (!stat.isFile() || stat.nlink !== 1)) throw new WorkflowError('重置记录类型或链接已变化，请重新预览');
       const previous = stat && readFileSync(absolute);
       if (bytes !== undefined && (!Buffer.isBuffer(bytes) || !previous
-        || createHash('sha256').update(previous).digest('hex') !== expectedSha256)) {
+        || !Buffer.isBuffer(expectedBytes) || !previous.equals(expectedBytes))) {
         throw new WorkflowError('技术方案已变化，请重新打开审阅卡');
       }
       entries.set(key, { absolute, relative, value, bytes, previous, mode: stat?.mode });

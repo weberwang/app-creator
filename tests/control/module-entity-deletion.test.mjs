@@ -18,7 +18,7 @@ function deletionFixture({ global = false, shared = false } = {}) {
       ? { checkedFlows: [{ id: 'process', description: '核对处理结果' }] }
       : { entries: [{ ...reference, acceptance: '核对处理结果' }] }),
   };
-  const session = { plan, planSha256: 'plan-version', entities: new Map([['record:source', {}]]) };
+  const session = { plan, reviewVersion: 'plan-version', entities: new Map([['record:source', {}]]) };
   const request = { key: 'record:source' };
   const impact = { id: 'remove-feature', function: '处理功能', design: '处理流程',
     acceptance: '核对处理结果', takeover: '按用户选择取消功能', entries: [reference] };

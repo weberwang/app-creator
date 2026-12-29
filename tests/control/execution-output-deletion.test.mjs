@@ -43,7 +43,7 @@ test('删除基线剪枝根技能目录并保留业务路径，旧基线不能�
   await unlink(resolve(repo, 'lib/old.dart'));
   assert.doesNotThrow(() => validateDeletedFiles(repo, work, pack, unit, ['lib/old.dart'], {}, []));
   // 模拟历史状态中的旧条目，确保不能绕过当前的本地技能排除规则。
-  state.deletionBaselines.wide.push({ path: '.agents/skills/local.txt', sha256: 'a'.repeat(64), dev: '1', ino: '1', links: 1 });
+  state.deletionBaselines.wide.push({ path: '.agents/skills/local.txt', dev: '1', ino: '1', links: 1 });
   await put(repo, `${work.evidenceRoot}/execution-state.json`, JSON.stringify(state));
   await unlink(resolve(repo, '.agents/skills/local.txt'));
   assert.throws(() => validateDeletedFiles(repo, work, pack, unit, ['.agents/skills/local.txt'], {}, []), /本地技能目录不能作为删除交付/);

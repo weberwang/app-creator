@@ -22,8 +22,8 @@ function plannedManifest(fixtures) {
   const asset = manifest.assets[0];
   asset.status = "planned";
   for (const field of [
-    "generation_record", "runtime_consumption", "output_file", "width", "height", "alpha", "sha256",
-    "output_sha256", "file_sha256", "normalization_record", "output", "output_metadata",
+    "generation_record", "runtime_consumption", "output_file", "width", "height", "alpha",
+    "normalization_record", "output", "output_metadata",
   ]) delete asset[field];
   return manifest;
 }
@@ -113,7 +113,7 @@ for (const stack of stacks) {
     assert(generationErrors(coverage("LAYOUT")).length);
     assert(generationErrors(units("LAYOUT")).length);
     delete asset.runtime_consumption;
-    for (const [field, value] of [["width", 64], ["height", 96], ["sha256", "a".repeat(64)]]) {
+    for (const [field, value] of [["width", 64], ["height", 96]]) {
       asset[field] = value;
       assert(generationErrors(structural()).length, `已提供实际 ${field} 时必须核验生成记录`);
       assert(generationErrors(coverage("LAYOUT")).length);

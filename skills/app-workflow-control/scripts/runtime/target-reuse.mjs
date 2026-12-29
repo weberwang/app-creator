@@ -37,7 +37,7 @@ export function checkReusedLayout(repo, brief, { components, decisions, nodes },
   return previous.visualTarget;
 }
 
-/** 正式分组含冻结引用，底稿不含。仅投影显示契约，允许原路径实施摘要、数据样本和逻辑依赖更新。 */
+/** 正式分组含冻结引用，底稿不含。仅投影显示契约，允许原路径实施文件、数据样本和逻辑依赖更新。 */
 function visibleProduction(data) {
   if (!Array.isArray(data.states) || data.states.some(row => !Array.isArray(row?.groupIds))) {
     throw new WorkflowError('缺少有效的生产状态或组清单');

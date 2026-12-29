@@ -261,7 +261,7 @@ test('工坊草稿通过 CLI 写回影响卡，只用确认的范围创建独立
     const args = { repo, workItem: handoff.sourceWorkItemPath, spec };
     const { impact } = assessChange(args).metadata;
     assert.equal(impact.route.action, 'new-module');
-    plan.assessment = { basisSha256: impact.basisSha256, noDisplayReason: '只登记状态处理逻辑',
+    plan.assessment = { basisVersion: impact.basisVersion, noDisplayReason: '只登记状态处理逻辑',
       relatedWorkItems: impact.relatedWorkItems.map(row => ({ workItemPath: row.workItemPath, action: 'verify', reason: '仅复验' })) };
     await putJson(repo, spec, plan);
     const created = await reviseModule(args);

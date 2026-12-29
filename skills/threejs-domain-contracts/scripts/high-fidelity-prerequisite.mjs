@@ -17,14 +17,9 @@ const DISPLAY_LAYER_CONTEXT_REQUIRED_FIELDS = ['displayLayerId', 'hostSceneId', 
 const CONTEXT_IMAGE_FIELDS = ['file', 'sceneId', 'displayLayerId', 'hostSceneId'];
 const CONFIRMATION_FIELDS = ['confirmationId', 'confirmationMode', 'status', 'evidenceFile'];
 const EVIDENCE_SCHEMA = 'threejs-scene-v2-reconstruction-plan/1.0';
-const OPTIONAL_SNAPSHOT_FIELDS = new Set([
-  'sha256', 'targetSha256', 'target_sha256', 'candidateSha256', 'candidate_sha256',
-  'diffFingerprint', 'diff_fingerprint', 'evidenceSha256', 'evidence_sha256',
-  'baselineId', 'baseline_id',
-]);
 const VISUAL_STAGES = ['V1', 'V2', 'V3', 'V4'];
 const PACKAGE_VISUAL_FIELDS = Object.freeze([
-  'visualContractVersion', 'candidateVersion', 'visualManifestFile', 'visualManifestSha256',
+  'visualContractVersion', 'candidateVersion', 'visualManifestFile',
   'visualDecompositionConfirmations', 'current_stage',
   'currentStage', 'scene_reconstruction_contract', 'sceneReconstructionContract', 'visualProductionUnits',
 ]);
@@ -39,10 +34,10 @@ function isNonEmptyString(value) {
   return typeof value === 'string' && Boolean(value.trim());
 }
 
-/** 摘要键只作为可选追踪字段放行；其缺失或取值变化不构成验收身份。 */
+/** 自报元数据不能作为验收依据，仅从业务字段核对前置条件。 */
 function isOptionalSnapshotField(field) {
   const normalized = String(field).replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
-  return OPTIONAL_SNAPSHOT_FIELDS.has(field)
+  return field === 'baselineId' || field === 'baseline_id'
     || /(^|[_-])(sha(?:1|256)?|hash|checksum|fingerprint|digest|diff_identity)([_-]|$)/.test(normalized);
 }
 

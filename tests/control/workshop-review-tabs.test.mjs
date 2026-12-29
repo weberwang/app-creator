@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { storageKey } from '../../skills/app-workflow-control/scripts/runtime/workshop-history-store.mjs';
 import { access, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -104,7 +104,7 @@ test('标签操作独立保存，重新打开同版可恢复且新版隔离', as
   const revised = await attachWorkshopReviewTabs({ ...snapshot, token: 'c'.repeat(32), reviewVersion: 2 }, scope);
   assert.deepEqual(revised.tabReview.edits, []);
   await assert.rejects(attachWorkshopReviewTabs({ ...snapshot, reviewVersion: 2 }, scope), /已绑定另一版本/);
-  const single = await attachWorkshopReviewTabs({ ...snapshot, token: 's'.repeat(32), items: [
+  const single = await attachWorkshopReviewTabs({ ...snapshot, token: 's'.repeat(32), reviewVersion: 3, items: [
     { ...snapshot.items[0], children: [{ id: 'field', title: '字段' }] },
   ] }, scope);
   const child = await saveWorkshopReviewTab({ token: single.tabReview.token, id: 'field', operation: 'delete' });
@@ -178,7 +178,7 @@ test('阶段三删除影响在正式决定写入后由决定读取，重复提�
   const path = join(root, 'drafts', `${binding.scope}.json`);
   await saveWorkshopReviewTab({ token, id, operation: 'delete' });
   const saved = JSON.parse(await readFile(path, 'utf8'));
-  saved.edits[0].deletionPlan = { planSha256: binding.scope, approval: { userMessageRef: 'codex-panel:approved' },
+  saved.edits[0].deletionPlan = { reviewVersion: binding.scope, approval: { userMessageRef: 'codex-panel:approved' },
     impacts: [{ takeover: '关卡模块接手' }] };
   await writeFile(path, JSON.stringify(saved));
   const args = { token, decision: 'REJECTED', feedback: `删除「进度」[${id}]` };
@@ -235,9 +235,9 @@ test('V2 拆解保留编号草稿，已移除的材料页签不参与保存或�
     { id: 'decomposition-diagram', title: '编号图' }, { id: 'approved-v2-source', title: '设计原图' },
   ], v3: { elements: [{ id: 'gear', title: '设置' }] } };
   const context = ['test-project', 'show_production_decomposition_review', { workItemPath: 'module.json' }];
-  const scope = createHash('sha256').update(JSON.stringify([context, snapshot])).digest('hex');
+  const scope = storageKey(...context, snapshot.kind ?? snapshot.reviewKind, snapshot.reviewId, snapshot.reviewVersion ?? token);
   const gear = { id: 'gear', label: '设置', operation: 'delete', change: { id: 'gear', action: 'delete' } };
-  await mkdir(join(root, 'drafts'));
+  await mkdir(join(root, 'drafts', ...scope.split('/').slice(0, -1)), { recursive: true });
   await writeFile(join(root, 'drafts', `${scope}.json`), JSON.stringify({ edits: [
     { id: 'material:decomposition-diagram', label: '编号图', operation: 'delete' }, gear,
   ] }));
@@ -264,15 +264,14 @@ test('阶段 3 按页签整理章节、属性和实体操作，阻止同一实�
   const settingsId = 'global-entity:settings';
   const soundId = 'global-field:settings:sound';
   const prose = { id: 'section-runtime', title: '运行与恢复' };
-  const snapshot = { decision: 'PENDING', token, reviewKind: 'technical-plan',
+  const snapshot = { decision: 'PENDING', token, reviewVersion: 1, reviewKind: 'technical-plan',
     items: [prose, { id: 'section-data', title: '全局数据', children: [prose],
       globalEntities: [{ id: progressId, title: '玩家进度',
         children: [{ id: fieldId, title: '金币', feedbackLabel: '玩家进度 / 金币' }] },
       { id: settingsId, title: '游戏设置', children: [{ id: soundId, title: '音效' }] }] }] };
   const context = ['test-project', 'show_stage3_review', { workItemPath: 'project.json' }];
-  const { token: _token, ...scopeSnapshot } = snapshot;
-  const scope = createHash('sha256').update(JSON.stringify([context, scopeSnapshot])).digest('hex');
-  await mkdir(join(root, 'drafts'));
+  const scope = storageKey(...context, snapshot.kind ?? snapshot.reviewKind, snapshot.reviewId, snapshot.reviewVersion ?? token);
+  await mkdir(join(root, 'drafts', ...scope.split('/').slice(0, -1)), { recursive: true });
   await writeFile(join(root, 'drafts', `${scope}.json`), JSON.stringify({
     edits: [{ id: prose.id, label: prose.title, operation: 'delete' }],
   }));
@@ -360,7 +359,7 @@ test('共用草图的状态差异独立保存，重开恢复且修订后不沿�
   const variant = { stateId: 'match:loading', state: '加载中', difference: '开始按钮显示进度' };
   const sketch = { id: 'hall:main', name: '大厅', stateId: 'ready', state: '待机', variants: [variant] };
   const alternate = { ...sketch, id: 'hall:side', name: '侧栏' };
-  const snapshot = { token, decision: 'PENDING', sketches: [sketch, alternate] };
+  const snapshot = { token, decision: 'PENDING', reviewVersion: 1, sketches: [sketch, alternate] };
   await attachWorkshopReviewTabs(snapshot, context);
   const main = 'sketch-variant:hall%3Amain:match%3Aloading';
   const side = 'sketch-variant:hall%3Aside:match%3Aloading';
@@ -377,7 +376,7 @@ test('共用草图的状态差异独立保存，重开恢复且修订后不沿�
   const cleared = await saveWorkshopReviewTab({ token: reopened.token, id: side, operation: 'clear' });
   assert.deepEqual(cleared.edits.map(({ id }) => id), ['sketch:hall:main', main]);
   await assert.rejects(withWorkshopTabSubmission({ token, decision: 'APPROVED' }, () => {}), /重新打开/);
-  const revised = await attachWorkshopReviewTabs({ ...snapshot, token: 'i'.repeat(32),
+  const revised = await attachWorkshopReviewTabs({ ...snapshot, token: 'i'.repeat(32), reviewVersion: 2,
     sketches: [{ ...sketch, variants: [{ ...variant, difference: '显示百分比' }] }, alternate] }, context);
   assert.deepEqual(revised.tabReview.edits, []);
   await assert.rejects(attachWorkshopReviewTabs({ ...snapshot, token: 'j'.repeat(32),
@@ -404,7 +403,7 @@ test('草图数字标签在服务器持久化并保持原状态草稿', async (t
     [['sketch-label:ready:1', true, 1, 2], ['sketch-label:open:2', false, 2, 1]]);
   const token = 'z'.repeat(32);
   const context = ['test-project', 'show_production_sketch_review', { planPath: 'display.json' }];
-  const old = { sketches, token, decision: 'PENDING' };
+  const old = { sketches, token, reviewVersion: 1, decision: 'PENDING' };
   await attachWorkshopReviewTabs(old, context);
   await saveWorkshopReviewTab({ token, id: 'ready', operation: 'edit', description: '局前说明' });
 

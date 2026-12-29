@@ -1,5 +1,5 @@
 import { workshopResourceUri } from './workshop-ui.mjs';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -25,7 +25,7 @@ const SESSION_TTL = 8 * 60 * 60 * 1000;
 const SESSION_LIMIT = 64;
 const sessions = new Map();
 const editInputs = { token: { type: 'string', pattern: '^[a-f0-9]{48}$' }, model: { type: 'object' } };
-const revisionInput = { type: 'string', pattern: '^(missing|[a-f0-9]{64})$' };
+const revisionInput = { type: 'string', minLength: 1 };
 
 /** 工作台以项目模型开卡，预览和导出只能使用开卡发放的凭据。 */
 export const gameBalanceTools = [
@@ -88,7 +88,8 @@ function readBalanceFile(root, path, { optional = false } = {}) {
   const bytes = readBalanceBytes(root, path, optional);
   if (!bytes) return { revision: 'missing' };
   try {
-    return { revision: createHash('sha256').update(bytes).digest('hex'), value: JSON.parse(bytes.toString('utf8')) };
+    const info = lstatSync(repoPath(root, path).absolute, { bigint: true });
+    return { revision: [info.ino, info.ctimeNs, info.mtimeNs].join('-'), value: JSON.parse(bytes.toString('utf8')) };
   } catch {
     throw new WorkflowError(`数值文件不是有效 JSON：${path}`);
   }
@@ -114,8 +115,7 @@ function readGddCatalog(root, path) {
     const limit = tag === 'h2' ? headings[index + 1]?.start ?? lines.length : nextTopLevel[index];
     if (!lines.slice(end, limit).join('\n').trim()) continue;
     const content = lines.slice(start, limit).join('\n').trimEnd();
-    const sha256 = createHash('sha256').update(content).digest('hex');
-    catalog.set(section, { basis: { path, section, sha256 }, tag, content,
+    catalog.set(section, { basis: { path, section }, tag, content,
       text: content.length > 4000 ? `${content.slice(0, 4000)}\n…` : content });
   }
   return catalog;
@@ -231,7 +231,7 @@ export function openGameBalance(root, { modelPath, gddPath }) {
   session.sourceGdd = draftGdd(session, initial);
   const saved = readCandidate(session);
   const exportedGdd = saved.value?.source.modelGdd ?? saved.value?.source.gdd;
-  const savedFromCurrentSource = saved.value?.source.sha256 === source.revision
+  const savedFromCurrentSource = saved.value?.source.revision === source.revision
     && isDeepStrictEqual(saved.value.source.gdd, session.sourceGdd)
     && isDeepStrictEqual(exportedGdd, catalog.get(exportedGdd?.section)?.basis);
   const model = savedFromCurrentSource ? saved.value.model : initial;
@@ -309,7 +309,7 @@ export async function callGameBalanceEdit(name, { token, model, exportRevision, 
     session.savedBaseline = candidate;
     return { modelRevision: session.sourceRevision, baseline: candidate, candidate, gdd, baselineMode: 'saved',
       exportRevision: previousExport.revision, staleExport: Boolean(previousExport.value
-        && (previousExport.value.source.sha256 !== session.sourceRevision
+        && (previousExport.value.source.revision !== session.sourceRevision
           || !isDeepStrictEqual(previousExport.value.source.gdd, gdd))) };
   });
   if (name !== EXPORT_GAME_BALANCE) throw new WorkflowError('未知的数值编辑操作');
@@ -320,7 +320,7 @@ export async function callGameBalanceEdit(name, { token, model, exportRevision, 
       throw new WorkflowError('候选文件已修改，请重新打开卡片');
     }
     const candidate = evaluateBalance(model);
-    const artifact = { kind: KIND, version: FORMAT_VERSION, source: { path: modelPath, sha256: session.sourceRevision,
+    const artifact = { kind: KIND, version: FORMAT_VERSION, source: { path: modelPath, revision: session.sourceRevision,
       gdd: session.sourceGdd, modelGdd: gdd },
       model, config: candidate.config };
     assertWritableSize(artifact, '候选文件');

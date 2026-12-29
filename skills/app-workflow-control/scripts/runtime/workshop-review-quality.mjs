@@ -4,7 +4,7 @@ import { withWorkLock } from './work-lock.mjs';
 import { isGameFinal } from './game-final-acceptance.mjs';
 import { beginDraft, cancelDraft, canImproveDraft, compareDraft, draftInstructions, draftView } from './workshop-draft-improvement.mjs';
 import { normalizeQuality, inputWithRatings, normalizeWorkshopQuality, workshopQualityInput } from './workshop-scoring.mjs';
-import { changeHistory, historyDigest, historyRows, historyScope, readReviewQuality, writeReviewQuality } from './workshop-history-store.mjs';
+import { changeHistory, historyRows, historyScope, readReviewQuality, writeReviewQuality } from './workshop-history-store.mjs';
 
 /** 候选可以调换展示顺序，但逐项评分必须与实际 ID 和名称一一对应。 */
 function checkCameraScores(items, candidates) {
@@ -75,7 +75,7 @@ function priorQuality(scope, rows, row) {
 function currentRow(rows, panel) {
   if (panel.historyId) return rows.find(row => row.current && row.id === panel.historyId);
   if (panel.reviewVersion == null) return;
-  const revision = historyDigest(panel.reviewVersion);
+  const revision = panel.reviewVersion;
   const matches = rows.filter(row => row.current && row.revision === revision);
   if (matches.length === 1) return matches[0];
 }

@@ -101,7 +101,7 @@ function containsBounds(parent, child) {
     && child.y + child.height <= parent.y + parent.height;
 }
 
-/** 返回布局节点在身份投影中的稳定字段；父子几何变化必须使旧 SHA 失效。 */
+/** 返回布局节点的稳定字段，用于核对实际父子几何关系。 */
 export function layoutNodeIdentityProjection(node) {
   return {
     layout_node_id: readLayoutNodeField(node, "layout_node_id", "layoutNodeId"),

@@ -14,6 +14,11 @@ import { extractMarkdownSection, markdownProse } from '../skills/app-skill-runti
 const DOCUMENTS = [
   'app-creator-workflow/SKILL.md',
   'app-creator-workflow/references/workflow.md',
+  'app-creator-workflow/references/change-impact.md',
+  'app-creator-workflow/references/workflow-upgrade.md',
+  'app-workflow-control/SKILL.md',
+  'app-workflow-control/references/change-impact.md',
+  'app-workflow-control/references/persistence.md',
   'app-creator-workflow/references/professional-conventions.md',
   'app-creator-workflow/references/verification.md',
   'app-creator-workflow/references/handoffs.md',
@@ -68,6 +73,14 @@ function checkIterationRules(root) {
   const impact = extractMarkdownSection(conventions, 'incremental-change-impact');
   assert.match(impact, /消费者[\s\S]*状态所有权[\s\S]*资源生命周期/);
   assert.match(impact, /不新建分析报告或完整矩阵/);
+  // 核对真实安装后的日常入口与项目升级入口都能找到同一条记录联动规则。
+  const sync = extractMarkdownSection(read(root, 'app-creator-workflow/references/change-impact.md'), 'record-sync');
+  assert.match(sync, /写入前列全影响位置[\s\S]*间接使用方[\s\S]*同步并回查/);
+  assert.match(sync, /历史批准、原始证据[\s\S]*保持原样/);
+  for (const file of ['app-creator-workflow/SKILL.md', 'app-creator-workflow/references/workflow-upgrade.md',
+    'app-workflow-control/references/change-impact.md', 'app-workflow-control/references/persistence.md']) {
+    assert.ok(read(root, file).includes('change-impact.md#record-sync'), file);
+  }
   const regression = extractMarkdownSection(conventions, 'quality-evidence-and-retests');
   assert.match(regression, /永久回归测试/);
   assert.match(regression, /已有有效覆盖直接复用/);

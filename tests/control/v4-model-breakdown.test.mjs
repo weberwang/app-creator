@@ -7,7 +7,7 @@ import { assertBreakdownApproval } from '../../skills/app-workflow-control/scrip
 import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
-test('V2 使用冻结规格展示拆解、退回单件、重审并绑定实际决定，改图后失效', async (t) => {
+test('V2 使用冻结规格展示拆解、退回单件、重审并绑定实际决定，视图损坏后阻断', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'SCENE', stack: 'unity', designRoute: 'world-3d' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   const work = await readWork(repo, workPath);
@@ -70,7 +70,7 @@ test('V2 使用冻结规格展示拆解、退回单件、重审并绑定实际�
   assert.throws(() => check(rejected.decisionRef), /主体拆解|变化/);
   check(result.decisionRef);
   assert.ok(listGenericWorkshopReviewResults(repo, workPath, work).some(row => row.kind === draft.kind && row.decision === 'APPROVED'));
-  await writeFile(join(repo, view.image.path), '新版本参考视图');
-  assert.throws(() => callStage5ReviewTool(repo, 'read_stage5_review', args), /变化/);
-  assert.throws(() => check(result.decisionRef), /变化/);
+  await writeFile(join(repo, view.image.path), '损坏的参考视图');
+  assert.throws(() => callStage5ReviewTool(repo, 'read_stage5_review', args), /审阅图片必须是 PNG/);
+  assert.throws(() => check(result.decisionRef), /审阅图片必须是 PNG/);
 });

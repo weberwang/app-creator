@@ -78,7 +78,7 @@ test('按可见装饰集合合并状态，保留本地透明层和纯底图裁�
   assert.deepEqual(await pixel(repo, rows[4], viewport, 1, 1), green);
 });
 
-test('冻结回读拒绝漏项、身份错配、跨状态复用、同尺寸串图、尺寸变化和内容换版', async t => {
+test('冻结回读拒绝漏项、身份错配、跨状态复用、同尺寸串图、尺寸变化和图层错绑', async t => {
   const { repo, layout, assets } = await fixture(t);
   const { backgroundPreviews, backgroundLayerPreviews: rows } = await renderBackgroundPreviews(repo, 'run', layout, assets);
   /** 每次都从原始收据复制一份，避免污染冻结布局。 */
@@ -96,9 +96,9 @@ test('冻结回读拒绝漏项、身份错配、跨状态复用、同尺寸串�
   const changed = structuredClone(rows);
   const bytes = targetPng(repo, rows[1].imageRef, '透明层');
   await writeFile(join(repo, rows[0].imageRef.path), bytes);
-  assert.throws(() => check(rows), /内容已变化/);
-  changed[0].imageRef.sha256 = rows[1].imageRef.sha256;
-  assert.throws(() => check(changed), /尺寸/);
+  assert.throws(() => check(rows), /尺寸不一致/);
+  changed[0].imageRef.path = rows[1].imageRef.path;
+  assert.throws(() => check(changed), /编号与图层不一致/);
 });
 
 test('无装饰时只在同状态存在前景时补底图，单图不重复输出', async t => {

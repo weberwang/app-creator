@@ -1,5 +1,4 @@
 import { workshopResourceUri } from './workshop-ui.mjs';
-import { digest } from './stage5-review-records.mjs';
 import { STAGE2_MONETIZATION_OPTIONS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
 import { assertIdeaSelection } from './product-expansion-record.mjs';
@@ -123,7 +122,7 @@ const config = {
     // 依据已签署的模式检查实际末组，不把推荐稿或早期分组的占位内容当成已定方案。
     productMonetizationScope(kind, text, choice.selectedId);
     // 文件引用仍冻结全文，单独签署卡片所展示的末组章节，供其他分组换稿后逐项复核。
-    return { basis: { sectionDecisions, monetizationRef, sectionSha256: digest(text) } };
+    return { basis: { sectionDecisions, monetizationRef } };
   },
   /** 按卡片类别展示本轮候选及其参数、语言选项或原型。 */
   present: ({ text, ref, variant, prototypeRef, prototypeHtml }) => ({

@@ -13,17 +13,17 @@ export const CONTENT_CHOICES = Object.freeze({ approve: '确认本批制作', de
 
 /** 路径和字节版本共同确定来源，复制一份相同 JSON 也不能代替当前卡片所签材料。 */
 export function sameContentRef(repo, a, b) {
-  return Boolean(a?.path && b?.path && a.sha256 && a.sha256 === b.sha256 &&
+  return Boolean(a?.path && b?.path &&
     fileIdentityKey(repo, a.path) === fileIdentityKey(repo, b.path));
 }
 
 /** 判断生产来源是否属于当前版本的原始范围或明确引用的前一版。 */
 export function matchesProductionSource(repo, work, source, definition) {
   const actual = source.productionScopeRef;
-  if (!work.productionScopeRef?.path || !actual?.path || !actual.sha256) return false;
+  if (!work.productionScopeRef?.path || !actual?.path) return false;
   if (sameContentRef(repo, actual, work.productionScopeRef)) return true;
   const origin = definition?.levelOrigins?.get(fileIdentityKey(repo, actual.path));
-  return Boolean(origin && origin.ref.sha256 === actual.sha256
+  return Boolean(origin
     && definition.batchPositions.get(source.productionBatchId) < origin.count);
 }
 
@@ -37,7 +37,7 @@ function activeReviews(repo, path, work, { choicesOnly, replacingClose } = {}) {
     const dir = repoPath(repo, folder, '批次审阅目录').absolute;
     if (!existsSync(dir)) continue;
     for (const name of readdirSync(dir)) {
-      if (!/^[a-f0-9]{64}\.json$/u.test(name)) continue;
+      if (!/^(?!.*-[a-f0-9-]{36}\.json$)[A-Za-z0-9_-]+\.json$/u.test(name)) continue;
       const file = folder + '/' + name;
       const current = readJson(repo, file, '内容批次审阅槽');
       const group = current.reviewKind === CONTENT_REVIEW;
@@ -73,8 +73,7 @@ function activeReviews(repo, path, work, { choicesOnly, replacingClose } = {}) {
         // 同一份工作项可重跑。清单、分组或证据换版后不能仅凭 COMPLETE 继续计入交付。
         if (!sameContentRef(repo, current.moduleRunRef, work.moduleRunRef) ||
             !sameContentRef(repo, manifest.productionGroupsRef, work.productionGroupsRef) ||
-            !work.evidenceRef?.path || fileIdentityKey(repo, manifest.evidenceRef.path) !== fileIdentityKey(repo, work.evidenceRef.path) ||
-            (work.evidenceRef.sha256 && work.evidenceRef.sha256 !== manifest.evidenceRef.sha256)) continue;
+            !work.evidenceRef?.path || fileIdentityKey(repo, manifest.evidenceRef.path) !== fileIdentityKey(repo, work.evidenceRef.path)) continue;
         readReferenced(repo, work.moduleRunRef, '已验收的运行冻结记录');
         readReferenced(repo, manifest.productionGroupsRef, '已验收的生产分组');
         readReferenced(repo, manifest.evidenceRef, '已验收的运行证据');

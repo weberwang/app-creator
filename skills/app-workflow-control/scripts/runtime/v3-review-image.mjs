@@ -2,9 +2,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, WorkflowError } from './io.mjs';
 import { imageType, readReferenced } from './stage5-review-records.mjs';
 
-/** 源图和修订图均按项目内的文件身份及内容摘要核对，文件名相似不足以表明同一版本。 */
+/** 源图和修订图均按项目内的文件身份核对，文件名相似不足以表明同一版本。 */
 function sameImage(repo, a, b) {
-  return Boolean(a?.path && b?.path && a.sha256 === b.sha256 && fileIdentityKey(repo, a.path) === fileIdentityKey(repo, b.path));
+  return Boolean(a?.path && b?.path && fileIdentityKey(repo, a.path) === fileIdentityKey(repo, b.path));
 }
 
 /** 只从明确登记的本轮拆解数据自动取图。其他附件可能是原稿、图标或其他状态，不能按顺序猜图。 */

@@ -1,6 +1,4 @@
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
+import { fileIdentityKey, readJson, requireFile, WorkflowError } from './io.mjs';
 
 /** 选择当前 V3 对象的唯一布局采集，沿用已有公共 Evidence Manifest。 */
 export function readTargetRuntimeLayoutRef(repo, work, targetId) {
@@ -16,5 +14,5 @@ export function readTargetRuntimeLayoutRef(repo, work, targetId) {
   if (!key.startsWith(`${root}/`) || work.invalidatedRefs?.some((ref) => ref.path && fileIdentityKey(repo, ref.path) === key)) {
     throw new WorkflowError('V3 布局采集不属于当前有效证据目录');
   }
-  return { path, sha256: createHash('sha256').update(readFileSync(repoPath(repo, path).absolute)).digest('hex') };
+  return { path };
 }

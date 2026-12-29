@@ -1,12 +1,10 @@
-import { createHash } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { pathMatch } from './validation.mjs';
 import { collectWorkReferencePaths } from './artifacts.mjs';
 import { inspectExecution } from './execution-state.mjs';
 
-const HASH = /^[a-f0-9]{64}$/;
 const NATIVE_ASSET = /\.(?:unity|prefab|asset|meta|blend|fbx|glb|gltf|tscn|tres|escn|godot|fire|scene|prefab)$/i;
 const SENSITIVE_EXTENSION = /\.(?:pem|key|p12|pfx|jks|keystore|crt|cer|der|db|sqlite|sqlite3)$/i;
 const CONTROL_FILE = /^(?:\.env(?:\..*)?|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|package(?:-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|pubspec\.(?:yaml|lock)|cargo\.(?:toml|lock)|pyproject\.toml|id_(?:rsa|ed25519|ecdsa)|credentials(?:\..*)?|secrets?(?:\..*)?)$/i;
@@ -37,23 +35,9 @@ function ordinaryFile(repo, path) {
   return target;
 }
 
-/** 计算文件身份时复核文件状态，避免扫描期间读取被替换的内容。 */
-function stableDigest(repo, path) {
-  const file = ordinaryFile(repo, path);
-  if (!file) return null;
-  const before = lstatSync(file.absolute);
-  const descriptor = openSync(file.absolute, 'r');
-  const hash = createHash('sha256');
-  try {
-    const buffer = Buffer.alloc(64 * 1024);
-    for (let size = readSync(descriptor, buffer); size; size = readSync(descriptor, buffer)) hash.update(buffer.subarray(0, size));
-  } finally { closeSync(descriptor); }
-  const after = lstatSync(file.absolute);
-  if (before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size
-    || before.mtimeMs !== after.mtimeMs || after.nlink !== 1) {
-    throw new WorkflowError(`预览时文件发生变化：${path}`, 'CONCURRENT_MODIFICATION');
-  }
-  return hash.digest('hex');
+/** 仅在清理预览和移动之间复核文件身份，避免移走预览后刚被替换的文件。 */
+export function cleanupFileState({ dev, ino, size, mtimeMs, ctimeMs }) {
+  return { dev, ino, size, mtimeMs, ctimeMs };
 }
 
 /** 可选的控制记录缺失时返回空值，损坏的记录不能作为删除依据。 */
@@ -190,10 +174,11 @@ function sourceRecords(repo, work) {
   const state = optionalJson(repo, `${root}/execution-state.json`);
   const entries = manifest?.schemaVersion === '1.0' && manifest.workItemId === work.workItemId
     && Array.isArray(manifest.entries) && manifest.entries.length <= MAX_CANDIDATES ? manifest.entries : [];
-  return { root, manifestPath, manifest, pack, state, entries };
+  const registeredAt = manifest && lstatSync(repoPath(repo, manifestPath).absolute).mtimeMs;
+  return { root, manifestPath, manifest, pack, state, entries, registeredAt };
 }
 
-/** 工程候选同时要求实施前不存在、单元实际交付并匹配最近登记的内容摘要。 */
+/** 工程候选同时要求实施前不存在、单元实际交付且清理清单中已明确登记。 */
 function engineeringEligibility(repo, work, records, entry, path) {
   if (NATIVE_ASSET.test(path)) return '引擎原生资源需要通过其资源管理器处理。';
   for (const suffix of ['.meta', '.import', '.uid']) {
@@ -284,6 +269,7 @@ function collectFiles(repo, { workItemPath, work, nextWork, affectedStages, dele
     if (automatic && (entry.category !== 'workflow' || !affectedStages.includes(entry.stage))) continue;
     const path = entry.path;
     const file = ordinaryFile(repo, path);
+    const fileState = file && cleanupFileState(lstatSync(file.absolute));
     let reason = '';
     if (!file) reason = '文件缺失、不是普通文件或包含链接。';
     else if (SENSITIVE_EXTENSION.test(path) || CONTROL_FILE.test(posix.basename(path))) reason = '密钥、用户数据或项目控制文件需要保留。';
@@ -296,8 +282,8 @@ function collectFiles(repo, { workItemPath, work, nextWork, affectedStages, dele
     else if (owners.some((other) => other.allowedPaths.some((pattern) => pathMatch(path, pattern))
       && !other.forbiddenPaths.some((pattern) => pathMatch(path, pattern)))) reason = '文件位于其他工作项的所有权范围。';
     else if (!affectedStages.includes(entry.stage)) reason = '缺少受影响阶段的明确归属。';
-    else if (!HASH.test(entry.sha256 ?? '')) reason = '缺少清理清单中的文件内容摘要。';
-    else if (stableDigest(repo, path) !== entry.sha256) reason = '文件内容在登记后发生变化。';
+    else if (!records.entries.some(row => row?.path === entry.path)) reason = '缺少明确的清理登记。';
+    else if (fileState.mtimeMs > records.registeredAt) reason = '文件内容可能在登记后发生变化。';
     else if (entry.category === 'workflow') {
       const prefix = `${records.root}/`;
       const suffix = path.startsWith(prefix) ? path.slice(prefix.length) : '';
@@ -309,7 +295,7 @@ function collectFiles(repo, { workItemPath, work, nextWork, affectedStages, dele
     const selected = entry.category === 'workflow' ? deleteWorkflowFiles : deleteEngineeringFiles;
     if (!reason && !selected) reason = '未选择清理该类文件。';
     files.push({ path, category: entry.category, action: reason ? 'keep' : 'delete',
-      reason: reason || '已核对阶段归属、引用和文件内容。', ...(!reason && { sha256: entry.sha256 }) });
+      reason: reason || '已核对阶段归属、引用和清理登记。', ...(!reason && { fileState }) });
   }
   return { files: files.sort((a, b) => a.path.localeCompare(b.path)), warnings };
 }

@@ -9,7 +9,7 @@ import { readImageFrameSource } from "./image-frame-source.mjs";
 import { createImageAtlasTools } from "../../../../app-domain-toolkit/scripts/animation/images-to-atlas.mjs";
 
 export const IMAGE_ATLAS_SCHEMA = "cocos-image-atlas/2";
-const { VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, sha256Bytes, writeAtlasOutputs, createCocosAtlasContract } = core;
+const { VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, writeAtlasOutputs, createCocosAtlasContract } = core;
 const { imagesToAtlas } = createImageAtlasTools({ core, readImageFrameSource, schema: IMAGE_ATLAS_SCHEMA, contractMethod: "createCocosAtlasContract", contractKey: "cc", toolName: "cocos-images-to-atlas", temporaryPrefix: "cocos-image-atlas-", includeRuntimeBinding: false });
 export { imagesToAtlas };
 

@@ -278,7 +278,7 @@
             "userMessageRef"
           ],
           "properties": {
-            "finalIntegrationSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "finalIntegrationPath": { "type": "string", "minLength": 1 },
             "workItemId": {
               "type": "string"
             },
@@ -347,7 +347,7 @@
         },
         "releaseIdentity": {
           "type": "string",
-          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 1,
           "description": "发布暂停时的动作、精确批准和执行资料身份。"
         },
         "resolvedAt": {
@@ -375,10 +375,6 @@
           },
           "state": {
             "type": "string"
-          },
-          "sha256": {
-            "type": "string",
-            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "additionalProperties": false
@@ -450,10 +446,6 @@
               "path": {
                 "type": "string",
                 "minLength": 1
-              },
-              "sha256": {
-                "type": "string",
-                "pattern": "^[a-f0-9]{64}$"
               }
             }
           }
@@ -490,10 +482,10 @@
     },
     "changeAssessment": {
       "type": "object", "additionalProperties": false,
-      "required": ["basisSha256", "directGroupIds", "decisions", "relatedWorkItems"],
+      "required": ["basisVersion", "directGroupIds", "decisions", "relatedWorkItems"],
       "oneOf": [{"required": ["display"]}, {"required": ["noDisplayReason"]}],
       "properties": {
-        "basisSha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "basisVersion": {"type": "string", "minLength": 1},
         "directGroupIds": {"$ref": "#/$defs/impactIds", "minItems": 1},
         "decisions": {
           "type": "array", "items": {
@@ -520,8 +512,8 @@
     "planningRefOrNull": {
       "oneOf": [
         {"type": "null"},
-        {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
-          "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}}
+        {"type": "object", "additionalProperties": false, "required": ["path"],
+          "properties": {"path": {"type": "string", "minLength": 1}}}
       ]
     },
     "paths": {
@@ -895,17 +887,12 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "path",
-        "sha256"
+        "path"
       ],
       "properties": {
         "path": {
           "type": "string",
           "minLength": 1
-        },
-        "sha256": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
         }
       }
     }

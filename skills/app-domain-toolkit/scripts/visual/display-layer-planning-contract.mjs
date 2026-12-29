@@ -63,7 +63,7 @@ function validateContextualEffectImage(image, layer, state, sceneMaster, targetI
     if (image[field] === undefined || image[field] === null) errors.push(planningError(stage, layer, `${label} 上下文效果图缺少 ${description}`, `缺失=contextual_effect_image.${field}`));
   }
   if (!nonEmptyString(image.evidence)) errors.push(planningError(stage, layer, `${label} 上下文效果图 evidence 必须是项目内文件路径`, "实际=missing"));
-  // SHA 摘要仅供追踪；场景身份由显式 scene_id/state_id 与实际证据路径校验。
+  // 场景身份由显式 scene_id/state_id 与实际证据路径校验。
   if (image.kind !== "host-scene-context") errors.push(planningError(stage, layer, `${label} 效果图必须声明 kind=host-scene-context`, `实际=${String(image.kind ?? "missing")}`));
   if (image.isolated_only !== false) errors.push(planningError(stage, layer, `${label} 孤立组件图不能作为完整效果图证据`, "预期=isolated_only:false"));
   if (image.host_scene_id !== sceneMaster.scene_id || image.host_scene_id !== layer.host_scene_id || image.host_scene_id !== targetInfo.sceneId) errors.push(planningError(stage, layer, `${label} 上下文效果图未绑定宿主场景`, `预期=${sceneMaster.scene_id}`));

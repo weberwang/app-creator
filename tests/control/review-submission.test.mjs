@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -27,7 +27,7 @@ function fixture(t) {
     const bytes = JSON.stringify(value);
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
 
   /** 旧记录和当前记录有独立的用户确认引用。 */

@@ -6,9 +6,9 @@
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-global-visual-control.md#生产者与消费者绑定)。
 
-## 基线身份与风格指纹
+## 基线身份与版本
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-global-visual-control.md#基线身份与风格指纹)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-asset-global-visual-control.md#基线身份与版本)。
 
 ## 候选生成与人工冻结门
 

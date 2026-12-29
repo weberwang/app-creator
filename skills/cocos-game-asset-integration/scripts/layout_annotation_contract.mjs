@@ -1,12 +1,5 @@
 #!/usr/bin/env node
 
-/**
- * LAYOUT 后置布局标注图合同与确定性渲染器。
- *
- * 布局图只接受已确认拆解中的 decomposition_elements，并由此推导 layout_nodes；
- * 这里不做图像识别，也不从未确认的 manifest 草案推导元素。PNG 元数据和右侧说明栏共同承担可复核性。
- */
-import { createHash } from "node:crypto";
 import { decodePngRgba, encodePngRgba, effectImageFontGlyph } from "./effect_image_raster.mjs";
 import { validateDecompositionElements } from "./decomposition-elements.mjs";
 import { allowsVisualOverflow, positionReferenceId, validateUiInteractionTree, validateUiLayout, validateUiPositionReferences } from "./ui-layout-organization.mjs";
@@ -67,8 +60,6 @@ function canonicalJson(value) {
   if (isObject(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
   const encoded = JSON.stringify(value); return encoded === undefined ? "null" : encoded;
 }
-/** 统一 SHA-256 表示。 */
-function sha256(value) { return `sha256:${createHash("sha256").update(value).digest("hex")}`; }
 /** 判断可绘制的目标矩形。 */
 function validBounds(value) { return isObject(value) && ["x", "y", "width", "height"].every((key) => Number.isFinite(value[key])) && value.width > 0 && value.height > 0; }
 /** 将布局节点边界复制为稳定的数值对象。 */
@@ -218,12 +209,6 @@ export function deriveAutomaticLayoutFacts(layoutNodes, canvas, context = {}) {
   if (executionErrors.length) throw new Error(executionErrors[0]);
   return assignLayoutMarkers(deriveLayoutExecutionPlans(facts.map((fact) => ({ ...fact, scene_id: context.sceneId ?? context.scene_id ?? null, state_id: context.stateId ?? context.state_id ?? null }))));
 }
-/** 计算布局节点身份，确认记录会把该身份与上游拆解确认绑定。 */
-export function computeLayoutNodeIdentitySha256(facts) { return sha256(canonicalJson((facts ?? []).map((fact) => ({ ...fact })))); }
-/** 排除自引用字段后计算 PNG 元数据 SHA。 */
-export function computeLayoutAnnotationMetadataSha256(metadata = {}) { const payload = { ...metadata }; delete payload.metadata_sha256; delete payload.layout_annotation_identity_sha256; return sha256(canonicalJson(payload)); }
-/** 计算布局 PNG 的不可变身份。 */
-export function computeLayoutAnnotationIdentitySha256(annotationSha256, width, height, metadataSha256, schema = LAYOUT_ANNOTATION_SCHEMA, layout = LAYOUT_ANNOTATION_LAYOUT) { return sha256(canonicalJson({ annotation_sha256: annotationSha256, width, height, metadata_sha256: metadataSha256, schema, layout })); }
 /** 将双轴视觉决策转换为用户可读的中文停靠语义；距离只作为辅助事实。 */
 function alignmentDescription(alignment) { return `水平${ALIGNMENT_LABELS[alignment.horizontal] ?? alignment.horizontal}、垂直${ALIGNMENT_LABELS[alignment.vertical] ?? alignment.vertical}`; }
 /** 展示严格居中、带理由的中心偏移和虚拟内容组，避免把组员偏移误读为居中误差。 */
@@ -334,8 +319,8 @@ export function renderLayoutAnnotation(originalBytes, canvas, facts, context = {
   const markerPlacements = computeLayoutMarkerPlacements(markedFacts, canvas, scale); for (const placement of markerPlacements) { const fact = markedFacts.find((item) => item.layout_node_id === placement.layout_node_id); const color = parseColor(fact?.color); if (placement.leader_line) drawLine(pixels, width, height, placement.leader_line.from.x, placement.leader_line.from.y, placement.leader_line.to.x, placement.leader_line.to.y, color); }
   // 所有引线先落底，再绘制标签，避免连线穿过编号导致“号”和框无法对应。
   for (const placement of markerPlacements) { const fact = markedFacts.find((item) => item.layout_node_id === placement.layout_node_id); const color = parseColor(fact?.color); fillRect(pixels, width, height, placement.bounds.x, placement.bounds.y, placement.bounds.width, placement.bounds.height, [17, 24, 39, 255]); strokeRect(pixels, width, height, placement.bounds.x, placement.bounds.y, placement.bounds.width, placement.bounds.height, color, 1); drawTextCentered(pixels, width, height, placement.bounds.x + placement.bounds.width / 2, placement.bounds.y + placement.bounds.height / 2, placement.marker_id, [255, 255, 255, 255], scale); }
-  const targetSha = context.targetSha256 ?? context.target_sha256; const nodeIdentitySha256 = computeLayoutNodeIdentitySha256(markedFacts); const markerMap = markedFacts.map((fact) => ({ marker_id: fact.marker_id, layout_node_id: fact.layout_node_id, element_id: fact.element_id, parent_layout_node_id: fact.parent_layout_node_id, parent_marker_id: fact.parent_marker_id, is_root_container: fact.is_root_container === true })); const metadata = { schema: LAYOUT_ANNOTATION_SCHEMA, layout: LAYOUT_ANNOTATION_LAYOUT, annotation_kind: LAYOUT_ANNOTATION_KIND, original_width: canvas.width, original_height: canvas.height, panel_width: panelWidth, panel_height: height, panel_content_bounds: { x: canvas.width, y: 0, width: panelWidth, height }, width, height, output_height: height, text_scale: scale, line_height: lineHeight, original_sha256: sha256(originalBytes), target_sha256: targetSha ?? null, scene_id: context.sceneId ?? context.scene_id ?? null, state_id: context.stateId ?? context.state_id ?? null, decomposition_confirmation_id: context.decompositionConfirmationId ?? context.decomposition_confirmation_id ?? null, decomposition_confirmation_sha256: context.decompositionConfirmationSha256 ?? context.decomposition_confirmation_sha256 ?? null, decomposition_proposal_sha256: context.decompositionProposalSha256 ?? context.decomposition_proposal_sha256 ?? null, layout_decision_id: context.layoutDecisionId ?? context.layout_decision_id ?? null, layout_decision_sha256: context.layoutDecisionSha256 ?? context.layout_decision_sha256 ?? null, generation_method: "automatic-visual-judgement-from-confirmed-decomposition", node_identity_sha256: nodeIdentitySha256, marker_map: markerMap, marker_layouts: markerPlacements, panel_content_complete: true, visible_row_count: renderedRows.length, visible_rows: renderedRows, nodes: markedFacts };
-  metadata.metadata_sha256 = computeLayoutAnnotationMetadataSha256(metadata); return { bytes: encodePngRgba(width, height, pixels, metadata), metadata, facts: markedFacts, rows: renderedRows, markerPlacements, width, height, metadataSha256: metadata.metadata_sha256, identitySha256: null };
+  const markerMap = markedFacts.map((fact) => ({ marker_id: fact.marker_id, layout_node_id: fact.layout_node_id, element_id: fact.element_id, parent_layout_node_id: fact.parent_layout_node_id, parent_marker_id: fact.parent_marker_id, is_root_container: fact.is_root_container === true })); const metadata = { schema: LAYOUT_ANNOTATION_SCHEMA, layout: LAYOUT_ANNOTATION_LAYOUT, annotation_kind: LAYOUT_ANNOTATION_KIND, original_width: canvas.width, original_height: canvas.height, panel_width: panelWidth, panel_height: height, panel_content_bounds: { x: canvas.width, y: 0, width: panelWidth, height }, width, height, output_height: height, text_scale: scale, line_height: lineHeight, scene_id: context.sceneId ?? context.scene_id ?? null, state_id: context.stateId ?? context.state_id ?? null, decomposition_confirmation_id: context.decompositionConfirmationId ?? context.decomposition_confirmation_id ?? null, layout_decision_id: context.layoutDecisionId ?? context.layout_decision_id ?? null, generation_method: "automatic-visual-judgement-from-confirmed-decomposition", marker_map: markerMap, marker_layouts: markerPlacements, panel_content_complete: true, visible_row_count: renderedRows.length, visible_rows: renderedRows, nodes: markedFacts };
+  return { bytes: encodePngRgba(width, height, pixels, metadata), metadata, facts: markedFacts, rows: renderedRows, markerPlacements, width, height };
 }
 /** 复算绘制器使用的字符像素集合，校验时因此能发现“metadata 完整但 PNG 文字被裁掉”。 */
 function textInkSet(value, scale, centered = false, width = 0, height = 0) {
@@ -400,8 +385,8 @@ export function validateLayoutAnnotationPng(bytes, expected = {}, errors = [], l
       else validateMarkerPixels(decoded, layout, metadata, label, errors);
     }
   }
-  // 回传的身份摘要只从当前 PNG 内容生成；元数据中的可选旧值不会影响校验或报告。
-  const annotationSha256 = sha256(bytes); const metadataSha256 = computeLayoutAnnotationMetadataSha256(metadata); const identity = computeLayoutAnnotationIdentitySha256(annotationSha256, decoded.width, decoded.height, metadataSha256); return { decoded, metadata, annotationSha256, identitySha256: identity, metadataSha256 };
+  // 返回刚刚校验的实际图像结构和节点事实。
+  return { decoded, metadata };
 }
 
 /** 简易像素绘制工具；复用固定字库，保证中文关系不会只存在于 PNG 元数据。 */

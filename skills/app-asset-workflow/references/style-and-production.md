@@ -109,7 +109,7 @@ style recipe 至少约定：
 
 1. 主代理运行 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --task <任务 JSON>`，校验通过后才可委派。向 `image_generator` 交接同一任务 JSON 路径、完整提示词和有序参考图。生成记录保留这份输入。
 2. `image_generator` 每次发送前将实际提示词全文通过标准输入交给同一脚本的 `--check-stdin --task <任务 JSON>` 复核。缺项或失败立即退回主代理修正，不调用生图工具。直接使用宿主工具也须复核。用 `invoke-codex-imagegen.ps1` 时传 `-GenerationTaskPath <同一任务 JSON>`。
-3. 从项目根运行 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --check-result <任务 JSON>`。逐图、逐状态在同一任务登记实际 `prompt`、交付文件的 `imageRef.path` 和 `imageRef.sha256`，以及从该图独立读取的 `observedVisibleText`。路径从当前工作目录解析，独立预览也可传绝对路径。保留生成原图，若另做尺寸归一化，核对最终交付文件。工具验证摘要、解码图片、逐项核对已声明的宽高、比例及文案。失败时先返修复验，禁止用预期清单代替实际读数。
+3. 从项目根运行 `node .agents/skills/app-domain-toolkit/scripts/visual/generation-prompt.mjs --check-result <任务 JSON>`。逐图、逐状态在同一任务登记实际 `prompt`、交付文件的 `imageRef.path`，以及从该图独立读取的 `observedVisibleText`。路径从当前工作目录解析，独立预览也可传绝对路径。保留生成原图，若另做尺寸归一化，核对最终交付文件。工具读取实际文件、解码图片、逐项核对已声明的宽高、比例及文案。失败时先返修复验，禁止用预期清单代替实际读数。
 4. 按返回的实际宽高与 `manualReview` 交付，提示用户检查构图主次、色彩材质、文字可读性，以及常态装饰是否抢焦点、反馈是否符合当前状态。截图仅经用户明确授权才自动分析。文件与文字检查不代表人工视觉验收。原生界面直接核对正式组件的可见标签和读屏属性。
 
 每个控件（含纯文字与只读信息）单独占一条同名 `sections`。从 `presentation` 取图形、状态和允许的文字。用 `iconMeaning` 写图标含义（单图标用字符串，多图标按顺序用数组，无图标省略），用 `visibleTextIndexes` 指向该控件在 `requiredVisibleText` 中的全部文字下标，从 0 开始，纯图标传 `[]`。例如只有新车和领取按钮的独立预览可用以下任务。
@@ -172,7 +172,7 @@ style recipe 至少约定：
 
 V2 为待生图部件绑定已冻结的 V2 原图和部件编号，以原图像素记下部件边界。小部件或整图里难以辨认的细节须附同一原图的对应局部图，原图仍一起发送。提示词逐项保留当前部件可确认的构图、轮廓、比例、关键色、材质、光影和装饰，按任务明确允许变化的部分。全局视觉基线用于保持系列一致性。首次候选仍按探索规则生成。
 
-正式 AI 位图复用已有 `asset-task.json` 或原生生成记录，V2 以 `assetReview.assets[].generationRecord` 及 `generationRecordSha256` 绑定同一份实际记录的 JSON，`designItemIds` 引用当前拆解设计项。记录包含 `assetId`、`candidateId`、`referenceTarget`（已确认原图路径）、`region: {id, bounds: {x, y, width, height}, requiresDetail}`（`id` 对应一个设计项）、`generationInputs`（`reproduce` 或 `edit`）、实际发送的完整 `prompt`、`actualReferenceInputs`（按实际调用顺序的 `{path, sha256}`）、`runtimePath` 和由消费者规格推导的 `runtimeSize`。各栈的既有生成记录可直接补齐这些字段。核对实际附件顺序、内容指纹、当前目标与最终解码尺寸；缺原始发送信息的产物保持未验证。结构校验以真实调用记录为依据，用户在 V2.1 整卡确认正式二维设计稿，在 V4 对照主稿、组合预览和运行画面验收还原结果。
+正式 AI 位图复用已有 `asset-task.json` 或原生生成记录，V2 以 `assetReview.assets[].generationRecord` 绑定同一份实际记录的 JSON，`designItemIds` 引用当前拆解设计项。记录包含 `assetId`、`candidateId`、`referenceTarget`（已确认原图路径）、`region: {id, bounds: {x, y, width, height}, requiresDetail}`（`id` 对应一个设计项）、`generationInputs`（`reproduce` 或 `edit`）、实际发送的完整 `prompt`、`actualReferenceInputs`（按实际调用顺序的 `{path}`）、`runtimePath` 和由消费者规格推导的 `runtimeSize`。各栈的既有生成记录可直接补齐这些字段。核对实际附件顺序、文件路径、当前目标与最终解码尺寸；缺原始发送信息的产物保持未验证。结构校验以真实调用记录为依据，用户在 V2.1 整卡确认正式二维设计稿，在 V4 对照主稿、组合预览和运行画面验收还原结果。
 
 ## 紧凑提示词
 

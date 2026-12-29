@@ -3,7 +3,6 @@ import { STAGES, VERSION } from './constants.mjs';
 import { inspectStageHistory } from './app-workshop-state.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
 import { sameReviewMaterials } from './review-equivalence.mjs';
-import { productFinalSections } from './product-spec-review.mjs';
 import { loadWork } from './workflow.mjs';
 
 /** 仅为有明确决定引用的下游留存候选。整阶段回退、直接撤回和再次重置都不能复活旧票。 */
@@ -17,12 +16,6 @@ export function planProjectInheritance(slot, row, selected, work) {
     revision: projectReviewRevision(work) + distance };
 }
 
-/** 定稿展示的是末组章节，阶段记录冻结的却是整份文档。其他组换稿时只更新后者。 */
-export function sameProjectContent(kind, previous, ref, sectionSha256) {
-  if (isDeepStrictEqual(previous.reviewRef, ref)) return true;
-  return Boolean(productFinalSections(kind) && previous.reviewRef?.path === ref?.path
-    && sectionSha256 && previous.basis?.sectionSha256 === sectionSha256);
-}
 
 /** 只允许本轮仍有效的批准和联动回退留下的候选，不向更早版本查找同名卡片。 */
 export function projectInheritanceSource(target, previous) {
@@ -30,9 +23,9 @@ export function projectInheritanceSource(target, previous) {
   if (previous?.schemaVersion !== VERSION || !(variant.kind === 'critical-decisions' || [2, 3].includes(target.stage))
     || previous.workItemId !== target.workItemId || previous.projectId !== target.projectId || previous.stack !== target.stack
     || !(target.stage === 1 ? isDeepStrictEqual(previous.conceptRef, target.ref)
-      : sameProjectContent(variant.kind, previous, target.ref, variant.basis?.sectionSha256))
+      : isDeepStrictEqual(previous.reviewRef, target.ref))
     || !isDeepStrictEqual(previous.prototypeRef, target.prototypeRef)
-    || previous.drawioHash !== target.drawioHash) return;
+  ) return;
   const work = loadWork(root, target.workItemPath);
   const candidate = previous.inheritanceCandidate;
   let source = previous;

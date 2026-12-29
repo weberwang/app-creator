@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 import { qualitySummary, summarizeReviewQuality } from '../../skills/app-workflow-control/scripts/runtime/workshop-quality-overview.mjs';
@@ -30,7 +31,7 @@ test('退回本身不抹去评分，缺分只显示覆盖度，旧稿和失效�
   }
 });
 
-test('模块概览只传产出摘要，阶段详情绑定原件分项，源文件变化后两处均隐藏评分', async (t) => {
+test('模块概览和详情保留同路径更新后的评分，源文件缺失时均隐藏评分', async (t) => {
   const { repo, workPath } = await createFixture({ type: 'PAGE' });
   t.after(() => rm(repo, { recursive: true, force: true }));
   const source = await put(repo, 'home.txt', '初稿');
@@ -46,6 +47,9 @@ test('模块概览只传产出摘要，阶段详情绑定原件分项，源文�
   assert.equal(detail.outputQualities[0].workItemPath, workPath);
   assert.deepEqual(detail.outputQualities[0].quality, saved);
   await put(repo, source, '改稿');
+  assert.deepEqual(readAppWorkshopStage(repo, { ...owner, moduleOverview: true }).moduleOverview[0].outputQuality, qualitySummary(saved));
+  assert.deepEqual((await readAppWorkshopStage(repo, { ...owner, visualStage: 'V1' })).outputQualities[0].quality, saved);
+  await rm(join(repo, source));
   assert.equal(readAppWorkshopStage(repo, { ...owner, moduleOverview: true }).moduleOverview[0].outputQuality, undefined);
   assert.equal((await readAppWorkshopStage(repo, { ...owner, visualStage: 'V1' })).outputQualities, undefined);
 });

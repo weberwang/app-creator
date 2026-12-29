@@ -1,6 +1,5 @@
 import { formalIntegrationFixture } from './asset-formal-integration-fixture.mjs';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -34,7 +33,7 @@ test('独立领域清单入口拒绝跨栈、错阶段及未绑定清单', async
   put(repo, 'visual/other.json', manifest);
   const work = await readWork(repo, workPath);
   work.visual.stage = 'V2';
-  work.visual.targets = [{ targetId: 'view', candidateId: 'candidate', domainEvidenceRef: { path: 'visual/manifest.json', sha256: createHash('sha256').update(manifest).digest('hex') } }];
+  work.visual.targets = [{ targetId: 'view', candidateId: 'candidate', domainEvidenceRef: { path: 'visual/manifest.json' } }];
   await putJson(repo, workPath, work);
   const binding = { schemaVersion: '1.0', workItemPath: workPath, targetId: 'view' };
   const check = (path, stage, stack) => validateBoundVisualManifest(repo, join(repo, path), binding, stage, stack);
@@ -47,7 +46,7 @@ test('独立领域清单入口拒绝跨栈、错阶段及未绑定清单', async
     candidateId: 'candidate', technicalStatus: 'FAIL', humanStatus: 'PASS' };
   const bytes = Buffer.from(JSON.stringify(failedReview));
   put(repo, 'visual/assets.json', bytes);
-  work.visual.targets[0].assetReviewRef = { path: 'visual/assets.json', sha256: createHash('sha256').update(bytes).digest('hex') };
+  work.visual.targets[0].assetReviewRef = { path: 'visual/assets.json' };
   await putJson(repo, workPath, work);
   await assert.rejects(check('visual/manifest.json', 'ASSETS', 'phaser'), /technicalStatus|技术.*通过/);
 });
@@ -57,7 +56,6 @@ function webFixture(t) {
   const repo = mkdtempSync(join(tmpdir(), 'domain-target-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const image = minimalPng(390, 844);
-  const sha256 = createHash('sha256').update(image).digest('hex');
   const manifest = validManifest();
   manifest.visualStage = 'V2';
   manifest.visualStageState = 'in-progress';
@@ -67,7 +65,7 @@ function webFixture(t) {
   return {
     repo, manifest,
     work: { workItemId: manifest.workItemId, workItemType: 'SCENE', stack: 'cocos' },
-    target: { targetId: 'view-1', candidateId: manifest.candidateVersion, sceneId: 'main-gameplay', stateId: 'default', viewport: { width: 390, height: 844 }, referenceTarget: { path: 'evidence/visual/mockup.png', sha256 }, domainEvidenceRef: { path: 'docs/visual-assets.json' } },
+    target: { targetId: 'view-1', candidateId: manifest.candidateVersion, sceneId: 'main-gameplay', stateId: 'default', viewport: { width: 390, height: 844 }, referenceTarget: { path: 'evidence/visual/mockup.png' }, domainEvidenceRef: { path: 'docs/visual-assets.json' } },
   };
 }
 
@@ -79,7 +77,7 @@ test('V2 调用 Cocos 场景目标合同并拒绝目标身份错绑', (t) => {
   assert.throws(() => validateDomainTarget(repo, work, { ...target, candidateId: 'wrong' }, 'V2'), /候选/);
   assert.throws(() => validateDomainTarget(repo, work, { ...target, sceneId: 'wrong' }, 'V2'), /场景/);
   assert.throws(() => validateDomainTarget(repo, work, { ...target, viewport: { width: 1, height: 844 } }, 'V2'), /viewport/);
-  assert.throws(() => validateDomainTarget(repo, work, { ...target, referenceTarget: { ...target.referenceTarget, sha256: '0'.repeat(64) } }, 'V2'), /绑定/);
+  assert.throws(() => validateDomainTarget(repo, work, { ...target, referenceTarget: { path: 'visual/other.png' } }, 'V2'), /绑定/);
   put(repo, 'docs/visual-assets.json', { ...manifest, visualStage: 'V3' });
   assert.throws(() => validateDomainTarget(repo, work, target, 'V2'), /阶段.*不匹配/);
   const bad = structuredClone(manifest);
@@ -133,8 +131,7 @@ test('Phaser 与 Three.js 使用各自的实际 V2 合同，且不能跨候选�
     const targetPath = manifest.reference_target.original_file;
     const size = manifest.scene_reconstruction_contract.target_conditions.viewport;
     const image = makePng(size.width, size.height);
-    const sha256 = createHash('sha256').update(image).digest('hex');
-    const target = { targetId: 'view-1', candidateId: manifest.candidateVersion, sceneId: manifest.scene_reconstruction_contract.target_conditions.scene_id, stateId: manifest.scene_reconstruction_contract.target_conditions.state_id, viewport: size, referenceTarget: { path: targetPath, sha256 }, domainEvidenceRef: { path: 'docs/visual-assets.json' } };
+    const target = { targetId: 'view-1', candidateId: manifest.candidateVersion, sceneId: manifest.scene_reconstruction_contract.target_conditions.scene_id, stateId: manifest.scene_reconstruction_contract.target_conditions.state_id, viewport: size, referenceTarget: { path: targetPath }, domainEvidenceRef: { path: 'docs/visual-assets.json' } };
     put(repo, targetPath, image);
     put(repo, 'docs/visual-assets.json', manifest);
     const work = { workItemId: manifest.workItemId, workItemType: 'SCENE', stack };
@@ -170,10 +167,10 @@ test('Unity 使用真实响应式合同并拒绝错误包装或伪造原生运�
   const repo = mkdtempSync(join(tmpdir(), 'unity-domain-target-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const image = Buffer.from('冻结目标内容');
-  const referenceTarget = { path: 'visual/target.png', sha256: createHash('sha256').update(image).digest('hex') };
+  const referenceTarget = { path: 'visual/target.png' };
   const target = { targetId: 'view-1', candidateId: 'c1', sceneId: 'Main', stateId: 'default', viewport: { width: 1920, height: 1080 }, referenceTarget, domainEvidenceRef: { path: 'docs/unity-domain.json' } };
   const work = { workItemId: 'WI-1', projectId: 'p1', workItemType: 'SCENE', stack: 'unity' };
-  const native = { schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', workItemId: 'WI-1', projectId: 'p1', workItemType: 'SCENE', stageId: 'scene-production', globalState: 'REVIEW', scene: { sceneId: 'Main', stage: 'V2', status: 'IN_PROGRESS' }, responsiveContract: unityContract(), baselineHash: 'sha256:abc', revision: 0, objective: '场景验收', moduleIds: ['scene'], allowedPaths: ['Assets/**'], forbiddenPaths: ['Library/**'], allowedActions: ['unity-code-change'], actionLevel: 'A3', actionType: 'unity-code-change', gateStatus: { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' } };
+  const native = { schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', workItemId: 'WI-1', projectId: 'p1', workItemType: 'SCENE', stageId: 'scene-production', globalState: 'REVIEW', scene: { sceneId: 'Main', stage: 'V2', status: 'IN_PROGRESS' }, responsiveContract: unityContract(), baselineId: 'baseline-abc', revision: 0, objective: '场景验收', moduleIds: ['scene'], allowedPaths: ['Assets/**'], forbiddenPaths: ['Library/**'], allowedActions: ['unity-code-change'], actionLevel: 'A3', actionType: 'unity-code-change', gateStatus: { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' } };
   const envelope = { ...target, workItemId: work.workItemId, nativeWorkItemRef: { path: 'docs/native-work.json' }, nativeEvidenceRef: { path: 'docs/native-evidence.json' } };
   put(repo, referenceTarget.path, image);
   put(repo, 'docs/native-work.json', native);
@@ -201,7 +198,7 @@ function unityEvidence(stage, candidateId) {
   const evidence = {
     schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', evidenceId: 'ev-1', workItemId: 'WI-1', packageId: 'pkg-1',
     workItemType: 'SCENE', visualStage: stage === 'V3' ? 'V3' : 'V2', contractVersions: { responsiveContract: 'unity-responsive/1.0' },
-    baselineHash: 'sha256:abc', recordedAt: '2026-10-26T00:00:00.000Z', verdict: 'PASS',
+    baselineId: 'baseline-abc', recordedAt: '2026-10-26T00:00:00.000Z', verdict: 'PASS',
     gateResults: Object.fromEntries(['F0', 'F1', 'F2', 'F3', 'F4'].map((gate) => [gate, { status: gate === 'F4' ? 'NOT_RUN' : 'PASS', summary: '合成夹具', evidenceRefs: [] }])),
     unityEvidence: { editorStable: 'PASS', compile: 'PASS', domainReload: 'PASS', console: 'PASS', scenePrefabImporterGuid: 'PASS' },
     candidateId,
@@ -240,13 +237,13 @@ test('Unity LAYOUT–V3 经领域门接受完整合同，并拒绝候选、场�
   const repo = mkdtempSync(join(tmpdir(), 'unity-domain-stages-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const image = Buffer.from('合成目标');
-  const referenceTarget = { path: 'visual/target.png', sha256: createHash('sha256').update(image).digest('hex') };
+  const referenceTarget = { path: 'visual/target.png' };
   const target = { targetId: 'view-1', candidateId: 'c1', sceneId: 'Main', stateId: 'default', viewport: { width: 1920, height: 1080 }, referenceTarget, domainEvidenceRef: { path: 'docs/unity-domain.json' } };
   const work = { workItemId: 'WI-1', projectId: 'p1', workItemType: 'SCENE', stack: 'unity', evidenceRoot: 'evidence', evidenceRef: { path: 'evidence/manifest.json' } };
-  const save = (path, value) => { put(repo, path, value); return { path, sha256: createHash('sha256').update(readFileSync(join(repo, path))).digest('hex') }; };
+  const save = (path, value) => { put(repo, path, value); return { path }; };
   const layout = unityLayoutFixture(save, target, { prefix: 'docs/single' });
   target.reviews = { LAYOUTLayout: save('docs/single-review.json', { layoutSpecRef: layout.planRef }) };
-  const native = { schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', workItemId: 'WI-1', projectId: 'p1', workItemType: 'SCENE', stageId: 'scene-production', globalState: 'REVIEW', scene: { sceneId: 'Main', stage: 'V2', status: 'IN_PROGRESS' }, responsiveContract: unityContract(), baselineHash: 'sha256:abc', revision: 0, objective: '场景验收', moduleIds: ['scene'], allowedPaths: ['Assets/**'], forbiddenPaths: ['Library/**'], allowedActions: ['unity-code-change'], actionLevel: 'A3', actionType: 'unity-code-change', gateStatus: { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' } };
+  const native = { schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', workItemId: 'WI-1', projectId: 'p1', workItemType: 'SCENE', stageId: 'scene-production', globalState: 'REVIEW', scene: { sceneId: 'Main', stage: 'V2', status: 'IN_PROGRESS' }, responsiveContract: unityContract(), baselineId: 'baseline-abc', revision: 0, objective: '场景验收', moduleIds: ['scene'], allowedPaths: ['Assets/**'], forbiddenPaths: ['Library/**'], allowedActions: ['unity-code-change'], actionLevel: 'A3', actionType: 'unity-code-change', gateStatus: { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' } };
   put(repo, referenceTarget.path, image);
   put(repo, target.domainEvidenceRef.path, { ...target, workItemId: work.workItemId, nativeWorkItemRef: { path: 'docs/native-work.json' }, nativeEvidenceRef: { path: 'docs/native-evidence.json' } });
   putUnityArtFixture(repo, target.candidateId, target);
@@ -280,7 +277,7 @@ test('Unity LAYOUT–V3 经领域门接受完整合同，并拒绝候选、场�
   }
   const alternative = Buffer.from('其他目标');
   put(repo, 'visual/other.png', alternative);
-  const changedTarget = { ...target, referenceTarget: { path: 'visual/other.png', sha256: createHash('sha256').update(alternative).digest('hex') } };
+  const changedTarget = { ...target, referenceTarget: { path: 'visual/other.png' } };
   put(repo, target.domainEvidenceRef.path, { ...changedTarget, workItemId: work.workItemId, nativeWorkItemRef: { path: 'docs/native-work.json' }, nativeEvidenceRef: { path: 'docs/native-evidence.json' } });
   assert.throws(() => validateDomainTarget(repo, work, changedTarget, 'V3'), /未唯一绑定/);
   put(repo, target.domainEvidenceRef.path, { ...target, workItemId: work.workItemId, nativeWorkItemRef: { path: 'docs/native-work.json' }, nativeEvidenceRef: { path: 'docs/native-evidence.json' } });
@@ -293,14 +290,14 @@ test('Unity LAYOUT–V3 经领域门接受完整合同，并拒绝候选、场�
 test('Unity ASSETS 从资源评审核对文字试装，V3 使用新的正式运行批次', (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'unity-v4-text-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
-  const save = (path, value) => { put(repo, path, value); return { path, sha256: createHash('sha256').update(readFileSync(join(repo, path))).digest('hex') }; };
+  const save = (path, value) => { put(repo, path, value); return { path }; };
   const image = Buffer.from('确认稿');
   const referenceTarget = save('visual/target.png', image);
   const target = { targetId: 'view-1', candidateId: 'c1', sceneId: 'Main', stateId: 'default', viewport: { width: 1920, height: 1080 }, referenceTarget, domainEvidenceRef: { path: 'docs/unity-domain.json' } };
   const work = { workItemId: 'WI-1', projectId: 'p1', workItemType: 'SCENE', stack: 'unity', evidenceRoot: 'evidence', evidenceRef: { path: 'evidence/manifest.json' } };
   const layout = unityLayoutFixture(save, target, { prefix: 'docs/text', withText: true });
   target.reviews = { LAYOUTLayout: save('docs/text-review.json', { layoutSpecRef: layout.planRef }) };
-  const native = { schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', workItemId: 'WI-1', projectId: 'p1', workItemType: 'SCENE', stageId: 'scene-production', globalState: 'REVIEW', scene: { sceneId: 'Main', stage: 'V2', status: 'IN_PROGRESS' }, responsiveContract: unityContract(), baselineHash: 'sha256:abc', revision: 0, objective: '场景验收', moduleIds: ['scene'], allowedPaths: ['Assets/**'], forbiddenPaths: ['Library/**'], allowedActions: ['unity-code-change'], actionLevel: 'A3', actionType: 'unity-code-change', gateStatus: { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' } };
+  const native = { schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', workItemId: 'WI-1', projectId: 'p1', workItemType: 'SCENE', stageId: 'scene-production', globalState: 'REVIEW', scene: { sceneId: 'Main', stage: 'V2', status: 'IN_PROGRESS' }, responsiveContract: unityContract(), baselineId: 'baseline-abc', revision: 0, objective: '场景验收', moduleIds: ['scene'], allowedPaths: ['Assets/**'], forbiddenPaths: ['Library/**'], allowedActions: ['unity-code-change'], actionLevel: 'A3', actionType: 'unity-code-change', gateStatus: { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' } };
   put(repo, 'docs/native-work.json', native);
   put(repo, 'docs/native-evidence.json', unityEvidence('ASSETS', target.candidateId));
   put(repo, target.domainEvidenceRef.path, { ...target, workItemId: work.workItemId, nativeWorkItemRef: { path: 'docs/native-work.json' }, nativeEvidenceRef: { path: 'docs/native-evidence.json' } });
@@ -358,7 +355,7 @@ test('Unity ASSETS 从资源评审核对文字试装，V3 使用新的正式运�
   target.reviews.ASSETS = save('docs/v4-review.json', { schemaVersion: '1.0', workItemId: work.workItemId,
     objectId: target.sceneId, targetId: target.targetId, candidateId: target.candidateId, stage: 'ASSETS',
     purpose: 'imported-assets', decision: 'APPROVED', referenceTarget, userMessageRef,
-    targetRef: acceptedScreenshot.path, targetSha256: acceptedScreenshot.sha256 });
+    targetRef: acceptedScreenshot.path });
   const approvalIdentity = { stack: work.stack, workItemId: work.workItemId, targetId: target.targetId,
     candidateId: target.candidateId, reviewRef: target.reviews.ASSETS };
   const ruleApprovalRef = save('docs/trial-rule.json', { schemaVersion: '1.0', ...approvalIdentity,
@@ -380,12 +377,12 @@ function unityMultiFixture(t, stage) {
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const save = (path, value) => {
     put(repo, path, value);
-    return { path, sha256: createHash('sha256').update(readFileSync(join(repo, path))).digest('hex') };
+    return { path };
   };
   save('evidence/quality.txt', Buffer.from('合成测试数据'));
   const qualityChecks = ['themeFit', 'audienceFit', 'taskReadability', 'viewingComfort', 'artCompletion'].map((dimension) => ({ dimension, status: 'PASS', evidenceRef: 'evidence/quality.txt' }));
   const work = { workItemId: 'WI-1', projectId: 'p1', workItemType: 'SCENE', stack: 'unity', evidenceRoot: 'evidence', evidenceRef: { path: 'evidence/manifest.json' }, visual: { objectId: 'Main', targets: [] } };
-  const native = { schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', workItemId: 'WI-1', projectId: 'p1', workItemType: 'SCENE', stageId: 'scene-production', globalState: 'REVIEW', scene: { sceneId: 'Main', stage: stage === 'V3' ? 'V3' : 'V2', status: 'IN_PROGRESS' }, responsiveContract: unityContract(), baselineHash: 'sha256:abc', revision: 0, objective: '测试', moduleIds: ['scene'], allowedPaths: ['Assets/**'], forbiddenPaths: ['Library/**'], allowedActions: ['unity-code-change'], actionLevel: 'A3', actionType: 'unity-code-change', gateStatus: { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' } };
+  const native = { schemaVersion: '1.0', visualStageModel: 'module-four-phase-v1', workItemId: 'WI-1', projectId: 'p1', workItemType: 'SCENE', stageId: 'scene-production', globalState: 'REVIEW', scene: { sceneId: 'Main', stage: stage === 'V3' ? 'V3' : 'V2', status: 'IN_PROGRESS' }, responsiveContract: unityContract(), baselineId: 'baseline-abc', revision: 0, objective: '测试', moduleIds: ['scene'], allowedPaths: ['Assets/**'], forbiddenPaths: ['Library/**'], allowedActions: ['unity-code-change'], actionLevel: 'A3', actionType: 'unity-code-change', gateStatus: { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' } };
   save('docs/native-work.json', native);
   const manifest = { workItemId: work.workItemId, stack: work.stack, visualStage: 'V3', items: [] };
   const visualCategories = ['runtime-layout', 'runtime-interaction'];
@@ -403,7 +400,7 @@ function unityMultiFixture(t, stage) {
     const message = `synthetic-user-${id}`;
     target.assetReviewRef = save(`docs/assets-${id}.json`, { schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack, visualStage: 'ASSETS', candidateId, technicalStatus: 'PASS', humanStatus: 'PASS', userMessageRef: message, qualityChecks, assets: [{ assetId: id, assetType: 'image', output: referenceTarget.path, sourceRef: 'synthetic', sourceKind: 'hand-authored' }] });
     for (const [name, reviewStage, purpose] of [['V2', 'V2', 'target'], ['LAYOUTDecomposition', 'LAYOUT', 'decomposition'], ['LAYOUTLayout', 'LAYOUT', 'layout'], ['ASSETS', 'ASSETS', 'imported-assets'], ['V3', 'V3', 'runtime-acceptance']]) {
-      const review = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: 'Main', targetId: id, candidateId, stage: reviewStage, purpose, decision: 'APPROVED', userMessageRef: message, referenceTarget, targetRef: referenceTarget.path, targetSha256: referenceTarget.sha256, ...(name === 'V2' ? { qualityChecks } : {}) };
+      const review = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: 'Main', targetId: id, candidateId, stage: reviewStage, purpose, decision: 'APPROVED', userMessageRef: message, referenceTarget, targetRef: referenceTarget.path, ...(name === 'V2' ? { qualityChecks } : {}) };
       if (name === 'LAYOUTLayout') {
         review.decompositionReviewRef = target.reviews.LAYOUTDecomposition;
         review.layoutSpecRef = unityLayoutFixture(save, target, { prefix: `docs/${id}` }).planRef;

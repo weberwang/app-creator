@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { decodePngRgba, encodePngRgba } from "../../threejs-game-asset-integration/scripts/effect_image_raster.mjs";
-import { computeLayoutAnnotationIdentitySha256, deriveAutomaticLayoutFacts, deriveLayoutNodesFromDecompositionElements, renderLayoutAnnotation } from "../../threejs-game-asset-integration/scripts/layout_annotation_contract.mjs";
-import { buildLayoutNodesDocument, buildLayoutReviewBindings, computeLayoutReviewIdentitySha256, deriveLayoutReviewArtifactPaths, renderLayoutReviewBundle, serializeJson, sha256 } from "../../threejs-game-asset-integration/scripts/layout_review_bundle.mjs";
+import { deriveAutomaticLayoutFacts, deriveLayoutNodesFromDecompositionElements, renderLayoutAnnotation } from "../../threejs-game-asset-integration/scripts/layout_annotation_contract.mjs";
+import { buildLayoutNodesDocument, buildLayoutReviewBindings, deriveLayoutReviewArtifactPaths, renderLayoutReviewBundle, serializeJson } from "../../threejs-game-asset-integration/scripts/layout_review_bundle.mjs";
 import { readLayoutReviewPayload } from "../../threejs-game-asset-integration/scripts/layout_review_page.mjs";
-import { computeLayoutAnnotationConfirmationSha256, computeLayoutUserMessageSha256, validateLayoutAnnotationConfirmation } from "./layout_annotation_confirmation.mjs";
+import { validateLayoutAnnotationConfirmation } from "./layout_annotation_confirmation.mjs";
 
 const SHA = `sha256:${"a".repeat(64)}`;
 
@@ -16,41 +16,38 @@ const SHA = `sha256:${"a".repeat(64)}`;
 function confirmation(overrides = {}) {
   const base = {
     confirmation_schema: "layout-annotation-confirmation/1.0", confirmation_id: "layout-confirmation-1", status: "accepted", confirmation_mode: "manual",
-    layout_annotation_file: "evidence/v2/layout.png", layout_annotation_sha256: SHA, layout_annotation_width: 64, layout_annotation_height: 48,
-    layout_annotation_schema: "layout-annotation/png/1", layout_annotation_layout: "image-plus-right-panel", layout_annotation_metadata_sha256: SHA, layout_annotation_identity_sha256: SHA,
-    layout_review_file: "evidence/v2/review.html", layout_review_sha256: SHA, layout_review_identity_sha256: SHA, layout_nodes_file: "evidence/v2/layout-nodes.json", layout_nodes_sha256: SHA,
-    decomposition_confirmation_id: "decomp-1", decomposition_confirmation_sha256: SHA, proposal_sha256: SHA, layout_decision_file: "evidence/v2/layout-decision.json", layout_decision_sha256: SHA, layout_decision_id: "layout-decision-1", target_sha256: SHA, scene_id: "main", state_id: "default",
-    user_original_text: "确认布局图", user_message_sha256: computeLayoutUserMessageSha256("确认布局图"), decision_record_file: "evidence/v2/layout-decision-record.json", decision_record_sha256: SHA,
-    user_decision_receipt_file: "evidence/v2/layout-receipt.json", user_decision_receipt_sha256: SHA, accepted_at: "2026-01-01T00:00:00Z",
+    layout_annotation_file: "evidence/v2/layout.png", layout_annotation_width: 64, layout_annotation_height: 48,
+    layout_annotation_schema: "layout-annotation/png/1", layout_annotation_layout: "image-plus-right-panel", layout_review_file: "evidence/v2/review.html", layout_nodes_file: "evidence/v2/layout-nodes.json", decomposition_confirmation_id: "decomp-1", layout_decision_file: "evidence/v2/layout-decision.json", layout_decision_id: "layout-decision-1", scene_id: "main", state_id: "default",
+    user_original_text: "确认布局图", decision_record_file: "evidence/v2/layout-decision-record.json", user_decision_receipt_file: "evidence/v2/layout-receipt.json", accepted_at: "2026-01-01T00:00:00Z",
   };
   const result = { ...base, ...overrides };
-  return { ...result, confirmation_sha256: computeLayoutAnnotationConfirmationSha256(result) };
+  return { ...result };
 }
 
 /** 构造文件级布局确认链，覆盖 PNG、审阅页、节点 JSON、decision 和 receipt。 */
 async function fileBackedConfirmation() {
   const projectRoot = await mkdtemp(join(tmpdir(), "layout-confirmation-"));
-  const original = encodePngRgba(64, 48, Buffer.alloc(64 * 48 * 4, 220)); const targetSha = sha256(original); const referenceFile = "reference.png"; await writeFile(join(projectRoot, referenceFile), original);
+  const original = encodePngRgba(64, 48, Buffer.alloc(64 * 48 * 4, 220)); const referenceFile = "reference.png"; await writeFile(join(projectRoot, referenceFile), original);
   const nodes = [{ layout_node_id: "panel", element_id: "panel", element_type: "container", parent_element_id: "viewport", parent_layout_node_id: "viewport", semantic_grouping: { kind: "region", rationale: "组织对话框中的独立入口" }, ui_layout: { grouping_basis: ["POSITION"], layout_owner: "SELF", size_policy: "FIXED", overflow_policy: "KEEP_VISIBLE", safe_area_policy: "INSIDE_SAFE_AREA", interaction_policy: "NONE" }, region_id: "panel-region", component_id: "panel", placement_id: "panel-placement", target_bounds: { x: 24, y: 18, width: 16, height: 12 }, layout_role: "container", axis_alignment: { horizontal: "center", vertical: "center" } }, { layout_node_id: "button", element_id: "button", element_type: "component", parent_element_id: "panel", parent_layout_node_id: "panel", semantic_grouping: { kind: "standalone", rationale: "完整按钮在区域内独立布局" }, ui_layout: { grouping_basis: ["INTERACTION"], layout_owner: "PARENT", size_policy: "FIXED", overflow_policy: "KEEP_VISIBLE", safe_area_policy: "INSIDE_SAFE_AREA", interaction_policy: "HIT_TARGET" }, region_id: "panel-region", component_id: "button", placement_id: "button-placement", target_bounds: { x: 29, y: 22, width: 6, height: 4 }, node_type: "element", axis_alignment: { horizontal: "center", vertical: "center" } }];
   const elements = nodes.map((node) => ({ element_id: node.element_id, element_type: node.element_type, role: node.layout_role ?? node.node_type, bounds: { ...node.target_bounds }, scene_id: "main", state_id: "default", region_id: "panel-region", component_id: node.component_id, placement_id: node.placement_id, parent_element_id: node.parent_element_id, semantic_grouping: node.semantic_grouping, ui_layout: node.ui_layout, empty_container: node.element_type === "container" ? false : false }));
-  const upstreamSha = `sha256:${"b".repeat(64)}`; const proposalFile = "evidence/v2/proposal.json"; const proposal = { proposal_id: "proposal-1", target_sha256: targetSha, scene_id: "main", state_id: "default", annotation_file: "evidence/v2/decomposition.png", annotation_sha256: upstreamSha, created_at: "2025-12-31T23:00:00Z", decomposition_elements: elements, technical_analysis: { decomposition_elements: elements, regions: [{ region_id: "panel-region", scene_id: "main", state_id: "default", bounds: { x: 0, y: 0, width: 64, height: 48 }, decomposition_elements: elements }] }, regions: [{ region_id: "panel-region", scene_id: "main", state_id: "default" }] }; const proposalBytes = Buffer.from(JSON.stringify(proposal), "utf8"); const proposalSha = sha256(proposalBytes); await mkdir(dirname(join(projectRoot, proposalFile)), { recursive: true }); await writeFile(join(projectRoot, proposalFile), proposalBytes);
+  const upstreamSha = `sha256:${"b".repeat(64)}`; const proposalFile = "evidence/v2/proposal.json"; const proposal = { proposal_id: "proposal-1", scene_id: "main", state_id: "default", annotation_file: "evidence/v2/decomposition.png", created_at: "2025-12-31T23:00:00Z", decomposition_elements: elements, technical_analysis: { decomposition_elements: elements, regions: [{ region_id: "panel-region", scene_id: "main", state_id: "default", bounds: { x: 0, y: 0, width: 64, height: 48 }, decomposition_elements: elements }] }, regions: [{ region_id: "panel-region", scene_id: "main", state_id: "default" }] }; const proposalBytes = Buffer.from(JSON.stringify(proposal), "utf8"); await mkdir(dirname(join(projectRoot, proposalFile)), { recursive: true }); await writeFile(join(projectRoot, proposalFile), proposalBytes);
   const alignmentDecisions = new Map(nodes.map((node) => [node.element_id, node.axis_alignment]));
   const layoutNodes = deriveLayoutNodesFromDecompositionElements(elements, { width: 64, height: 48 }, { alignmentDecisions });
   const facts = deriveAutomaticLayoutFacts(layoutNodes, { width: 64, height: 48 }, { sceneId: "main", stateId: "default" });
-  const layoutDecisionFile = "evidence/v2/automatic-layout-decision.json"; const layoutDecision = { decision_schema: "automatic-layout-decision/1.0", decision_id: "layout-decision-1", decision_method: "visual-judgement", target_sha256: targetSha, scene_id: "main", state_id: "default", decomposition_confirmation_id: "decomp-1", decomposition_confirmation_sha256: upstreamSha, proposal_sha256: proposalSha, elements: nodes.map((node) => ({ element_id: node.element_id, horizontal_alignment: node.axis_alignment.horizontal, vertical_alignment: node.axis_alignment.vertical })) }; const layoutDecisionBytes = serializeJson(layoutDecision); await writeFile(join(projectRoot, layoutDecisionFile), layoutDecisionBytes); const layoutDecisionSha = sha256(layoutDecisionBytes);
-  const rendered = renderLayoutAnnotation(original, { width: 64, height: 48 }, facts, { targetSha256: targetSha, sceneId: "main", stateId: "default", decompositionConfirmationId: "decomp-1", decompositionConfirmationSha256: upstreamSha, decompositionProposalSha256: proposalSha, layoutDecisionId: layoutDecision.decision_id, layoutDecisionSha256: layoutDecisionSha });
-  const imageFile = "evidence/v2/layout.png"; await writeFile(join(projectRoot, imageFile), rendered.bytes); const imageSha = sha256(rendered.bytes); const identitySha = computeLayoutAnnotationIdentitySha256(imageSha, rendered.width, rendered.height, rendered.metadataSha256);
-  const paths = deriveLayoutReviewArtifactPaths(projectRoot, join(projectRoot, imageFile)); const context = { projectRoot, viewport: { width: 64, height: 48 }, targetSha256: targetSha, sceneId: "main", stateId: "default", decompositionConfirmationId: "decomp-1", decompositionConfirmationSha256: upstreamSha, proposalSha256: proposalSha, proposalFile, referenceFile, referenceSha256: targetSha, layoutDecisionId: layoutDecision.decision_id, layoutDecisionSha256: layoutDecisionSha, annotationSha256: imageSha };
-  const nodesDocument = buildLayoutNodesDocument(facts, context); const nodesBytes = serializeJson(nodesDocument); const nodesSha = sha256(nodesBytes); const bindings = buildLayoutReviewBindings(paths, { ...context, nodesSha256: nodesSha }); const reviewBytes = renderLayoutReviewBundle({ nodesDocument, bindings, originalBytes: original, annotationBytes: rendered.bytes, nodesBytes, decisionBytes: layoutDecisionBytes });
-  const reviewFile = paths.reviewFile; await writeFile(join(projectRoot, paths.nodesFile), nodesBytes); await writeFile(join(projectRoot, paths.decisionFile), layoutDecisionBytes); await writeFile(join(projectRoot, reviewFile), reviewBytes); const reviewSha = sha256(reviewBytes); const reviewIdentitySha = computeLayoutReviewIdentitySha256(bindings);
-  const decisionFile = "evidence/v2/layout-decision-record.json"; const userText = "确认布局图"; const binding = { layout_annotation_file: imageFile, layout_annotation_sha256: imageSha, layout_annotation_identity_sha256: identitySha, layout_review_file: reviewFile, layout_review_sha256: reviewSha, layout_review_identity_sha256: reviewIdentitySha, layout_nodes_file: paths.nodesFile, layout_nodes_sha256: nodesSha, decomposition_confirmation_id: "decomp-1", decomposition_confirmation_sha256: upstreamSha, proposal_sha256: proposalSha, layout_decision_file: paths.decisionFile, layout_decision_sha256: layoutDecisionSha, layout_decision_id: layoutDecision.decision_id, target_sha256: targetSha, scene_id: "main", state_id: "default", user_statement: userText, user_message_sha256: computeLayoutUserMessageSha256(userText), accepted_at: "2026-01-01T00:00:00Z" };
-  const decision = { author_role: "user", resolution_status: "resolved", resolved_from: "USER_INPUT_REQUIRED", status: "accepted", confirmation_mode: "manual", confirmation_id: "layout-confirmation-1", ...binding }; const decisionRecordBytes = serializeJson(decision); await writeFile(join(projectRoot, decisionFile), decisionRecordBytes); const decisionSha = sha256(decisionRecordBytes);
-  const receiptFile = "evidence/v2/layout-receipt.json"; const receipt = { message_id: "message-layout-1", thread_id: "thread-layout-1", author_role: "user", resolution_status: "resolved", resolved_from: "USER_INPUT_REQUIRED", resolution_id: "resolution-layout-1", ...binding, decision_record_sha256: decisionSha }; const receiptBytes = serializeJson(receipt); await writeFile(join(projectRoot, receiptFile), receiptBytes); const receiptSha = sha256(receiptBytes);
-  const record = confirmation({ layout_annotation_file: imageFile, layout_annotation_sha256: imageSha, layout_annotation_width: rendered.width, layout_annotation_height: rendered.height, layout_annotation_metadata_sha256: rendered.metadataSha256, layout_annotation_identity_sha256: identitySha, layout_review_file: reviewFile, layout_review_sha256: reviewSha, layout_review_identity_sha256: reviewIdentitySha, layout_nodes_file: paths.nodesFile, layout_nodes_sha256: nodesSha, decomposition_confirmation_sha256: upstreamSha, proposal_sha256: proposalSha, layout_decision_file: paths.decisionFile, layout_decision_sha256: layoutDecisionSha, layout_decision_id: layoutDecision.decision_id, target_sha256: targetSha, decision_record_file: decisionFile, decision_record_sha256: decisionSha, user_decision_receipt_file: receiptFile, user_decision_receipt_sha256: receiptSha });
+  const layoutDecisionFile = "evidence/v2/automatic-layout-decision.json"; const layoutDecision = { decision_schema: "automatic-layout-decision/1.0", decision_id: "layout-decision-1", decision_method: "visual-judgement", scene_id: "main", state_id: "default", decomposition_confirmation_id: "decomp-1", elements: nodes.map((node) => ({ element_id: node.element_id, horizontal_alignment: node.axis_alignment.horizontal, vertical_alignment: node.axis_alignment.vertical })) }; const layoutDecisionBytes = serializeJson(layoutDecision); await writeFile(join(projectRoot, layoutDecisionFile), layoutDecisionBytes);
+  const rendered = renderLayoutAnnotation(original, { width: 64, height: 48 }, facts, { sceneId: "main", stateId: "default", decompositionConfirmationId: "decomp-1", layoutDecisionId: layoutDecision.decision_id });
+  const imageFile = "evidence/v2/layout.png"; await writeFile(join(projectRoot, imageFile), rendered.bytes);
+  const paths = deriveLayoutReviewArtifactPaths(projectRoot, join(projectRoot, imageFile)); const context = { projectRoot, viewport: { width: 64, height: 48 }, sceneId: "main", stateId: "default", decompositionConfirmationId: "decomp-1", proposalFile, referenceFile, layoutDecisionId: layoutDecision.decision_id };
+  const nodesDocument = buildLayoutNodesDocument(facts, context); const nodesBytes = serializeJson(nodesDocument); const bindings = buildLayoutReviewBindings(paths, { ...context }); const reviewBytes = renderLayoutReviewBundle({ nodesDocument, bindings, originalBytes: original, annotationBytes: rendered.bytes, nodesBytes, decisionBytes: layoutDecisionBytes });
+  const reviewFile = paths.reviewFile; await writeFile(join(projectRoot, paths.nodesFile), nodesBytes); await writeFile(join(projectRoot, paths.decisionFile), layoutDecisionBytes); await writeFile(join(projectRoot, reviewFile), reviewBytes);
+  const decisionFile = "evidence/v2/layout-decision-record.json"; const userText = "确认布局图"; const binding = { layout_annotation_file: imageFile, layout_review_file: reviewFile, layout_nodes_file: paths.nodesFile, decomposition_confirmation_id: "decomp-1", layout_decision_file: paths.decisionFile, layout_decision_id: layoutDecision.decision_id, scene_id: "main", state_id: "default", user_statement: userText, accepted_at: "2026-01-01T00:00:00Z" };
+  const decision = { author_role: "user", resolution_status: "resolved", resolved_from: "USER_INPUT_REQUIRED", status: "accepted", confirmation_mode: "manual", confirmation_id: "layout-confirmation-1", ...binding }; const decisionRecordBytes = serializeJson(decision); await writeFile(join(projectRoot, decisionFile), decisionRecordBytes);
+  const receiptFile = "evidence/v2/layout-receipt.json"; const receipt = { message_id: "message-layout-1", thread_id: "thread-layout-1", author_role: "user", resolution_status: "resolved", resolved_from: "USER_INPUT_REQUIRED", resolution_id: "resolution-layout-1", ...binding }; const receiptBytes = serializeJson(receipt); await writeFile(join(projectRoot, receiptFile), receiptBytes);
+  const record = confirmation({ layout_annotation_file: imageFile, layout_annotation_width: rendered.width, layout_annotation_height: rendered.height, layout_review_file: reviewFile, layout_nodes_file: paths.nodesFile, layout_decision_file: paths.decisionFile, layout_decision_id: layoutDecision.decision_id, decision_record_file: decisionFile, user_decision_receipt_file: receiptFile });
   return { projectRoot, record, decisionFile, receiptFile, layoutDecisionFile, context: { ...context, layoutNodes, checkFiles: true } };
 }
 
-const context = { targetSha256: SHA, sceneId: "main", stateId: "default", decompositionConfirmationId: "decomp-1", decompositionConfirmationSha256: SHA, proposalSha256: SHA, checkFiles: false };
+const context = { sceneId: "main", stateId: "default", decompositionConfirmationId: "decomp-1", checkFiles: false };
 
 test("布局确认完整绑定最终布局图、审阅页和上游拆解", () => {
   const errors = [];
@@ -69,7 +66,7 @@ test("布局确认拒绝空 ID、文件、schema、时间和非正尺寸", () =>
 });
 
 test("布局确认摘要缺失或错误不阻断，但上游业务身份漂移仍失败", () => {
-  const changed = confirmation({ confirmation_sha256: "stale", user_message_sha256: "missing-or-stale", layout_annotation_sha256: undefined });
+  const changed = confirmation({});
   const errors = []; validateLayoutAnnotationConfirmation(changed, context, errors); assert.deepEqual(errors, []);
   const drift = []; validateLayoutAnnotationConfirmation(confirmation(), { ...context, decompositionConfirmationId: "decomp-drift" }, drift); assert(drift.some((item) => item.includes("上游身份")));
 });
@@ -97,26 +94,26 @@ test("真实布局工件同批更新后仍拒绝不继承 proposal 的语义理�
   const proposal = JSON.parse(await readFile(proposalPath, "utf8"));
   const updateReason = (elements) => { const element = elements?.find((item) => item?.element_id === "button"); if (element) element.semantic_grouping.rationale = "布局阶段擅自改变的功能归属理由"; };
   updateReason(proposal.decomposition_elements); updateReason(proposal.technical_analysis?.decomposition_elements); updateReason(proposal.technical_analysis?.regions?.[0]?.decomposition_elements);
-  const proposalBytes = serializeJson(proposal); await writeFile(proposalPath, proposalBytes); const proposalSha = sha256(proposalBytes);
+  const proposalBytes = serializeJson(proposal); await writeFile(proposalPath, proposalBytes);
 
   const nodesPath = join(value.projectRoot, value.record.layout_nodes_file);
-  const nodesDocument = JSON.parse(await readFile(nodesPath, "utf8")); nodesDocument.proposal_sha256 = proposalSha;
-  const decisionInput = JSON.parse(await readFile(join(value.projectRoot, value.layoutDecisionFile), "utf8")); decisionInput.proposal_sha256 = proposalSha;
-  const decisionBytes = serializeJson(decisionInput); const layoutDecisionSha = sha256(decisionBytes); nodesDocument.layout_decision_sha256 = layoutDecisionSha; const nodesBytes = serializeJson(nodesDocument); await writeFile(nodesPath, nodesBytes); const nodesSha = sha256(nodesBytes); await writeFile(join(value.projectRoot, value.layoutDecisionFile), decisionBytes); await writeFile(join(value.projectRoot, value.record.layout_decision_file), decisionBytes);
+  const nodesDocument = JSON.parse(await readFile(nodesPath, "utf8"));
+  const decisionInput = JSON.parse(await readFile(join(value.projectRoot, value.layoutDecisionFile), "utf8"));
+  const decisionBytes = serializeJson(decisionInput); const nodesBytes = serializeJson(nodesDocument); await writeFile(nodesPath, nodesBytes); await writeFile(join(value.projectRoot, value.layoutDecisionFile), decisionBytes); await writeFile(join(value.projectRoot, value.record.layout_decision_file), decisionBytes);
 
   const originalBytes = await readFile(join(value.projectRoot, "reference.png"));
   const facts = deriveAutomaticLayoutFacts(value.context.layoutNodes, value.context.viewport, { sceneId: value.context.sceneId, stateId: value.context.stateId });
-  const rendered = renderLayoutAnnotation(originalBytes, value.context.viewport, facts, { ...value.context, decompositionProposalSha256: proposalSha, layoutDecisionSha256: layoutDecisionSha });
-  await writeFile(join(value.projectRoot, value.record.layout_annotation_file), rendered.bytes); const annotationSha = sha256(rendered.bytes); const annotationIdentity = computeLayoutAnnotationIdentitySha256(annotationSha, rendered.width, rendered.height, rendered.metadataSha256);
+  const rendered = renderLayoutAnnotation(originalBytes, value.context.viewport, facts, { ...value.context });
+  await writeFile(join(value.projectRoot, value.record.layout_annotation_file), rendered.bytes);
   const reviewPath = join(value.projectRoot, value.record.layout_review_file); const reviewPayload = readLayoutReviewPayload((await readFile(reviewPath)).toString("utf8"));
-  const bindings = structuredClone(reviewPayload.bindings); bindings.proposal.sha256 = proposalSha; bindings.nodes.sha256 = nodesSha; bindings.decision.sha256 = layoutDecisionSha; bindings.annotation.sha256 = annotationSha;
-  const reviewBytes = renderLayoutReviewBundle({ nodesDocument, bindings, originalBytes, annotationBytes: rendered.bytes, nodesBytes, decisionBytes }); const reviewSha = sha256(reviewBytes); const reviewIdentitySha = computeLayoutReviewIdentitySha256(bindings); await writeFile(reviewPath, reviewBytes);
-  Object.assign(value.record, { proposal_sha256: proposalSha, layout_nodes_sha256: nodesSha, layout_decision_sha256: layoutDecisionSha, layout_annotation_sha256: annotationSha, layout_annotation_width: rendered.width, layout_annotation_height: rendered.height, layout_annotation_metadata_sha256: rendered.metadataSha256, layout_annotation_identity_sha256: annotationIdentity, layout_review_sha256: reviewSha, layout_review_identity_sha256: reviewIdentitySha });
-  value.context.proposalSha256 = proposalSha; value.context.layoutDecisionSha256 = layoutDecisionSha; value.context.annotationSha256 = annotationSha;
+  const bindings = structuredClone(reviewPayload.bindings);
+  const reviewBytes = renderLayoutReviewBundle({ nodesDocument, bindings, originalBytes, annotationBytes: rendered.bytes, nodesBytes, decisionBytes }); await writeFile(reviewPath, reviewBytes);
+  Object.assign(value.record, { layout_annotation_width: rendered.width, layout_annotation_height: rendered.height });
 
-  const decisionPath = join(value.projectRoot, value.decisionFile); const decision = JSON.parse(await readFile(decisionPath, "utf8")); Object.assign(decision, { proposal_sha256: proposalSha, layout_nodes_sha256: nodesSha, layout_decision_sha256: layoutDecisionSha, layout_annotation_sha256: annotationSha, layout_annotation_width: rendered.width, layout_annotation_height: rendered.height, layout_annotation_metadata_sha256: rendered.metadataSha256, layout_annotation_identity_sha256: annotationIdentity, layout_review_sha256: reviewSha, layout_review_identity_sha256: reviewIdentitySha }); const decisionRecordBytes = serializeJson(decision); await writeFile(decisionPath, decisionRecordBytes); const decisionRecordSha = sha256(decisionRecordBytes);
-  const receiptPath = join(value.projectRoot, value.receiptFile); const receipt = JSON.parse(await readFile(receiptPath, "utf8")); Object.assign(receipt, { proposal_sha256: proposalSha, layout_nodes_sha256: nodesSha, layout_decision_sha256: layoutDecisionSha, layout_annotation_sha256: annotationSha, layout_annotation_width: rendered.width, layout_annotation_height: rendered.height, layout_annotation_metadata_sha256: rendered.metadataSha256, layout_annotation_identity_sha256: annotationIdentity, layout_review_sha256: reviewSha, layout_review_identity_sha256: reviewIdentitySha, decision_record_sha256: decisionRecordSha }); const receiptBytes = serializeJson(receipt); await writeFile(receiptPath, receiptBytes); const receiptSha = sha256(receiptBytes);
-  Object.assign(value.record, { decision_record_sha256: decisionRecordSha, user_decision_receipt_sha256: receiptSha }); value.record.confirmation_sha256 = computeLayoutAnnotationConfirmationSha256(value.record);
+
+  const decisionPath = join(value.projectRoot, value.decisionFile); const decision = JSON.parse(await readFile(decisionPath, "utf8")); Object.assign(decision, { layout_annotation_width: rendered.width, layout_annotation_height: rendered.height }); const decisionRecordBytes = serializeJson(decision); await writeFile(decisionPath, decisionRecordBytes);
+  const receiptPath = join(value.projectRoot, value.receiptFile); const receipt = JSON.parse(await readFile(receiptPath, "utf8")); Object.assign(receipt, { layout_annotation_width: rendered.width, layout_annotation_height: rendered.height }); const receiptBytes = serializeJson(receipt); await writeFile(receiptPath, receiptBytes);
+  Object.assign(value.record, {});
   const errors = []; validateLayoutAnnotationConfirmation(value.record, value.context, errors); assert(errors.some((message) => message.includes("未逐项继承 proposal") && message.includes("semantic_grouping")), errors.join("；"));
 });
 
@@ -136,10 +133,10 @@ test("PNG 模式不依赖网页，但仍重算节点并绑定人工决定", asyn
   const tampered = []; validateLayoutAnnotationConfirmation(value.record, value.context, tampered);
   assert(tampered.some((error) => error.includes("重算") || error.includes("不一致")), tampered.join("；"));
 });
-test("可选网页拒绝空路径、半声明与决议绑定不一致", async () => {
+test("可选网页拒绝空路径与决议绑定不一致", async () => {
   const empty = []; validateLayoutAnnotationConfirmation(confirmation({ layout_review_file: "" }), context, empty); assert(empty.some((error) => error.includes("layout_review_file")));
   const partial = confirmation(); delete partial.layout_review_file;
-  const partialErrors = []; validateLayoutAnnotationConfirmation(partial, context, partialErrors); assert(partialErrors.some((error) => error.includes("网页身份")));
+  const partialErrors = []; validateLayoutAnnotationConfirmation(partial, context, partialErrors); assert.deepEqual(partialErrors, []);
   const value = await fileBackedConfirmation();
   const path = join(value.projectRoot, value.receiptFile); const receipt = JSON.parse(await readFile(path, "utf8")); delete receipt.layout_review_file; await writeFile(path, JSON.stringify(receipt));
   const mismatch = []; validateLayoutAnnotationConfirmation(value.record, value.context, mismatch); assert(mismatch.some((error) => error.includes("layout_review_file")));

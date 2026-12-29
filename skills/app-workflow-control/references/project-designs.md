@@ -95,7 +95,7 @@ flowchart LR
 
 | 影响卡归属 | 制作入口 |
 | --- | --- |
-| `new-module` 独立机制 | 新 ID 必须未占用。已有正式模块时用 `handoff.newModule` 和独立新增路径按[新模块规则](change-impact.md)先 `assess-change`，再核对 `basisSha256` 和消费者，执行 `revise-module`。原工作项保持原状。按返回的工作项路径做新模块 V0 和 V1 |
+| `new-module` 独立机制 | 新 ID 必须未占用。已有正式模块时用 `handoff.newModule` 和独立新增路径按[新模块规则](change-impact.md)先 `assess-change`，再核对 `basisVersion` 和消费者，执行 `revise-module`。原工作项保持原状。按返回的工作项路径做新模块 V0 和 V1 |
 | `extend` 扩展已有模块 | 对 `ownerWorkItemPath` 评估功能、数据及消费者差异，按实际路由修改或复验 |
 | `visual` 视觉设计 | 优先复用角色、场景及 UI，按显示影响只重做受影响的 V2 稿件、制作与验收 |
 | `content` 同类内容 | 对照版本清单与前批验收，使用内容增量和批次入口 |

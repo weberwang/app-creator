@@ -99,7 +99,7 @@ const draft = { type: 'object', additionalProperties: false, required: ['edits']
 /** 写操作统一绑定项目和读取版本，跳过由用户显式传入。 */
 function tool(name, caption, payload, required = []) {
   const read = !payload;
-  const properties = read ? identity : { ...identity, version: { type: 'string', pattern: '^[a-f0-9]{64}$' }, ...payload };
+  const properties = read ? identity : { ...identity, version: { type: 'string', minLength: 1 }, ...payload };
   return { name, title: caption, description: caption, _meta: { ui: { visibility: ['app'] } },
     ...(read && { annotations: { readOnlyHint: true } }),
     inputSchema: { type: 'object', additionalProperties: false, properties,

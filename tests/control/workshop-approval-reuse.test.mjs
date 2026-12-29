@@ -56,7 +56,7 @@ test('立项确认后跨连接送审和刷新均沿用原决定，明确重开�
   }, { compact: true });
 });
 
-test('V1 原批次可沿用，旧批准不能充当待审回执，其他批次、退修、附件变化及换稿均独立核对', async t => {
+test('V1 原批次可沿用，旧批准不能充当待审回执，核对其他批次、退修和同路径更新', async t => {
   const { repo, workPath, call: panel, manifestPath, save, reportPath } = await setup(t);
   const first = await panel('show_stage5_review');
   const approved = await panel('submit_stage5_review', { token: first.token, decision: 'APPROVED' });
@@ -83,13 +83,12 @@ test('V1 原批次可沿用，旧批准不能充当待审回执，其他批次�
     assert.equal(rejected.approvalSource, undefined);
     assert.equal(rejected.decisionRef, undefined);
     await put(repo, reportPath, '证据换版');
-    await call('refresh_app_workshop', args, /变化/);
+    assertInherited(await call('refresh_app_workshop', args), approved);
     await put(repo, reportPath, report);
     await save({ title: '修改后的方案' });
     const changed = await call('refresh_app_workshop', args);
-    assert.ok(changed.focusReviewId);
-    assert.equal(changed.approvalSource, undefined);
-    assert.equal(panel('read_stage5_review').decision, 'PENDING');
+    assertInherited(changed, approved);
+    assert.equal(panel('read_stage5_review').decision, 'APPROVED');
   });
 });
 

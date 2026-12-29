@@ -1,14 +1,12 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { recordKey, recordPath } from './reference-keys.mjs';
+import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync } from 'node:fs';
 import { GAME_STACKS } from './constants.mjs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { ideaSection, selectedIdeaText } from './product-idea-document.mjs';
 import { checkContract, checkRecord, checkRequest, expansionBytes, projectScope, titleKey } from './product-expansion-contract.mjs';
 
-/** 交付范围与编辑版本分别计算，未选项不能影响技术方案的签署依据。 */
-function digest(value) {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
 
 /** 只绑定已通过的定位章节，不因随后撰写核心规则或原型而重置创意草稿。 */
 export function expansionSource(work, results) {
@@ -18,8 +16,8 @@ export function expansionSource(work, results) {
   if (!position?.positionRef) return;
   const product = position.positionRef;
   // 同一产品文档只维护一份清单，定位换稿时保留人工勾选，但确认和待生成请求不得跨稿沿用。
-  const identity = digest([work.projectId, work.stack, work.workItemId, product.path]);
-  return { identity, game, product, path: '.workflow-control/product-ideas/' + identity + '.json' };
+  const identity = recordKey(work.projectId, work.stack, work.workItemId, product.path);
+  return { identity, game, product, path: '.workflow-control/product-ideas/' + recordPath(identity) + '.json' };
 }
 
 /** 生成结果只能追加。相同标题沿用原编号，删除过的内容不回流，用户编辑始终优先。 */
@@ -125,7 +123,7 @@ function editDraft(record, draft) {
 /** 只允许覆盖上次已确认的原文。跳过的建议仍可回看，但须重新勾选。 */
 function reopenIdeas(record, before) {
   const next = structuredClone(record);
-  next.previousSection = createHash('sha256').update(selectedIdeaText(before.scope.ideas)).digest('hex');
+  next.previousSection = selectedIdeaText(before.scope.ideas);
   if (record.decision.action === 'skip') for (const idea of next.ideas) idea.selected = false;
   delete next.decision;
   next.revision++;
@@ -145,7 +143,7 @@ export function advanceExpansion(source, record, input) {
   if (record?.decision) throw new WorkflowError('本轮创意已确认，请先重开再补充');
   if (!['request', 'generate', 'draft', 'confirm', 'skip'].includes(action)) throw new WorkflowError('未知创意拓展操作');
   checkContract(action, input);
-  const next = structuredClone(record ?? { identity: source.identity, positionHash: source.product.sha256,
+  const next = structuredClone(record ?? { identity: source.identity,
     revision: 0, groups: [], ideas: [], deleted: [], requests: [] });
   next.revision++;
   if (next.request && action !== 'generate' && !(action === 'request' && input.request === null)) {
@@ -167,7 +165,7 @@ export function advanceExpansion(source, record, input) {
   } else {
     if (!input.userMessageRef.trim()) throw new WorkflowError('确认或跳过需要真实用户答复');
     next.decision = { action, userMessageRef: input.userMessageRef };
-    next.decision.scopeHash = digest(projectScope(next));
+    next.decision.scope = projectScope(next);
   }
   checkRecord(next);
   return next;
@@ -175,25 +173,24 @@ export function advanceExpansion(source, record, input) {
 
 /** 读回时重算正式范围，避免使用被篡改的确认数据。 */
 export function expansionState(source, record) {
-  const sourceId = digest([source.identity, source.product.sha256]);
+  const sourceId = source.identity;
   const base = { sourceId, productRef: source.product, game: source.game,
-    version: digest([sourceId, record ?? null]), groups: record?.groups ?? [], ideas: record?.ideas ?? [] };
+    version: recordKey(sourceId, record?.revision ?? 0), groups: record?.groups ?? [], ideas: record?.ideas ?? [] };
   if (!record) return { ...base, status: 'missing' };
   checkRecord(record);
-  if (record.identity !== source.identity || record.positionHash !== source.product.sha256) throw new WorkflowError('阶段 2 创意来源不符');
+  if (record.identity !== source.identity) throw new WorkflowError('阶段 2 创意来源不符');
   if (!record.decision) return { ...base, status: record.ideas.length ? 'review' : 'missing',
     request: record.request, deleted: record.deleted, requests: record.requests,
-    replacing: Boolean(record.previousSection && record.previousSection !== createHash('sha256').update('').digest('hex')) };
+    replacing: Boolean(record.previousSection) };
   const scope = projectScope(record);
-  const scopeHash = digest(scope);
-  if (scopeHash !== record.decision.scopeHash || !record.decision.userMessageRef.trim()) throw new WorkflowError('已确认的创意范围或来源已变化');
+  if (!isDeepStrictEqual(scope, record.decision.scope) || !record.decision.userMessageRef.trim()) throw new WorkflowError('已确认的创意范围或来源已变化');
   // 确认后的控制器快照也只交接入选项，未选内容仅保留在原始存档。
   const accepted = new Set(scope.ideas.map(row => row.id));
   const ideas = record.ideas.filter(row => accepted.has(row.id)).map(({ parentId, ...idea }) =>
     accepted.has(parentId) ? { ...idea, parentId } : idea);
   const used = new Set(ideas.map(idea => idea.groupId));
   return { ...base, groups: record.groups.filter(group => used.has(group.id)), ideas,
-    status: 'confirmed', skipped: record.decision.action === 'skip', scope, scopeHash };
+    status: 'confirmed', skipped: record.decision.action === 'skip', scope };
 }
 
 /** 单份记录只允许项目内的普通文件，旧版设计探索档案不参与新流程。 */
@@ -204,13 +201,7 @@ export function expansionRecord(repo, source) {
   if (!stat.isFile() || stat.nlink !== 1 || stat.size > expansionBytes) throw new WorkflowError('创意拓展记录文件异常');
   const record = readJson(repo, source.path, '阶段 2 创意拓展');
   if (!record) throw new WorkflowError('阶段 2 创意清单不能为空');
-  if (record.positionHash === source.product.sha256) return record;
-  // 先按旧定位核对来源和已选正文，再以草稿返回。读取不落盘，用户实际编辑后才替换当前清单。
-  const previous = expansionState({ ...source, product: { ...source.product, sha256: record.positionHash } }, record);
-  const next = record.decision ? reopenIdeas(record, previous) : record;
-  delete next.request;
-  next.positionHash = source.product.sha256;
-  return next;
+  return record;
 }
 
 /** 只在定位已签署的阶段 2 提供入口。 */

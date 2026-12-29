@@ -1,21 +1,16 @@
 import { stageResetImpact } from './impact-plan.mjs';
 import { resetHistory } from './workshop-history.mjs';
-import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { STAGE_LABELS, VISUAL_STAGES } from './constants.mjs';
 import { atomicWriteJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { loadWork } from './workflow.mjs';
-import { collectResetFiles } from './workshop-reset-files.mjs';
+import { cleanupFileState, collectResetFiles } from './workshop-reset-files.mjs';
 import { readResetPreview, saveResetPreview, saveResetReceipt } from './workshop-reset-previews.mjs';
 import { commitWorkshopReset, planWorkshopReset } from './workshop-reset-state.mjs';
 import { currentProductReview } from './product-stage-gates.mjs';
-
-/** 用于验证预览时看到的完整工作项、失效范围和文件计划。 */
-function fingerprint(value) {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
 
 /** 显示这次变成历史的正式记录，即使它们从未登记为清理候选。 */
 function describeRetainedRecords(work, nextWork, files) {
@@ -51,21 +46,20 @@ async function readReset(repo, args) {
   const { files, warnings } = await collectResetFiles(repo, { ...input, work, nextWork: plan.nextWork, affectedStages: plan.affectedStages });
   describeRetainedRecords(work, plan.nextWork, files);
   const impactPlan = stageResetImpact(plan, files);
-  const hash = fingerprint([work, plan, files, warnings, impactPlan]);
-  return { input, work, plan, files, warnings, hash, impactPlan };
+  return { input, work, plan, files, warnings, impactPlan };
 }
 
 /** 预览只读项目文件，确认令牌暂存在插件数据目录。 */
 export async function previewWorkshopReset(projectPath, args) {
   const repo = realpathSync(projectPath);
-  const { input, work, plan, files, warnings, hash, impactPlan } = await readReset(repo, args);
-  const token = await saveResetPreview({ repo, input, hash });
+  const { input, work, plan, files, warnings, impactPlan } = await readReset(repo, args);
+  const token = await saveResetPreview({ repo, input, revision: work.revision, files, warnings, impactPlan });
   return {
     token, impactPlan, target: input.targetStage, workItemId: work.workItemId,
     affectedStages: plan.affectedStages.map((id) => ({
       id, label: VISUAL_STAGES.includes(id) ? `阶段 5 · ${id}` : STAGE_LABELS[id],
     })),
-    files: files.map(({ sha256, ...entry }) => entry), warnings,
+    files: files.map(({ fileState, ...entry }) => entry), warnings,
   };
 }
 
@@ -79,13 +73,8 @@ function checkedSource(repo, entry) {
     const opened = fstatSync(descriptor);
     if (opened.dev !== info.dev || opened.ino !== info.ino || opened.size !== info.size
       || opened.nlink !== 1 || !opened.isFile()) throw new WorkflowError('文件已被替换');
-    const hash = createHash('sha256');
-    const buffer = Buffer.alloc(64 * 1024);
-    for (let length = readSync(descriptor, buffer); length; length = readSync(descriptor, buffer)) {
-      hash.update(buffer.subarray(0, length));
-    }
     const latest = lstatSync(target.absolute);
-    if (hash.digest('hex') !== entry.sha256 || latest.dev !== info.dev || latest.ino !== info.ino
+    if (!isDeepStrictEqual(cleanupFileState(opened), entry.fileState) || latest.dev !== info.dev || latest.ino !== info.ino
       || latest.nlink !== 1 || latest.mtimeMs !== info.mtimeMs || latest.ctimeMs !== info.ctimeMs) {
       throw new WorkflowError('文件内容或身份已变化');
     }
@@ -106,7 +95,7 @@ async function prepareRecovery(repo, token, snapshot, entries) {
     workItemPath: snapshot.input.workItemPath, workItemId: snapshot.work.workItemId,
     revision: snapshot.work.revision, approvedAt: new Date().toISOString(),
     request: snapshot.input, affectedStages: snapshot.plan.affectedStages,
-    files: entries.map(({ path, sha256, category }) => ({ path, sha256, category })),
+    files: entries.map(({ path, category }) => ({ path, category })),
   });
   return recoveryPath;
 }
@@ -127,7 +116,7 @@ function moveResetFiles(repo, recoveryPath, snapshot, entries) {
   }
   for (const entry of entries) {
     const fresh = current.get(entry.path);
-    if (fresh?.action !== 'delete' || fresh.sha256 !== entry.sha256 || fresh.category !== entry.category) {
+    if (fresh?.action !== 'delete' || !isDeepStrictEqual(fresh.fileState, entry.fileState) || fresh.category !== entry.category) {
       skipped.push({ path: entry.path, reason: fresh?.action === 'keep' ? fresh.reason : '文件或引用在重置后变化，已保留。' });
       continue;
     }
@@ -153,12 +142,16 @@ export async function applyWorkshopReset(projectPath, token, signal) {
   return withWorkLock(repo, initial.input.workItemPath, async () => {
     signal?.throwIfAborted();
     const preview = readResetPreview(repo, token);
-    if (preview.mode || preview.input.workItemPath !== initial.input.workItemPath || preview.hash !== initial.hash) {
+    if (preview.mode || preview.input.workItemPath !== initial.input.workItemPath || !isDeepStrictEqual(preview.input, initial.input)) {
       throw new WorkflowError('重置预览已变化，请重新预览');
     }
     if (preview.result) return preview.result;
     const snapshot = await readReset(repo, preview.input);
-    if (snapshot.hash !== preview.hash) throw new WorkflowError('受影响范围或文件已变化，请重新预览');
+    if (snapshot.work.revision !== preview.revision || !isDeepStrictEqual(snapshot.files, preview.files)
+      || !isDeepStrictEqual(snapshot.warnings, preview.warnings)
+      || !isDeepStrictEqual(JSON.parse(JSON.stringify(snapshot.impactPlan)), preview.impactPlan)) {
+      throw new WorkflowError('受影响范围或文件已变化，请重新预览');
+    }
     const entries = snapshot.files.filter(({ action }) => action === 'delete');
     try {
       for (const entry of entries) checkedSource(repo, entry);

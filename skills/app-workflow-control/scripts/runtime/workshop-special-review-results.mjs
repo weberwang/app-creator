@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { recordKey } from './reference-keys.mjs';
 import { readJson } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
@@ -9,14 +9,14 @@ import { isReviewDecisionIdentity, reviewDecisionSource } from './workshop-revie
 import { needsSketchReview } from './v2-sketch-labels.mjs';
 import { inspectEntityReview } from './module-entity-review-store.mjs';
 
-/** 标识符属于卡片，同批次的新决定通过指纹区分。 */
+/** 标识符属于卡片，同批次的新决定按轮次和路径区分。 */
 function specialRow(workItemPath, options) {
-  const id = createHash('sha256').update(JSON.stringify([workItemPath, options.kind])).digest('hex');
-  const fingerprint = createHash('sha256').update(JSON.stringify([options.decision, options.source])).digest('hex');
-  return { id, workItemPath, phaseId: 'scene-production', fingerprint, ...options };
+  const id = recordKey(workItemPath, options.kind);
+  const decisionKey = recordKey(options.decision, options.reviewVersion, options.source?.path);
+  return { id, workItemPath, phaseId: 'scene-production', decisionKey, ...options };
 }
 
-/** 专项结果必须仍绑定当前模块，且以工作项登记的实际文件摘要为准。 */
+/** 专项结果必须仍绑定当前模块，且以工作项登记的实际文件路径为准。 */
 function boundRecord(repo, work, ref, label, requireObject = true) {
   if (!ref) return null;
   try {
@@ -42,9 +42,9 @@ function foundationDataReview(repo, workItemPath, work) {
   const resettable = decision === 'APPROVED' && !work.globalDataRef && ['PROPOSAL', 'REVIEW'].includes(work.globalState);
   // 封存会改变文件字节；待审时则复用表单校验过重置标记的版本。
   let reviewVersion;
-  if (decision === 'APPROVED') reviewVersion = plan.entityReview.finalizationPlanSha256;
+  if (decision === 'APPROVED') reviewVersion = plan.entityReview.finalizationPlanVersion;
   else if (decision === 'PENDING') {
-    try { reviewVersion = inspectEntityReview(repo, { planPath: ref.path, reviewPath }).planSha256; }
+    try { reviewVersion = inspectEntityReview(repo, { planPath: ref.path, reviewPath }).reviewVersion; }
     catch { /* 无法读取时不签发可用于继续提交的版本。 */ }
   }
   return [specialRow(workItemPath, {
@@ -70,13 +70,13 @@ export function listSpecialWorkshopReviewResults(repo, workItemPath, work, { inc
     try {
       assertFinalizedModuleEntityReview(plan);
       sealed = Boolean(plan.entityReview?.finalizationDecisionRef) && !readEntityReviewReset(repo, plan);
-    } catch { /* 未封存或摘要对不上，不视为有效确认。 */ }
+    } catch { /* 未封存或决定无效，不视为有效确认。 */ }
     const resettable = sealed && visual.stage === 'V1' && ['PROPOSAL', 'REVIEW', 'RETURN', 'BLOCKED'].includes(work.globalState);
     rows.push(specialRow(workItemPath, {
       kind: 'entity-review', visualStage: 'V1', title: '数据实体审阅', decision: sealed ? 'APPROVED' : 'PENDING',
       ...(sealed && { decisionSource: reviewDecisionSource(plan.entityReview.finalizationDecisionRef),
-        reviewVersion: plan.entityReview.finalizationPlanSha256 }),
-      ...(!plan.entityReview && { reviewVersion: visual.modulePlanRef.sha256 }),
+        reviewVersion: plan.entityReview.finalizationPlanVersion }),
+      ...(!plan.entityReview && { reviewVersion: visual.modulePlanRef.path }),
       resettable, resetReason: sealed && !resettable ? '此实体决定已进入后续模块阶段。' : undefined,
       source: visual.modulePlanRef, reviewPath: visual.modulePlanRef.path,
       summary: `数据实体 ${Array.isArray(plan.dataLayer?.records) ? plan.dataLayer.records.length : 0} 项`,

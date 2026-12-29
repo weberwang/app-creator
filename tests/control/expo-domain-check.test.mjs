@@ -1,7 +1,6 @@
 import { formalIntegrationFixture } from './asset-formal-integration-fixture.mjs';
 /** 验证 Expo 单目标合同的阶段、原生身份、布局与用户确认绑定。 */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -16,12 +15,12 @@ import { validateFigmaAppStage } from '../../skills/app-workflow-control/scripts
 import { extractFlutterPlan } from '../../skills/app-workflow-control/scripts/runtime/flutter-plan-extractor.mjs';
 import { collectFigmaTextAppearance } from '../../skills/app-workflow-control/scripts/runtime/native-text-appearance.mjs';
 
-/** 写入隔离项目的合成文件并返回实际字节摘要。 */
+/** 写入隔离项目的合成文件并返回项目引用。 */
 function write(repo, path, content) {
   const bytes = Buffer.isBuffer(content) ? content : Buffer.from(typeof content === 'string' ? content : JSON.stringify(content));
   mkdirSync(dirname(join(repo, path)), { recursive: true });
   writeFileSync(join(repo, path), bytes);
-  return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { path };
 }
 
 /** 生成真实文件构成的合成合同；测试材料不能作为用户验收记录。 */
@@ -200,9 +199,9 @@ test('Expo 逐状态校验字体和组件样式读数，拒绝旧设计与旧运
   item.stateId = 'old-state';
   assert.throws(check, /实际读数/);
   item.stateId = 'default';
-  item.targetSha256 = '0'.repeat(64);
+  item.targetPath = 'other-design.json';
   assert.throws(check, /实际读数/);
-  item.targetSha256 = f.doc.figmaDesignRef.sha256;
+  item.targetPath = f.doc.figmaDesignRef.path;
   f.textReadback.runEvidenceRef = write(f.repo, 'old-run.log', '历史运行');
   assert.throws(check, /绑定当前构建和运行/);
 });
@@ -226,7 +225,7 @@ test('Expo 运行门验证九宫图真实倍率、中心和最小样本', (t) =>
   /** 仅测试当前平台合同，Figma 结构与实际节点映射由公共入口另行核对。 */
   const identity = (_repo, ref) => {
     const data = readFileSync(join(f.repo, ref.path));
-    assert.equal(createHash('sha256').update(data).digest('hex'), ref.sha256);
+    assert.ok(data.length);
     return ref.path;
   };
   const text = collectFigmaTextAppearance([{ ref: f.doc.figmaDesignRef, snapshot: JSON.parse(readFileSync(join(f.repo, f.doc.figmaDesignRef.path), 'utf8')) }]);
@@ -267,7 +266,7 @@ test('Expo 将 Figma 直线绘制边界交接到原生布局，保留源几何�
   f.doc.layoutSpecRef = write(f.repo, 'line/invalid-text-layout.json', f.layout);
   const identity = (_repo, ref) => {
     const bytes = readFileSync(join(f.repo, ref.path));
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), ref.sha256);
+    assert.ok(bytes.length);
     return ref.path;
   };
   assert.throws(() => validateExpo(f.repo, f.work, 'LAYOUT', f.doc, identity), /布局节点 height 无效/);
@@ -308,7 +307,7 @@ test('Expo Figma 布局直接绑定当前设计，LAYOUT 无需另画图或重�
     /** 该单元只验证原生适配；Figma 身份与交接由公共合同另行覆盖。 */
     const identity = (_repo, ref) => {
       const bytes = readFileSync(join(f.repo, ref.path));
-      assert.equal(createHash('sha256').update(bytes).digest('hex'), ref.sha256);
+      assert.ok(bytes.length);
       return ref.path;
     };
     assert.doesNotThrow(() => validateExpo(f.repo, f.work, 'LAYOUT', f.doc, identity));
@@ -354,14 +353,14 @@ test('布局拒绝错对象、父链、单位、定位和失效源码快照', (t
   f.layout.nodes[1].parentId = 'screen'; f.layout.nodes[1].positioning = 'absolute'; f.doc.layoutSpecRef = write(f.repo, 'layout.json', f.layout); f.save();
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'LAYOUT'), /普通 UI 必须相对布局/);
   f.layout.nodes[1].positioning = 'relative'; f.doc.layoutSpecRef = write(f.repo, 'layout.json', f.layout); f.save();
-  write(f.repo, 'snapshots/home.tsx', '已替换快照');
-  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'LAYOUT'), /布局源快照.*内容/);
+  write(f.repo, 'snapshots/home.tsx', '');
+  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'LAYOUT'), /布局源快照.*空/);
 });
 
 test('ASSETS 资源为空时须说明原因，缺少实际素材文件不能通过', (t) => {
   const f = fixture(t, { stage: 'ASSETS' });
-  write(f.repo, 'asset.bin', '被替换的素材');
-  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'ASSETS'), /资源 icon.*内容/);
+  write(f.repo, 'asset.bin', '');
+  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'ASSETS'), /资源 icon.*空/);
   f.assets.items = []; f.doc.assetManifestRef = write(f.repo, 'new-assets.json', f.assets); f.save();
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'ASSETS'), /无外部资源原因/);
   f.assets.nativeOnlyReason = '仅使用平台控件'; f.doc.assetManifestRef = write(f.repo, 'native-assets.json', f.assets); f.save();
@@ -378,8 +377,8 @@ test('V3 区分平台、原生构建、构建类型和真实工件，拒绝冒�
   f.runtime.runtimeKind = 'native-build'; f.runtime.buildKind = 'release'; f.save();
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /构建身份与平台或运行类型/);
   f.runtime.buildKind = 'development'; f.save();
-  write(f.repo, 'app.bin', '构建产物被替换');
-  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /构建 artifactRef.*内容/);
+  write(f.repo, 'app.bin', '');
+  assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /构建 artifactRef.*空/);
 });
 
 test('显示层阶段确认须绑定当前宿主且真实交互逐项有记录', (t) => {
@@ -404,10 +403,10 @@ test('设备证据只接受与当前动作一致的公共精确批准', (t) => {
   assert.throws(() => validateSingleDomainTarget(f.repo, f.work, 'V3'), /明确 device 授权/);
 });
 
-test('确认 schema 接受 Expo 平台摘要引用并拒绝缺失摘要', () => {
+test('确认 schema 接受 Expo 平台路径引用并拒绝缺失路径', () => {
   const schema = JSON.parse(readFileSync(new URL('../../skills/app-workflow-control/schemas/human-review.schema.json', import.meta.url), 'utf8'));
   const validate = new Ajv2020({ strict: false }).compile(schema);
-  const review = { schemaVersion: '1.0', objectId: 'home', stage: 'V2', purpose: 'target', decision: 'APPROVED', userMessageRef: '用户消息', platformProfileRef: { path: 'platform.json', sha256: 'a'.repeat(64) } };
+  const review = { schemaVersion: '1.0', objectId: 'home', stage: 'V2', purpose: 'target', decision: 'APPROVED', userMessageRef: '用户消息', platformProfileRef: { path: 'platform.json' } };
   assert.equal(validate(review), true, JSON.stringify(validate.errors));
-  assert.equal(validate({ ...review, platformProfileRef: { path: 'platform.json' } }), false);
+  assert.equal(validate({ ...review, platformProfileRef: {} }), false);
 });

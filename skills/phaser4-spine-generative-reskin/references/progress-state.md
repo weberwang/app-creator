@@ -14,9 +14,9 @@
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-spine-progress-state.md#状态)。
 
-## 哈希与锁
+## 文件引用与锁
 
-> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-spine-progress-state.md#哈希与锁)。
+> 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-spine-progress-state.md#文件引用与锁)。
 
 ## 完成不变量
 

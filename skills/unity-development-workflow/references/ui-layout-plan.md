@@ -21,7 +21,7 @@ UGUI 节点可在 `nodes[].rectTransform` 记录 V2 采用的完整配置。按 
 
 计划可带 `splitPlanRef`、`prefabStructureRef`、`prefabAssemblyRef`，格式均为 `{ "path": "Artifacts/..." }`，只允许目标 Unity 工程内的项目相对路径。路径引用的是工程中真实保存的工件，不创建虚构的确认记录。纯内存几何 schema 允许不带 refs；`layout-plan`、`layout-check`、`compile-json` 和控制面 V2 要求前两个引用，V3 的 `layout-runtime-check` 与控制面 V3 还要求 `prefabAssemblyRef`。
 
-公共工作流 V2 同时写入 `splitPlanSha256`，冻结 `splitPlanRef` 的实际字节。将确认稿中的可见文字标为拆解项 `visualRouteAnalysis.elementType: text`，在适用 `stateVariants` 内用 `targetPrefabNodeIds` 关联真实文字节点。每个活动 `TEXT` 节点的 `textStyle` 记录确认稿 `source`，并提供 `attributes` 或 `styleId`。`styleId` 引用同一计划 `textStyles` 中的属性数组。文字内容 `content`、绘制可见性 `visible`、字体 `font`、字号 `fontSize`、填色 `fill` 为必检目标。`content` 冻结当前场景状态与语言的非空预期显示值，`visible` 以同一文字组件的 `visible` 探针回读 `true`，`fill` 使用包含 Alpha 的 RGBA。共享样式所引用的属性目标须与各节点的内容一致。仅有位图且无法核实的属性写 `name`、`status: PENDING_HUMAN` 和 `reason`。V2 可交接待确认项，V3 必须解决后才可通过。组件和渲染材质属性路径按[原生回读](ui-layout-runtime.md)交接。
+公共工作流 V2 用 `splitPlanRef` 记录拆解计划路径。将确认稿中的可见文字标为拆解项 `visualRouteAnalysis.elementType: text`，在适用 `stateVariants` 内用 `targetPrefabNodeIds` 关联真实文字节点。每个活动 `TEXT` 节点的 `textStyle` 记录确认稿 `source`，并提供 `attributes` 或 `styleId`。`styleId` 引用同一计划 `textStyles` 中的属性数组。文字内容 `content`、绘制可见性 `visible`、字体 `font`、字号 `fontSize`、填色 `fill` 为必检目标。`content` 冻结当前场景状态与语言的非空预期显示值，`visible` 以同一文字组件的 `visible` 探针回读 `true`，`fill` 使用包含 Alpha 的 RGBA。共享样式所引用的属性目标须与各节点的内容一致。仅有位图且无法核实的属性写 `name`、`status: PENDING_HUMAN` 和 `reason`。V2 可交接待确认项，V3 必须解决后才可通过。组件和渲染材质属性路径按[原生回读](ui-layout-runtime.md)交接。
 
 ## 输入与派生
 

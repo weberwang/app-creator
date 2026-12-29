@@ -33,7 +33,7 @@ async function setup(t, type = 'MODULE') {
     const spec = await putJson(repo, 'changes.json', plan);
     const result = assessChange({ ...binding, spec });
     const { impact } = result.metadata;
-    plan.assessment = { basisSha256: impact.basisSha256,
+    plan.assessment = { basisVersion: impact.basisVersion,
       decisions: impact.groupIds.filter(id => !impact.directGroupIds.includes(id))
         .map(id => ({ groupIds: [id], action: 'verify', reason: '保留邻组' })),
       relatedWorkItems: impact.relatedWorkItems.map(row => ({ workItemPath: row.workItemPath, action: 'verify', reason: '复核关联入口' })),
@@ -359,7 +359,7 @@ test('V0 只拆分同组命中功能，撤回恢复原评分，关联模块仅�
   assert.equal(currentProductionAnalysis(repo, peer, plan, { working: true }).delta, undefined);
 });
 
-test('V0 同编号业务流程和盈利点位变动会更新验收依据，纯视觉不触发重评', async t => {
+test('V0 同编号业务流程和盈利点位变动会更新当前验收内容，纯视觉不触发重评', async t => {
   const { repo, workItem, current, preview } = await setup(t);
   const before = await prepareImplementation(repo, workItem);
   const plan = await readWork(repo, before.modulePlanRef.path);
@@ -376,7 +376,7 @@ test('V0 同编号业务流程和盈利点位变动会更新验收依据，纯�
   assert.match(first.rows[0].verification, /断线重试不重复发放.*无库存时保留金币购买.*观看中断不发放奖励/);
   revised.entries[1].acceptance = '奖励延迟时下次登录补发一次';
   const second = currentProductionAnalysis(repo, work, revised, { working: true });
-  assert.notEqual(first.analysisBasis, second.analysisBasis);
+  assert.equal(first.analysisBasis, second.analysisBasis);
   assert.match(second.rows[0].verification, /下次登录补发/);
   const visual = { ...work, moduleChanges: [{ ...work.moduleChanges[0], kind: 'design', phase: 'V2' }] };
   assert.equal(currentProductionAnalysis(repo, visual, plan, { working: true }).delta, undefined);

@@ -12,7 +12,7 @@
 
 ## 提交风格方案
 
-在当前阶段 4 的 `FOUNDATION` 工作项中保存 JSON 方案。写入 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack` 和下列推荐与理由。通过 `visualResearchRef: {path, sha256}` 引用实际调研清单。尚无清单时，可先展示预审；确认前须绑定完整清单。
+在当前阶段 4 的 `FOUNDATION` 工作项中保存 JSON 方案。写入 `schemaVersion: "1.0"`、`workItemId`、`projectId`、`stack` 和下列推荐与理由。通过 `visualResearchRef: {path}` 引用实际调研清单。尚无清单时，可先展示预审；确认前须绑定完整清单。
 
 - `recommendedId`、`reason` 记录一种画法或视觉风格及其项目依据。App 使用风格目录中的 ID。预设无法表达推荐方案时，由 AI 写入 `recommendedId: "custom"` 和最多 2000 字的 `customDirection`，其他 App 推荐省略 `customDirection`。游戏也可引用当前方案中已有的 `onlineStyles` 画法 ID。
 - App 用 `recommendedPresentationId` 引用界面策略目录的 `app` 条目，用 `presentationReason` 说明 AI 如何从任务推导信息组织、主要操作和反馈方式。游戏方案不填这两个字段。
@@ -50,7 +50,7 @@ node "<技能根目录>/app-workflow-control/scripts/workflow-control.mjs" check
 
 ### 选稿与基线确认
 
-有图形界面的游戏、应用和设备均按本节执行，不限技术栈、二维或三维表现、控件实现方式或出稿工具。用 `show_app_workshop`（`review: "art_review"`）打开[当前审阅清单](stage5-review-cards.md#提交清单)。同一工作项按以下顺序提交，每个引用都绑定当前批准决定的路径和摘要。
+有图形界面的游戏、应用和设备均按本节执行，不限技术栈、二维或三维表现、控件实现方式或出稿工具。用 `show_app_workshop`（`review: "art_review"`）打开[当前审阅清单](stage5-review-cards.md#提交清单)。同一工作项按以下顺序提交，每个引用都绑定当前批准决定的路径。
 
 1. **整体画风三选一**。`global-style-sketches` 通过 `styleDecisionRef` 引用首卡决定。用 `hasCharacters` 说明项目是否涉及角色，保留选中原图和 `selectedId`。
 2. **专项设定整卡确认**。`global-art-boards` 通过 `sketchDecisionRef` 引用选稿决定，按需展示环境原画、造型色彩材质、角色风格示范和特效。有 UI 时在同一场景、任务状态、数据、视口、功能和已选整体风格下，分别出 `ui-a`、`ui-b`、`ui-c` 三张有代表控件的完整界面，仅这三稿参与 `q1` 单选。此时不得生成或确认 `controls-icons`。确无 UI 时写明 `uiOmittedReason`，仅省略 UI 比选与公共规范。

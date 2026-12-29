@@ -230,8 +230,8 @@
           "candidateVersion": {"type": "string", "minLength": 1},
           "stateId": {"type": "string", "minLength": 1},
           "referenceTarget": {
-            "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
-            "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+            "type": "object", "additionalProperties": false, "required": ["path"],
+            "properties": {"path": {"type": "string", "minLength": 1}}
           }
         },
         "dependentRequired": {

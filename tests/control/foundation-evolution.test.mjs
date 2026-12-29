@@ -78,7 +78,7 @@ test('仅当前活动批次可先采集、登记再核验更名，完成后持�
   const current = await readWork(repo, workItem);
   await putJson(repo, workItem, { ...current, projectId: 'other' });
   assert.throws(() => verifyFoundation(repo, source), /交付文件不存在/);
-  await putJson(repo, workItem, { ...current, productProjectRef: { path: 'other.json', sha256: 'a'.repeat(64) } });
+  await putJson(repo, workItem, { ...current, productProjectRef: { path: 'other.json' } });
   assert.throws(() => verifyFoundation(repo, source), /交付文件不存在/);
   await putJson(repo, workItem, current);
   await bindEvidence({ repo, work: current, workPath: workItem, packPath: current.implementationPackageRef.path, stage: 'V3' });
@@ -121,11 +121,13 @@ test('明确移除须引用本单元冻结依据，路径精确且双方均有�
   const result = await record([], [original], output);
   await completeUnit({ repo, workItem, resultPath: result.metadata.resultPath });
   assert.doesNotThrow(() => verifyFoundation(repo, source));
-  await put(repo, systemCoverage.requirementsRef.path, '事后换稿');
-  assert.throws(() => verifyFoundation(repo, source), /变化|摘要/);
+  await put(repo, systemCoverage.requirementsRef.path, '补充已确认的临时示例页移除依据');
+  assert.doesNotThrow(() => verifyFoundation(repo, source));
+  await rm(join(repo, systemCoverage.requirementsRef.path));
+  assert.throws(() => verifyFoundation(repo, source), /不存在|移除依据/);
 });
 
-test('V4 局部返修清空当前实施包后仍可追踪已通过的更名，旧结果和输出不得换稿', async (t) => {
+test('V4 局部返修后仍可追踪已通过的更名，核对当前输出和接管快照', async (t) => {
   const { repo, workItem, source, start, record } = await fixture(t);
   const work = await start([{ path: original, replacement, reason: '首页接管临时实现' }]);
   await rename(join(repo, original), join(repo, replacement));
@@ -139,7 +141,7 @@ test('V4 局部返修清空当前实施包后仍可追踪已通过的更名，�
   const change = { scope: 'implementation', reason: '纠正首页逻辑，保持已确认的布局', groupIds: ['main'] };
   const spec = await putJson(repo, 'change.json', change);
   const { impact } = assessChange({ repo, workItem, spec }).metadata;
-  change.assessment = { basisSha256: impact.basisSha256, display: {
+  change.assessment = { basisVersion: impact.basisVersion, display: {
     adjust: [], verify: ['layout', 'size', 'position', 'input', 'adaptation', 'appearance'], reason: '复验现有布局和交互',
   } };
   await putJson(repo, spec, change);
@@ -147,8 +149,10 @@ test('V4 局部返修清空当前实施包后仍可追踪已通过的更名，�
   const revised = loadWork(repo, workItem);
   assert.equal(revised.implementationPackageRef, null);
   assert.doesNotThrow(() => verifyFoundation(repo, source));
-  await put(repo, output, '修改上轮运行记录');
-  assert.throws(() => verifyFoundation(repo, source), /历史接管证据/);
+  await put(repo, output, '补充上轮运行记录');
+  assert.doesNotThrow(() => verifyFoundation(repo, source));
+  await rm(join(repo, output));
+  assert.throws(() => verifyFoundation(repo, source), /历史接管证据|验收命令真实输出/);
   await put(repo, output, '初次运行记录');
   const event = revised.transitionHistory.find((entry) => entry.foundationChangeRef);
   await put(repo, event.foundationChangeRef.path, '{}');

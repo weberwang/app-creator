@@ -65,7 +65,7 @@ export function visualConfirmationGroupKey(sceneId, stateId) { return `${sceneId
 export function validateVisualConfirmationReferences(work = {}) {
   const errors = [];
   if (Object.hasOwn(work, "userDecisionReceipt") || Object.hasOwn(work, "user_decision_receipt") || Object.hasOwn(work, "visualConfirmationAuthority") || Object.hasOwn(work, "visual_confirmation_authority")) errors.push("Work Item 禁止内嵌 userDecisionReceipt/visualConfirmationAuthority；必须引用 user-resolution-ledger");
-  // 前置文件现在直接归属 Work Item；这里只校验引用形状，文件内容由 loader 复算。
+  // 这里只校验前置引用形状，加载时再核对实际文件和任务归属。
   if (Object.hasOwn(work, "visual_confirmation_authority_refs")) errors.push("Work Item 禁止旧 snake_case visual_confirmation_authority_refs；必须升级为 visualConfirmationAuthorityRefs");
   const refs = work.visualConfirmationAuthorityRefs;
   if (refs === undefined) return errors;
@@ -149,7 +149,7 @@ export function loadVisualConfirmationAuthority(work, { projectRoot, manifest, c
       workItemId: entry.work_item_id, candidateVersion: entry.candidate_version,
       userDecisionReceipt: receiptFile?.json, annotationFile: entry.annotation_file,
       annotationWidth: entry.annotation_width, annotationHeight: entry.annotation_height, annotationSchema: entry.annotation_schema, annotationLayout: entry.annotation_layout,
-      proposalId: entry.proposal_id, proposalFile: entry.proposal_file, reuseProposalSha256: entry.proposal_sha256,
+      proposalId: entry.proposal_id, proposalFile: entry.proposal_file,
       decisionRecordFile: entry.decision_record_file,
     });
   }

@@ -16,7 +16,7 @@ function readUnityLayout(repo, work, target, plan, planRef, layoutRef) {
   try {
     verifyUiLayoutMeasurement(plan, report, {
       candidateId: target.candidateId, path: layoutRef.path,
-      taskId: work.workItemId, layoutPlanSha256: planRef.sha256,
+      taskId: work.workItemId,
     });
   } catch (error) {
     throw new WorkflowError(`Unity 图片布局采集未通过：${error.message}`);

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { validateMultiVisualStage } from './multi-visual-contract.mjs';
@@ -11,16 +10,15 @@ function insist(condition, message) {
   if (!condition) throw new WorkflowError(`三维场景 HUD：${message}`);
 }
 
-/** 绑定同一项目内文件和内容摘要，并拒绝已作废版本。 */
+/** 绑定同一项目内文件，并拒绝已作废的路径。 */
 function frozenFile(repo, work, ref, label) {
-  insist(ref && typeof ref === 'object' && typeof ref.path === 'string' && /^[a-f0-9]{64}$/.test(ref.sha256 ?? ''), `${label} 必须包含路径及 SHA-256`);
+  insist(ref && typeof ref === 'object' && typeof ref.path === 'string', `${label} 必须包含路径`);
   const path = repoPath(repo, ref.path, label).relative;
   insist(path === ref.path, `${label} 路径不规范`);
   const key = fileIdentityKey(repo, path);
   insist(!work.invalidatedRefs?.some((item) => item?.path && fileIdentityKey(repo, item.path) === key), `${label} 引用了已作废记录`);
   requireFile(repo, path, label);
-  const bytes = readFileSync(repoPath(repo, path).absolute);
-  insist(bytes.length > 0 && createHash('sha256').update(bytes).digest('hex') === ref.sha256, `${label} 为空或内容已变化`);
+  insist(lstatSync(repoPath(repo, path).absolute).size > 0, `${label} 为空`);
   return path;
 }
 
@@ -39,14 +37,12 @@ export function validateWorldHudShape(work, { repo } = {}) {
     ids.add(target.targetId);
     if (target.sceneId !== undefined) insist(target.sceneId === work.visual.objectId, '目标必须绑定同一宿主场景');
   }
-  const refs = [hud.globalVisualBaselineRef, hud.coverageRef, hud.integrationEvidenceRef].map((ref) => ({ ref, digest: true }));
+  const refs = [hud.globalVisualBaselineRef, hud.coverageRef, hud.integrationEvidenceRef];
   for (const target of hud.targets ?? []) {
-    refs.push(...[target.referenceTarget, target.assetReviewRef, ...Object.values(target.reviews ?? {})].map((ref) => ({ ref, digest: true })));
-    // 原图片领域合同是路径引用；其身份和内容由原生校验器继续负责。
-    refs.push({ ref: target.domainEvidenceRef, digest: false });
+    refs.push(target.referenceTarget, target.assetReviewRef, target.domainEvidenceRef, ...Object.values(target.reviews ?? {}));
   }
-  for (const { ref, digest } of refs.filter((entry) => entry.ref != null)) {
-    insist(typeof ref.path === 'string' && (!digest || /^[a-f0-9]{64}$/.test(ref.sha256 ?? '')), 'HUD 引用路径或 SHA-256 无效');
+  for (const ref of refs.filter(entry => entry != null)) {
+    insist(typeof ref.path === 'string' && ref.path.trim(), 'HUD 引用路径无效');
     if (repo) {
       const path = repoPath(repo, ref.path, 'HUD 引用').relative;
       insist(path === ref.path, 'HUD 引用路径不规范');
@@ -73,7 +69,7 @@ export function captureWorldHudAssets(work) {
   validateWorldHudShape(work);
   insist(Array.isArray(hud.targets) && hud.targets.length, 'ASSETS 缺少 HUD 目标');
   // 固定属性顺序和 Windows 路径大小写，避免等价引用仅因 JSON 排列触发返工。
-  const ref = (value) => value ? { path: process.platform === 'win32' ? value.path.toLowerCase() : value.path, sha256: value.sha256 } : null;
+  const ref = (value) => value ? { path: process.platform === 'win32' ? value.path.toLowerCase() : value.path } : null;
   return {
     scopeIds: [...hud.scopeIds].sort(),
     globalVisualBaselineRef: ref(hud.globalVisualBaselineRef),

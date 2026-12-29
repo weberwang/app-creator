@@ -4,7 +4,6 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from '../../skills/app-skill-runtime/sharp.mjs';
-import { digest } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-records.mjs';
 import { renderTargetPreview } from '../../skills/app-workflow-control/scripts/runtime/target-preview.mjs';
 
 /** 只在临时目录中使用数值已知的 RGBA 样本，不接触任何用户图稿或运行截图。 */
@@ -17,7 +16,7 @@ async function fixture(t) {
     0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 255,
   ]);
   const bytes = await sharp(pixels, { raw: { width: 3, height: 3, channels: 4 } }).png().toBuffer();
-  const assetRef = { path: 'tile.png', sha256: digest(bytes) };
+  const assetRef = { path: 'tile.png' };
   await writeFile(join(repo, assetRef.path), bytes);
   const viewport = { width: 180, height: 90 };
   const safeArea = { x: 0, y: 0, ...viewport };
@@ -128,12 +127,11 @@ test('原生文字转义标记，字号不适配时拒绝隐式缩小', async t 
   await assert.rejects(renderTargetPreview(config), /差异状态文字.*文字超出/);
 });
 
-test('路径逃逸、摘要篡改、缺失文件及组件绑定不一致均拒绝', async t => {
+test('路径逃逸、缺失文件及组件绑定不一致均拒绝', async t => {
   const base = await fixture(t);
   for (const [change, expected] of [
     [c => { c.assets[0].assetRef.path = '../tile.png'; }, /不能包含/],
     [c => { c.assets[0].assetRef.path = 'gone.png'; }, /不存在/],
-    [c => { c.assets[0].assetRef.sha256 = '0'.repeat(64); }, /内容已变化/],
     [c => { c.assets[0].assetRef = { ...c.assets[0].assetRef, path: 'other.png' }; }, /不一致/],
     [c => { c.assets = []; }, /素材记录/],
     [c => { c.assets.push(c.assets[0]); }, /素材记录/],
@@ -179,7 +177,6 @@ test('仅有中央镂空不能当作透明底，修改扩展名也不能让伪�
     [image.subarray(0, 18), /解码或合成失败/],
   ]) {
     await writeFile(join(config.repo, assetRef.path), bytes);
-    assetRef.sha256 = digest(bytes);
     await assert.rejects(renderTargetPreview(config), reason);
   }
 });

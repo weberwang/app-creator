@@ -207,8 +207,7 @@ export function normalizeContract(raw = {}) {
       scenes: trustedUiContract ? source.scope.scenes : null,
       states: trustedUiContract ? source.scope.states : null,
       codeCandidate: trustedUiContract ? source.scope.bindings.code_candidate : null,
-      visualBaselineVersion: trustedUiContract ? source.frozen_visual_target?.visual_baseline_version ?? source.scope.bindings.visual_baseline : null,
-      targetSha256: trustedUiContract ? source.frozen_visual_target?.target_sha256 ?? null : null
+      visualBaselineVersion: trustedUiContract ? source.frozen_visual_target?.visual_baseline_version ?? source.scope.bindings.visual_baseline : null
     },
     viewports: source.viewports ?? source.viewportMatrix ?? null,
     responsiveViewportContract: source.logicalViewportSpace
@@ -545,7 +544,6 @@ export function summarizeReport(measurements, contract = {}, identity = null) {
     measurements,
     sceneId: identity?.scene_id ?? null,
     stateId: identity?.state_id ?? null,
-    candidateSha256: identity?.candidate_sha256 ?? null,
     layoutContractVersion: identity?.layout_contract_version ?? null,
     visualBaselineVersion: identity?.visual_baseline_version ?? null,
     resize: resize.records,

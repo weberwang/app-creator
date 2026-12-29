@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { recordKey, recordPath } from './reference-keys.mjs';
+
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { GAME_STACKS, STAGE2_MONETIZATION_OPTIONS } from './constants.mjs';
@@ -7,10 +8,6 @@ import { evaluatePlayDepth } from './play-depth.mjs';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { getWorkSource } from './work-source.mjs';
 
-/** 讨论独立于工作项和审批。基础工程、首模块、后续模块按同一批准版本共享项目级记录。 */
-function digest(value) {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
 
 /** 模块差异直接说明正式需求或模块规则，三类建议共用同一套依据字段。 */
 function validateModuleDelta(delta) {
@@ -24,10 +21,9 @@ function validateModuleDelta(delta) {
 /** 模块按工作项与批次隔离，返修或证据目录轮换不重新发起整轮讨论。 */
 export function location(repo, work, scope, workItem = getWorkSource(work)) {
   const ref = work.gameProjectRef ?? work.productProjectRef;
-  const project = digest([work.projectId, work.stack, ref && fileIdentityKey(repo, ref.path), ref?.sha256]);
-  const key = scope === 'project' ? project : digest([project, work.workItemId, work.productionBatchId,
-    fileIdentityKey(repo, workItem ?? '.workflow-control/work-items/' + work.workItemId + '.json')]);
-  return '.workflow-control/requirement-exploration/' + scope + '-' + key + '.json';
+  const project = [work.projectId, work.stack, ref && fileIdentityKey(repo, ref.path)];
+  const key = scope === 'project' ? recordKey(...project) : recordKey(...project, work.workItemId, work.productionBatchId, workItem && fileIdentityKey(repo, workItem));
+  return '.workflow-control/requirement-exploration/' + scope + '-' + recordPath(key) + '.json';
 }
 
 /** 严格限制进入对话记录的字段，不能从提议注入审批、阶段或工作项输出路径。 */
@@ -296,7 +292,7 @@ export function readRoundScope(repo, work, scope, workItem, suggest = false) {
   const registered = work.gameProjectRef ?? work.productProjectRef;
   if (registered && scope === 'project') {
     // 正式需求已由项目基线冻结，V0 只讨论模块差异，不再建立项目级讨论记录。
-    return { view: { state: 'inherited', revision: 0, proposals: [], basisSha256: registered.sha256 } };
+    return { view: { state: 'inherited', revision: 0, proposals: [], basisVersion: registered.path } };
   }
   const path = location(repo, work, scope, workItem);
   const data = existsSync(repoPath(repo, path).absolute) ? readJson(repo, path, '需求拓展记录') : { path, rounds: [] };
@@ -310,7 +306,7 @@ export function readRoundScope(repo, work, scope, workItem, suggest = false) {
   // 保留本范围历次展示来源供登记选择时核对，原始消息引用不下发工坊。
   const assistantMessages = new Set();
   for (const round of data.rounds) applyRound(view, round, assistantMessages, scope);
-  view.basisSha256 = digest([work, data]);
+  view.basisVersion = recordKey(work.workItemId, work.revision, scope, view.revision, data.rounds.length);
   return { data, view, assistantMessages };
 }
 

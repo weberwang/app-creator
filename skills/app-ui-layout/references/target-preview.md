@@ -16,7 +16,7 @@
 | `container` | 只参与布局和标注。数据容器保留模板及数量约束，子项使用代表状态的实际数据 |
 | `solid` | 以 `groupId` 和 `artTarget` 查生产组的纯色记录，按框填充 `#RRGGBB` 或 `#RRGGBBAA` |
 | `text` | 由组件 `text` 提供 `value`、`fontFamily`、像素 `fontSize` 和 `color`。可指定 `align` 为 `left`、`center` 或 `right`，默认居中。按生产机已安装字体排版，换行写入文案，超框时需调整布局 |
-| `asset` | 在对应生产组按 `artTarget` 找到正式图片。素材清单按 `componentId` 绑定唯一一行，`assetRef` 的项目相对路径和 SHA-256 须与生产组、实际文件一致 |
+| `asset` | 在对应生产组按 `artTarget` 找到正式图片。素材清单按 `componentId` 绑定唯一一行，`assetRef` 的项目相对路径 须与生产组、实际文件一致 |
 
 ## 正式图片的装配参数
 
@@ -25,7 +25,7 @@
 ```json
 {
   "componentId": "jelly-blue",
-  "assetRef": { "path": "assets/board/jelly.png", "sha256": "<正式文件摘要>" },
+  "assetRef": { "path": "assets/board/jelly.png" },
   "transparent": true,
   "frame": { "x": 64, "y": 0, "width": 64, "height": 64 },
   "grid": { "columns": 3, "rows": 2, "gapX": 4, "gapY": 4, "cells": [0, 3, 5] },

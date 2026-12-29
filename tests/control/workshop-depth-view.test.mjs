@@ -29,7 +29,7 @@ const playDepth = { type: 'levels', boundary: 'prototype', baseline: '<b>仅能�
   genreChecks, dimensions, decisionReason: '新增矿洞仍会重复同一选择',
   decision: 'deepen', source: 'design', choice: 'same', coverage: 'unknown', evidence: '两条路线均按固定价格结算',
   arc: ['采矿', '判断负重', '返程结算'], verification: '两次试玩可选择不同路线' };
-const view = { state: 'discussing', revision: 2, basisSha256: 'source', analysis: '已核对矿洞',
+const view = { state: 'discussing', revision: 2, basisVersion: 'source', analysis: '已核对矿洞',
   recommendation: '先验证返程', flow: playDepth.arc, monetization: { recommendation: '免费', reason: '不打断采矿' },
   proposals: [proposal, later], playDepthRequired: true, playDepth };
 

@@ -56,15 +56,6 @@ export function createVisualStagePrerequisites({
   const GRAYBOX_TEXT = /(?:graybox|greybox|placeholder|prototype|diagnostic|sandbox|isolated|隔离|灰盒|占位|原型|诊断|沙盒)/i;
   const VISUAL_CONTEXT_TEXT = /(?:visual|scene|ui|asset|resource|effect|sprite|background|character|vfx|icon|font|视觉|场景|界面|资源|特效|角色|背景|图标|字体)/i;
   const PENDING_ASSET_STATUS = new Set(['planned', 'pending', 'unapproved', 'proposed', 'producing', 'review']);
-  const OPTIONAL_SNAPSHOT_FIELDS = new Set([
-    'sha256', 'targetSha256', 'target_sha256', 'candidateSha256', 'candidate_sha256',
-    'baselineHash', 'baseline_hash', 'baselineSha256', 'baseline_sha256', 'contentHash', 'content_hash', 'contentSha256', 'content_sha256', 'artifactHash', 'artifact_hash', 'artifactFingerprint', 'artifact_fingerprint',
-    'dependencyHash', 'dependency_hash', 'dependencySha256', 'dependency_sha256', 'diffFingerprint', 'diff_fingerprint', 'diffSha256', 'diff_sha256', 'candidateHash', 'candidate_hash', 'candidate_sha',
-    'targetHash', 'target_hash', 'target_sha', 'evidenceSha256', 'evidence_sha256', 'visualManifestSha256', 'visual_manifest_sha256',
-    'referenceSha256', 'reference_sha256', 'layoutContractSha256', 'layout_contract_sha256', 'conditionsFingerprint', 'conditions_fingerprint', 'styleFingerprint', 'style_fingerprint',
-    'briefSha256', 'brief_sha256', 'outputSha256', 'output_sha256', 'decisionSha256', 'decision_sha256', 'documentSha256', 'document_sha256',
-    'annotationSha256', 'annotation_sha256', 'receiptSha256', 'receipt_sha256', 'proposalSha256', 'proposal_sha256', 'metadataSha256', 'metadata_sha256',
-  ]);
   const SNAPSHOT_IDENTITY_KEYS = Object.freeze([
     'workItemId', 'unitResultId', 'candidateId', 'candidateVersion',
     'LAYOUTDecompositionConfirmationId', 'LAYOUTPlanSceneId', 'ASSETSAcceptanceId', 'V3CandidateId',
@@ -240,7 +231,7 @@ export function createVisualStagePrerequisites({
 
   /** 仅接受明确的成功终态，不读取根摘要布尔值。 */
   function statusPass(value) { return ['pass', 'passed', 'accepted', 'complete', 'completed', 'valid'].includes(textStatus(value)); }
-  /** 计算 pending 的语义身份快照；文件摘要变化由最终人工验收处理。 */
+  /** 按业务范围和来源路径记录待处理状态。 */
   function visualPrerequisiteSnapshot(subject = {}, options = {}) {
     const { evidence, v2, v3, v4, refs } = evidenceObjects(subject, options);
     const decompositionConfirmation = firstObject(v2?.visualDecompositionConfirmation);
@@ -287,10 +278,10 @@ export function createVisualStagePrerequisites({
     };
   }
 
-  /** 摘要字段只能作为可选跟踪值出现，结构严格门仍拒绝非摘要未知字段。 */
+  /** 过滤不能证明实际运行的自报字段，仍拒绝未声明的业务字段。 */
   function isOptionalSnapshotField(field) {
     const normalized = String(field).replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
-    return OPTIONAL_SNAPSHOT_FIELDS.has(field) || field === 'baselineId' || field === 'baseline_id'
+    return field === 'baselineId' || field === 'baseline_id'
       || /(^|[_-])(sha(?:1|256)?|hash|checksum|fingerprint|digest|diff_identity)([_-]|$)/.test(normalized);
   }
 
@@ -310,7 +301,7 @@ export function createVisualStagePrerequisites({
       const known = values.filter(nonEmpty).map((value) => String(value).trim());
       if (known.length === 2 && known[0] !== known[1]) changes.push(label);
     };
-    // 阶段回退只由稳定业务身份变化触发，文件摘要变化留给人工验收处理。
+    // 阶段回退只由稳定业务身份变化触发。
     compare('workItemId', [subject?.workItemId, v2?.workItemId]);
     compare('LAYOUT plan scene identity', [subject?.sceneId ?? subject?.scene_id, v2?.sceneId]);
     for (const key of ['candidateId', 'candidateVersion', 'LAYOUTDecompositionConfirmationId', 'LAYOUTPlanSceneId']) {
@@ -389,7 +380,7 @@ export function createVisualStagePrerequisites({
 
     const root = resolve(options.projectRoot ?? process.cwd());
     const rootReal = (() => { try { return realpathSync(root); } catch { return null; } })();
-    /** 安全读取 LAYOUT 来源文件；摘要快照不参与文件有效性判断。 */
+    /** 安全读取 LAYOUT 来源文件并核对路径和实际结构。 */
     const readSourceFile = (file, label) => {
       if (!rootReal || !nonEmpty(file) || isAbsolute(file) || file.includes('\0')) {
         missingEvidence.push(`${label} source path`);
@@ -409,12 +400,12 @@ export function createVisualStagePrerequisites({
       }
     };
     const sceneMaster = v2.sceneMaster;
-    if (!isObject(sceneMaster) || Object.keys(sceneMaster).some((key) => !['file', 'sha256', 'sceneId'].includes(key) && !isOptionalSnapshotField(key))
+    if (!isObject(sceneMaster) || Object.keys(sceneMaster).some((key) => !['file', 'sceneId'].includes(key) && !isOptionalSnapshotField(key))
       || !nonEmpty(sceneMaster.file) || sceneMaster.sceneId !== v2.sceneId) missingEvidence.push('LAYOUT sceneMaster source/scene binding');
     readSourceFile(sceneMaster?.file, 'LAYOUT sceneMaster');
     for (const field of ['sceneReconstructionContract', 'decompositionAnnotation', 'technicalDecomposition']) {
       const artifact = v2[field];
-      if (!isObject(artifact) || Object.keys(artifact).some((key) => !['file', 'sha256', 'sceneId'].includes(key) && !isOptionalSnapshotField(key)) || !nonEmpty(artifact.file) || artifact.sceneId !== v2.sceneId) {
+      if (!isObject(artifact) || Object.keys(artifact).some((key) => !['file', 'sceneId'].includes(key) && !isOptionalSnapshotField(key)) || !nonEmpty(artifact.file) || artifact.sceneId !== v2.sceneId) {
         missingEvidence.push(`LAYOUT ${field} scene/source binding`);
         continue;
       }
@@ -501,7 +492,7 @@ export function createVisualStagePrerequisites({
 
   /**
    * 逐项读取阶段证据文件，而不是相信 JSON 内声明的 PASS；命令输出必须实际落在同一组文件中。
-   * 摘要仅作可选记录，不参与来源文件是否有效的判断。
+   * 来源以可读取的项目文件和实际内容为准。
    */
   function validateEvidenceFiles(value, label, options, missingEvidence, requireCommands = false) {
     if (!isObject(value) || !Array.isArray(value.files) || value.files.length === 0 || new Set(value.files).size !== value.files.length) {
@@ -820,7 +811,7 @@ export function createVisualStagePrerequisites({
     const changed = compareSnapshots(oldSnapshot, snapshot);
     if (changed.length) result.invalidatedDependencies.push(...changed);
     if (pending.length) result.errors.push(error('VISUAL_PENDING_ASSET', '存在 planned/pending 资源或未批准替代，当前门尚未满足', { invalidatedDependencies: result.invalidatedDependencies, disposition: VISUAL_REMEDIATION.REVALIDATE, affectedScope: pending.map((item) => item.path) }));
-    if (changed.length) result.errors.push(error('VISUAL_PENDING_STALE', '当前门使用的工作项、候选或证据来源身份已更新，需要重新验证；不因文件摘要变化自动回退阶段', { invalidatedDependencies: changed, disposition: VISUAL_REMEDIATION.REVALIDATE, affectedScope: changed }));
+    if (changed.length) result.errors.push(error('VISUAL_PENDING_STALE', '当前门使用的工作项、候选或证据来源身份已更新，需要重新验证', { invalidatedDependencies: changed, disposition: VISUAL_REMEDIATION.REVALIDATE, affectedScope: changed }));
     if (missingEvidence.length) result.errors.push(error('VISUAL_PREREQUISITES_MISSING', 'LAYOUT/ASSETS/V3 下游证据不完整；根摘要、手写 PASS 或用户批准不具备证明力', { missingEvidence }));
     result.missingEvidence = [...new Set(missingEvidence)];
     result.invalidatedDependencies = [...new Set(result.invalidatedDependencies)];

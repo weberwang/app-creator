@@ -24,7 +24,7 @@
 
 | 检查层 | 判断与放行依据 |
 | --- | --- |
-| 文件与映射 | 核对实际原图、父图、提示词、SHA、画布尺寸和整幅规范化。锚点数值相同仅说明记录相同，不说明实际主体落在同一位置；全图 Alpha 边界只判断完整入框，不能代替身体尺度或接触位置检查 |
+| 文件与映射 | 核对实际原图、父图、提示词、画布尺寸和整幅规范化。锚点数值相同仅说明记录相同，不说明实际主体落在同一位置；全图 Alpha 边界只判断完整入框，不能代替身体尺度或接触位置检查 |
 | 类型相关的一致性 | 角色比较可识别身份特征、装备归属、动作因果与接触关系；按设计判断头身比例、轮廓、朝向、透视和遮挡变化是否合理，不因可见比例变化而判错。普通动画比较安装点、转轴与部件尺寸；特效比较宿主定位、约定风格及阶段形态；UI 比较布局边界、图标与文字。特效扩散、对象形变或主体位移按内部设计工件判断，不统一锁死外包围盒 |
 | 阶段状态与衔接 | 检查当前帧是否实现准备、发力、转向、腾空、峰值、回收、消散或状态切换等本任务目的；与前后已确认状态比较运动方向、接触、遮挡和轨迹是否符合设计且可承接。预期的旋转、翻腾、透视缩短和大幅位移属于表演变化；保持造型却没有实现当前阶段，同样不能放行 |
 
@@ -76,8 +76,8 @@ node <skill-dir>/scripts/images-to-atlas.mjs `
   "work_item_id": "work-item-animation",
   "candidate_version": "candidate-animation-v1",
   "settings": { "fps": 6, "width": 128, "height": 128, "remove_background": false, "anchor": { "x": 384, "y": 767 } },
-  "source_manifest": { "file": "evidence/animation.image-source.json", "sha256": "sha256:<实际摘要>" },
-  "quality_report": { "file": "evidence/animation.image-atlas.json", "sha256": "sha256:<实际摘要>" },  "spritesheet": { "file": "public/assets/animation.png", "runtime_url": "assets/animation.png", "sha256": "sha256:<实际摘要>" }
+  "source_manifest": { "file": "evidence/animation.image-source.json" },
+  "quality_report": { "file": "evidence/animation.image-atlas.json" },  "spritesheet": { "file": "public/assets/animation.png", "runtime_url": "assets/animation.png" }
 }
 ```
 

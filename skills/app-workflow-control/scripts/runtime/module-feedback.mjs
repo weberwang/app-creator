@@ -74,14 +74,14 @@ function assertSourcePeer(repo, work, source, peer, data) {
     throw new WorkflowError('反馈复用来源必须是同项目同栈的真实宿主或已声明的依赖');
   }
   const ref = peer.productionGroupsRef;
-  if (!ref?.path || ref.sha256 !== source.groupsRef.sha256
+  if (!ref?.path
     || peer.invalidatedRefs?.some(row => row?.path && fileIdentityKey(repo, row.path) === fileIdentityKey(repo, ref.path))
     || fileIdentityKey(repo, ref.path) !== fileIdentityKey(repo, source.groupsRef.path)) {
     throw new WorkflowError('反馈复用来源与当前工作项的冻结生产分组不匹配 ' + source.event);
   }
   const planRef = peer.visual?.modulePlanRef ?? peer.modulePlanRef;
   if (data?.workItemId !== peer.workItemId || !planRef?.path || !data.modulePlanRef?.path
-    || planRef.sha256 !== data.modulePlanRef.sha256
+
     || peer.invalidatedRefs?.some(row => row?.path && fileIdentityKey(repo, row.path) === fileIdentityKey(repo, planRef.path))
     || fileIdentityKey(repo, planRef.path) !== fileIdentityKey(repo, data.modulePlanRef.path)) {
     throw new WorkflowError('反馈复用分组不属于指定工作项的当前 V1 方案');
@@ -105,7 +105,7 @@ function assertReuse(work, item, cases, { repo, historical }, cache) {
   }
   requireText(source.workItemPath, '反馈复用来源 workItemPath');
   if (!repo || !source.groupsRef?.path) throw new WorkflowError('跨模块反馈复用须绑定工作项和冻结生产分组 groupsRef');
-  const key = JSON.stringify([source.workItemPath, source.groupsRef.path, source.groupsRef.sha256]);
+  const key = JSON.stringify([source.workItemPath, source.groupsRef.path, source.groupsRef.path]);
   if (!cache.has(key)) {
     const data = readJson(repo, productionIdentity(repo, source.groupsRef, '反馈复用来源分组'));
     // 归档回读以当时冻结的分组为准，允许宿主在后续版本已经切换到新一轮生产。

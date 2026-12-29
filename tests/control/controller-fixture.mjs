@@ -1,6 +1,5 @@
 import { confirmFixtureArt } from './foundation-art-fixture.mjs';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -51,7 +50,7 @@ export async function prepareExploration(repo, workItem) {
         } }),
         monetization: { recommendation: '沿用当前权益，不新增入口', reason: '核心任务应能按现有承诺完成' },
         flow: scope === 'project' ? ['验证核心操作', '联调依赖模块', '验证数据恢复'] : ['进入模块', '执行操作', '核对结果', '失败重试'],
-        basisSha256: current.basisSha256 });
+        basisVersion: current.basisVersion });
     await exploreRequirements({ ...args, spec });
   }
 }
@@ -157,16 +156,16 @@ export function reviewRecord({ objectId, stage, purpose, userMessageRef, targetR
 /** 将合成审阅与真实文件摘要绑定，模拟用户确认时冻结的目标和图像。 */
 export async function putVisualReview(repo, path, review, workItemId, targetPath, decompositionPath, targetId = review.objectId) {
   /** 按文件真实内容冻结测试引用，确保更换来源会使审批失效。 */
-  const identity = async (value) => ({ path: value, sha256: createHash('sha256').update(await readFile(resolve(repo, ...value.split('/')))).digest('hex') });
+  const identity = async (value) => ({ path: value });
   const target = await identity(review.targetRef);
   const referenceTarget = await identity(targetPath);
-  return putJson(repo, path, { ...review, workItemId, targetId, targetSha256: target.sha256, referenceTarget,
+  return putJson(repo, path, { ...review, workItemId, targetId, referenceTarget,
     ...(decompositionPath ? { decompositionReviewRef: await identity(decompositionPath) } : {}) });
 }
 
 /** 对当前确认记录生成工作项中的冻结引用。 */
 export async function frozenReview(repo, path) {
-  return { path, sha256: createHash('sha256').update(await readFile(resolve(repo, ...path.split('/')))).digest('hex') };
+  return { path };
 }
 
 /** 用真实文件摘要和不同于初次确认的答复模拟立项后的共用走查。 */
@@ -199,7 +198,7 @@ export async function confirmDisplayPlanFixture(repo, work) {
   await putJson(repo, reviewPath, {
     schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId,
     stage: 'V2', purpose: 'display-plan', decision: 'APPROVED',
-    userMessageRef: 'test-only://display-plan', targetRef: target.path, targetSha256: target.sha256,
+    userMessageRef: 'test-only://display-plan', targetRef: target.path,
   });
   work.visual.displayPlanReviewRef = await frozenReview(repo, reviewPath);
   work.visual.displayPlanDraftRef = target;
@@ -219,7 +218,7 @@ export async function prepareGlobalVisualFixture(repo, target) {
     }
     const chosen = await frozenReview(repo, candidates[0].path);
     const reviewPath = `${prefix}/baseline-review.json`;
-    await putJson(repo, reviewPath, { ...reviewRecord({ objectId: `${target.workItemId}-baseline`, stage: 'BASELINE', purpose: 'visual-baseline', candidateId: 'direction-a', userMessageRef: 'test://baseline', targetRef: chosen.path, qualityChecks: checks }), targetSha256: chosen.sha256 });
+    await putJson(repo, reviewPath, { ...reviewRecord({ objectId: `${target.workItemId}-baseline`, stage: 'BASELINE', purpose: 'visual-baseline', candidateId: 'direction-a', userMessageRef: 'test://baseline', targetRef: chosen.path, qualityChecks: checks }) });
     const baselinePath = `${prefix}/baseline.json`;
     await putJson(repo, baselinePath, {
       schemaVersion: '1.0', baselineId: `${target.workItemId}-baseline`, projectId: target.projectId, stack: target.stack,

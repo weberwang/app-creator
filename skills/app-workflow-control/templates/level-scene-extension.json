@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "extendsLevelScopeRef": {"path": "spec/level-extension.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+  "extendsLevelScopeRef": {"path": "spec/level-extension.json"},
   "objects": [
     {"objectId": "lighthouse", "workItemType": "SCENE", "targetIds": ["lantern"]}
   ],

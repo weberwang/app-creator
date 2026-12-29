@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "extendsLevelScopeRef": {"path": "spec/level-production-scope.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+  "extendsLevelScopeRef": {"path": "spec/level-production-scope.json"},
   "batches": [
     {
       "batchId": "islands-expansion", "objectIds": ["shore", "reef"], "stepIds": ["dock", "collect"],

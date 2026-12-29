@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -131,12 +130,12 @@ async function fixture(t, stack = 'phaser', designMethod) {
       ...(designMethod && { 'design-image-method': designMethod }) } });
   const work = loadWork(repo, workItemPath);
 
-  /** 按真实文件内容计算控制器可以回读的引用。 */
+  /** 写入测试文件并返回项目相对路径。 */
   async function put(path, value) {
     const text = typeof value === 'string' ? value : JSON.stringify(value);
     await mkdir(dirname(join(repo, path)), { recursive: true });
     await writeFile(join(repo, path), text);
-    return { path, sha256: createHash('sha256').update(text).digest('hex') };
+    return { path };
   }
 
   const source = { fileRef: await put('docs/research.md', '代表路径中的互动目标需和背景有明显色差。') };
@@ -291,8 +290,10 @@ test('阶段 4 确认画法，出稿绑定当前方案', async (t) => {
   assert.equal(JSON.parse(command.stdout).metadata.palette, undefined);
 
   await put(proposalPath, { ...proposal, reason: '修订方案后补充 UI 在目标视口中的可读性要求。' });
-  assert.throws(gate, /未获确认/);
-  await assert.rejects(submit(pending, chosen), /审阅轮次已变化/);
+  assert.equal(gate().status, 'PASS');
+  assert.deepEqual((await submit(pending, chosen)).decisionRef, approved.decisionRef);
+  const result = listProjectWorkshopReviewResults(repo, workItemPath, loadWork(repo, workItemPath))[0];
+  await withWorkLock(repo, workItemPath, () => resetProjectWorkshopReview(repo, workItemPath, loadWork(repo, workItemPath), result));
   const updated = await card();
   await assert.rejects(submit(updated, { decision: 'REJECTED' }), /填写修改意见/);
   const rejected = await submit(updated, { decision: 'REJECTED', feedback: '保留高对比道具' });
@@ -353,7 +354,7 @@ test('阶段 4 全局实体和视觉都确认后仍能生成计划并进入实�
     verification: 'fixture-flow', fields: [{ id: 'unlocked', type: '整数', meaning: '已解锁关卡数' }],
   }]);
   const data = await callEntityPanelTool(repo, 'show_stage4_global_entities', { workItemPath });
-  await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: data.token, planSha256: data.planSha256, action: 'finalize' });
+  await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: data.token, reviewVersion: data.reviewVersion, action: 'finalize' });
   const style = await submit(await card(), { decision: 'APPROVED', selectedId: 'pixel-art' });
   const units = [{ unitId: 'foundation', owner: 'worker', paths: ['src/foundation.js'], acceptanceCommands: ['node --version'] }];
   const plan = await put('docs/foundation-plan.json', { executionUnits: units, systemCoverage: createSystemCoverage(repo, work, units) });
@@ -367,8 +368,8 @@ test('推荐必须来自预设并关联当前游戏工程的调研', async (t) =
   const { proposal, proposalPath, put, card } = await fixture(t);
   await put(proposalPath, { ...proposal, recommendedId: 'custom-style' });
   await assert.rejects(card(), /必须选自预设/);
-  await put(proposalPath, { ...proposal, visualResearchRef: { ...proposal.visualResearchRef, sha256: '0'.repeat(64) } });
-  await assert.rejects(card(), /摘要|SHA-256|内容已变化/);
+  await put(proposalPath, { ...proposal, visualResearchRef: { path: 'docs/missing.json' } });
+  await assert.rejects(card(), /不存在|缺少|找不到/);
 });
 
 test('调研草稿可展示缺口，补齐后重新审阅并阻止旧令牌确认', async (t) => {
@@ -405,7 +406,6 @@ test('调研草稿可展示缺口，补齐后重新审阅并阻止旧令牌确�
   await submit(complete, choice);
   assert.equal(gate().status, 'PASS');
   assert.equal(await readFile(join(repo, partialRef.path), 'utf8'), originalPartial);
-  assert.equal(createHash('sha256').update(originalPartial).digest('hex'), partialRef.sha256);
 });
 
 test('调研草稿拒绝不可信来源与错误项目身份', async (t) => {
@@ -447,9 +447,9 @@ test('联网画法确认后进入出稿依据', async (t) => {
   assert.deepEqual(gate().metadata.style, style);
   assert.equal(gate().metadata.palette, undefined);
   assert.deepEqual((await card('read_stage4_style_review')).decisionRef, approved.decisionRef);
-  // 画法描述变化后，旧确认不能继续放行出稿。
+  // 同一画法的介绍随文件更新，确认仍须绑定原先选中的业务编号。
   await put(proposalPath, { ...onlineProposal, onlineStyles: [{ ...style, description: '新的画法描述。' }] });
-  assert.throws(gate, /未获确认/);
+  assert.equal(gate().metadata.style.description, '新的画法描述。');
 });
 
 test('联网画法要求有效来源和唯一 ID，非游戏方案不能添加', async (t) => {
@@ -623,20 +623,20 @@ test('无界面服务沿用原工程流程', async (t) => {
   assert.deepEqual((await callAppWorkshopTool('read_workshop_images', scope)).imageGeneration.targets, []);
 });
 
-test('阶段 4 风格稿变化后重审当前文件，保留原审阅记录并重新绑定代次', async (t) => {
+test('阶段 4 同路径修订读取当前文件并沿用待审轮次', async (t) => {
   const { repo, work, workItemPath, proposalPath, proposal, put, card } = await fixture(t);
   const prior = await card();
   await put(proposalPath, { ...proposal, reason: '补充动效和可读性依据。' });
   const target = { projectPath: repo, workItemPath };
   const { reviews } = await callAppWorkshopTool('read_app_workshop_stage', { ...target, stageId: work.stageId });
   const row = reviews.find((item) => item.kind === 'global-style');
-  assert.ok(row.recheck?.key);
+  assert.equal(row.recheck, undefined);
   const session = { scope: { view: 'project-workshop.html', projectPath: repo }, snapshot: { current: work } };
-  const { snapshot } = await pendingReviewSnapshot(session, { ...target, reviewId: row.id, recheckKey: row.recheck.key },
+  const { snapshot } = await pendingReviewSnapshot(session, { ...target, reviewId: row.id },
     undefined, async (name, args) => ({ structuredContent: await callStage4StyleReviewTool(repo, name, args),
       _meta: { ui: { resourceUri: name } } }));
   assert.equal(snapshot.decision, 'PENDING');
-  assert.notEqual(snapshot.reviewVersion, prior.reviewVersion);
-  assert.notEqual(snapshot.historyId, prior.historyId);
+  assert.equal(snapshot.reviewVersion, prior.reviewVersion);
+  assert.equal((await card()).historyId, prior.historyId);
   assert.equal(snapshot.reason, '补充动效和可读性依据。');
 });

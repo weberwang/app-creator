@@ -153,7 +153,7 @@ test('Evidence Schema 在 V1 不要求视觉版本，V3 必须具备运行证据
   const ajv = new Ajv2020({ strict: false });
   addFormats(ajv);
   const validate = ajv.compile(schema);
-  const evidence = { visualStageModel: 'module-four-phase-v1', schemaVersion: '1.0', evidenceId: 'e', workItemId: 'w', packageId: 'p', workItemType: 'SCENE', visualStage: 'V1', baselineHash: 'baseline', recordedAt: '2026-10-28T00:00:00Z', verdict: 'PASS', gateResults: Object.fromEntries(['F0', 'F1', 'F2', 'F3', 'F4'].map((gate) => [gate, { status: 'PASS' }])) };
+  const evidence = { visualStageModel: 'module-four-phase-v1', schemaVersion: '1.0', evidenceId: 'e', workItemId: 'w', packageId: 'p', workItemType: 'SCENE', visualStage: 'V1', baselineId: 'baseline', recordedAt: '2026-10-28T00:00:00Z', verdict: 'PASS', gateResults: Object.fromEntries(['F0', 'F1', 'F2', 'F3', 'F4'].map((gate) => [gate, { status: 'PASS' }])) };
   assert.equal(validate(evidence), true, JSON.stringify(validate.errors));
   const { visualStageModel, ...oldEvidence } = evidence;
   assert.equal(validate(oldEvidence), false);

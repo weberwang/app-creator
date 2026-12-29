@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { closeSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { isWorldHudReturn } from './world3d-hud.mjs';
@@ -10,20 +10,12 @@ import { moduleDesignInputRefs } from './module-design-targets.mjs';
 const context = new AsyncLocalStorage();
 const STAGES = ['V1', 'ASSETS', 'V3'];
 
-/** 验证引用及内容摘要，快照文件与真实引用使用相同的 SHA-256。 */
+/** 验证项目内普通文件路径和大小，避免为大型模型分配额外内存。 */
 function bytesFor(repo, ref, label) {
-  if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`${label}必须绑定路径和 SHA-256`);
+  if (!ref || typeof ref.path !== 'string') throw new WorkflowError(`${label}必须绑定路径`);
   const path = requireFile(repo, ref.path, label);
   if (path !== ref.path) throw new WorkflowError(`${label}路径不规范`);
-  const hash = createHash('sha256');
-  const buffer = Buffer.allocUnsafe(64 * 1024);
-  const fd = openSync(repoPath(repo, path, label).absolute, 'r');
-  let total = 0;
-  try {
-    let count;
-    while ((count = readSync(fd, buffer, 0, buffer.length, null)) > 0) { hash.update(buffer.subarray(0, count)); total += count; }
-  } finally { closeSync(fd); }
-  if (!total || hash.digest('hex') !== ref.sha256) throw new WorkflowError(`${label}为空或内容已变化`);
+  if (!lstatSync(repoPath(repo, path, label).absolute).size) throw new WorkflowError(`${label}为空`);
 }
 
 /** 控制目录和当前阶段证据根不属于允许用业务快照替代的范围。 */
@@ -54,7 +46,7 @@ function sourceRefs(repo, work, { mutableOnly = false } = {}) {
     if (sample?.runtimeRef?.path) protectedPaths.add(sample.runtimeRef.path);
     for (const asset of review.assets ?? []) {
       if (asset.assetType !== 'model' || !modelIds.has(asset.assetId)) continue;
-      refs.push({ path: asset.sourceRef, sha256: asset.sourceSha256 }, { path: asset.output, sha256: asset.outputSha256 });
+      refs.push({ path: asset.sourceRef }, { path: asset.output });
       for (const ref of [asset.importEvidenceRef, asset.consumerEvidenceRef]) if (ref?.path) protectedPaths.add(ref.path);
       if (asset.generationRecord) protectedPaths.add(asset.generationRecord);
       const consumer = frozenJson(repo, asset.consumerEvidenceRef, '模型消费者证据');
@@ -75,8 +67,8 @@ function sourceRefs(repo, work, { mutableOnly = false } = {}) {
     if (path !== ref.path) throw new WorkflowError('三维业务文件路径不规范');
     // 控制目录中的文件属于不可变材料，不能借场景或素材身份从副本替代。
     if (controlPath(repo, work, path) || protectedKeys.has(fileIdentityKey(repo, path))) continue;
-    const key = `${fileIdentityKey(repo, path)}:${ref.sha256}`;
-    unique.set(key, { path, sha256: ref.sha256 });
+    const key = fileIdentityKey(repo, path);
+    unique.set(key, { path });
   }
   return [...unique.values()];
 }
@@ -89,7 +81,7 @@ function blockoutSourceRefs(repo, work, refs) {
   if (refs.blockoutRunRef !== undefined) names.push('blockoutRunRef');
   for (const name of names) {
     const ref = refs[name];
-    if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`功能基线空间依据 ${name} 无效`);
+    if (!ref || typeof ref.path !== 'string') throw new WorkflowError(`功能基线空间依据 ${name} 无效`);
     if (repoPath(repo, ref.path, `功能基线空间依据 ${name}`).relative !== ref.path) throw new WorkflowError(`功能基线空间依据 ${name} 路径不规范`);
   }
   const candidate = refs.blockoutRef;
@@ -100,7 +92,7 @@ function blockoutSourceRefs(repo, work, refs) {
   const identity = fileIdentityKey(repo, candidate.path);
   // 不能因灰模路径与控制记录别名重叠而允许历史快照覆盖审批或运行证据。
   if (controlPath(repo, work, candidate.path) || protectedRefs.some((ref) => ref?.path && fileIdentityKey(repo, ref.path) === identity)) return [];
-  return [{ path: candidate.path, sha256: candidate.sha256 }];
+  return [{ path: candidate.path }];
 }
 
 /** 通过阶段时将已验证业务字节保存到该执行证据根，幂等重试不覆盖已有文件。 */
@@ -125,12 +117,12 @@ export async function captureWorld3DFileSnapshots(repo, work) {
   const snapshots = [];
   for (const ref of sourceRefs(repo, work)) {
     bytesFor(repo, ref, '三维业务文件');
-    const snapshotPath = `${prefix}/${ref.sha256}`;
+    const snapshotPath = `${prefix}/${work.visual.stage}/${ref.path}`;
     const destination = repoPath(repo, snapshotPath, '三维文件快照').absolute;
     mkdirSync(dirname(destination), { recursive: true });
     // 再次解析路径，避免创建目录期间已有符号链接改变目标边界。
     repoPath(repo, snapshotPath, '三维文件快照');
-    // 先校验独占临时副本，再以硬链接原子发布；源文件写入期间失败不会污染摘要命名的最终文件。
+    // 使用独占临时副本和硬链接发布，避免失败时留下部分写入的文件。
     const temporaryPath = `${snapshotPath}.${randomUUID()}.tmp`;
     const temporary = repoPath(repo, temporaryPath, '三维快照临时文件').absolute;
     let created = false;
@@ -138,11 +130,11 @@ export async function captureWorld3DFileSnapshots(repo, work) {
       closeSync(openSync(temporary, 'wx'));
       created = true;
       copyFileSync(repoPath(repo, ref.path).absolute, temporary);
-      bytesFor(repo, { path: temporaryPath, sha256: ref.sha256 }, '三维文件快照临时副本');
+      bytesFor(repo, { path: temporaryPath }, '三维文件快照临时副本');
       try { linkSync(temporary, destination); } catch (error) { if (error.code !== 'EEXIST') throw error; }
     } finally { if (created) unlinkSync(temporary); }
-    bytesFor(repo, { path: snapshotPath, sha256: ref.sha256 }, '三维文件快照');
-    snapshots.push({ path: ref.path, sha256: ref.sha256, snapshotPath });
+    bytesFor(repo, { path: snapshotPath }, '三维文件快照');
+    snapshots.push({ path: ref.path, snapshotPath });
   }
   state.world3dFileSnapshots ??= {};
   const previous = state.world3dFileSnapshots[work.visual.stage];
@@ -151,7 +143,7 @@ export async function captureWorld3DFileSnapshots(repo, work) {
   await atomicWriteJson(repo, statePath, state);
 }
 
-/** 读取单个阶段的自动快照；已声明的快照缺失、篡改或越界均立即阻断。 */
+/** 读取单个阶段的自动快照；已声明的快照缺失、为空或越界均立即阻断。 */
 function snapshotsForRoot(repo, work, root, stage, { required = false, expectedRefs } = {}) {
   if (!root) return new Map();
   const normalizedRoot = repoPath(repo, root, '三维快照证据根').relative;
@@ -169,18 +161,18 @@ function snapshotsForRoot(repo, work, root, stage, { required = false, expectedR
   }
   if (!Array.isArray(entries) || entries.length > 100000) throw new WorkflowError('三维文件快照清单无效');
   // 依据冻结合同重新推导允许快照的业务身份，不能信任可编辑执行状态自报的路径。
-  const expected = new Set((expectedRefs ?? sourceRefs(repo, work)).map((ref) => `${fileIdentityKey(repo, ref.path)}:${ref.sha256}`));
+  const expected = new Set((expectedRefs ?? sourceRefs(repo, work)).map((ref) => fileIdentityKey(repo, ref.path)));
   const prefix = `${normalizedRoot}/world3d-file-snapshots/`;
   const keys = new Map();
   for (const item of entries) {
-    if (!item || Object.keys(item).sort().join(',') !== 'path,sha256,snapshotPath' || !/^[a-f0-9]{64}$/.test(item.sha256 ?? '')) throw new WorkflowError('三维文件快照身份无效');
+    if (!item || Object.keys(item).sort().join(',') !== 'path,snapshotPath') throw new WorkflowError('三维文件快照身份无效');
     const path = repoPath(repo, item.path, '三维快照原路径').relative;
     if (path !== item.path || controlPath(repo, work, path)) throw new WorkflowError('三维快照原路径无效');
-    if (item.snapshotPath !== `${prefix}${item.sha256}`) throw new WorkflowError('三维文件快照不属于当前证据根');
-    const key = `${fileIdentityKey(repo, path)}:${item.sha256}`;
+    if (item.snapshotPath !== `${prefix}${stage}/${path}`) throw new WorkflowError('三维文件快照不属于当前证据根');
+    const key = fileIdentityKey(repo, path);
     if (keys.has(key) || !expected.has(key)) throw new WorkflowError('三维文件快照身份重复或不属于阶段业务来源');
     keys.set(key, item);
-    bytesFor(repo, { path: item.snapshotPath, sha256: item.sha256 }, '三维文件快照');
+    bytesFor(repo, { path: item.snapshotPath }, '三维文件快照');
   }
   if (keys.size !== expected.size) throw new WorkflowError('三维文件快照未覆盖全部阶段业务来源');
   return keys;
@@ -188,14 +180,13 @@ function snapshotsForRoot(repo, work, root, stage, { required = false, expectedR
 
 /** 读取已冻结 JSON 引用，不能用变化后的基线或模型归档注入快照。 */
 function frozenJson(repo, ref, label) {
-  if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`${label}必须绑定路径和 SHA-256`);
+  if (!ref || typeof ref.path !== 'string') throw new WorkflowError(`${label}必须绑定路径`);
   const path = requireFile(repo, ref.path, label);
   if (path !== ref.path) throw new WorkflowError(`${label}路径不规范`);
   const absolute = repoPath(repo, path, label).absolute;
   if (lstatSync(absolute).size > 5 * 1024 * 1024) throw new WorkflowError(`${label}控制记录超过安全读取上限`);
-  // 摘要与 JSON 解析消费同一份字节，避免检查后替换控制记录造成身份错绑。
   const bytes = readFileSync(absolute);
-  if (!bytes.length || createHash('sha256').update(bytes).digest('hex') !== ref.sha256) throw new WorkflowError(`${label}为空或内容已变化`);
+  if (!bytes.length) throw new WorkflowError(`${label}为空`);
   try { return JSON.parse(bytes.toString('utf8')); }
   catch (error) { throw new WorkflowError(`${label}不是有效 JSON：${error.message}`); }
 }
@@ -208,7 +199,7 @@ export function withWorld3DFileSnapshots(repo, work, { historical = false, stage
   const prior = active?.identity === identity ? active : null;
   let files = prior?.files ?? new Map();
   let merged = prior?.merged ?? new Set();
-  // 缓存只存在于本次调用链，嵌套复验共享清单，具体快照使用时仍逐文件复核摘要。
+  // 缓存只存在于本次调用链，使用快照时仍逐文件检查。
   const verified = prior?.verified ?? new Map();
   const variants = prior?.variants ?? new WeakMap();
   const v1 = work.visual.functionBaselineRef?.path ? frozenJson(repo, work.visual.functionBaselineRef, '功能基线') : null;
@@ -259,29 +250,25 @@ export function withoutWorld3DFileSnapshots(callback) {
   return active ? context.run({ ...active, files: new Map(), merged: new Set() }, callback) : callback();
 }
 
-/** 若有合法的同路径同摘要快照则核验它，否则由调用者继续核验真实文件。 */
+/** 若当前阶段有合法的同路径快照则核验它，否则由调用者继续核验真实文件。 */
 export function hasWorld3DFileSnapshot(repo, ref, label, work) {
   const active = context.getStore();
   const identity = `${resolve(repo)}:${work?.projectId}:${work?.stack}:${work?.workItemId}`;
-  if (!active || active.identity !== identity || !ref?.path || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) return false;
-  const item = active.files.get(`${fileIdentityKey(repo, ref.path)}:${ref.sha256}`);
+  if (!active || active.identity !== identity || !ref?.path) return false;
+  const item = active.files.get(fileIdentityKey(repo, ref.path));
   if (!item) return false;
   const source = repoPath(repo, ref.path, label);
   if (existsSync(source.absolute) && !lstatSync(source.absolute).isFile()) throw new WorkflowError(`${label}不是普通文件`);
-  bytesFor(repo, { path: item.snapshotPath, sha256: ref.sha256 }, '三维文件快照');
+  bytesFor(repo, { path: item.snapshotPath }, '三维文件快照');
   return true;
 }
 
-/** 原始执行结果只记录文件路径；调用前须先由已冻结功能快照核对其摘要。 */
+/** 原始执行结果按业务路径查找所属阶段快照。 */
 export function hasWorld3DFileSnapshotPath(repo, path, work) {
   const active = context.getStore();
   const identity = `${resolve(repo)}:${work?.projectId}:${work?.stack}:${work?.workItemId}`;
   if (!active || active.identity !== identity) return false;
-  const key = fileIdentityKey(repo, path);
-  for (const item of active.files.values()) {
-    if (fileIdentityKey(repo, item.path) === key && hasWorld3DFileSnapshot(repo, item, '三维业务交付', work)) return true;
-  }
-  return false;
+  return hasWorld3DFileSnapshot(repo, { path }, '三维业务交付', work);
 }
 
 /** 保护已绑定证据根中的快照与状态文件；无效旧记录不阻止登记 RETURN。 */

@@ -56,8 +56,8 @@ export async function playableFixture(f, multi = false) {
   const entry = '<p>空格操作、结算或再来一轮，X 受阻，R 恢复</p><output id="state">就绪</output><script>' + handler + '</script>';
   const entryRef = await frozenReview(repo, await put(repo, 'src/index.html', entry));
   const sampleRef = await frozenReview(repo, await put(repo, evidenceRoot + '/sample.html', entry));
-  const version = 'r1', { scopeSha256, targets } = scope;
-  const identity = { version, scopeSha256, sampleSha256: sampleRef.sha256 };
+  const version = 'r1', { scopeVersion, targets } = scope;
+  const identity = { version, scopeVersion, samplePath: sampleRef.path };
   const events = [];
   const window = new EventTarget(), state = { textContent: '就绪' };
   runInNewContext(handler, { window, state });
@@ -88,7 +88,7 @@ export async function playableFixture(f, multi = false) {
     const automationRef = await frozenReview(repo, await putJson(repo, evidenceRoot + '/tests.json', tests));
     const runRef = await frozenReview(repo, await putJson(repo, evidenceRoot + '/run.json', {
       schemaVersion: '2.0', status: 'PASS', executionMode: 'runtime', workItemId, projectId, stack,
-      modulePlanRef, sampleRef, entryRef, logRef, automationRef, scopeSha256, version,
+      modulePlanRef, sampleRef, entryRef, logRef, automationRef, scopeVersion, version,
       entry: '从正常入口进入', controls: '按空格操作，X 受阻，R 重试', ...run,
     }));
     await f.save({ graybox: { mode: 'play', scope: '本版全部功能与重试', reason: '验证操作', risks: '表现待完善',

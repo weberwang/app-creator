@@ -28,8 +28,8 @@
 
 > 适用技术栈：cocos、phaser。
 
-- 每个 Mesh 的 `vertices`、`triangles`、`uvs` 稳定 SHA-256。
+- 每个 Mesh 的 `vertices`、`triangles`、`uvs` 实际数据。
 
 > 适用技术栈：cocos、phaser。
 
-升级候选和原 Skeleton 的 SHA-256 仅作可选追踪；`pack` 将实际使用的升级后 Skeleton 一并输出并记录 `build.skeleton_sha256`。最终报告必须同时展示升级前后统计、允许变更、未知变更、实际解析证据；哈希可选记录，不参与验收。
+`pack` 将实际使用的升级后 Skeleton 一并输出并记录 `build.output_skeleton`。最终报告必须同时展示升级前后统计、允许变更、未知变更、实际解析证据。

@@ -12,8 +12,8 @@ function checkAssessment(repo, work, revision, preview, data) {
   if ((!['production', 'implementation'].includes(scope) && preview.route?.phase !== 'V1') || typeof reason !== 'string' || !reason.trim()) {
     throw new WorkflowError('修改计划须有 scope 和 reason');
   }
-  checkImpactFields(assessment, ['basisSha256', 'directGroupIds', 'decisions', 'relatedWorkItems', 'display', 'noDisplayReason'], '影响评估');
-  if (!/^[a-f0-9]{64}$/.test(assessment.basisSha256 ?? '')) throw new WorkflowError('影响评估缺少有效的 basisSha256');
+  checkImpactFields(assessment, ['basisVersion', 'directGroupIds', 'decisions', 'relatedWorkItems', 'display', 'noDisplayReason'], '影响评估');
+  if (typeof assessment.basisVersion !== 'string' || !assessment.basisVersion) throw new WorkflowError('影响评估缺少有效的 basisVersion');
   impactList(stateIds, '影响状态');
   const requireGroups = !preview.route || Boolean(preview.directGroupIds.length);
   impactList(groupIds, '影响组', requireGroups);
@@ -40,11 +40,11 @@ function checkAssessment(repo, work, revision, preview, data) {
 /** 锁内按照最新来源重算候选，不让过期的影响判断进入写入流程。 */
 export function confirmRevisionImpact(repo, workItem, work, spec, data) {
   if (!spec?.assessment) throw new WorkflowError('修改前须先执行 assess-change 并填写 assessment');
-  checkImpactFields(spec.assessment, ['basisSha256', 'decisions', 'relatedWorkItems', 'display', 'noDisplayReason'], 'assessment');
+  checkImpactFields(spec.assessment, ['basisVersion', 'decisions', 'relatedWorkItems', 'display', 'noDisplayReason'], 'assessment');
   const preview = buildChangeScope(repo, workItem, work, spec, data);
   if (preview.route && !['merge', 'return', 'revise', 'new-module', 'new-batch', 'continue'].includes(preview.route.action)) throw new WorkflowError(changeInstruction(preview.route));
   if (!preview.directGroupIds.length && !preview.route) throw new WorkflowError('模块修订须指定实际生产组 groupIds');
-  if (spec.assessment.basisSha256 !== preview.basisSha256) {
+  if (spec.assessment.basisVersion !== preview.basisVersion) {
     throw new WorkflowError('修改依据已变化或影响范围扩大，请重新执行 assess-change 并核对新增影响');
   }
   const impact = {
@@ -80,7 +80,7 @@ export function readRevisionImpact(repo, work) {
   const before = archive?.work;
   const preview = archive?.preview;
   if (!preview || !Array.isArray(archive.retainedSources) || typeof preview.displayRequired !== 'boolean' || !Array.isArray(preview.relatedWorkItems)
-    || preview.basisSha256 !== revision.assessment?.basisSha256
+    || preview.basisVersion !== revision.assessment?.basisVersion
     || !isDeepStrictEqual(preview.directGroupIds, revision.assessment?.directGroupIds)
     || !isDeepStrictEqual(preview.groupIds, revision.groupIds) || !isDeepStrictEqual(preview.stateIds, revision.stateIds)) {
     throw new WorkflowError('修改影响归档缺少匹配的评估依据');

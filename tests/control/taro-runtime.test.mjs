@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -45,12 +44,12 @@ function fixture(t, platform = 'weapp') {
   const save = (path, value) => {
     const bytes = Buffer.from(typeof value === 'string' ? value : JSON.stringify(value));
     writeFileSync(join(repo, path), bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   };
   const identity = (root, ref) => {
     assert.equal(root, repo);
-    assert.ok(ref?.path && ref.sha256);
-    assert.equal(createHash('sha256').update(readFileSync(join(root, ref.path))).digest('hex'), ref.sha256);
+    assert.ok(ref?.path);
+    assert.ok(readFileSync(join(root, ref.path)).length);
     return ref.path;
   };
   const platformProfileRef = save('platform.json', { schemaVersion: '1.0', platform, taroVersion: '4.0', framework: 'react', buildTool: 'webpack5' });
@@ -93,7 +92,7 @@ test('H5 运行环境、过期确认与构建身份不能混用', (t) => {
   assert.doesNotThrow(() => validateTaro(repo, work, 'V3', doc, identity));
   const wrongEnv = save('wrong-env.json', { ...runtime, environment: 'wechat-devtools' });
   assert.throws(() => validateTaro(repo, work, 'V3', { ...doc, runtimeContextRef: wrongEnv }, identity), /运行环境/);
-  const stale = save('stale-review.json', { platformProfileRef: { ...doc.platformProfileRef, sha256: '0'.repeat(64) } });
+  const stale = save('stale-review.json', { platformProfileRef: { path: 'other-profile.json' } });
   assert.throws(() => validateTaro(repo, { ...work, visual: { ...work.visual, reviews: { ...work.visual.reviews, V2: stale } } }, 'V2', doc, identity));
   const differentBuild = save('wrong-build.json', { schemaVersion: '1.0', platform: 'weapp', buildKind: 'production' });
   const badRuntime = save('bad-runtime.json', { ...runtime, buildIdentityRef: differentBuild });

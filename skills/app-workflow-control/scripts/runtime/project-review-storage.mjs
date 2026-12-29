@@ -1,4 +1,8 @@
-import { createHash } from 'node:crypto';
+import { recordKey } from './reference-keys.mjs';
+/** 项目审阅以项目内的工作项位置定位，正文变化不改变活动槽。 */
+export function projectReviewKey(repo, workItemPath) {
+  return recordKey(fileIdentityKey(repo, workItemPath));
+}
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 
@@ -36,17 +40,17 @@ export async function saveReviewSlot(root, { path, key }, slot) {
   await atomicWriteJson(root, path, data);
 }
 
-/** 内联稿使用实际 UTF-8 字节作为身份，不生成虚拟文件路径。 */
+/** 内联正文直接记录在该次审阅中，不虚构文件路径。 */
 export function inlineReviewRef(text) {
   if (typeof text !== 'string' || !text.trim() || text.includes('\0') || Buffer.byteLength(text) > 65536
     || Buffer.from(text).toString() !== text) throw new WorkflowError('审阅正文须为非空 UTF-8 文本，且不超过 64 KiB');
-  return { inline: true, sha256: createHash('sha256').update(text).digest('hex') };
+  return { inline: true, text };
 }
 
 /** 对内联稿只信任已绑定轮次或正式决定中的正文。 */
 export function checkedInlineText(ref, text) {
-  if (ref?.inline !== true || ref.path !== undefined || inlineReviewRef(text).sha256 !== ref.sha256) {
-    throw new WorkflowError('审阅正文与已登记的摘要不符');
+  if (ref?.inline !== true || ref.path !== undefined || inlineReviewRef(text).text !== ref.text) {
+    throw new WorkflowError('审阅正文与已登记的原文不符');
   }
   return text;
 }

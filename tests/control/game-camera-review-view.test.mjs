@@ -3,7 +3,7 @@ import test from 'node:test';
 import { panel, open } from './project-review-view-harness.mjs';
 
 const uri = 'ui://app-workshop/v5/stage2-review.html';
-const decisionRef = { path: 'reviews/camera.json', sha256: 'd'.repeat(64) };
+const decisionRef = { path: 'reviews/camera.json' };
 
 /** 模拟同场景下两个参数键不同的视角，评分顺序特意与候选相反。 */
 function review() {
@@ -17,7 +17,7 @@ function review() {
   ];
   return {
     title: '选择游戏视角', reviewKind: 'game-camera', reviewLabel: '游戏视角', reviewText: '对比相同场景的视角。',
-    reviewRef: { path: 'docs/camera.json', sha256: 'a'.repeat(64) }, reviewVersion: 'round-1',
+    reviewRef: { path: 'docs/camera.json' }, reviewVersion: 'round-1',
     token: 'b'.repeat(32), decision: 'PENDING', options: candidates.map(({ id, label }) => ({ id, label })),
     camera: { dimension: 'hybrid', scene: '林间跳跃', recommendedIds: ['side', 'follow'], reason: '便于观察落点', candidates },
     quality: { items: [{ id: 'follow', score: 8.3 }, { id: 'side', score: 9 }] },

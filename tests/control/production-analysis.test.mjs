@@ -60,7 +60,7 @@ test('V0 独立详情与概览按当前方案显示分数，不占用 V1 审阅�
   assert.equal(detail.requirementExploration.module.state, 'settled');
   assert.deepEqual(detail.reviews, []);
   assert.equal(detail.productionAnalysis.quality.score, 9);
-  assert.equal(detail.productionAnalysis.quality.sourceVersion, ref.sha256);
+  assert.equal(detail.productionAnalysis.quality.sourceVersion, ref.path);
   assert.equal(detail.productionAnalysis.editable, true);
   assert.deepEqual(detail.productionAnalysis.rows, plan.productionAnalysis);
   const summary = readAppWorkshopStage(repo, { ...args, moduleOverview: true }).moduleOverview.find(item => item.workItemPath === workPath);
@@ -73,12 +73,13 @@ test('V0 独立详情与概览按当前方案显示分数，不占用 V1 审阅�
   assert.deepEqual(await readWork(repo, workPath), work);
   plan.productionAnalysisQuality = quality(2);
   await putJson(repo, ref.path, plan);
-  assert.equal(read().productionAnalysis.status, 'stale');
-  assert.equal(read().productionAnalysis.quality, undefined);
-  await bind(fixture, plan);
   const updated = read().productionAnalysis;
+  assert.equal(updated.status, 'ready');
   assert.equal(updated.quality.score, 10);
-  assert.notEqual(updated.quality.qualityKey, detail.productionAnalysis.quality.qualityKey);
+  assert.equal(updated.quality.sourceVersion, ref.path);
+  assert.equal(updated.quality.qualityKey, detail.productionAnalysis.quality.qualityKey);
+  assert.equal(readAppWorkshopStage(repo, { ...args, moduleOverview: true }).moduleOverview
+    .find(item => item.workItemPath === workPath).productionAnalysis.quality.score, 10);
   assert.equal(readProductionAnalysis(repo, { ...work, invalidatedRefs: [ref] }).status, 'stale');
   assert.equal(readProductionAnalysis(repo, { ...work, modulePlanDecisionRef: ref }).editable, false);
   assert.equal(readProductionAnalysis(repo, { ...work, workflowMode: 'light' }), undefined);

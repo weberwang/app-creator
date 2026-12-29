@@ -78,7 +78,6 @@
             "type": "string",
             "minLength": 1
           },
-          "baselineHash": {"description":"仅作为可选摘要记录，不参与验收或放行。"},
           "actionType": {
             "enum": [
               "phaser-integration",

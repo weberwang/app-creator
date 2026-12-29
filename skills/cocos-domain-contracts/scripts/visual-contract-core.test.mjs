@@ -17,11 +17,8 @@ import {
   deriveVisualReturnStage,
   earliestVisualReturnStage,
   isPlainObject,
-  isSha256,
   nonEmptyString,
   normalizeContractPath,
-  sha256Bytes,
-  sha256Text,
 } from "./visual-contract-core.mjs";
 
 test("共享基础谓词与规范化路径保持确定性", () => {
@@ -36,11 +33,8 @@ test("共享基础谓词与规范化路径保持确定性", () => {
   assert.equal(normalizeContractPath("public/CON.txt"), null);
 });
 
-test("共享 SHA 与规范化 JSON 对输入顺序保持稳定", () => {
-  const expected = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-  assert.equal(sha256Text("abc"), expected);
-  assert.equal(sha256Bytes(Buffer.from("abc")), expected);
-  assert.equal(isSha256(expected), true);
+test("规范化 JSON 对输入顺序保持稳定", () => {
+
   assert.equal(canonicalJson({ b: 2, a: 1 }), canonicalJson({ a: 1, b: 2 }));
 });
 
@@ -63,7 +57,7 @@ test("视觉阶段、根因和处置映射保持稳定", () => {
   assert.equal(deriveVisualDisposition({}), VISUAL_REMEDIATION.REPAIR);
   assert.equal(deriveVisualDisposition({ missingEvidence: ["机器验证结果缺失"] }), VISUAL_REMEDIATION.REVALIDATE);
   assert.equal(deriveVisualDisposition({ identityChanges: ["LAYOUT target identity"] }), VISUAL_REMEDIATION.RETURN);
-  assert.equal(deriveVisualDisposition({ changed: ["LAYOUTPlanCandidateHash"] }), VISUAL_REMEDIATION.RETURN);
+  assert.equal(deriveVisualDisposition({ changed: ["LAYOUTReferencePath"] }), VISUAL_REMEDIATION.RETURN);
   assert.equal(earliestVisualReturnStage(["V3 evidence", "ASSETS layout"]), "ASSETS");
   assert.equal(earliestVisualReturnStage([], "V3"), "V3");
   assert.equal(VISUAL_REMEDIATION_LABEL.repair, "REPAIR_REQUIRED");

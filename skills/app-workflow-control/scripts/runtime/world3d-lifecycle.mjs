@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { NATIVE_ARTIFACT_ORDER } from './constants.mjs';
 import { repoPath, requireFile, fileIdentityKey, WorkflowError } from './io.mjs';
@@ -10,7 +9,6 @@ function historicalJson(repo, ref) {
   try {
     requireFile(repo, ref.path, '历史三维记录');
     const bytes = readFileSync(repoPath(repo, ref.path).absolute);
-    if (createHash('sha256').update(bytes).digest('hex') !== ref.sha256) return null;
     return JSON.parse(bytes.toString('utf8'));
   } catch { return null; }
 }

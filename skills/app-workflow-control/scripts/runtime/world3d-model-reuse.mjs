@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -16,16 +15,16 @@ export function withWorld3DModelReuse(callback) {
 
 /** 读取不可变的来源记录；历史业务文件的解析由严格来源检查负责。 */
 function frozenJson(repo, ref, label) {
-  if (!ref || typeof ref !== 'object' || Array.isArray(ref) || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) {
-    throw new WorkflowError(`模型复用：${label} 必须绑定路径和 SHA-256`);
+  if (!ref || typeof ref !== 'object' || Array.isArray(ref) || typeof ref.path !== 'string') {
+    throw new WorkflowError(`模型复用：${label} 必须绑定路径`);
   }
   const path = requireFile(repo, ref.path, label);
   if (path !== ref.path) throw new WorkflowError(`模型复用：${label} 路径不规范`);
   const absolute = repoPath(repo, path).absolute;
-  // 这里只读取控制 JSON，避免错误引用大型模型时无界载入；解析与哈希使用同一份字节。
+  // 这里只读取控制 JSON，避免错误引用大型模型时无界载入。
   if (statSync(absolute).size > 5 * 1024 * 1024) throw new WorkflowError(`模型复用：${label} 超过控制记录读取上限`);
   const bytes = readFileSync(absolute);
-  if (!bytes.length || createHash('sha256').update(bytes).digest('hex') !== ref.sha256) throw new WorkflowError(`模型复用：${label} 内容已变化或为空`);
+  if (!bytes.length) throw new WorkflowError(`模型复用：${label} 为空`);
   let value;
   try { value = JSON.parse(bytes.toString('utf8')); }
   catch { throw new WorkflowError(`模型复用：${label} 不是有效 JSON`); }
@@ -35,7 +34,7 @@ function frozenJson(repo, ref, label) {
 
 /** 同一份已确认方向必须保留文件身份，不能只凭文字近似继承模型试接。 */
 function sameRef(repo, left, right) {
-  return Boolean(left?.path && right?.path && left.sha256 === right.sha256 && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
+  return Boolean(left?.path && right?.path && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
 }
 
 /** 将不影响语义的清单顺序归一化，模型尺寸、接口和所有其他规格仍完整比较。 */
@@ -45,6 +44,28 @@ function modelDefinitions(spec) {
     ...model,
     ...(Array.isArray(model.interfaces) ? { interfaces: [...model.interfaces].sort((left, right) => String(left.id).localeCompare(String(right.id))) } : {}),
   })).sort((left, right) => String(left.assetId).localeCompare(String(right.assetId)));
+}
+
+/** 两个工作项的灰模可能各自落盘。只在本次跨项复用时分块核对原件，避免把大模型复制进审阅记录。 */
+function sameBlockout(repo, left, right) {
+  if (sameRef(repo, left, right)) return true;
+  if (!left?.path || !right?.path) return false;
+  const files = [left, right].map(ref => repoPath(repo, requireFile(repo, ref.path, '灰模')).absolute);
+  const size = statSync(files[0]).size;
+  if (!size || size !== statSync(files[1]).size) return false;
+  const handles = [];
+  try {
+    for (const file of files) handles.push(openSync(file, 'r'));
+    const [a, b] = files.map(() => Buffer.allocUnsafe(65536));
+    for (let offset = 0; offset < size; offset += a.length) {
+      const length = Math.min(a.length, size - offset);
+      if (readSync(handles[0], a, 0, length, offset) !== length || readSync(handles[1], b, 0, length, offset) !== length
+        || !a.subarray(0, length).equals(b.subarray(0, length))) return false;
+    }
+    return true;
+  } finally {
+    for (const handle of handles) closeSync(handle);
+  }
 }
 
 /** 高风险首件复用还要求当前灰模及空间事实处于相同验证条件。 */
@@ -75,7 +96,7 @@ function inspectReuse(repo, work) {
   // 低风险常规导入能证明模型曾使用，高风险首件还必须覆盖本批接入风险。
   if (contract.productionRisk === 'high') {
     if (modelBasis.productionRisk !== 'high') throw new WorkflowError('模型复用：来源未通过高风险首件验证');
-    if (modelBasis.blockoutRef?.sha256 !== contract.blockoutRef?.sha256
+    if (((modelBasis.blockoutRef || contract.blockoutRef) && !sameBlockout(repo, modelBasis.blockoutRef, contract.blockoutRef))
       || !isDeepStrictEqual(spatialFacts(repo, modelBasis.spatialSpecRef), spatialFacts(repo, contract.spatialSpecRef))) {
       throw new WorkflowError('模型复用：高风险首件的灰模或空间条件已变化');
     }

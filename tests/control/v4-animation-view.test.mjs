@@ -87,9 +87,9 @@ async function open(instance, value = sample()) {
 /** 返回导出结果，供后续确认。 */
 function output() {
   return {
-    exportRef: { path: 'evidence/atlas/export.json', sha256: 'b'.repeat(64) },
-    files: [{ path: 'evidence/atlas/atlas-0.png', sha256: 'c'.repeat(64) },
-      { path: 'evidence/atlas/adapter/cocos/frame-atlas.ts', sha256: 'd'.repeat(64) }],
+    exportRef: { path: 'evidence/atlas/export.json' },
+    files: [{ path: 'evidence/atlas/atlas-0.png' },
+      { path: 'evidence/atlas/adapter/cocos/frame-atlas.ts' }],
     target: 'cocos', frameCount: 2, rotatedCount: 1,
   };
 }

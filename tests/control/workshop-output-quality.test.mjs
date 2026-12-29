@@ -34,8 +34,8 @@ test('产出评分只读不建档，写入不改工作项与审批，换稿后�
   const first = await saveOutputQuality(repo, workPath, sources, input(1));
   assert.equal(first.score, 5);
   assert.equal(first.previousScore, undefined);
-  assert.match(first.sourceVersion, /^[a-f0-9]{64}$/);
-  assert.match(first.qualityKey, /^[a-f0-9]{64}$/);
+  assert.match(first.sourceVersion, /^[A-Za-z0-9_-]+$/);
+  assert.match(first.qualityKey, /^[A-Za-z0-9_-]+$/);
   assert.deepEqual(read(), first);
   assert.equal(readOutputQuality(repo, workPath, work.stageId, 'V2'), undefined);
   assert.equal(readOutputQuality(repo, workPath, 'foundation-engineering', 'V1'), undefined);
@@ -43,7 +43,8 @@ test('产出评分只读不建档，写入不改工作项与审批，换稿后�
   assert.notEqual(saved, before);
   await put(repo, sources[1], '说明与交互步骤');
   assert.notEqual(readWorkshopStageStamp(dashboard), saved);
-  assert.equal(read(), undefined);
+  assert.deepEqual(read(), first);
+  sources[1] = await put(repo, 'src/revised.txt', '另一路径的新稿');
   await assert.rejects(saveOutputQuality(repo, workPath, sources, { ...input(2), reassessKey: first.qualityKey }), /已变化/);
   const updated = await saveOutputQuality(repo, workPath, sources, input(2));
   assert.equal(updated.score, 10);
@@ -90,7 +91,7 @@ test('产出复评绑定最新人工分，重发不能删项，换稿不得搬�
   assert.equal(updated.score, 9.5);
   assert.equal(updated.previousScore, undefined);
   assert.deepEqual(await saveOutputQuality(repo, workPath, sources, draft), updated);
-  await put(repo, sources[0], '下一稿');
+  sources[0] = await put(repo, 'src/next.txt', '下一稿');
   const next = await saveOutputQuality(repo, workPath, sources, draft);
   assert.equal(next.score, null);
   assert.equal(next.items[0].criteria[0].score, null);
@@ -147,7 +148,7 @@ test('记录损坏不阻塞读取和重新评分，记录被硬链接替换时�
   const [name] = await readdir(join(repo, dir));
   const path = dir + '/' + name;
   const data = await readWork(repo, path);
-  data.record.input = input(2);
+  data.record.input = { items: [] };
   await putJson(repo, path, data);
   assert.equal(readOutputQuality(repo, workPath, work.stageId, 'V1'), undefined);
   await put(repo, path, '{');

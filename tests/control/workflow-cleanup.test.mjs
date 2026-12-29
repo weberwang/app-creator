@@ -1,4 +1,4 @@
-import { approvePlan, prepareImplementation } from './module-phase-fixture.mjs';
+import { approvePlan } from './module-phase-fixture.mjs';
 import assert from 'node:assert/strict';
 import { link, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -59,7 +59,7 @@ test('回退保留冻结快照，恢复推进后直接删除失效副本，保�
   const snapshot = before.visual.functionBaselineRef;
   await transitionWork({ repo, workItem: workPath, to: 'RETURN', args: { reason: '修订玩法', 'affected-scope': 'function' } });
   const returned = await readWork(repo, workPath);
-  assert.equal(returned.invalidatedRefs.find((ref) => ref.path === snapshot.path).sha256, snapshot.sha256);
+  assert.equal(returned.invalidatedRefs.find((ref) => ref.path === snapshot.path).path, snapshot.path);
   await readFile(join(repo, snapshot.path));
   await assert.rejects(transitionWork({ repo, workItem: workPath, to: 'REVIEW', args: {} }));
   await readFile(join(repo, snapshot.path));

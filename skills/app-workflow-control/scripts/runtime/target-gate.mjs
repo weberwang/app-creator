@@ -63,7 +63,7 @@ export function targetContext(repo, work, plan, steps, options = {}) {
   return context;
 }
 
-/** 显式导出各类证据，便于卡片和工程工具直接使用同一份带摘要的 V2 输入。 */
+/** 显式导出各类证据，便于卡片和工程工具直接使用同一份已核对的 V2 输入。 */
 export function frozenTargetGroups({ brief, design, data, steps }) {
   const { mode, scope, stateId, viewport, safeArea } = brief;
   return {

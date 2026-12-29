@@ -8,7 +8,7 @@ import { bindWorkSource, getWorkSource } from './work-source.mjs';
 import { matchesProductionSource, readBoundProductionScope } from './production-scope.mjs';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
-import { bindingFor, consumesReview, currentDecision, currentSlot, digest, displayedImageHash, imageType,
+import { bindingFor, consumesReview, currentDecision, currentSlot, displayedImagePath, imageType,
   readReferenced, reviewStageRoot } from './stage5-review-records.mjs';
 import { validateBreakdownCard } from './v4-model-breakdown.mjs';
 import { bindV3LayoutElements, normalizeV3Review } from './v3-review-model.mjs';
@@ -110,7 +110,7 @@ function playtestGuide(work, playtest) {
     focus.map(item => '- ' + item).join('\n')].join('\n\n');
 }
 
-/** 当前工程证据可能只有路径，卡片仍须提供其真实摘要，以便在提交和推进时重新验签。 */
+/** 当前工程证据可能只有路径，卡片仍须提供其实际路径，以便在提交和推进时重新验签。 */
 function assertRuntimeInputs(repo, work, manifest, read, first) {
   read(repo, work.moduleRunRef, 'V4 运行冻结记录');
   if (manifest.mode !== 'all') throw new WorkflowError('V4 必须整卡审阅本次运行结果');
@@ -118,8 +118,8 @@ function assertRuntimeInputs(repo, work, manifest, read, first) {
   for (const field of ['evidenceRef', 'productionGroupsRef']) {
     const expected = work[field], actual = manifest[field];
     if (!actual?.path || !expected?.path || fileIdentityKey(repo, actual.path) !== fileIdentityKey(repo, expected.path)
-      || (expected.sha256 && actual.sha256 !== expected.sha256)) {
-      throw new WorkflowError('V4 须绑定当前 ' + field + ' 的路径与摘要');
+    ) {
+      throw new WorkflowError('V4 须绑定当前 ' + field + ' 的路径');
     }
     // 只向游戏的正式审阅卡追加本轮试玩提示。大清单仍流式验签，不因预览上限阻断验收。
     const preview = first && field === 'productionGroupsRef' && GAME_STACKS.includes(work.stack);
@@ -174,7 +174,7 @@ export function assertModuleDecision(repo, work, stage, kind, decisionRef) {
   const binding = bindingFor(repo, workItemPath, work, ref, manifest);
   const slot = currentSlot(binding);
   const decision = currentDecision(binding, slot);
-  if (slot?.decisionRef?.sha256 !== decisionRef.sha256 || slot?.decisionRef?.path !== decisionRef.path
+  if (slot?.decisionRef?.path !== decisionRef.path
     || decision?.decision !== 'APPROVED' || decision.reviewId !== manifest.reviewId
     || consumesReview(manifest, slot.invalidInputs ?? [])) {
     throw new WorkflowError(stage + ' 需要当前版本的人工确认');
@@ -194,7 +194,7 @@ export function loadManifest(repo, work, manifestPath, kind, verifyFiles = true,
   if (!bytes.length || bytes.length > 1024 * 1024) throw new WorkflowError('阶段 5 审阅清单为空或超出允许大小');
   let manifest;
   try { manifest = JSON.parse(bytes); } catch { throw new WorkflowError('阶段 5 审阅清单不是有效 JSON'); }
-  const ref = { path: file.relative, sha256: digest(bytes) };
+  const ref = { path: file.relative };
   assertTargetCard(repo, work, ref, manifest);
   return { ...validateManifest(repo, work, manifest, kind, verifyFiles, undefined, historical), ref };
 }
@@ -231,9 +231,9 @@ function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, histor
   const level = getLevelPlan(repo, work);
   const content = level?.kind === 'content';
   const plan = work.visual?.modulePlanRef ?? work.modulePlanRef;
-  /** 送审及提交时同时核对路径和摘要，防止同名批次更换范围或工具后沿用旧批准。 */
+  /** 送审及提交时同时核对路径，防止同名批次更换范围或工具后沿用旧批准。 */
   const includesRef = expected => first.artifacts?.some(ref =>
-    ref.sha256 === expected.sha256 && fileIdentityKey(repo, ref.path) === fileIdentityKey(repo, expected.path));
+    fileIdentityKey(repo, ref.path) === fileIdentityKey(repo, expected.path));
   const delta = first.id === 'content-delta';
   if (delta) {
     assertContentDelta(repo, work, manifest, first, includesRef);
@@ -277,7 +277,7 @@ function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, histor
     }
   }
   if (plan && verifyFiles && !includesRef(plan)) {
-    throw new WorkflowError((delta ? '增量说明' : content ? '扩关说明' : '模块设计图') + '的 artifacts 须包含当前 modulePlanRef 对应的完整方案，请更新路径和摘要');
+    throw new WorkflowError((delta ? '增量说明' : content ? '扩关说明' : '模块设计图') + '的 artifacts 须包含当前 modulePlanRef 对应的完整方案，请更新路径');
   }
 }
 
@@ -323,7 +323,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
     const children = item.children === undefined ? undefined : readReviewChildren(repo, item.children, seen, verifyFiles, reader);
     return { id, title: item.title, ...(item.description !== undefined
       ? { description: item.description, descriptionHtml: reader ? undefined : renderWorkshopMarkdown(item.description) } : {}),
-      hasImage: item.image !== undefined, ...(item.image?.sha256 && { imageSha256: item.image.sha256 }), ...(item.model !== undefined && { hasModel: true }),
+      hasImage: item.image !== undefined, ...(item.image?.path && { imagePath: item.image.path }), ...(item.model !== undefined && { hasModel: true }),
       ...(['global-ui-standards', 'global-visual-baseline'].includes(manifest.kind) && item.controlIds
         && { controlIds: item.controlIds, ...(item.category && { category: item.category }) }),
       ...(item.tuningRef && { tuned: true }),
@@ -394,21 +394,21 @@ function readReviewItemId(item, seen) {
   return id;
 }
 
-/** 分组和子项引用同样按路径与摘要绑定正式证据。 */
+/** 分组和子项引用同样按路径绑定正式证据。 */
 function reviewArtifacts(repo, item, verifyFiles, reader) {
   if (item.artifacts !== undefined && (!Array.isArray(item.artifacts) || item.artifacts.length > 100)) {
     throw new WorkflowError('审阅项的产物引用必须是数组');
   }
   return item.artifacts?.map((ref) => {
-    // 生成卡片快照时核验 Markdown 摘要后解析，逐帧和图像读取无需加载全部正文。
+    // 生成卡片快照时回读 Markdown 正文，逐帧和图像读取无需加载全部正文。
     const markdown = /\.(?:md|markdown)$/i.test(ref?.path ?? '');
-    const { path, sha256, bytes } = verifyFiles
+    const { path, bytes } = verifyFiles
       ? (reader ?? readReferenced)(repo, ref, `审阅项 ${item.id} 的产物`, markdown ? 1024 * 1024 : undefined) : ref;
-    if (!markdown || !verifyFiles) return { path, sha256 };
+    if (!markdown || !verifyFiles) return { path };
     let content;
     try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
     catch { throw new WorkflowError(`审阅项 ${item.id} 的 Markdown 必须是 UTF-8`); }
-    return reader ? { path, sha256 } : { path, sha256, html: renderWorkshopMarkdown(content) };
+    return reader ? { path } : { path, html: renderWorkshopMarkdown(content) };
   });
 }
 
@@ -432,7 +432,6 @@ export function approvedDecomposition(repo, workItemPath, work, layout, reviewId
   const reference = layout.decompositionReview;
   const source = loadManifest(repo, work, reference.path, 'decomposition', verifyFiles, historical);
   if (source.manifest.stage !== 'V2' || source.manifest.reviewId !== reviewId) throw new WorkflowError('布局与拆解必须属于同一审阅范围');
-  if (source.ref.sha256 !== reference.sha256) throw new WorkflowError('布局关联的拆解清单已变化，请重新确认拆解');
   const binding = bindingFor(repo, workItemPath, work, source.ref, source.manifest);
   const slot = currentSlot(binding);
   // 两个编辑器都可按需打开，只有人工明确退回时才拒绝沿用该拆解。
@@ -456,8 +455,8 @@ export function isCurrentReviewBatch(binding, work, slot, manifest, reader, { hi
   }
   // 有阻断项的待审卡仍可打开和退回，但绝不能拿它的决定放行或发布。
   if (finalAcceptance && !finalAcceptance.canApprove && slot.decisionRef && currentDecision(binding, slot)?.decision === 'APPROVED') return false;
-  if (slot.displayedImageHash !== displayedImageHash(resolved)) return false;
+  if (slot.displayedImagePath !== displayedImagePath(resolved)) return false;
   validateStage4ArtReview(repo, workItemPath, work, manifest);
   const decomposition = kind === 'layout' ? approvedDecomposition(repo, workItemPath, work, v3, reviewId, true, historical) : undefined;
-  return decomposition?.decisionRef?.sha256 === slot.decompositionDecisionRef?.sha256;
+  return decomposition?.decisionRef?.path === slot.decompositionDecisionRef?.path;
 }

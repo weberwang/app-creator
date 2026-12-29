@@ -1,17 +1,16 @@
 /** 创建独占临时项目中的合成 Roblox 合同夹具；它不代表实际 Studio 调用。 */
-import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { createSystemCoverage } from '../control/system-coverage-fixture.mjs';
 
-/** 用真实磁盘字节生成路径和摘要，供负例篡改后核对。 */
+/** 用真实磁盘字节生成路径，供负例篡改后核对。 */
 export function writeRobloxFixture(repo, path, value) {
   const bytes = Buffer.from(typeof value === 'string' ? value : JSON.stringify(value, null, 2));
   const target = join(repo, ...path.split('/'));
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, bytes);
-  return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { path };
 }
 
 /** 用独占目录和合成响应构造可变的工程证据上下文，供多个控制器测试共享。 */

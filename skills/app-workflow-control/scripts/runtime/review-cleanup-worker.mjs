@@ -20,7 +20,7 @@ function active(job, work) {
   if (posix.dirname(posix.dirname(currentRef.path)) !== repoPath(repo, root).relative) return false;
   if (family === 'sketch' && work.visual?.objectId !== objectId) return false;
   const ref = family === 'sketch' ? work.visual.displayPlanReviewRef : readReviewSlot(repo, location)?.decisionRef;
-  return ref?.path === currentRef.path && ref.sha256 === currentRef.sha256;
+  return ref?.path === currentRef.path;
 }
 
 /** 项目章节点、交付批次和草图对象分别限定候选范围，不能跨阶段或工作项清理。 */
@@ -55,7 +55,7 @@ function scope(job) {
   }
 
   return { directoryPaths, matchRecord,
-    ...(family !== 'project' && { candidateName: /^[a-f0-9]{64}-[0-9a-f-]{36}\.json$/ }) };
+    ...(family !== 'project' && { candidateName: /^[a-zA-Z0-9_-]+-[0-9a-f-]{36}\.json$/ }) };
 }
 
 /** 只处理主线程提交成功后传入的内部任务，工作项变化或无法核实时保留原件。 */

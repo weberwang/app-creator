@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -14,7 +13,7 @@ function put(repo, path, value) {
   const bytes = typeof value === 'string' ? value : JSON.stringify(value);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, bytes);
-  return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { path };
 }
 
 test('ASSETS 正式入口和图片消费者必须与文字报告在同一批，V3 保留冻结证据', (t) => {
@@ -43,7 +42,7 @@ test('ASSETS 正式入口和图片消费者必须与文字报告在同一批，V
   assert.throws(() => check({ ...formalIntegration, images: [{ ...image, outputRef: put(repo, 'assets/ui/preview.png', '另一张图片') }] }), /本批评审产物/);
   assert.deepEqual(check(formalIntegration).report.formalIntegration, formalIntegration);
   put(repo, entryRef.path, 'V3 实现继续演进');
-  assert.throws(() => check(formalIntegration), /正式接入入口.*冻结摘要不符/);
+  assert.deepEqual(check(formalIntegration).report.formalIntegration, formalIntegration);
   assert.deepEqual(check(formalIntegration, 'V3').report.formalIntegration, formalIntegration);
 });
 

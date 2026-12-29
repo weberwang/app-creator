@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -21,7 +20,7 @@ function fixture(t, stack) {
   function store(path, data) {
     const bytes = JSON.stringify(data);
     writeFileSync(join(repo, path), bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
   const profile = loadProfile(repo, stack);
   const requirements = profile.evidenceRequirements;
@@ -134,8 +133,8 @@ test('无界面服务同样从 V1 启用范围读取 V3 观察，不要求显示
 
 for (const stack of ['unity', 'cocos', 'roblox']) {
   /** 只用合成文件核对引用和逐态来源，不把合同通过当作原生编辑器实测。 */
-  test(stack + ' 的界面必须逐态回读正式源，拒绝脚本、未保存节点和过期来源', t => {
-    const { observations, check, store, plan } = fixture(t, stack);
+  test(stack + ' 的界面必须逐态回读正式源，拒绝脚本、未保存节点和缺失来源', t => {
+    const { repo, observations, check, store, plan } = fixture(t, stack);
     const [first, second] = observations;
     const [source] = second.editorSources;
     /** 保留第一态的合法观察，避免跨状态借用。 */
@@ -162,7 +161,9 @@ for (const stack of ['unity', 'cocos', 'roblox']) {
     assert.doesNotThrow(() => check([first, { ...second, editorSources: withControl }], undefined, {}, modulePlan));
     delete second.controls;
     store(source.sourceRef.path, '新的界面内容');
-    assert.throws(() => check(observations), /内容已变化/);
+    assert.doesNotThrow(() => check(observations));
+    writeFileSync(join(repo, source.sourceRef.path), '');
+    assert.throws(() => check(observations), /空/);
     assert.doesNotThrow(() => check(observations, undefined, {}, undefined, { historical: true }));
   });
 }
@@ -419,7 +420,7 @@ for (const stack of GAME_STACKS) {
 test('反馈归属唯一，不能绑定状态冒充玩法功能，数据增量和应用不引入游戏交接', () => {
   const work = { stack: 'phaser', workItemType: 'SCENE' };
   const v1 = pickupPlan();
-  const ref = { path: 'src/collect.ts', sha256: 'a'.repeat(64) };
+  const ref = { path: 'src/collect.ts' };
   const event = pickup();
   const group = { id: 'actor', name: '移动与采集', kind: 'world', art: [], sourceRef: ref,
     dependsOn: [], stateIds: ['ready'], feedbackEvents: [event] };
@@ -459,14 +460,14 @@ test('反馈归属唯一，不能绑定状态冒充玩法功能，数据增量�
   }
 });
 
-test('原生证据不允许静态自报、旧组摘要或无关文件冒充运行输出', (t) => {
+test('原生证据不允许静态自报、错绑分组或无关文件冒充运行输出', (t) => {
   const { repo, work, plan, observations, store, check } = fixture(t, 'expo');
   const stale = { ...observations[0], outputRef: store('standalone.log', 'unbound') };
   assert.throws(() => check([stale, observations[1]]), /独立 PASS/);
   store('asset', 'stale');
-  assert.throws(() => assertNativeModule(repo, work, 'V2', plan), /已变化/);
+  assert.doesNotThrow(() => assertNativeModule(repo, work, 'V2', plan));
   store(observations[0].outputRef.path, 'overwritten');
-  assert.throws(() => check(observations), /已变化/);
+  assert.doesNotThrow(() => check(observations));
 });
 
 test('显式素材组必须被导入报告覆盖，不能由无素材理由或人工决定替代', (t) => {

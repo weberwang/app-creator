@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -48,11 +47,11 @@ function sample(labels = ['准备材料']) {
   return input;
 }
 
-/** 写入合成引用并记录摘要，不代表实际生成或人工确认。 */
+/** 写入合成引用，不代表实际生成或人工确认。 */
 function writeRef(repo, path, content) {
   const data = Buffer.isBuffer(content) ? content : Buffer.from(JSON.stringify(content));
   writeFileSync(join(repo, path), data);
-  return { path, sha256: createHash('sha256').update(data).digest('hex') };
+  return { path };
 }
 
 test('画面只接受正式方案文案，开发记录和各语言的正常业务用语不受影响', () => {
@@ -716,7 +715,7 @@ test('工坊视口约束声明，独立输出默认严格，精确策略优先�
   }
 });
 
-/** CLI 从真实文件读取像素数，不能用任务中自报的宽高或另一张图的摘要代替。 */
+/** CLI 从真实文件读取像素数，不能用任务中自报的宽高代替。 */
 test('独立单图交付核对文件身份、尺寸、等价比例和待人工检查项', (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'prompt-size-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
@@ -737,7 +736,7 @@ test('独立单图交付核对文件身份、尺寸、等价比例和待人工�
   assert.deepEqual([width, height], [18, 32]);
   assert.match(manualReview.join(), /高光/);
   assert.match(check(undefined).stderr, /imageRef.path/);
-  assert.match(check({ ...good, path: wrong.path }).stderr, /sha256/);
+  assert.match(check({ ...good, path: wrong.path }).stderr, /输出比例/);
   assert.match(check({ ...wrong, width: 18, height: 32 }).stderr, /1086×1448.*输出比例 9:16/);
   assert.match(check(good, { width: 9, height: 16 }).stderr, /18×32.*9×16/);
   assert.match(check(good, { height: 16 }).stderr, /18×32.*不限×16/);
@@ -791,7 +790,7 @@ test('App 实际来源核对制作片段，界面缺失制作输入时拒绝', (
     generationMethod: 'imagegen', generator: 'test-generator', generatorVersion: 'test-version', prompt: prepareGenerationPrompt(input).prompt, generationInputs: input, observedVisibleText: ['准备材料'] };
   const file = (base, ref) => {
     const bytes = readFileSync(join(base, ref.path));
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), ref.sha256);
+    assert.ok(bytes.length);
     return ref.path;
   };
   const read = (value) => readAppVisualSource(repo, writeRef(repo, 'source.json', value), { projectId: 'project', stack: 'flutter' }, { file, validateBrief() {} });

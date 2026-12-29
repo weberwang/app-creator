@@ -134,13 +134,12 @@ viewport 变化以及 Canvas 或关键 UI 的布局变化；刷新、跨 context
 
 `--viewports` 可传 JSON 文件、内联 JSON 数组或逗号分隔的 `宽x高`；`--contract` 可传
 JSON 文件或内联 JSON；`--identity` 必须传 JSON 文件或内联 JSON，至少包含
-`candidate_sha256`、`scene_id`、`state_id`、`layout_contract_version` 和
+`scene_id`、`state_id`、`layout_contract_version` 和
 `visual_baseline_version`；效果图还原在契约声明
 `effect_image_reconstruction.applicability: effect-image`（或身份声明
-`reconstruction_applicability: effect-image`）并另含 `target_sha256`。SHA 使用
-`sha256:<64 位小写十六进制>`。`--output` 写入每个已执行视口的页面 PNG 和
+`reconstruction_applicability: effect-image`）。`--output` 写入每个已执行视口的页面 PNG 和
 `responsive-report.json`；`exact` 模式或明确全覆盖需求时要求完整页面 PNG。报告原样写入并校验该不可变身份；同时与输入的原始 UI 合同
-交叉核对 scope scene/state、根合同版本、代码候选、视觉基线以及适用的冻结目标 SHA。
+交叉核对 scope scene/state、根合同版本、视觉基线以及适用的冻结目标路径。
 身份只从当前技术栈校验器接受的完整 UI 合同的上述权威字段派生，并直接复用 UI layout validator
 完成全部根字段、结构与关系校验；只有完整合同校验通过才建立身份绑定。调用方自带的
 `identityContract`、少量仿造根字段或其他摘要字段不受信任，也不能用来为报告自证。

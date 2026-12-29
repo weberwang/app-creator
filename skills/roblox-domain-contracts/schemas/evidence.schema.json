@@ -14,12 +14,12 @@
     "stateId": { "type": "string", "minLength": 1 },
     "viewport": { "type": "object", "required": ["width", "height"], "properties": { "width": { "type": "number", "exclusiveMinimum": 0 }, "height": { "type": "number", "exclusiveMinimum": 0 } } },
     "studio": { "type": "object" },
-    "editObservationRef": { "type": "object", "required": ["path", "sha256"], "properties": { "path": { "type": "string", "minLength": 1 }, "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" } } },
+    "editObservationRef": { "type": "object", "required": ["path"], "properties": { "path": { "type": "string", "minLength": 1 } } },
     "minimumSliceObservations": {
       "type": "array",
       "items": {"type": "object", "required": ["nodeId", "observationRef"], "properties": {
         "nodeId": {"type": "string", "minLength": 1},
-        "observationRef": {"type": "object", "required": ["path", "sha256"], "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}}
+        "observationRef": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string", "minLength": 1}}}
       }}
     },
     "nodes": {
@@ -44,7 +44,7 @@
           "textStyle": {
             "type": "object", "required": ["sourceTarget", "stateId", "fontFamily", "fontSize", "color", "transparency"],
             "properties": {
-              "sourceTarget": { "type": "object", "required": ["path", "sha256"], "properties": { "path": { "type": "string", "minLength": 1 }, "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" } } },
+              "sourceTarget": { "type": "object", "required": ["path"], "properties": { "path": { "type": "string", "minLength": 1 } } },
               "stateId": { "type": "string", "minLength": 1 },
               "content": { "type": "string", "minLength": 1 },
               "expectedVisible": { "type": "boolean" },

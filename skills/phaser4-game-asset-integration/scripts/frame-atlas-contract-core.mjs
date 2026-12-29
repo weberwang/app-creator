@@ -1,9 +1,7 @@
-import { createHash } from "node:crypto";
 import { isValidFrameAnimationFps, MAX_FRAME_ANIMATION_FPS } from "../../app-domain-toolkit/scripts/animation/frame-rate.mjs";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 
-const SHA_PATTERN = /^sha256:[0-9a-f]{64}$/u;
 
 /** 判断普通 JSON 对象，供视频与图片图集报告共同使用。 */
 export function isObject(value) {
@@ -15,10 +13,6 @@ export function nonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-/** 判断 SHA-256 是否使用项目统一的带算法前缀表示。 */
-export function isSha256(value) {
-  return nonEmptyString(value) && SHA_PATTERN.test(value);
-}
 
 /** 判断数值是否为正有限数。 */
 export function finitePositive(value) {
@@ -54,7 +48,7 @@ export function isRuntimeUrl(value) {
   return !decoded.includes("\\") && !decoded.split("/").some((segment) => segment === "." || segment === "..");
 }
 
-/** 校验工件的项目内路径；摘要仅作为可选记录，不参与验收。 */
+/** 校验工件的项目内路径。 */
 export function validateArtifactBinding(artifact, label, errors) {
   if (!isObject(artifact)) {
     errors.push(label + " 必须是包含 file 的对象");
@@ -181,10 +175,6 @@ export function validateReportedAnchor(report, settings, label, errors) {
   }
 }
 
-/** 计算文件内容 SHA-256，保持与 visual manifest 文件门相同的表示。 */
-export function sha256Bytes(bytes) {
-  return "sha256:" + createHash("sha256").update(bytes).digest("hex");
-}
 
 /** 解析项目内路径；调用方可提供更严格的 symlink/junction 检查器。 */
 function defaultResolvePath(projectRoot, file) {

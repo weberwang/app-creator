@@ -2,7 +2,6 @@ import { atomicWriteJson, WorkflowError } from './io.mjs';
 import { STAGES, STAGE_LABELS, VISUAL_STAGES } from './constants.mjs';
 import { isGameProject, planGameProjectReturn } from './game-project.mjs';
 import { currentProductReview } from './product-stage-gates.mjs';
-import { captureProjectBaseline } from './project-baseline-reuse.mjs';
 import { planReturn, commitReturn } from './workflow-return.mjs';
 import { reopenChanges } from './module-change-history.mjs';
 
@@ -53,7 +52,7 @@ export function planWorkshopReset(repo, workItemPath, work, targetStage, reason,
     nextWork.revision += 1;
     nextWork.transitionHistory ??= [];
     nextWork.transitionHistory.push({ from: work.globalState, to: 'INTAKE', revision: nextWork.revision,
-      resetProductStages: affectedStages, reason: reason.trim(), baselineBeforeReset: captureProjectBaseline(repo, work) });
+      resetProductStages: affectedStages, reason: reason.trim() });
     return { nextWork, affectedStages };
   }
   const scope = hud ? 'hud:' + targetStage : work.visual || work.moduleStage ? `visual:${targetStage}` : `stage:${targetStage}`;

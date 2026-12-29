@@ -1,6 +1,5 @@
 /** 此文件使用本地合成材料检查系统覆盖合同，不代表真实项目通过验收。 */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -24,7 +23,7 @@ function fixture(t, stack = 'flutter') {
     const absolute = join(repo, ...path.split('/'));
     mkdirSync(dirname(absolute), { recursive: true });
     writeFileSync(absolute, content);
-    return { path, sha256: createHash('sha256').update(content).digest('hex') };
+    return { path };
   }
   const requirementsRef = write('docs/requirements.md', '真实需求：完成主要流程');
   const designRef = write('docs/design.md', '真实设计：描述状态、行为和验证');
@@ -298,22 +297,44 @@ test('所有活跃模块均需映射实际检查领域，避免把全部领域�
   assert.doesNotThrow(() => validateSystemCoverage(f.repo, f.work, f.pack));
 });
 
-test('缺设计、变更来源、空需求源和伪造摘要均不能通过', (t) => {
+test('来源与证据按路径读取，空白、缺失和越界仍拒绝', t => {
+  const f = fixture(t);
+  const coverage = f.pack.systemCoverage;
+  const module = coverage.modules[0];
+  assert.equal(validateShape(coverage), true, JSON.stringify(validateShape.errors));
+  f.write(f.designRef.path, '允许重试五次');
+  assert.doesNotThrow(() => validateSystemCoverage(f.repo, f.work, f.pack));
+  module.evidenceRefs = [{ path: f.evidenceRef.path }];
+  assert.equal(validateShape(coverage), true);
+  assert.doesNotThrow(() => validateSystemCoverage(f.repo, f.work, f.pack));
+  module.evidenceRefs = [f.evidenceRef];
+  for (const path of ['docs/note.txt']) {
+    f.write(path, path.endsWith('txt') ? '  ' : '原件');
+    coverage.requirementsRef = { path };
+    assert.throws(() => validateSystemCoverage(f.repo, f.work, f.pack), /项目路径|非空 UTF-8/);
+  }
+  for (const path of ['../escape.md', 'docs/missing.md']) {
+    coverage.requirementsRef = { path };
+    assert.throws(() => validateSystemCoverage(f.repo, f.work, f.pack), /不能包含|不存在/);
+  }
+});
+
+test('修改设计不换引用，空文件和缺失路径仍阻断', (t) => {
   const f = fixture(t);
   f.pack.systemCoverage.modules[0].designRefs = [];
   assert.throws(() => validateSystemCoverage(f.repo, f.work, f.pack), /缺少设计依据/);
 
   const g = fixture(t);
   g.write(g.designRef.path, '修改后的设计');
-  assert.throws(() => validateSystemCoverage(g.repo, g.work, g.pack), /冻结摘要不一致/);
+  assert.doesNotThrow(() => validateSystemCoverage(g.repo, g.work, g.pack));
 
   const h = fixture(t);
   h.pack.systemCoverage.requirementsRef = h.write('docs/empty.md', '');
   assert.throws(() => validateSystemCoverage(h.repo, h.work, h.pack), /不能为空文件/);
 
   const i = fixture(t);
-  i.pack.systemCoverage.requirementsRef.sha256 = 'fake';
-  assert.throws(() => validateSystemCoverage(i.repo, i.work, i.pack), /小写 SHA-256/);
+  i.pack.systemCoverage.requirementsRef.path = 'fake';
+  assert.throws(() => validateSystemCoverage(i.repo, i.work, i.pack), /不存在/);
 });
 
 test('复用仍需已有证据和本批验证，不能用历史证据代替当前验证', (t) => {

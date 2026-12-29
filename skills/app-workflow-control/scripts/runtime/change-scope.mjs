@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { DISPLAY_CHECKS } from './change-display.mjs';
 import { assertKeepGroup, DISPLAY_KINDS, groupChangeScope, groupSourcePaths } from './change-groups.mjs';
 import { changeFileIdentity, engineeringScope, relatedChanges } from './change-peers.mjs';
@@ -64,12 +63,12 @@ export function checkActionScope(repo, preview, data, actions, complete = false)
   const hasKeep = [...actions.groups.values()].includes('keep');
   const candidates = hasKeep && new Map(preview.groups?.map(group => [group.id, group]));
   const originals = hasKeep && new Map(data?.groups.map(group => [group.id, group]));
-  const evidence = hasKeep && new Map(preview.files?.map(file => [fileIdentityKey(repo, file.path), file.sha256]));
+  const evidence = hasKeep && new Map(preview.files?.map(file => [fileIdentityKey(repo, file.path), file.exists]));
   for (const [id, action] of actions.groups) {
     if (!remaining.delete(id)) throw new WorkflowError('关联组重复、越界或已是直接修改组 ' + id);
     if (action !== 'keep') continue;
     assertKeepGroup(candidates.get(id), id);
-    if (!originals.has(id) || groupSourcePaths(originals.get(id)).some(path => !/^[a-f0-9]{64}$/.test(evidence.get(fileIdentityKey(repo, path))))) {
+    if (!originals.has(id) || groupSourcePaths(originals.get(id)).some(path => !evidence.get(fileIdentityKey(repo, path)))) {
       throw new WorkflowError('keep 缺少关联组的生产源或素材依据 ' + id);
     }
   }
@@ -79,7 +78,7 @@ export function checkActionScope(repo, preview, data, actions, complete = false)
     const peer = peers.get(key);
     if (!peer) throw new WorkflowError('关联工作项重复或越界 ' + key);
     peers.delete(key);
-    if (action === 'keep' && (peer.workItemType !== 'DISPLAY_LAYER' || !peer.objectId || !peer.workItemId || !/^[a-f0-9]{64}$/.test(peer.sha256)
+    if (action === 'keep' && (peer.workItemType !== 'DISPLAY_LAYER' || !peer.objectId || !peer.workItemId || !Number.isSafeInteger(peer.revision)
       || peer.relations?.length !== 1 || peer.relations[0] !== 'same-host')) {
       throw new WorkflowError('keep 仅适用于有依据的同宿主旁支，请重新评估关联工作项 ' + key);
     }
@@ -88,7 +87,7 @@ export function checkActionScope(repo, preview, data, actions, complete = false)
 }
 
 /** 只读推导本次调整的可见影响；工作项、分组、实际文件或关联工作项变化后先前判断即过期。 */
-export function buildChangeScope(repo, workItem, work, spec, data) {
+export function buildChangeScope(repo, workItem, work, spec, data, records) {
   checkImpactFields(spec, ['scope', 'reason', 'groupIds', 'relatedGroupIds', 'paths', 'relatedWorkItemPaths', 'assessment', 'changes', 'newModule', 'refreshPlan', 'repairCause'], '修改计划');
   if (typeof spec.reason !== 'string' || !spec.reason.trim()) throw new WorkflowError('须说明修改原因 reason');
   if (spec.scope !== undefined && !['production', 'implementation'].includes(spec.scope)) throw new WorkflowError('修订范围 scope 无效');
@@ -138,7 +137,9 @@ export function buildChangeScope(repo, workItem, work, spec, data) {
       if (!stopped.has(group.id)) keys.add(key);
     }
   }
-  const engineering = engineeringScope(repo, subject, keys);
+  // 只有只读预览需要收集引用位置，不把反查结果写进返修归档或当作新的审批条件。
+  records?.set(workItem, work);
+  const engineering = engineeringScope(repo, subject, keys, records);
   // 正在实现的单元内纠偏可继续执行。已交付、尚未激活或越出原计划的文件仍须重新规划。
   if (route?.phase === 'V3' && route.action === 'return' && work.globalState === 'IMPLEMENTING'
       && !direct.length && route.rows.every(row => row.kind === 'fix')) {
@@ -148,25 +149,28 @@ export function buildChangeScope(repo, workItem, work, spec, data) {
       route.action = 'merge';
     }
   }
-  const relatedWorkItems = relatedChanges(repo, expansion?.workItemPath ?? workItem, subject, keys, [...declared, ...consumers], actions.workItems, route);
+  const relatedWorkItems = relatedChanges(repo, expansion?.workItemPath ?? workItem, subject, keys, [...declared, ...consumers], actions.workItems, route, records);
   const displayRequired = Boolean(subject.visual || ['DISPLAY_LAYER', 'PAGE', 'SCENE'].includes(subject.workItemType)
     || scope.groups.some(group => DISPLAY_KINDS.has(group.kind)) || engineering.displayUnit
     || relatedWorkItems.some(row => row.objectId || ['DISPLAY_LAYER', 'PAGE', 'SCENE'].includes(row.workItemType)));
   const preview = {
     ...repair,
+    // 只改日常正文可以直接按路径同步。涉及工程、显示或已声明的业务变化时，仍按真实变化分流。
+    ...(!route && !spec.scope && !direct.length && paths.length && engineering.documents?.length === paths.length
+      && !relatedWorkItems.some(peer => peer.relations.includes('frozen-document')) && { documentsOnly: true }),
     ...(route && { route }),
     ...scope, ...engineering, relatedWorkItems, displayRequired,
     ...(displayRequired && { displayChecks: DISPLAY_CHECKS }),
     ...(subject.visual?.hostId && { hostId: subject.visual.hostId }),
     files: [...sources.values()].map(path => changeFileIdentity(repo, path)),
   };
-  if (expansion && preview.files.some(file => file.sha256 !== null)) {
+  if (expansion && preview.files.some(file => file.exists)) {
     throw new WorkflowError('新模块只登记新增路径，已有文件请在所属模块单独评估');
   }
   checkActionScope(repo, preview, data, actions);
   // 联动候选和状态范围相同就沿用本次预览，避免只填写复验理由也触发新一轮分析。
-  const basis = { workItem: fileIdentityKey(repo, workItem), work, reason: spec.reason, scope: repair?.scope ?? spec.scope, paths, declared,
+  const basis = { workItem: fileIdentityKey(repo, workItem), revision: work.revision, reason: spec.reason, scope: repair?.scope ?? spec.scope, paths, declared,
     ...preview, groups: preview.groups.map(group => group.id),
-    relatedWorkItems: relatedWorkItems.map(({ workItemPath, sha256 }) => ({ workItemPath, sha256 })) };
-  return { ...preview, basisSha256: createHash('sha256').update(JSON.stringify(basis)).digest('hex') };
+    relatedWorkItems: relatedWorkItems.map(({ workItemPath, revision, documents, relations }) => ({ workItemPath, revision, documents, relations })) };
+  return { ...preview, basisVersion: JSON.stringify(basis) };
 }

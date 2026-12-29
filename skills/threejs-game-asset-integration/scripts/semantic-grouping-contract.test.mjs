@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildDecompositionElements, validateDecompositionElements } from "./decomposition-elements.mjs";
-import { computeRegionDefinitionSha256 } from "./effect_image_annotation_core.mjs";
+import { normalizeVisualRegionDefinition } from "./effect_image_annotation_core.mjs";
 import { deriveAutomaticLayoutFacts, deriveLayoutAnnotationRows, deriveLayoutNodesFromDecompositionElements } from "./layout_annotation_contract.mjs";
 import { validateSemanticGrouping } from "./semantic-grouping-contract.mjs";
 
@@ -138,12 +138,12 @@ test("分组 kind、理由、parent 和组件/placement 源声明均参与区域
   const changedParent = structuredClone(base); changedParent.decomposition_elements[2].parent_element_id = "hud";
   const changedSource = structuredClone(base); changedSource.component_inventory.components[0].placements[0].semantic_grouping.rationale = "源 placement 归属说明改变";
   const changedUiLayout = structuredClone(base); changedUiLayout.decomposition_elements[2].ui_layout.safe_area_policy = "FULL_BLEED";
-  const digest = computeRegionDefinitionSha256(base);
-  assert.notEqual(computeRegionDefinitionSha256(changedKind), digest);
-  assert.notEqual(computeRegionDefinitionSha256(changedReason), digest);
-  assert.notEqual(computeRegionDefinitionSha256(changedParent), digest);
-  assert.notEqual(computeRegionDefinitionSha256(changedSource), digest);
-  assert.notEqual(computeRegionDefinitionSha256(changedUiLayout), digest);
+  const digest = structuredClone(normalizeVisualRegionDefinition(base));
+  assert.notDeepEqual(normalizeVisualRegionDefinition(changedKind), digest);
+  assert.notDeepEqual(normalizeVisualRegionDefinition(changedReason), digest);
+  assert.notDeepEqual(normalizeVisualRegionDefinition(changedParent), digest);
+  assert.notDeepEqual(normalizeVisualRegionDefinition(changedSource), digest);
+  assert.notDeepEqual(normalizeVisualRegionDefinition(changedUiLayout), digest);
 });
 
 test("组件/placement 源显式声明进入 proposal 元素，缺失声明不自动填充", () => {

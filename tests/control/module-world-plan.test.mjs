@@ -129,7 +129,7 @@ test('低风险三维模块沿用全局方向与 V1 空间方案，V2 无需灰�
   await putJson(repo, workPath, work);
   const current = await prepareImplementation(repo, workPath);
   assert.equal(current.visual.stage, 'V3');
-  assert.ok(current.visual.levelAssemblySnapshotRef.sha256);
+  assert.ok(current.visual.levelAssemblySnapshotRef.path);
 });
 
 test('三维原生场景沿用 V1 空间规格，分组实施到 V4 无需额外模型审阅或第二份运行报告', async (t) => {
@@ -137,7 +137,7 @@ test('三维原生场景沿用 V1 空间规格，分组实施到 V4 无需额外
   const context = await prepareWorld3DStage(t, 'V2', { fixture });
   const { repo, workPath, work } = context;
   const binding = { repo, workItem: workPath };
-  // 新规格即使文件和摘要都有效，也不能替换已批准的空间范围。
+  // 新规格即使文件有效，也不能替换已批准的空间范围。
   const original = work.visual.domainEvidenceRef;
   const envelope = fixture.read(original);
   const spec = fixture.read(envelope.spatialSpecRef);
@@ -158,7 +158,7 @@ test('三维原生场景沿用 V1 空间规格，分组实施到 V4 无需额外
   assert.equal(handoff.visual.modelBaselineRef, undefined);
   const accepted = await runWorld3DEngineering(context, 'V3');
   assert.equal(accepted.visual.stage, 'V4');
-  assert.ok(accepted.moduleRunRef.sha256);
+  assert.ok(accepted.moduleRunRef.path);
   await transitionWork({ ...binding, to: 'COMPLETE', args: {} });
   assert.equal(inspect(binding).status, 'PASS');
   // 通用运行证据仍按真实文件冻结，省去专项模型报告不能放松验收。

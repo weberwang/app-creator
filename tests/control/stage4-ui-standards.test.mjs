@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import test from 'node:test';
 import { validateGlobalBaseline } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { assertFoundationVisual, collectFoundationArtPaths } from '../../skills/app-workflow-control/scripts/runtime/foundation-visual.mjs';
@@ -43,7 +44,7 @@ for (const [id, stack] of [['ui-a', 'phaser'], ['ui-b', 'flutter'], ['ui-c', 'es
     const card = await show(spec);
     assert.equal(card.choiceGroups, undefined);
     const source = await call('read_stage5_review_image', { token: card.token, itemId: item.id, source: 'selected-ui' });
-    assert.equal(createHash('sha256').update(Buffer.from(source.data, 'base64')).digest('hex'), chosen.image.sha256);
+    assert.deepEqual(Buffer.from(source.data, 'base64'), await readFile(join(repo, chosen.image.path)));
     const reopened = await show(spec);
     assert.deepEqual(reopened.uiReference, spec.uiReference);
     assert.equal(reopened.decision, 'PENDING');
@@ -91,13 +92,13 @@ test('发布基线必须绑定已签合成图，不能换成其他候选或公�
   const work = loadWork(repo, workPath);
   const ref = await prepareGlobalVisualFixture(repo, { ...work, visual: {} });
   const direction = await readWork(repo, ref.path);
-  /** 仅切换受测来源，保持候选记录、路径和摘要同时有效。 */
+  /** 仅切换受测来源，保持候选记录、路径有效。 */
   async function bind(decision, image) {
     if (image) {
       const selection = await readWork(repo, direction.selectionReviewRef.path);
       direction.candidates[0].path = image.path;
       direction.selectionReviewRef = await frozenReview(repo, await putJson(repo, direction.selectionReviewRef.path,
-        { ...selection, targetRef: image.path, targetSha256: image.sha256 }));
+        { ...selection, targetRef: image.path }));
     }
     const current = await frozenReview(repo, await putJson(repo, ref.path, direction));
     work.foundationVisualRef = await frozenReview(repo, await putJson(repo, 'approval/frozen-visual.json', {
@@ -115,7 +116,7 @@ test('发布基线必须绑定已签合成图，不能换成其他候选或公�
   assert.doesNotThrow(check);
 });
 
-/** 即使原图未变，单项规范的字号、间距发生变化也只需复核实际使用该项的画面。 */
+/** 即使原图未变，单项规范的生成来源发生变化也只需复核实际使用该项的画面。 */
 test('按控件使用关系更新待办和生成依据，未改动页面的旧任务仍有效', async t => {
   const f = await stage4ArtFixture(t);
   const { repo, workPath, boards, submit, show } = f;
@@ -134,7 +135,9 @@ test('按控件使用关系更新待办和生成依据，未改动页面的旧�
   for (const row of state.targets) requests.push(await requestWorkshopImage(repo,
     { ...scope, targetId: row.id, revision: state.revision + requests.length }));
   const revised = structuredClone(spec);
-  revised.items[0].description += '，增大文字和左右边距';
+  // 只为第一个控件登记新的生成来源，第二个控件继续复用之前的任务。
+  const original = await readWork(repo, spec.items[0].generationRef.path);
+  revised.items[0].generationRef = await frozenReview(repo, await putJson(repo, 'approval/revised-control.json', original));
   const second = await submit(await show(revised));
   assert.throws(() => readWorkshopImageRequest(repo, { ...scope, requestId: requests[0].requestId }), /原依据已变化/);
   assert.equal(readWorkshopImageRequest(repo, { ...scope, requestId: requests[1].requestId }).target.artBoard, 'screen-ticket');

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { storageKey } from './workshop-history-store.mjs';
 import { existsSync } from 'node:fs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { isEntityReviewDecisionRef } from './module-entity-review.mjs';
@@ -7,7 +7,7 @@ import { isEntityReviewDecisionRef } from './module-entity-review.mjs';
 function resetPath({ workItemId, objectId, entityReview }) {
   const decision = entityReview?.finalizationDecisionRef;
   if (!isEntityReviewDecisionRef(decision)) return null;
-  const key = createHash('sha256').update(JSON.stringify([workItemId, objectId, decision])).digest('hex');
+  const key = storageKey(workItemId, objectId, decision);
   return `.workflow-control/entity-review-resets/${key}.json`;
 }
 

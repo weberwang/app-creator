@@ -224,7 +224,7 @@ async function composeState(sharp, viewport, layers, loadLayer, separateText = f
   return { assembled, material: separateText ? material ?? await canvas(sharp, viewport).png().toBuffer() : assembled };
 }
 
-/** 从同一批已验摘要的正式资源生成预览与标注。正式装配可同步收集混合前的独立图层证据。 */
+/** 从同一批已核对的正式资源生成预览与标注。正式装配可同步收集混合前的独立图层证据。 */
 export async function renderTargetPreview(options, measureLayer, saveState) {
   const active = activeNodes(options);
   const layers = active.filter(entry => entry.component.role !== 'container');

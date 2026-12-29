@@ -220,7 +220,7 @@ export function readMeasurements(repo, brief, design) {
     requireEqual(binding, base, '原稿测量来源');
     latest ??= row;
     if (next) checkCorrection(measurements, next);
-    if (source && ref.sha256 === source.measurementsRef?.sha256) {
+    if (source && ref.path === source.measurementsRef?.path) {
       requireEqual(ref, source.measurementsRef, '原稿复用基准');
       break;
     }

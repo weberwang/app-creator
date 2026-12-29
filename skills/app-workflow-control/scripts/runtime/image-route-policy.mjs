@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { recordKey } from './reference-keys.mjs';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { atomicWriteJson, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -13,7 +13,7 @@ export const FORMAL_IMAGE_METHODS = Object.freeze(['per-asset', 'svg-to-png', 'd
 
 /** 使用项目和技术栈定位唯一策略，不把用户输入拼成文件路径。 */
 function policyPath(projectId, stack) {
-  const key = createHash('sha256').update(JSON.stringify([projectId, stack])).digest('hex');
+  const key = recordKey(projectId, stack);
   return `.workflow-control/image-routes/${key}.json`;
 }
 
@@ -55,25 +55,23 @@ function validatePolicy(policy, work) {
   return policy;
 }
 
-/** 继承时也复核首次 Work Item 的摘要，避免篡改后由新工作项重新固定。 */
-function readFrozenPolicy(repo, work, path, ref) {
+/** 继承时复核首个工作项，防止其他项目的策略被误用。 */
+function readFrozenPolicy(repo, work, path) {
   const file = requireFile(repo, path, '初始化冻结的图片路线');
   const bytes = readFileSync(repoPath(repo, file).absolute);
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
-  if (ref && ref.sha256 !== sha256) throw new WorkflowError('初始化冻结的图片路线已变化，请恢复原记录', 'INVALID_IMAGE_ROUTES');
   let record;
   try { record = JSON.parse(bytes.toString('utf8')); }
   catch { throw new WorkflowError('初始化冻结的图片路线不是有效 JSON，请恢复原记录', 'INVALID_IMAGE_ROUTES'); }
   const policy = validatePolicy(record, work);
   const owner = readJson(repo, policy.frozenByWorkItemPath, '首次冻结图片路线的工作项');
   if (owner.workItemId !== policy.frozenByWorkItemId || owner.projectId !== work.projectId || owner.stack !== work.stack
-    || owner.imageRoutesRef?.path !== file || owner.imageRoutesRef.sha256 !== sha256) {
+    || owner.imageRoutesRef?.path !== file) {
     throw new WorkflowError('图片路线不再匹配首次初始化的冻结记录，请恢复原记录', 'INVALID_IMAGE_ROUTES');
   }
-  return { policy, ref: { path: file, sha256 } };
+  return { policy, ref: { path: file } };
 }
 
-/** 所有后续阶段只读取初始化冻结的策略，并核对身份和内容摘要。 */
+/** 后续阶段读取项目策略并核对首次登记的工作项。 */
 export function readImageRoutePolicy(repo, work) {
   const path = policyPath(work.projectId, work.stack);
   const ref = work.imageRoutesRef;
@@ -84,7 +82,7 @@ export function readImageRoutePolicy(repo, work) {
     return null;
   }
   if (!canBind(work) || ref.path !== path) throw new WorkflowError('工作项的图片路线引用与本项目不一致', 'INVALID_IMAGE_ROUTES');
-  return readFrozenPolicy(repo, work, path, ref).policy;
+  return readFrozenPolicy(repo, work, path).policy;
 }
 
 /** 保存同一项目的首个选择，后续初始化只继承。两个文件写入失败时撤回本次新策略。 */
@@ -122,7 +120,7 @@ export async function withInitializedImageRoutes(repo, work, args, { workflowEnt
     };
     await atomicWriteJson(repo, path, policy);
     try {
-      work.imageRoutesRef = { path, sha256: createHash('sha256').update(readFileSync(target.absolute)).digest('hex') };
+      work.imageRoutesRef = { path };
       return await saveWork(policy);
     } catch (error) {
       unlinkSync(target.absolute);

@@ -79,9 +79,9 @@ test('纯选择题换稿清空旧选择，填写修改意见可跳过必答，�
 test('PRD 末组附原型时先实际打开交互页面才能通过', async () => {
   const instance = await panel();
   const review = { title: '产品需求', reviewKind: 'prd-release-scope', reviewText: '交付范围和验收',
-    reviewRef: { path: 'docs/prd.md', sha256: 'a'.repeat(64) }, token: 'b'.repeat(32),
+    reviewRef: { path: 'docs/prd.md' }, token: 'b'.repeat(32),
     reviewVersion: 'round-1', decision: 'PENDING', prototypeHtml: '<html><body>查看待办</body></html>',
-    prototypeRef: { path: 'demo/index.html', sha256: 'c'.repeat(64) } };
+    prototypeRef: { path: 'demo/index.html' } };
   await open(instance, review);
   assert.equal(instance.getNode('approve').disabled, true);
   assert.equal(instance.getNode('prototype-player').hidden, false);
@@ -93,7 +93,7 @@ test('PRD 末组附原型时先实际打开交互页面才能通过', async () =
 });
 test('重启回放的单个 JSON 文本块可恢复试玩入口，恢复过程不提交决定', async () => {
   const instance = await panel();
-  const ref = { path: 'docs/prototype.html', sha256: 'a'.repeat(64) };
+  const ref = { path: 'docs/prototype.html' };
   const review = sample({ reviewKind: 'core-loop', reviewText: '试玩说明', reviewRef: ref,
     prototypeRef: ref, prototypeHtml: '<html><body>试玩</body></html>' });
   const envelope = { content: [{ type: 'text', text: review.title }], structuredContent: review };
@@ -123,7 +123,7 @@ test('关键决定与非游戏产品需求使用对应阶段的审阅提交入�
     const instance = await panel();
     await open(instance, {
       title: '待确认方案', reviewKind, reviewText: '当前决定',
-      reviewRef: { path: 'plan.md', sha256: 'a'.repeat(64) }, token: 'b'.repeat(32), decision: 'PENDING',
+      reviewRef: { path: 'plan.md' }, token: 'b'.repeat(32), decision: 'PENDING',
     });
     assert.equal(instance.getNode('review').hidden, false);
     instance.getNode('approve').dispatch('click');
@@ -136,7 +136,7 @@ test('GDD 最终四章分别保留标签意见，整卡只提交一次修改请�
   const items = ['内容与进程', '持续游玩设计', '首版范围与产品决定', '试玩证据与验收']
     .map((title, index) => ({ id: `chapter-${index}`, title, description: title + '的设计' }));
   await open(instance, { title: '产品定义', reviewKind: 'gdd-release-scope', reviewText: '末组',
-    reviewRef: { path: 'gdd.md', sha256: 'a'.repeat(64) }, token: 'b'.repeat(32), decision: 'PENDING', items });
+    reviewRef: { path: 'gdd.md' }, token: 'b'.repeat(32), decision: 'PENDING', items });
   /** 章节切换会更新导航节点，始终操作当前卡片。 */
   const tabs = () => instance.getNode('section-navigation').children[0].children;
   assert.equal(tabs().length, 4);
@@ -160,7 +160,7 @@ test('版本范围、成长与验收支持提出讨论并恢复已保存的阶�
   const instance = await panel();
   const review = {
     title: '游戏产品定义', reviewKind: 'gdd-release-scope',
-    reviewText: '每轮解锁新的策略选择。', reviewRef: { path: 'docs/gdd.md', sha256: 'a'.repeat(64) },
+    reviewText: '每轮解锁新的策略选择。', reviewRef: { path: 'docs/gdd.md' },
     token: 'b'.repeat(32), reviewVersion: 'round-1', decision: 'PENDING',
   };
   await open(instance, review);
@@ -175,7 +175,7 @@ test('版本范围、成长与验收支持提出讨论并恢复已保存的阶�
   assert.equal(submission.params.arguments.decision, 'REJECTED');
   assert.equal(submission.params.arguments.feedback, feedback.value);
   const saved = { ...review, decision: 'REJECTED', feedback: feedback.value,
-    decisionRef: { path: 'reviews/replayability.json', sha256: 'c'.repeat(64) } };
+    decisionRef: { path: 'reviews/replayability.json' } };
   await instance.deliver({ id: submission.id, result: { structuredContent: saved } });
   assert.equal(instance.current().method, 'ui/message');
   assert.match(instance.current().params.content[0].text, /游戏产品定义.*需要修改/u);
@@ -193,7 +193,7 @@ test('非游戏产品可分组审阅，产品方案可提交讨论意见并恢�
   for (const [reviewKind, label] of items) {
     const instance = await panel();
     const review = { title: '产品需求', reviewKind, reviewText: '当前产品方案',
-      reviewRef: { path: 'docs/prd.md', sha256: 'a'.repeat(64) }, token: 'b'.repeat(32),
+      reviewRef: { path: 'docs/prd.md' }, token: 'b'.repeat(32),
       reviewVersion: 'round-1', decision: 'PENDING' };
     await open(instance, review);
     assert.equal(instance.getNode('review').hidden, false);
@@ -209,7 +209,7 @@ test('非游戏产品可分组审阅，产品方案可提交讨论意见并恢�
     assert.equal(submission.params.arguments.decision, feedback.value ? 'REJECTED' : 'APPROVED');
     if (feedback.value) {
       const saved = { ...review, decision: 'REJECTED', feedback: feedback.value,
-        decisionRef: { path: 'reviews/value.json', sha256: 'c'.repeat(64) } };
+        decisionRef: { path: 'reviews/value.json' } };
       await instance.deliver({ id: submission.id, result: { structuredContent: saved } });
       const reopened = await panel();
       await open(reopened, saved);
@@ -222,7 +222,7 @@ test('非游戏技术方案没有游戏模板时仍可审阅', async () => {
   const instance = await panel();
   await open(instance, {
     title: '技术方案', reviewKind: 'technical-plan', reviewText: '当前技术方案',
-    reviewRef: { path: 'architecture.md', sha256: 'a'.repeat(64) }, token: 'b'.repeat(32), decision: 'PENDING',
+    reviewRef: { path: 'architecture.md' }, token: 'b'.repeat(32), decision: 'PENDING',
   });
   assert.equal(instance.getNode('review').hidden, false);
   assert.equal(instance.getNode('prototype').hidden, true);
@@ -234,10 +234,10 @@ test('非游戏技术方案没有游戏模板时仍可审阅', async () => {
 function diagramReview(reviewKind) {
   return {
     title: '方案审阅', reviewKind, reviewText: '当前方案',
-    reviewRef: { path: 'docs/plan.md', sha256: 'a'.repeat(64) },
+    reviewRef: { path: 'docs/plan.md' },
     reviewDiagram: { title: reviewKind === 'technical-plan' ? '技术设计图' : '完整流程图',
-      sourceRef: { path: 'docs/flow.drawio', sha256: 'c'.repeat(64) },
-      previewRef: { path: 'docs/flow.png', sha256: 'd'.repeat(64) }, previewData: 'iVBORw0KGgo=' },
+      sourceRef: { path: 'docs/flow.drawio' },
+      previewRef: { path: 'docs/flow.png' }, previewData: 'iVBORw0KGgo=' },
     token: 'b'.repeat(32), reviewVersion: 'round-1', decision: 'PENDING',
   };
 }
@@ -269,15 +269,15 @@ test('游戏与非游戏阶段卡显示图件、源文件，并切换适应卡�
   assert.equal(plain.getNode('diagram-image').src, undefined);
 });
 
-test('阶段卡拒绝图件版本或预览变化后的提交结果并允许重试', async () => {
+test('阶段卡拒绝图件路径或预览不符的提交结果并允许重试', async () => {
   const instance = await panel();
   const review = diagramReview('gdd-game-loop');
   await open(instance, review);
   const saved = { ...review, decision: 'APPROVED',
-    decisionRef: { path: 'reviews/game-loop.json', sha256: 'e'.repeat(64) } };
+    decisionRef: { path: 'reviews/game-loop.json' } };
   for (const reviewDiagram of [
-    { ...review.reviewDiagram, sourceRef: { ...review.reviewDiagram.sourceRef, sha256: 'f'.repeat(64) } },
-    { ...review.reviewDiagram, previewRef: { ...review.reviewDiagram.previewRef, sha256: 'f'.repeat(64) } },
+    { ...review.reviewDiagram, sourceRef: { path: 'docs/other.drawio' } },
+    { ...review.reviewDiagram, previewRef: { path: 'docs/other.png' } },
     { ...review.reviewDiagram, previewData: 'aGVsbG8=' },
     undefined,
   ]) {
@@ -318,7 +318,7 @@ test('构想确认保存后自动交接一次', async () => {
   assert.equal(instance.getNode('approve').disabled, true);
   instance.getNode('approve').dispatch('click');
   assert.equal(instance.requests.length, count + 1);
-  await instance.deliver({ id: submitted.id, result: { structuredContent: sample({ decision: 'APPROVED', decisionRef: { path: 'review/result.json', sha256: 'c'.repeat(64) } }) } });
+  await instance.deliver({ id: submitted.id, result: { structuredContent: sample({ decision: 'APPROVED', decisionRef: { path: 'review/result.json' } }) } });
   assert.match(instance.getNode('status').textContent, /已确认/);
   assert.equal(instance.getNode('approve').hidden, false);
   assert.equal(instance.requests.length, count + 2);
@@ -364,7 +364,7 @@ const inlineReview = { projectPath: '/game', workItemPath: 'project.json', edito
 
 /** 模拟已经写入项目的完整回执，手动注入错绑字段验证卡片不会代发。 */
 function savedReview(review, input, overrides = {}) {
-  return { ...review, ...input, decisionSource: 'panel', decisionRef: { path: 'review/result.json', sha256: 'a'.repeat(64) },
+  return { ...review, ...input, decisionSource: 'panel', decisionRef: { path: 'review/result.json' },
     workshopContinuation: { projectPath: review.projectPath, workItemPath: review.workItemPath,
       requestId: 'original', status: 'registered', message: '继续原审阅' }, ...overrides };
 }
@@ -459,7 +459,7 @@ test('重新打开已完成的决定无需令牌，可查看并主动交接', as
 function stage2Sample(overrides = {}) {
   return {
     title: '盈利模式选择', reviewKind: 'monetization', reviewText: '推荐广告，优先在自然间隙展示。',
-    reviewRef: { path: 'product/recommendation.md', sha256: 'd'.repeat(64) },
+    reviewRef: { path: 'product/recommendation.md' },
     options: [
       { id: 'purchase', label: '内购' }, { id: 'ads', label: '广告' },
       { id: 'mixed', label: '混合' }, { id: 'none', label: '本版暂无商业化' },
@@ -642,7 +642,7 @@ test('盈利模式必须明确选择，确认后自动交接实际选择', async
   const submitted = instance.current();
   assert.equal(submitted.params.name, 'submit_stage2_review');
   assert.equal(submitted.params.arguments.selectedId, 'ads');
-  const decisionRef = { path: 'reviews/mode.json', sha256: 'f'.repeat(64) };
+  const decisionRef = { path: 'reviews/mode.json' };
   await instance.deliver({ id: submitted.id, result: { structuredContent: stage2Sample({
     decision: 'APPROVED', selectedId: 'ads', decisionRef,
   }) } });
@@ -687,7 +687,7 @@ test('核心循环打开隔离的 HTML 原型并核对整卡提交的结果绑�
   const instance = await panel();
   const coreLoop = stage2Sample({
     title: '核心循环试玩', reviewKind: 'core-loop', reviewText: '采矿、撤离、结算。',
-    prototypeRef: { path: 'prototype/index.html', sha256: '1'.repeat(64) },
+    prototypeRef: { path: 'prototype/index.html' },
     prototypeHtml: '<!doctype html><button onclick="window.score++">试玩</button>', options: undefined,
   });
   await open(instance, coreLoop);
@@ -708,9 +708,9 @@ test('核心循环打开隔离的 HTML 原型并核对整卡提交的结果绑�
   assert.equal(instance.getNode('approve').disabled, false);
   instance.getNode('approve').dispatch('click');
   const first = instance.current();
-  const decisionRef = { path: 'reviews/loop.json', sha256: '2'.repeat(64) };
+  const decisionRef = { path: 'reviews/loop.json' };
   await instance.deliver({ id: first.id, result: { structuredContent: {
-    ...coreLoop, prototypeRef: { ...coreLoop.prototypeRef, sha256: '3'.repeat(64) }, decision: 'APPROVED', decisionRef,
+    ...coreLoop, prototypeRef: { path: 'prototype/other.html' }, decision: 'APPROVED', decisionRef,
   } } });
   assert.match(instance.getNode('notice').textContent, /无法读取/);
   assert.equal(instance.getNode('approve').disabled, false);
@@ -726,7 +726,7 @@ test('试玩 iframe 仅允许脚本且无原型时拒绝打开审阅', async () 
   assert.doesNotMatch(text, /sandbox="[^"]*(?:allow-same-origin|allow-popups|allow-forms)/u);
   const instance = await panel();
   await open(instance, stage2Sample({ title: '试玩', reviewKind: 'core-loop', reviewText: '说明',
-    prototypeRef: { path: 'prototype/index.html', sha256: '1'.repeat(64) }, options: undefined }));
+    prototypeRef: { path: 'prototype/index.html' }, options: undefined }));
   assert.notEqual(instance.getNode('review').hidden, false);
 });
 
@@ -737,9 +737,8 @@ test('技术方案按 Markdown 显示正文与章节表格', async () => {
   const overview = '# 技术方案';
   await open(instance, {
     title: '技术方案审阅', reviewKind: 'technical-plan', reviewText: description,
-    reviewRef: { path: 'docs/architecture.md', sha256: 'a'.repeat(64) },
-    templateVersion: 'unity-game-1.0', templateSha256: 'b'.repeat(64),
-    reviewOverview: overview, reviewBodyHtml: renderWorkshopMarkdown(overview),
+    reviewRef: { path: 'docs/architecture.md' },
+    templateVersion: 'unity-game-1.0', reviewOverview: overview, reviewBodyHtml: renderWorkshopMarkdown(overview),
     items: [section], token: 'c'.repeat(32), decision: 'PENDING',
   });
   assert.match(instance.getNode('concept').innerHTML, /<h1>技术方案<\/h1>/u);
@@ -761,9 +760,8 @@ test('阶段 3 的全局数据章节统一展示说明和属性表，可提交�
   }];
   await open(instance, {
     title: '阶段 3 技术方案', reviewKind: 'technical-plan', reviewText: '技术方案',
-    reviewRef: { path: 'docs/architecture.md', sha256: 'a'.repeat(64) },
-    templateVersion: 'unity-game-1.0', templateSha256: 'b'.repeat(64),
-    items, token, decision: 'PENDING', tabReview: { token, edits: [] },
+    reviewRef: { path: 'docs/architecture.md' },
+    templateVersion: 'unity-game-1.0', items, token, decision: 'PENDING', tabReview: { token, edits: [] },
   });
   const navigation = instance.getNode('section-navigation').children[0].children;
   assert.equal(navigation.length, 2);
@@ -882,9 +880,8 @@ test('技术方案展示模板版本，提交结果必须绑定同一方案和�
   const plan = {
     title: '技术方案审阅', reviewKind: 'technical-plan',
     reviewText: '模块接口\n<script>显示为文本</script>\n异常路径',
-    reviewRef: { path: 'docs/architecture.md', sha256: 'a'.repeat(64) },
-    templateVersion: 'phaser-1.0', templateSha256: 'b'.repeat(64),
-    token: 'c'.repeat(32), decision: 'PENDING',
+    reviewRef: { path: 'docs/architecture.md' },
+    templateVersion: 'phaser-1.0', token: 'c'.repeat(32), decision: 'PENDING',
   };
   await open(instance, plan);
   assert.equal(instance.getNode('concept').textContent, plan.reviewText);
@@ -894,22 +891,24 @@ test('技术方案展示模板版本，提交结果必须绑定同一方案和�
   const first = instance.current();
   assert.equal(first.params.name, 'submit_stage3_review');
   assert.equal(first.params.arguments.decision, 'APPROVED');
-  const decisionRef = { path: 'reviews/architecture.json', sha256: 'd'.repeat(64) };
+  const decisionRef = { path: 'reviews/architecture.json' };
   // 模板变更后的结果不能被误认为当前用户确认。
   await instance.deliver({ id: first.id, result: { structuredContent: {
-    ...plan, templateSha256: 'e'.repeat(64), decision: 'APPROVED', decisionRef,
+    ...plan, templateVersion: 'phaser-2.0', decision: 'APPROVED', decisionRef,
   } } });
   assert.match(instance.getNode('notice').textContent, /无法读取/);
   assert.equal(instance.getNode('approve').disabled, false);
   instance.getNode('approve').dispatch('click');
   const second = instance.current();
   await instance.deliver({ id: second.id, result: { structuredContent: {
-    ...plan, reviewRef: { ...plan.reviewRef, sha256: 'f'.repeat(64) }, decision: 'APPROVED', decisionRef,
+    ...plan, reviewRef: { path: 'docs/other.md' }, decision: 'APPROVED', decisionRef,
   } } });
   assert.match(instance.getNode('notice').textContent, /无法读取/);
   instance.getNode('approve').dispatch('click');
   const third = instance.current();
-  await instance.deliver({ id: third.id, result: { structuredContent: { ...plan, decision: 'APPROVED', decisionRef } } });
+  const reviewText = '模块接口已补充异常路径';
+  await instance.deliver({ id: third.id, result: { structuredContent: { ...plan, reviewText, decision: 'APPROVED', decisionRef } } });
+  assert.equal(instance.getNode('concept').textContent, reviewText);
   assert.match(instance.getNode('status').textContent, /技术方案已确认/);
   assert.equal(instance.current().method, 'ui/message');
   assert.match(instance.current().params.content[0].text, /审阅《技术方案审阅》已确认/);
@@ -924,9 +923,8 @@ test('技术方案实体删除先请求分析，刷新后核对并确认影响�
   const deletion = { id: entity.id, label: entity.title, operation: 'delete' };
   const plan = {
     title: '阶段 3 技术方案', reviewKind: 'technical-plan', reviewText: '全局实体草案',
-    reviewRef: { path: 'docs/architecture.md', sha256: 'a'.repeat(64) },
-    templateVersion: 'phaser-1.0', templateSha256: 'b'.repeat(64),
-    globalEntities: [entity], token, decision: 'PENDING', reviewVersion: 'same-round',
+    reviewRef: { path: 'docs/architecture.md' },
+    templateVersion: 'phaser-1.0', globalEntities: [entity], token, decision: 'PENDING', reviewVersion: 'same-round',
     tabReview: { token, edits: [deletion] },
   };
   await open(instance, plan);
@@ -970,15 +968,14 @@ test('旧技术方案卡可回读同一轮已保存的实体删除并自动交�
     deletionPlan: { version: 'version-1', impacts: [], noImpactReason: '没有受影响功能', approval: { cancelImpactIds: [] } } };
   const plan = {
     title: '阶段 3 技术方案', reviewKind: 'technical-plan', reviewText: '# 技术方案\n全局实体草案',
-    reviewRef: { path: 'docs/architecture.md', sha256: 'a'.repeat(64) },
-    templateVersion: 'phaser-1.0', templateSha256: 'b'.repeat(64),
-    globalEntities: [entity], token, decision: 'PENDING', reviewVersion: 'same-round',
+    reviewRef: { path: 'docs/architecture.md' },
+    templateVersion: 'phaser-1.0', globalEntities: [entity], token, decision: 'PENDING', reviewVersion: 'same-round',
     tabReview: { token, edits: [deletion] },
   };
   await open(instance, plan);
   const saved = {
     ...plan, decision: 'REJECTED', feedback: '删除「玩家进度」[global-entity:progress]',
-    decisionRef: { path: 'reviews/architecture.json', sha256: 'c'.repeat(64) },
+    decisionRef: { path: 'reviews/architecture.json' },
     globalEntities: [{ ...entity, descriptionHtml: '<p><strong>记录</strong>进度</p>' }],
     reviewBodyHtml: '<h1>技术方案</h1><p>全局实体草案</p>',
   };

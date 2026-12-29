@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import sharp from "../../../../app-skill-runtime/sharp.mjs";
-import { checkFrameAnimationWorkflowFiles, FRAME_ANIMATION_WORKFLOW_SCHEMA, sha256Bytes as contractSha256Bytes } from "../../../../threejs-game-asset-integration/scripts/frame-animation-workflow-contract.mjs";
+import { checkFrameAnimationWorkflowFiles, FRAME_ANIMATION_WORKFLOW_SCHEMA } from "../../../../threejs-game-asset-integration/scripts/frame-animation-workflow-contract.mjs";
 import { createThreeJSAtlasContract, renderAtlasPreview } from "./frame-atlas-core.mjs";
 import { normalizeVideoAtlasOptions, parseVideoAtlasArgs, videoAtlasHelp, videoToAtlas, VideoAtlasError } from "./video-to-atlas.mjs";
 
@@ -104,7 +104,7 @@ function createPreviewHarness(html) {
 
 /** 验证速度控件和实际排帧都限制在 24 FPS，脚本赋值也不能绕过。 */
 test("帧动画预览速度和播放调度不超过 24 FPS", () => {
-  const preview = renderAtlasPreview({ sheetUrl: "test.png", sheetSha256: "sha256:test", frameCount: 4,
+  const preview = renderAtlasPreview({ sheetUrl: "test.png", frameCount: 4,
     cell: { width: 4, height: 2 }, fps: 6, loop: true });
   assert.match(preview, /id="speed"[^>]*max="24"/u);
   const harness = createPreviewHarness(preview);
@@ -174,7 +174,6 @@ test("视频抽帧生成单行 ThreeJS 图集、尺寸与网页预览", async (t
   assert.equal(report.cell.height, 1);
   assert.equal(report.frames.length, 3);
   assert.equal(report.animation.frame_rate, report.input.fps);
-  assert.match(report.artifacts.sheet.sha256, /^sha256:[a-f0-9]{64}$/u);
   assert.equal(report.threejs.texture_loader.class, "THREE.TextureLoader");
   assert.equal(report.threejs.texture_loader.method, "loadAsync");
   assert.equal(report.runtime_url, "/game/assets/walk/walk.png");
@@ -197,7 +196,6 @@ test("视频抽帧生成单行 ThreeJS 图集、尺寸与网页预览", async (t
   assert.match(preview, /逐帧缩略图/u);
   assert.match(preview, /<video controls/u);
   assert.match(preview, /src="public\/assets\/walk\/walk\.png"/u);
-  assert.match(preview, new RegExp(`<meta name="threejs-atlas-sha256" content="${report.artifacts.sheet.sha256}">`, "u"));
   assert.match(await readFile(outputReport, "utf8"), /"schema": "threejs-video-atlas\/1"/u);
 });
 
@@ -395,7 +393,6 @@ test("同一源帧的不同区域生成独立图集并记录精确区域", async
   assert.equal(first.input.has_audio, true);
   assert.equal(second.input.has_audio, true);
   assert.equal(third.input.has_audio, true);
-  assert.equal(first.frames[0].source_sha256, contractSha256Bytes(frame), "源帧身份仍应对应未裁剪的解码 PNG");
   const leftPixels = await sharp(await readFile(join(directory, "left.png"))).raw().toBuffer();
   const rightPixels = await sharp(await readFile(join(directory, "right.png"))).raw().toBuffer();
   const bottomPixels = await sharp(await readFile(join(directory, "bottom.png"))).raw().toBuffer();
@@ -518,7 +515,6 @@ test("去背景保留空终态帧并拒绝整段透明动画", async (t) => {
   });
   assert.equal(report.frames.length, 2);
   assert.equal(report.frames[1].source_timestamp, 1);
-  assert.equal(report.frames[1].source_sha256, contractSha256Bytes(emptyFrame));
   const sheet = await sharp(await readFile(join(directory, "mixed-frames.png"))).raw().toBuffer({ resolveWithObject: true });
   // 按图集帧索引读取像素 Alpha，用于区分可见动作帧与空终态帧。
   const alphaOf = (frameIndex, x, y) => sheet.data[(y * sheet.info.width + frameIndex * 6 + x) * 4 + 3];
@@ -703,21 +699,18 @@ test("工具输出可直接通过视频图集工作流文件门", async (t) => {
     preview: "public/hero-attack.html",
     sheet: "public/assets/hero-attack/atlas) 测试.png",
   };
-  // 读取文件后计算合同要求的内容摘要，避免文件门测试依赖伪造哈希。
-  const shaFor = async (path) => contractSha256Bytes(await readFile(join(directory, path)));
   const frameAnimation = {
     schema: FRAME_ANIMATION_WORKFLOW_SCHEMA,
     status: "accepted",
     work_item_id: "work-item-video-atlas",
     candidate_version: "candidate-1",
     settings: { fps: 2, width: 4, height: 2, remove_background: false, region, anchor },
-    video_prompt: { file: relativeFiles.prompt, sha256: await shaFor(relativeFiles.prompt) },
-    source_video: { file: relativeFiles.source, sha256: await shaFor(relativeFiles.source) },
-    quality_report: { file: relativeFiles.report, sha256: await shaFor(relativeFiles.report) },
-    preview: { file: relativeFiles.preview, sha256: await shaFor(relativeFiles.preview) },
+    video_prompt: { file: relativeFiles.prompt },
+    source_video: { file: relativeFiles.source },
+    quality_report: { file: relativeFiles.report },
+    preview: { file: relativeFiles.preview },
     spritesheet: {
       file: relativeFiles.sheet,
-      sha256: await shaFor(relativeFiles.sheet),
       runtime_binding: {
         kind: "public",
         file: relativeFiles.sheet,

@@ -97,16 +97,16 @@ test('ASSETS/V3 RETURN 保留设计交接并按阶段撤销运行、构建与资
   }
 });
 
-test('领域封套或设计快照摘要损坏时不采信其内部路径，仍能执行 RETURN', (t) => {
+test('领域封套或设计快照损坏时不采信其内部路径，仍能执行 RETURN', (t) => {
   const f = fixture(t, 'expo');
   const primary = content(f.repo, f.doc.figmaDesignRef);
-  write(f.repo, f.doc.figmaDesignRef.path, { captureRef: { path: 'untrusted.json', sha256: 'a'.repeat(64) } });
+  write(f.repo, f.doc.figmaDesignRef.path, '{');
   let invalidated = [];
   assert.doesNotThrow(() => invalidateSingleDomainEvidence(f.repo, f.work, invalidated, 'V2'));
   assert.ok(invalidated.some((item) => item.path === f.doc.figmaDesignRef.path));
   assert.ok(!invalidated.some((item) => item.path === primary.captureRef.path || item.path === 'untrusted.json'));
   const g = fixture(t, 'expo');
-  write(g.repo, g.work.visual.domainEvidenceRef.path, { figmaHandoffRef: { path: 'untrusted-handoff.json', sha256: 'a'.repeat(64) } });
+  write(g.repo, g.work.visual.domainEvidenceRef.path, '{');
   invalidated = [];
   assert.doesNotThrow(() => invalidateSingleDomainEvidence(g.repo, g.work, invalidated, 'LAYOUT'));
   assert.ok(!invalidated.some((item) => item.path === 'untrusted-handoff.json'));

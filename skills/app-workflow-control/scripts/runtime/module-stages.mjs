@@ -1,6 +1,6 @@
 import { currentModuleStage } from './module-production.mjs';
-import { sharedDefinitionHashes } from './module-shared-data.mjs';
-import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
+import { sharedDefinitionIds } from './module-shared-data.mjs';
+import { atomicWriteJson, fileIdentityKey, readJson, WorkflowError } from './io.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { readModulePlan, samePlanRef } from './module-plan.mjs';
 import { assertFoundationVisual, requiresFoundationVisual } from './foundation-visual.mjs';
@@ -13,7 +13,7 @@ import { assertLevelAssemblyHandoff } from './level-assembly.mjs';
 import { targetDirectory } from './target-records.mjs';
 
 /** 归档分组与关卡装配身份，不复制工程目录，也不制造任何人工决定。 */
-export async function archiveModuleVisual(repo, work, to, fileDigest) {
+export async function archiveModuleVisual(repo, work, to, fileReference) {
   const stage = currentModuleStage(work);
   // 单卡重审后执行目录已轮换，批准和冻结链仍归原 V2 审阅目录。
   const root = stage === 'V2' && work.visual?.targetProgressRef ? targetDirectory(work) : work.evidenceRoot;
@@ -32,14 +32,14 @@ export async function archiveModuleVisual(repo, work, to, fileDigest) {
   }
   await atomicWriteJson(repo, path, archive);
   if (to === 'V3' && work.visual) {
-    work.visual.versionDesignSnapshotRef = fileDigest(repo, path);
+    work.visual.versionDesignSnapshotRef = fileReference(repo, path);
     if (archive.levelAssemblyRef) work.visual.levelAssemblySnapshotRef = work.visual.versionDesignSnapshotRef;
   }
   return path;
 }
 
 /** 冻结 V1 方案而非运行结果，后续仍可沿既有功能基线字段引用工作范围。 */
-export async function freezeModulePlan(repo, work, fileDigest) {
+export async function freezeModulePlan(repo, work, fileReference) {
   readModulePlan(repo, work);
   const path = `${work.evidenceRoot}/module-plan-r${work.revision + 1}.json`;
   await atomicWriteJson(repo, path, {
@@ -65,11 +65,11 @@ export async function freezeModulePlan(repo, work, fileDigest) {
       ...freezeWorld3DModuleSpace(repo, work),
     }),
   });
-  return fileDigest(repo, path);
+  return fileReference(repo, path);
 }
 
 /** 进入 V4 前固定实际验收文件，防止整体验收重用被改写的命令输出。 */
-export async function freezeModuleRuntime(repo, work, files, fileDigest) {
+export async function freezeModuleRuntime(repo, work, files, fileReference) {
   if (currentModuleStage(work) !== 'V3') return;
   const path = `${work.evidenceRoot}/module-runtime-r${work.revision + 1}.json`;
   const manifest = readJson(repo, work.evidenceRef.path, 'V3 证据清单');
@@ -77,11 +77,11 @@ export async function freezeModuleRuntime(repo, work, files, fileDigest) {
   await atomicWriteJson(repo, path, {
     schemaVersion: '1.0', workItemId: work.workItemId,
     planRef: work.moduleIncrementRef ?? work.modulePlanDecisionRef, designRef: work.productionGroupsRef,
-    // 以真实验收绑定首版实体摘要，避免后续普通功能调整悄然改变已经发布的共享契约。
-    sharedDefinitions: sharedDefinitionHashes(repo, work),
-    evidenceRoot: work.evidenceRoot, files, evidence: [...new Set(evidence)].map((item) => fileDigest(repo, item)),
+    // 以真实验收绑定首版实体编号，避免后续普通功能调整悄然改变已经发布的共享契约。
+    sharedDefinitions: sharedDefinitionIds(repo, work),
+    evidenceRoot: work.evidenceRoot, files, evidence: [...new Set(evidence)].map((item) => fileReference(repo, item)),
   });
-  work.moduleRunRef = fileDigest(repo, path);
+  work.moduleRunRef = fileReference(repo, path);
   if (work.visual) work.visual.moduleRuntimeRef = work.moduleRunRef;
 }
 

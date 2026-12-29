@@ -22,7 +22,7 @@ for (const layer of [false, true]) {
   }
 }
 
-test('Roblox 视觉公共入口拒绝跨宿主、阶段与原生摘要变化', (t) => {
+test('Roblox 视觉公共入口拒绝跨宿主、阶段与无效原生证据', (t) => {
   const scene = createRobloxVisualFixture(t, { stage: 'V2' });
   scene.envelope.visualStage = 'LAYOUT';
   scene.saveVisual();
@@ -34,5 +34,5 @@ test('Roblox 视觉公共入口拒绝跨宿主、阶段与原生摘要变化', (
   layer.envelope.hostId = layer.work.visual.hostId;
   layer.saveVisual();
   writeRobloxFixture(layer.repo, layer.envelope.robloxEvidenceRef.path, '被替换的原生证据');
-  assert.throws(() => validate(layer, 'V2', true), /SHA-256|摘要/);
+  assert.throws(() => validate(layer, 'V2', true), /JSON|原生证据/);
 });

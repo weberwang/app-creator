@@ -24,7 +24,7 @@
     "revisionOf": {"$ref": "#/$defs/ref"},
     "feedbackMessageRef": {"type": "string", "minLength": 1}
   },
-  "$defs": {"ref": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"], "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}}},
+  "$defs": {"ref": {"type": "object", "additionalProperties": false, "required": ["path"], "properties": {"path": {"type": "string", "minLength": 1}}}},
   "allOf": [
     {"if": {"properties": {"origin": {"const": "generated"}}, "required": ["origin"]}, "then": {"required": ["prompt", "generator", "generatorVersion", "generationMethod"]}, "else": {"required": ["sourceMessageRef"]}},
     {"if": {"properties": {"generationMethod": {"const": "custom"}}, "required": ["generationMethod"]}, "then": {"required": ["sourceMessageRef", "sourceScope"]}},

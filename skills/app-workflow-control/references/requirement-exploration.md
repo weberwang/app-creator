@@ -125,7 +125,7 @@ flowchart LR
 
 ## 按答复推进
 
-用户在审阅卡勾选和编辑模块建议，独立存量项目补位时可另行确认项目建议。确认时核对当前依据和全部待决 ID 并保存该范围的答复。全部完成后读取 `handoff`，不重复调用 `decide`。从详情或聊天收到选择时，才按对话答复核对项目或模块与批次、`revision`、`basisSha256` 和待决 ID。过期、缺项或范围不符时不写入，展示最新清单请用户重新确认。
+用户在审阅卡勾选和编辑模块建议，独立存量项目补位时可另行确认项目建议。确认时核对当前依据和全部待决 ID 并保存该范围的答复。全部完成后读取 `handoff`，不重复调用 `decide`。从详情或聊天收到选择时，才按对话答复核对项目或模块与批次、`revision`、`basisVersion` 和待决 ID。过期、缺项或范围不符时不写入，展示最新清单请用户重新确认。
 
 | 用户操作 | 用 `decide` 记录 |
 | --- | --- |
@@ -153,7 +153,7 @@ node .agents/skills/app-workflow-control/scripts/workflow-control.mjs explore-re
 - `explicitChanges` 单列本模块已登记的明确要求。按 `object` 取当前的 `after`，结合 `source`、适用的 `functionIds`、实体字段、消费者和复验项判断本轮影响。同对象新要求待验证时仅显示新值，撤回后仅保留仍生效的值。仅同步文档的变化也沿用原来源。
 - `pending` 表示待验证，不能写成已交付。`effective` 表示已生效。两者都不生成对话选择或人工签署。若新要求改变了此前采纳的方案，按当前明确要求处理受影响部分，保留原对话，不把旧方案重复带回生产。
 
-AI 将本轮记录写入项目内临时输入文件，追加 `--spec <相对路径>` 执行对应范围的命令。每次写入取对应范围最新的 `basisSha256`，不要沿用其他工作项或旧轮次的值。用自然语言向用户解释取舍，用户无需填写 JSON。
+AI 将本轮记录写入项目内临时输入文件，追加 `--spec <相对路径>` 执行对应范围的命令。每次写入取对应范围最新的 `basisVersion`，不要沿用其他工作项或旧轮次的值。用自然语言向用户解释取舍，用户无需填写 JSON。
 
 已绑定正式项目时，模块 `analyze` 和 `propose` 除动作和依据外，必填 `flow`、`analysis`、`recommendation` 和 `assistantMessageRef`。按需提供 `monetization`、`playDepth` 或[运营与留存](game-live-ops.md)的 `liveOps`，游戏无需重填八维玩法或运营分析。独立存量项目补位时两级仍须填写以下五项，游戏按原要求补充玩法深度和运营分析，纯支撑模块可沿用全局运营结论。
 
@@ -205,7 +205,7 @@ AI 将本轮记录写入项目内临时输入文件，追加 `--spec <相对路�
 ~~~json
 {
   "action": "analyze",
-  "basisSha256": "<当前 project.basisSha256>",
+  "basisVersion": "<当前 project.basisVersion>",
   "flow": ["采矿", "回营卖矿", "升级矿镐"],
   "playDepth": {
     "type": "simulation", "boundary": "prototype", "source": "design",
@@ -255,7 +255,7 @@ AI 将本轮记录写入项目内临时输入文件，追加 `--spec <相对路�
 ~~~json
 {
   "action": "propose",
-  "basisSha256": "<当前 module.basisSha256>",
+  "basisVersion": "<当前 module.basisVersion>",
   "flow": ["按住开采", "逐击入包", "满包停手", "提示回营"],
   "playDepth": {
     "type": "simulation", "boundary": "prototype", "source": "design",
@@ -304,13 +304,13 @@ AI 将本轮记录写入项目内临时输入文件，追加 `--spec <相对路�
 ~~~json
 {
   "action": "decide",
-  "basisSha256": "<上轮写入后返回的 module.basisSha256>",
+  "basisVersion": "<上轮写入后返回的 module.basisVersion>",
   "userMessageRef": "<实际用户答复引用>",
   "choices": [{"id": "full-bag", "decision": "accepted", "adjustment": "每次敲击结算一块，满包后停手并保留余矿，本批不做回营提示。"}]
 }
 ~~~
 
-`defer` 仅在没有待决核心玩法单选、用户明确暂缓当前范围全部待决建议时使用，必填最新 `basisSha256`、真实答复的 `userMessageRef` 和暂缓原因 `reason`，保留已作出的选择。没有待决建议时不能使用，也不能用它代替分析。重开时给新选项或按新答复更新原选择。只取 `metadata.requirementExploration.handoff` 中与当前模块有关的已采纳项写入 V1，既有模块走[增量评估](change-impact.md#module-change)。记录本身不修改项目原件、工作项或正式需求。
+`defer` 仅在没有待决核心玩法单选、用户明确暂缓当前范围全部待决建议时使用，必填最新 `basisVersion`、真实答复的 `userMessageRef` 和暂缓原因 `reason`，保留已作出的选择。没有待决建议时不能使用，也不能用它代替分析。重开时给新选项或按新答复更新原选择。只取 `metadata.requirementExploration.handoff` 中与当前模块有关的已采纳项写入 V1，既有模块走[增量评估](change-impact.md#module-change)。记录本身不修改项目原件、工作项或正式需求。
 
 ### 盈利推荐示例
 
@@ -319,7 +319,7 @@ AI 将本轮记录写入项目内临时输入文件，追加 `--spec <相对路�
 ~~~json
 {
   "action": "propose",
-  "basisSha256": "<当前 module.basisSha256>",
+  "basisVersion": "<当前 module.basisVersion>",
   "flow": ["通关", "基础金币到账", "进入下一关"],
   "playDepth": {"type":"support","reason":"结算页负责发奖与下一关入口，沿用项目的玩法递进。"},
   "analysis": "玩家通关已获得 100 金币，结算页可以提供额外收益，不能拦截下一关。",

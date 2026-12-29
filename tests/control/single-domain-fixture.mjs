@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +9,7 @@ async function putIdentity(repo, path, content) {
   const absolute = resolve(repo, ...path.split('/'));
   await mkdir(dirname(absolute), { recursive: true });
   await writeFile(absolute, content);
-  return { path, sha256: createHash('sha256').update(content).digest('hex') };
+  return { path };
 }
 
 /** 为 Flutter 单目标工作项构造真实可校验的合成阶段资料。 */

@@ -76,7 +76,7 @@ export function assertLevelAssemblyHandoff(repo, work, plan, { historical = fals
   fields(handoff, ['schemaVersion', 'workItemId', 'objectId', 'modulePlanRef', 'bindings', 'placements'], '关卡装配交接');
   const source = handoff.modulePlanRef;
   if (handoff.schemaVersion !== '1.0' || handoff.workItemId !== work.workItemId || handoff.objectId !== work.visual.objectId
-    || !source?.path || source.sha256 !== work.visual.modulePlanRef.sha256
+    || !source?.path
     || fileIdentityKey(repo, source.path) !== fileIdentityKey(repo, work.visual.modulePlanRef.path)) {
     throw new WorkflowError('关卡装配交接必须绑定同一 V1 模块方案');
   }
@@ -86,7 +86,6 @@ export function assertLevelAssemblyHandoff(repo, work, plan, { historical = fals
     const snapshotPath = productionIdentity(repo, work.visual.levelAssemblySnapshotRef, 'V2 关卡交接冻结记录');
     const snapshot = readJson(repo, snapshotPath, 'V2 关卡交接冻结记录');
     if (snapshot.visualStage !== 'V2' || snapshot.levelAssemblyWorkItemId !== work.workItemId || snapshot.levelAssemblyObjectId !== work.visual.objectId
-      || snapshot.levelAssemblyRef?.sha256 !== work.visual.levelAssemblyRef.sha256
       || fileIdentityKey(repo, snapshot.levelAssemblyRef?.path) !== fileIdentityKey(repo, work.visual.levelAssemblyRef.path)) {
       throw new WorkflowError('V2 关卡装配交接已变化，须返回 V2');
     }

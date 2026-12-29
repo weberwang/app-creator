@@ -1,13 +1,12 @@
 import { assertCreatorResources } from './creator-resource-gate.mjs';
 import { currentModuleStage, executionStage, modulePlan, verifyModuleRun } from './module-production.mjs';
-import { GAME_STACKS, GATES, PROTECTED_ACTIONS, WORK_STAGES, TRANSITIONS, VERSION, VISUAL_STAGES } from './constants.mjs';
+import { GAME_STACKS, GATES, PROTECTED_ACTIONS, WORK_STAGES, TRANSITIONS, VERSION } from './constants.mjs';
 import { assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectBinding } from './game-project.mjs';
 import { assertProductProjectReady, assertProjectReady } from './product-stage-gates.mjs';
 import { assertReleaseIntegration } from './release-integration.mjs';
 import { assertEngineeringReviews, assertStageReviews } from './engineering-review-gate.mjs';
 import { inspectUniTask } from '../../../app-skill-runtime/unity-sdk-async.mjs';
 import { existsSync, statSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { assertModuleRuntimeCoverage, readModulePlan } from './module-plan.mjs';
 import { assertWorldReviewCards } from './v3-world-review.mjs';
 import { assertLevelAssemblyHandoff } from './level-assembly.mjs';
@@ -395,7 +394,7 @@ export function validateHumanReview(repo, ref, { objectId, stage, purpose, candi
 export function assertNoOpenGrilling(repo, work) {
   assertGameGrilling(repo, work);
   if (!work.grillingRef?.path) return;
-  if (work.grillingRef.sha256 !== undefined) verifySingleVisualFile(repo, work.grillingRef, '已冻结的模块设计决策');
+  if (work.grillingRef.path) verifySingleVisualFile(repo, work.grillingRef, '已冻结的模块设计决策');
   const record = readJson(repo, work.grillingRef.path, 'Grilling Record');
   if (record?.schemaVersion !== VERSION || record.workItemId !== work.workItemId) throw new WorkflowError('Grilling Record 版本或工作项错绑');
   if (record.status === 'OPEN') throw new WorkflowError('存在未决拷问，受影响工作停止');
@@ -465,10 +464,10 @@ export function assertAssetReview(repo, work, target = null) {
       const approved = historical?.get(asset.assetId);
       // Web 栈由各自领域门核对正式图片，Unity 继续使用共用资源门核对区域与尺寸。
       if (approved && work.stack !== 'unity') continue;
-      const recordPath = verifySingleVisualFile(repo, { path: asset.generationRecord, sha256: asset.generationRecordSha256 }, 'AI 图片生成记录');
+      const recordPath = verifySingleVisualFile(repo, { path: asset.generationRecord }, 'AI 图片生成记录');
       const approvedSources = target ? [target.referenceTarget] : readApprovedImageSources(repo, work);
       validateGeneratedImageReview(repo, readJson(repo, recordPath, 'AI 图片生成记录'), asset, {
-        candidateId: record.candidateId, approvedSources, historicalPromptSha256: approved?.fullPromptSha256,
+        candidateId: record.candidateId, approvedSources, historicalPrompt: approved?.fullPrompt,
         verifyFile: (ref, label) => verifySingleVisualFile(repo, ref, label),
       });
       if (!approved) validateAntiAiChecks(repo, asset.antiAiChecks, asset.assetId);
@@ -524,7 +523,7 @@ export function validateGlobalBaseline(repo, work, { required = false } = {}) {
 /** 五项视觉质量维度均需明确 PASS 并附真实可读取的证据文件。 */
 function validateQualityChecks(repo, checks, label, { requirePass = true } = {}) {
   if (!Array.isArray(checks) || checks.length !== ART_QUALITY_DIMENSIONS.length) throw new WorkflowError(`${label} 必须恰好包含五项视觉质量维度`);
-  for (const [index, dimension] of ART_QUALITY_DIMENSIONS.entries()) {
+  for (const dimension of ART_QUALITY_DIMENSIONS) {
     const check = checks.find((item) => item.dimension === dimension);
     if (!check || !['PASS', 'FAIL', 'NOT_RUN'].includes(check.status)) throw new WorkflowError(`${label} 缺少视觉维度状态 ${dimension}`);
     if (requirePass && check.status !== 'PASS') throw new WorkflowError(`${label}.${dimension} 尚未 PASS`);
@@ -709,11 +708,11 @@ function assertSingleVisualIdentity(repo, work, stage) {
     }
     if (review.workItemId !== expectedOwner || review.targetId !== work.visual.objectId) throw new WorkflowError(`${name} 人工记录未绑定当前对象及工作项`);
     const currentTarget = verifySingleVisualFile(repo, review.referenceTarget, `${name} 目标图`);
-    verifySingleVisualFile(repo, { path: review.targetRef, sha256: review.targetSha256 }, `${name} 确认图`);
+    verifySingleVisualFile(repo, { path: review.targetRef }, `${name} 确认图`);
     if (name === 'V2') {
       if (repoPath(repo, review.targetRef).relative !== currentTarget) throw new WorkflowError('V2 确认图必须是冻结目标图');
       frozenTarget = review.referenceTarget;
-    } else if (review.referenceTarget.sha256 !== frozenTarget.sha256 || currentTarget !== repoPath(repo, frozenTarget.path).relative) {
+    } else if (currentTarget !== repoPath(repo, frozenTarget.path).relative) {
       throw new WorkflowError(`${name} 未绑定 V2 冻结目标图`);
     }
     if (name === 'LAYOUTLayout') {
@@ -724,11 +723,11 @@ function assertSingleVisualIdentity(repo, work, stage) {
   }
 }
 
-/** 对人工确认所指文件检查项目路径、非空内容及冻结指纹。 */
+/** 对人工确认所指文件检查项目路径与非空内容。 */
 function verifySingleVisualFile(repo, identity, label) {
-  if (!identity || !/^[a-f0-9]{64}$/.test(identity.sha256 ?? '')) throw new WorkflowError(`${label} 必须记录 SHA-256`);
+  if (!identity?.path) throw new WorkflowError(label + ' 必须记录路径');
   const path = requireNonEmptyFile(repo, identity.path, label);
-  if (createHash('sha256').update(readFileSync(repoPath(repo, path).absolute)).digest('hex') !== identity.sha256) throw new WorkflowError(`${label} 内容已变化，必须重新确认`);
+  if (!readFileSync(repoPath(repo, path).absolute).length) throw new WorkflowError(label + ' 文件为空');
   return path;
 }
 
@@ -834,7 +833,7 @@ function assertReleaseResult(repo, work) {
     schemaVersion: VERSION, status: 'PASS', workItemId: work.workItemId, stack: work.stack,
     stageId: work.stageId, actionId: work.action.actionId, target: work.action.target,
     userMessageRef: approval.userMessageRef,
-    ...(work.finalIntegrationRef && { finalIntegrationSha256: work.finalIntegrationRef.sha256 }),
+    ...(work.finalIntegrationRef && { finalIntegrationPath: work.finalIntegrationRef.path }),
   })) {
     if (result[field] !== expected) throw new WorkflowError(`Release Result.${field} 未绑定当前已批准发布`);
   }

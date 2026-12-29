@@ -1,6 +1,5 @@
 import { copyFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
-import { createHash } from "node:crypto";
 import { ReskinError } from "./spine_atlas.mjs";
 
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
@@ -111,12 +110,12 @@ export async function prepareSpineAsset(sourceDir, outputDir) {
     if (!outputPath.startsWith(`${output}${process.platform === "win32" ? "\\" : "/"}`)) throw new ReskinError(`Cocos Page 名越出规范化目录：${pageName}`);
     await mkdir(dirname(outputPath), { recursive: true });
     await copyFile(sourcePath, outputPath);
-    pagePaths.push({ name: pageName, source_path: outputPath, source_sha256: createHash("sha256").update(await readFile(sourcePath)).digest("hex") });
+    pagePaths.push({ name: pageName, source_path: outputPath });
   }
   const stem = "normalized-spine";
   const skeletonPath = join(output, `${stem}.json`);
   const atlasPath = join(output, `${stem}.atlas`);
   await writeFile(skeletonPath, `${JSON.stringify(skeletonValue, null, 2)}\n`, "utf8");
   await writeFile(atlasPath, atlasText.endsWith("\n") ? atlasText : `${atlasText}\n`, "utf8");
-  return { format: discovered.format, source_dir: sourceRoot, container_path: discovered.container_path, atlas_path: atlasPath, skeleton_path: skeletonPath, page_paths: pagePaths, exported_dir: output, source_container_sha256: createHash("sha256").update(await readFile(discovered.container_path)).digest("hex") };
+  return { format: discovered.format, source_dir: sourceRoot, container_path: discovered.container_path, atlas_path: atlasPath, skeleton_path: skeletonPath, page_paths: pagePaths, exported_dir: output };
 }

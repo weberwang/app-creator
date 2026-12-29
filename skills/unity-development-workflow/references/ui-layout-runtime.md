@@ -35,7 +35,7 @@ UI Toolkit 背景图和 VisualElement 的布局尺寸独立，不拥有 uGUI Ima
 从 V2 布局包为当前目标视口与状态准备 `layout-measurement` Job，设置：
 
 - `includeComponentSnapshots: true`、当前 `stateId` 和实际 Work Item 的 `evidenceRoot`；`outputPath` 必须位于该根内，使用新版本文件名。
-- 正式文字回读使用当前工作项 `taskId`、目标 `candidateId` 与 `layoutPlanPath`。Unity 读取冻结计划文件并将其 SHA-256 写入该批报告的 `layoutPlanSha256`。
+- 正式文字回读使用当前工作项 `taskId`、目标 `candidateId` 与 `layoutPlanPath`。Unity 核对计划文件并将路径写入该批报告的 `layoutPlanPath`。
 - 每个目标记录布局包中的实际节点 `id` 与实际父路径，另写 `referenceId`；实际参照使用 `referenceObjectPath`、`referenceElementName` 或 `referenceRoot` 三者之一。逻辑根使用小写 `viewport`/`safe-area`，对应同批实际 viewport/safe-area 矩形，不假定场景中存在同名 GameObject；普通业务节点的 `parentElementId` 必须对应真实直接父节点。默认实际参照为父节点，但稳定参照 ID 仍须明确。
 - 同批业务节点全部覆盖，包含当前状态下不活动的节点。计划 `expectedActive` 省略时为 true，隐藏节点显式为 false。
 
@@ -73,7 +73,7 @@ node .\.agents\skills\unity-development-workflow\scripts\workflow-files.mjs layo
 
 显式运行上述文件工具：它读取传入的布局计划和报告，检查同批根、节点覆盖、父/参照绑定、属性控制权、原生尺寸和中心关系，并读取计划引用的拆解、Prefab 结构与 VERIFIED 装配材料进行对账。V3 测量节点的 `id` 必须对应布局包节点 `id`，不得改用 `decompositionElementId` 或临时别名。声明 targetRect/tolerance 的节点从报告矩形重新计算 delta 并检查 maxAbsDelta；未声明容差时仍按适用结构、边界、中心与尺寸规则检查，不将默认 usability 升级为整屏 exact。报告或节点为 FAIL 时修复后重验。工具只核对提交的数据，不能证明报告确由 Unity 采集，也不读取运行中的正式对象；采集来源和 scene/state/candidate 等身份须由执行者与当前工作项另行核对。
 
-Unity 原生实施包以 `uiLayoutPlanRef: {path}` 引用布局计划，装配交付沿用 `splitPlanRef`、`prefabStructureRef` 和 `prefabAssemblyRef`。公共工作流以既有 V2 布局记录的 `layoutSpecRef: {path,sha256}` 冻结相同计划，逐场景状态核对其拆解来源及文字目标。V2 有保留文字时，资源评审的 `textRestorationRef: {path,sha256}` 冻结本候选正式接入采集，与 V2 的布局计划、目标状态和文字内容逐项对照。报告的 `formalIntegration.entryRef` 指向已保存且与计划 `scenePath` 一致的正式场景，`formalIntegration.images` 绑定当前资源评审的图片及实际消费者。uGUI 可使用纯文字报告补充正式图片消费者身份，UI Toolkit 使用现有完整布局报告。V3 采集新的运行批次，有保留文字时，原生 Evidence Manifest 用 `uiLayoutMeasurementRef: {path,textEvidencePath?}` 关联实际采集，公共 Evidence Manifest 的当前目标 `runtime-layout` 项引用同一报告路径。正式 V3 门调用 `layout-runtime-check` 使用的原生运行校验，重新核对报告、计划摘要、工作项、候选、实际 Scene 与状态。技术修复后按现有流程复验。装配、交互和截图人工验收分别留在现有证据项中。
+Unity 原生实施包以 `uiLayoutPlanRef: {path}` 引用布局计划，装配交付沿用 `splitPlanRef`、`prefabStructureRef` 和 `prefabAssemblyRef`。公共工作流以既有 V2 布局记录的 `layoutSpecRef: {path}` 冻结相同计划，逐场景状态核对其拆解来源及文字目标。V2 有保留文字时，资源评审的 `textRestorationRef: {path}` 冻结本候选正式接入采集，与 V2 的布局计划、目标状态和文字内容逐项对照。报告的 `formalIntegration.entryRef` 指向已保存且与计划 `scenePath` 一致的正式场景，`formalIntegration.images` 绑定当前资源评审的图片及实际消费者。uGUI 可使用纯文字报告补充正式图片消费者身份，UI Toolkit 使用现有完整布局报告。V3 采集新的运行批次，有保留文字时，原生 Evidence Manifest 用 `uiLayoutMeasurementRef: {path,textEvidencePath?}` 关联实际采集，公共 Evidence Manifest 的当前目标 `runtime-layout` 项引用同一报告路径。正式 V3 门调用 `layout-runtime-check` 使用的原生运行校验，重新核对报告、计划路径、工作项、候选、实际 Scene 与状态。技术修复后按现有流程复验。装配、交互和截图人工验收分别留在现有证据项中。
 
 V3 先将装配节点 `name` 与 uGUI 实测 `objectPath` 的末段或 UI Toolkit 的 `elementName` 对应，再核对实测父路径和定位参照。本检查验证节点身份、层级与布局事实；当前测量器没有采集 Prefab 实例来源 GUID，资产来源验收仍需相应资源证据。
 

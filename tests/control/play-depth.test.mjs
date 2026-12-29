@@ -36,7 +36,7 @@ async function setup(t) {
       arc: ['识别交期', '根据体力选择路线'], verification: '交换订单交期，观察选择是否反转',
       choice: 'different', coverage: 'enough', ...extra,
     };
-    const round = { action: 'analyze', basisSha256: before.metadata.requirementExploration.project.basisSha256,
+    const round = { action: 'analyze', basisVersion: before.metadata.requirementExploration.project.basisVersion,
       analysis: '急单和长单对体力需求不同', recommendation: '先验证不同交期的选路行为',
       flow: ['接单', '选路', '交货'], monetization: { recommendation: '保留免费送货', reason: '先验证路线选择' },
       liveOps: { target: 'launch', plan: 'none', recommendation: '首版不新增每日活动',

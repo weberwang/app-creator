@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import sharp from "../../cocos-domain-contracts/scripts/runtime/image-runtime.mjs";
@@ -9,16 +8,6 @@ const MODES = new Set(["palette-refresh", "mesh-safe", "constrained-redraw"]);
 
 /** 将批次中的 Region 标准化为可审计的唯一键。 */
 export function regionKey(region) { return `p${Number(region.page_index ?? 0)}:${region.name}`; }
-
-/** 生成审阅回执中使用的稳定对象哈希。 */
-function stableBatchJson(value) {
-  if (Array.isArray(value)) return `[${value.map(stableBatchJson).join(",")}]`;
-  if (value && typeof value === "object") return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableBatchJson(value[key])}`).join(",")}}`;
-  return JSON.stringify(value);
-}
-
-/** 对批次回执生成稳定摘要，排序 JSON 键后避免字段顺序变化造成误判。 */
-export function stableBatchSha(value) { return createHash("sha256").update(stableBatchJson(value)).digest("hex"); }
 
 /** 读取 JSON 批次计划，计划不存在或结构不明确时 fail closed。 */
 export async function readBatchPlan(path) {
@@ -96,21 +85,11 @@ export function batchCells(document, batch) {
   });
 }
 
-/**
- * 计算不含连续特效报告的候选指纹。
- * 报告必须绑定这个指纹，避免只提交一份脱离当前候选图的 PASS JSON。
- */
-export function candidateFingerprint(batch, cells, reviewBoard) {
-  const candidates = cells.map((cell) => ({ id: cell.id, sha256: cell.result_sha256 }));
-  // 报告在 review board 生成前即可产生；review SHA 仍会在最终 acceptance fingerprint 中绑定。
-  return createHash("sha256").update(JSON.stringify({ batch_id: batch.id, revision: batch.revision, candidates })).digest("hex");
-}
-
-/** 生成带顺序清单的 JSON 标签文件，图片本身不嵌入文字，避免字体差异污染哈希。 */
+/** 生成带顺序清单的 JSON 标签文件，图片本身不嵌入文字。 */
 async function writeBoardIndex(path, batch, cells, kind) {
   const payload = { kind, batch_id: batch.id, revision: batch.revision, regions: cells.map((cell, order) => ({ order, id: regionKey(cell), name: cell.name, page_index: cell.page_index, size: cell.size, orig: cell.orig, offset: cell.offset })) };
   await writeFile(path, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
-  return { path, sha256: createHash("sha256").update(JSON.stringify(payload, null, 2) + "\n").digest("hex") };
+  return { path };
 }
 
 /** 在审阅板 PNG 内直接写入批次、顺序和 Region 名，sidecar 只作为机器复核索引。 */
@@ -146,7 +125,7 @@ export async function createSourceBoard(document, manifestPath, batch, cells, ou
   }
   await writeLabeledBoard(board, outputPath, batch, cells, columns, tileWidth, tileHeight, false);
   const indexRecord = await writeBoardIndex(`${outputPath}.json`, batch, cells, "source");
-  return { path: outputPath, sha256: createHash("sha256").update(await readFile(outputPath)).digest("hex"), index: indexRecord };
+  return { path: outputPath, index: indexRecord };
 }
 
 /** 创建唯一源/生成对照审阅图，并将 Region 顺序写入 sidecar。 */
@@ -168,23 +147,22 @@ export async function createReviewBoard(document, manifestPath, batch, cells, ou
   }
   await writeLabeledBoard(board, outputPath, batch, cells, columns, tileWidth, tileHeight, true);
   const indexRecord = await writeBoardIndex(`${outputPath}.json`, batch, cells, "source-generated-review");
-  return { path: outputPath, sha256: createHash("sha256").update(await readFile(outputPath)).digest("hex"), index: indexRecord };
+  return { path: outputPath, index: indexRecord };
 }
 
-/** 读取本批次的候选与审阅工件；摘要只作记录，不参与验收判定。 */
-export async function acceptanceFingerprint(document, manifestPath, batch, cells, reviewBoard, sha256, resolveArtifact) {
-  const candidates = [];
+/** 读取本批次的候选与审阅工件，复查已确认的批次和轮次。 */
+export async function verifyBatchArtifacts(document, manifestPath, batch, cells, reviewBoard, resolveArtifact) {
+  const accepted = batch.acceptance;
+  if (batch.status === "ACCEPTED" && (accepted?.batch_id !== batch.id || accepted.revision !== batch.revision ||
+      accepted.review_board !== reviewBoard.path || !accepted.user_text?.trim())) throw new ReskinError("接受回执未绑定当前批次、轮次与审阅图");
   for (const cell of cells) {
     const path = resolveArtifact(manifestPath, cell.generated_image);
     if (!path) throw new ReskinError(`批次 ${batch.id} 候选路径缺失：${cell.id}`);
-    try { await readFile(path); } catch (error) { throw new ReskinError(`批次 ${batch.id} 候选不可读：${cell.id}：${error.message}`); }
-    candidates.push({ id: cell.id, sha256: cell.result_sha256 });
+    try { if (!(await readFile(path)).length) throw new Error("文件为空"); } catch (error) { throw new ReskinError(`批次 ${batch.id} 候选不可读：${cell.id}：${error.message}`); }
   }
   const reviewPath = resolveArtifact(manifestPath, reviewBoard.path);
   if (!reviewPath) throw new ReskinError(`批次 ${batch.id} 审阅图路径缺失`);
-  try { await readFile(reviewPath); } catch (error) { throw new ReskinError(`批次 ${batch.id} 审阅图不可读：${error.message}`); }
-  const baseFingerprint = candidateFingerprint(batch, cells, reviewBoard);
-  let effectReportSha256 = null;
+  try { if (!(await readFile(reviewPath)).length) throw new Error("文件为空"); } catch (error) { throw new ReskinError(`批次 ${batch.id} 审阅图不可读：${error.message}`); }
   if (batch.effect_sequence) {
     const machineReport = batch.effect_sequence.machine_report;
     if (!machineReport?.path) throw new ReskinError(`连续特效批次 ${batch.id} 报告路径缺失`);
@@ -195,9 +173,7 @@ export async function acceptanceFingerprint(document, manifestPath, batch, cells
     try { report = JSON.parse(await readFile(reportPath, "utf8")); } catch (error) { throw new ReskinError(`连续特效批次 ${batch.id} 报告不可读：${error.message}`); }
     if (report.report_version !== "spine-effect-sequence/1.0" || report.batch_id !== batch.id || Number(report.revision) !== batch.revision) throw new ReskinError(`连续特效批次 ${batch.id} 报告未绑定当前 revision`);
     validateEffectSequence({ ...batch, effect_sequence: { ...batch.effect_sequence, report } }, true);
-    effectReportSha256 = machineReport.sha256;
   }
-  return createHash("sha256").update(JSON.stringify({ batch_id: batch.id, revision: batch.revision, review_sha256: reviewBoard.sha256, candidates, candidate_fingerprint: baseFingerprint, effect_report_sha256: effectReportSha256 })).digest("hex");
 }
 
 /** 检查连续特效计划和机器报告；计划阶段只检查序列，接受阶段才强制报告。 */

@@ -1,5 +1,4 @@
 import { formalIntegrationFixture } from './asset-formal-integration-fixture.mjs';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { encodePngRgba } from '../../skills/app-asset-workflow/scripts/png-raster.mjs';
@@ -10,7 +9,7 @@ import { flutterTextStyle } from '../../skills/app-workflow-control/scripts/runt
 export function writeDesignFixture(repo, path, value) {
   const bytes = Buffer.isBuffer(value) ? value : Buffer.from(typeof value === 'string' ? value : JSON.stringify(value));
   mkdirSync(dirname(join(repo, path)), { recursive: true }); writeFileSync(join(repo, path), bytes);
-  return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { path };
 }
 
 /** 构造可从实际源字面量复算的原始观测，避免期望值加任意文本即可通过。 */
@@ -64,7 +63,7 @@ export function attachFlutterDesignFixture(repo, work, doc) {
     const root = { ...structuredClone(plan.elements[1]), id: `screen-extra-${index}`, targetRef: extra.referenceTarget, region: { x: 0, y: 0, width: condition.viewport.width, height: condition.viewport.height, unit: 'px' }, conditionIds: [condition.id], implementationId: `native-screen-extra-${index}` };
     const element = { ...structuredClone(plan.elements[0]), id: `heading-extra-${index}`, targetRef: extra.referenceTarget, conditionIds: [condition.id], parentId: root.id, layoutReference: root.id };
     const implementation = structuredClone(plan.implementations[1]); implementation.id = root.implementationId; implementation.designItemIds = [root.id];
-    // 多视口的独立页面实现需要独立源码，避免观测夹具互相覆盖并使摘要失效。
+    // 多视口的独立页面实现需要独立源码，避免观测夹具互相覆盖。
     implementation.consumers = [{ id: `page-widget-extra-${index}`, sourcePath: `${base}/screen-extra-${index}.dart`, symbol: `PageExtra${index}` }];
     implementation.requirements.size.value = { ...condition.viewport }; implementation.requirements.structure.value.children = [element.id];
     plan.elements.push(element, root); plan.implementations[0].designItemIds.push(element.id); plan.implementations.push(implementation);

@@ -61,7 +61,7 @@ async function completeAsset(repo, call, requestId, path, target) {
   return { sourceRef, referenceRefs, prompt };
 }
 
-/** 合成数据是测试文件，仅检查图像类型、路径和摘要，不对内容作视觉判断。 */
+/** 合成数据是测试文件，仅检查图像类型、路径，不对内容作视觉判断。 */
 async function seedBrief(run, scope = 'page', stateId = 'ready', sizePolicy) {
   const viewport = { width: 320, height: 480 };
   return run('brief', {
@@ -193,7 +193,7 @@ test('游戏底图从制作简报、额外画幅预览一直绑定到 V3 各状�
   const current = await readWork(repo, workPath);
   const plan = await readWork(repo, productionGroupsRef.path);
   assert.deepEqual(plan.visualTarget.designMapping, master.designMapping);
-  assert.equal(plan.visualTarget.masterRef.sha256, imageRef.sha256);
+  assert.deepEqual(await readFile(join(repo, plan.visualTarget.masterRef.path)), await readFile(join(repo, imageRef.path)));
   const items = [];
   const report = await fixtureRestoration(repo, current, plan.visualTarget, items);
   report.observations = stateIds.map(stateId => ({ groupId: 'main', stateId, art, backgrounds: [
@@ -227,8 +227,8 @@ test('游戏底图从制作简报、额外画幅预览一直绑定到 V3 各状�
   report.observations[1].backgroundLayers.push(last);
   report.observations[1].backgrounds.pop();
   assert.throws(() => assertVisualRestoration(repo, current, plan, { items }, report), /缺少背景画幅.*loading/);
-  // 替换额外画幅后不得继续展示旧链的预览。
-  await put(repo, preview.backgroundPreviews[0].imageRef.path, syntheticDesignPng('stale', 320, 600));
+  // 额外画幅尺寸错误时不得继续展示旧链的预览。
+  await put(repo, preview.backgroundPreviews[0].imageRef.path, syntheticDesignPng('stale', 250, 333));
   const stale = await call('read_app_workshop_stage');
   assert.ok(stale.unavailableCount > 0);
   assert.ok(stale.outputs.every(item => item.path !== preview.backgroundPreviews[0].imageRef.path));
@@ -317,7 +317,7 @@ test('工坊按状态派发控件，主稿与差异稿分别核对，未独立�
   assert.match(promptInstructions, /controlSpecs.*stateControls/);
   assert.match(promptInstructions, /同屏信息.*避免层层套卡/);
   assert.doesNotMatch(promptInstructions, /game-ui-highlights/);
-  assert.match(promptInstructions, /generationInputs\.output.*aspectRatio.*imageRef\.path.*imageRef\.sha256.*--check-result.*实际文件的像素尺寸与比例/);
+  assert.match(promptInstructions, /generationInputs\.output.*aspectRatio.*imageRef\.path.*--check-result.*实际文件的像素尺寸与比例/);
   assert.doesNotMatch(promptInstructions, /只读状态保留清晰读数/);
   assert.doesNotMatch(promptInstructions, /玩法焦点、关键轮廓|可变文字、独立运动/);
   assert.doesNotMatch(promptInstructions, /收益感|挽回感|操作吸引力/);
@@ -378,7 +378,7 @@ test('工坊按状态派发控件，主稿与差异稿分别核对，未独立�
   assertDesignMapping(delivered.designMapping, 640);
   const card = await openMappedReview(t, repo, workPath, delivered);
   assert.equal(card.items.length, 2);
-  assert.equal(delivered.masterRef.sha256, master.imageRef.sha256);
+  assert.deepEqual(await readFile(join(repo, delivered.masterRef.path)), await readFile(join(repo, master.imageRef.path)));
   const stateControls = [{ stateId: 'loading', controls: [{ id: 'more', visibleText: ['提交中'], accessibleName: '提交中，请稍候' }] }];
   await assert.rejects(run('master', { ...master, stateControls }), /loading.*差异设计稿/);
 });
@@ -414,7 +414,7 @@ test('V2.1 评分改稿只替换差异图，达标后仍需人工确认整卡', 
   assert.equal(reopened.quality.score, 5);
   source.variants[0].imageRef = await image('revised');
   const revised = await run('master', { ...source, draftKey });
-  assert.equal(revised.masterRef.sha256, master.masterRef.sha256);
+  assert.deepEqual(await readFile(join(repo, revised.masterRef.path)), await readFile(join(repo, master.masterRef.path)));
   const newCard = await callStage5ReviewTool(repo, 'show_stage5_review', {
     workItemPath: workPath, manifestPath: revised.reviewManifestRef.path,
   }, undefined, { ...quality(2), draftKey, draftChanges: '修改提交中按钮颜色', target: 9 });
@@ -483,7 +483,7 @@ test('V2.1 主稿与差异稿整批等待人工确认，重连可打开，换稿
   assert.match(claim.instruction, /定位受阻步骤/);
   source.variants[0].imageRef = await image('revised');
   const revised = await run('master', source);
-  assert.equal(revised.masterRef.sha256, master.masterRef.sha256);
+  assert.deepEqual(await readFile(join(repo, revised.masterRef.path)), await readFile(join(repo, master.masterRef.path)));
   assert.equal(revised.visualTarget.decision, 'PENDING');
   assert.equal(localPendingReview(repo, item, loadWork(repo, workPath), entry.id), undefined);
   await assert.rejects(callStage5ReviewTool(repo, 'submit_stage5_review', approval), /本轮|变化/);
@@ -496,7 +496,7 @@ test('V2.1 主稿与差异稿整批等待人工确认，重连可打开，换稿
   for (const ref of [revised.variants[0].imageRef, revised.recordRef]) {
     const original = await readFile(join(repo, ref.path));
     await put(repo, ref.path, '另一个版本');
-    await assert.rejects(callStage5ReviewTool(repo, 'submit_stage5_review', { token: newCard.token, decision: 'APPROVED' }), /变化|摘要/);
+    await assert.rejects(callStage5ReviewTool(repo, 'submit_stage5_review', { token: newCard.token, decision: 'APPROVED' }), /图片|PNG|JSON|格式/);
     await put(repo, ref.path, original);
   }
   const approved = await callStage5ReviewTool(repo, 'submit_stage5_review', { token: newCard.token, decision: 'APPROVED' });
@@ -582,7 +582,7 @@ test('工坊拒绝过期或画幅错误的主稿，轻微偏差保留原稿送�
   await call('record_workshop_image', completion);
   const master = await run('master', { ...source, imageRef });
   assertDesignMapping(master.designMapping, 632);
-  assert.equal(master.masterRef.sha256, imageRef.sha256);
+  assert.deepEqual(await readFile(join(repo, master.masterRef.path)), await readFile(join(repo, imageRef.path)));
   const view = await call('read_app_workshop_stage');
   assert.equal(view.imageGeneration, undefined);
   const overlay = (await readWork(repo, master.measurementsRef.path)).overlays[0].imageRef.path;
@@ -641,7 +641,7 @@ test('工坊拒绝过期或画幅错误的主稿，轻微偏差保留原稿送�
   const { visualTarget: frozen } = await readWork(repo, freeze.productionGroupsRef.path);
   assert.deepEqual(frozen.designMapping, master.designMapping);
   assert.deepEqual(frozen.viewport, master.designMapping.viewport);
-  assert.equal((await frozenReview(repo, frozen.masterRef.path)).sha256, imageRef.sha256);
+  assert.deepEqual(await readFile(join(repo, frozen.masterRef.path)), await readFile(join(repo, imageRef.path)));
   const before = await call('read_app_workshop_stage');
   assert.equal(before.imageGeneration, undefined);
   const expected = [master.masterRef.path, preview.assembledPreviewRef.path, preview.annotationRef.path, overlay];

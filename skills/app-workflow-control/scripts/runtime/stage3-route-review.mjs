@@ -53,20 +53,20 @@ export function createRouteDraft(target, previous, priorDecision) {
   const priorChoices = priorDecision?.selectionDetails ?? prior?.selectionDetails;
   const choices = new Map(priorChoices?.technicalRoutes.map((row) => [row.targetId, row]));
   const bindings = new Map(prior?.bindings.map((row) => [row.id, row]));
-  const originalSections = new Map(prior?.sectionHashes);
+  const originalSections = new Map(prior?.sectionText);
   for (const id of required) {
     const current = plan?.bindings.find((row) => row.id === id);
     const title = plan?.goals.find((goal) => goal.id === id)?.title ?? id;
     checkSynchronized(bindings.get(id), current, choices.get(id), title, originalSections);
   }
   if (!plan) return;
-  if (plan.previousBlock && plan.previousBlock !== prior?.blockSha256) {
+  if (plan.previousBlock && plan.previousBlock !== prior?.blockText) {
     throw new WorkflowError('「技术路线决定」末章不属于上次确认的预览，请保留工坊原文或移除该末章后再送审');
   }
   const retainedRouteIds = [];
   const reconfirmRouteIds = [];
   const technicalRoutes = plan.bindings.map((current, index) => {
-    const { id, applied, fingerprint, sections } = current;
+    const { id, applied, definition, sections } = current;
     const { recommendedId, title } = plan.goals[index];
     const before = bindings.get(id);
     const choice = choices.get(id);
@@ -75,10 +75,10 @@ export function createRouteDraft(target, previous, priorDecision) {
     if (!resolved && applied.optionId !== recommendedId && !isDeepStrictEqual(before?.applied, applied)) {
       throw new WorkflowError(`技术路线「${title}」的 applied 与此前确认的选择不符，首稿须按推荐实现编写`);
     }
-    const same = before?.fingerprint === fingerprint && isDeepStrictEqual(new Map(before.sections), new Map(sections))
+    const same = isDeepStrictEqual(before?.definition, definition) && isDeepStrictEqual(new Map(before.sections), new Map(sections))
       && isDeepStrictEqual(before.applied, applied);
     // 多个目标可共享同一章节。同步其中一个时，其他已选实现和备注不能退回推荐值。
-    const carry = before?.choiceFingerprint === current.choiceFingerprint && priorDecision?.decision === 'ROUTES_SELECTED'
+    const carry = isDeepStrictEqual(before?.choices, current.choices) && priorDecision?.decision === 'ROUTES_SELECTED'
       && (resolved || isDeepStrictEqual(before.applied, applied));
     if (prior && !same && !carry) reconfirmRouteIds.push(id);
     if (choice && (same || resolved || carry)) {
@@ -89,10 +89,8 @@ export function createRouteDraft(target, previous, priorDecision) {
     return { targetId: id, optionId: recommendedId };
   });
   const selectionDetails = normalizeRouteChoices({ technicalRoutes }, { variant: target.variant, decision: 'PENDING' });
-  const preview = technicalRoutePreview(plan, target.ref, selectionDetails);
-  return { version: 0, bindings: plan.bindings, sectionHashes: plan.sectionHashes, retainedRouteIds, reconfirmRouteIds, selectionDetails,
-    previewSha256: preview.routePreviewRef.sha256,
-    ...(plan.previousBlock && { blockSha256: plan.previousBlock }) };
+  return { version: 0, bindings: plan.bindings, sectionText: plan.sectionText, retainedRouteIds, reconfirmRouteIds, selectionDetails,
+    ...(plan.previousBlock && { blockText: plan.previousBlock }) };
 }
 
 /** 将本次授权的候选和正文范围写入用户决定，后续不能靠修改活动槽扩大授权。 */
@@ -116,7 +114,7 @@ export function canApplyRouteSelection(target, previous, record, draft) {
   const choices = new Map(record.selectionDetails.technicalRoutes.map((row) => [row.targetId, row]));
   for (const [index, binding] of draft.bindings.entries()) {
     const old = before.get(binding.id);
-    if (old?.choiceFingerprint !== binding.choiceFingerprint) return false;
+    if (!isDeepStrictEqual(old?.choices, binding.choices)) return false;
     const choice = draft.selectionDetails.technicalRoutes[index];
     if (!isDeepStrictEqual(choices.get(binding.id), choice)) return false;
     const required = record.routeSyncRequired.includes(binding.id);
@@ -131,11 +129,11 @@ export function canApplyRouteSelection(target, previous, record, draft) {
   const originalParts = record.routeSyncScope.sections;
   // 影响章节包含其子节，到下一个同级或更高层标题为止。只授权子节时不能修改父节或相邻章节。
   let authorizedTag;
-  return parts.length === originalParts.length && parts.every(([tag, title, hash], index) => {
-    const [oldTag, oldTitle, oldHash] = originalParts[index];
+  return parts.length === originalParts.length && parts.every(([tag, title, sectionBody], index) => {
+    const [oldTag, oldTitle, oldBody] = originalParts[index];
     if (authorizedTag && tag <= authorizedTag) authorizedTag = undefined;
     if (!authorizedTag && allowed.has(title)) authorizedTag = tag;
-    return tag === oldTag && title === oldTitle && (hash === oldHash || Boolean(authorizedTag));
+    return tag === oldTag && title === oldTitle && (sectionBody === oldBody || Boolean(authorizedTag));
   });
 }
 
@@ -144,15 +142,14 @@ export function routeReviewPanel(target, slot, record) {
   const plan = target.variant.routePlan;
   if (!plan) return;
   const draft = slot?.routeDraft ?? createRouteDraft(target);
-  if (!isDeepStrictEqual(draft.bindings, plan.bindings) || !isDeepStrictEqual(draft.sectionHashes, plan.sectionHashes)
-    || draft.blockSha256 !== plan.previousBlock) {
+  if (!isDeepStrictEqual(draft.bindings, plan.bindings)
+    || draft.blockText !== plan.previousBlock) {
     throw new WorkflowError('技术路线与当前方案版本不符，请重新送审');
   }
   const selectionDetails = normalizeRouteChoices(record?.selectionDetails ?? draft.selectionDetails,
     { variant: target.variant, decision: record?.decision ?? 'PENDING' });
   const { reviewText, routePreviewRef, routeSyncRequired } = technicalRoutePreview(plan, target.ref, selectionDetails);
-  if (draft.previewSha256 !== routePreviewRef.sha256) throw new WorkflowError('技术路线预览版本已变化，请重新送审');
-  if (record && (record.decision === 'APPROVED' && (routeSyncRequired.length || routePreviewRef.sha256 !== target.ref.sha256)
+  if (record && (record.decision === 'APPROVED' && routeSyncRequired.length
     || record.decision === 'ROUTES_SELECTED' && (!routeSyncRequired.length || !isDeepStrictEqual(record.routeSyncRequired, routeSyncRequired)))) {
     throw new WorkflowError('技术路线决定与本轮预览不符');
   }
@@ -176,7 +173,6 @@ export function updateRouteDraft(target, slot, args) {
   const changed = selectionDetails.technicalRoutes.filter((choice, index) => !isDeepStrictEqual(choice, draft.selectionDetails.technicalRoutes[index]));
   draft.retainedRouteIds = draft.retainedRouteIds.filter((id) => !changed.some((choice) => choice.targetId === id));
   draft.selectionDetails = selectionDetails;
-  draft.previewSha256 = technicalRoutePreview(target.variant.routePlan, target.ref, selectionDetails).routePreviewRef.sha256;
   draft.version += 1;
   return true;
 }
@@ -192,8 +188,6 @@ export function prepareRouteConfirmation(target, slot, details, decision, versio
     throw new WorkflowError('技术路线选择与当前草稿预览不一致，请保存最新选择后再确认');
   }
   const preview = technicalRoutePreview(target.variant.routePlan, target.ref, details);
-  // 版本号还需对应服务端曾实际发出的预览，防止渲染规则或草稿在点击前被替换。
-  if (preview.routePreviewRef.sha256 !== slot.routeDraft.previewSha256) throw new WorkflowError('技术路线预览已失效，请重新送审');
   const pending = decision === 'APPROVED' && preview.routeSyncRequired.length > 0;
   return { ...preview, decision: pending ? 'ROUTES_SELECTED' : decision };
 }

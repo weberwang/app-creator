@@ -56,7 +56,7 @@ Visual Bible 记录色彩、材质、光照、镜头、字体、图标、动效�
 
 ### 内部拆解合同
 
-结构化合同用于规划生产目标与边界，内部保存且与标注图使用相同编号，不作为用户侧文本拆解输出。目标内的实际生产修复在交付或验收记录说明；目标、布局依据或范围变化时更新受影响合同，规格与 V2 矛盾属于缺陷。冻结目标、人工确认及相关证据引用由公共控制器按合同核对内容身份和摘要，摘要不证明用户身份。仅依据已确认设计参数、人工标注或明确授权的自动图像分析结果记录结构；截图默认由用户检查。对可见元素建立稳定 `componentId` 和状态矩阵，选择 Unity 视觉来源 `IMAGE_ASSET`、`UNITY_NATIVE`、`REUSE`、`MODEL_3D`、`MATERIAL` 或 `VFX`，并记录 `semanticGrouping`、`visualRouteAnalysis`、`assemblyAnalysis` 与 `layoutBinding`：
+结构化合同用于规划生产目标与边界，内部保存且与标注图使用相同编号，不作为用户侧文本拆解输出。目标内的实际生产修复在交付或验收记录说明；目标、布局依据或范围变化时更新受影响合同，规格与 V2 矛盾属于缺陷。冻结目标、人工确认及相关证据引用由公共控制器按合同核对实际路径与归属。仅依据已确认设计参数、人工标注或明确授权的自动图像分析结果记录结构；截图默认由用户检查。对可见元素建立稳定 `componentId` 和状态矩阵，选择 Unity 视觉来源 `IMAGE_ASSET`、`UNITY_NATIVE`、`REUSE`、`MODEL_3D`、`MATERIAL` 或 `VFX`，并记录 `semanticGrouping`、`visualRouteAnalysis`、`assemblyAnalysis` 与 `layoutBinding`：
 
 每个布局计划分别用 `splitPlanRef`、`prefabStructureRef`、`prefabAssemblyRef` 的 `{path}` 指向目标工程的真实工件；路径不替代确认事实，也不得为填字段而新造人工审批。已有 `APPROVED` 拆解及 `USER`/`ASSET_MAP` 确认沿用原记录；Prefab 结构按同一 V2 事实核对，不增加确认门；装配引用从 V3 起纳入检查。`hierarchyRelation` 仅使用 `PARENT_CHILD`，同级节点共享同一实际父节点 ID；`semanticGrouping` 只记录语义归属，整体组合关系使用 `centerAlignment.memberIds`，不因此创建层级。根几何 `viewport`/`safe-area` 是既有逻辑根参照，不假定存在同名 GameObject；除此之外的业务 `parentElementId` 必须是真实直接父节点 ID。
 

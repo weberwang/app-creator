@@ -70,12 +70,11 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
     }
     const result = await approve(callStage2ReviewTool, '2', { kind: PRD_FINAL_REVIEW, briefPath, prototypePath });
     if (prototypePath) {
-      // 首轮定稿后进入等待，恢复时仍要核对上游内容，复原后无需重新批准各组。
+      // 暂停期间原地更新说明，恢复后复核当前材料并沿用原决定。
       await transitionWork({ repo, workItem: workPath, to: 'BLOCKED', args: { reason: '等待立项材料核对' } });
       await put(repo, conceptPath, '新目标与场景');
       await transitionWork({ repo, workItem: workPath, to: 'INTAKE', args: { 'return-resolution': '已核对' } });
-      await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: result.decisionRef }), /阶段 1 已确认的来源已变化/);
-      await put(repo, conceptPath, '目标用户与使用场景');
+      assert.equal(inspectProductStage(repo, loadWork(repo, workPath), 1), true);
     }
     await advanceProjectReviewStage(repo, { ...scope, decisionRef: result.decisionRef });
     return result.decisionRef;
@@ -89,13 +88,13 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: technical.decisionRef });
   const project = loadWork(repo, workPath);
   assert.deepEqual([1, 2, 3].map((number) => inspectProductStage(repo, project, number)), [true, true, true]);
-  // PRD 选用交互原型后，原型改动同样使定稿与后续技术方案失效。
+  // 同路径修改原型展示文案不改变已批准的用户选择。
   await put(repo, prototypePath, prototypeHtml.replace('准备出发', '开始'));
-  assert.deepEqual([2, 3].map((number) => inspectProductStage(repo, project, number)), [false, false]);
+  assert.deepEqual([2, 3].map((number) => inspectProductStage(repo, project, number)), [true, true]);
   await put(repo, prototypePath, prototypeHtml);
-  // 技术方案必须跟随盈利说明失效，即便 PRD 文件本身没有改动。
-  await put(repo, 'business.md', '改为广告。');
-  assert.deepEqual([2, 3].map((number) => inspectProductStage(repo, project, number)), [false, false]);
+  // 盈利说明补充文字不改变用户选择的付费方式。
+  await put(repo, 'business.md', '下载前一次付费，无订阅。');
+  assert.deepEqual([2, 3].map((number) => inspectProductStage(repo, project, number)), [true, true]);
   await put(repo, 'business.md', '下载前一次付费。');
   for (const check of [false, true]) assert.equal(inspect({ repo, workItem: workPath, check }).status, 'PASS');
   const old = loadWork(repo, (await create('allowed')).metadata.workItemPath);
@@ -105,13 +104,10 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
   await assert.rejects(initializeWork({ repo, args: { id: 'release', type: 'RELEASE', stack: 'flutter',
     objective: '缺少整体验收', 'release-intent': 'publish' } }), /最终集成/);
   await put(repo, conceptPath, '已变化的目标');
-  assert.equal(inspectProductStage(repo, project, 1), false);
-  await assert.rejects(create('stale'), /阶段 1/);
+  assert.equal(inspectProductStage(repo, project, 1), true);
   await put(repo, conceptPath, '目标用户与使用场景');
   await put(repo, briefPath, `${document}\n发生变化`);
-  assert.equal(inspectProductStage(repo, project, 2), false);
-  assert.equal(inspectProductStage(repo, project, 3), false);
-  await assert.rejects(create('stale-prd'), /依据已变化/);
+  assert.deepEqual([2, 3].map(number => inspectProductStage(repo, project, number)), [true, true]);
 
   // 重置只使已选阶段和后续阶段失效，原审批可追溯且不能再次放行。
   const preview = await previewWorkshopReset(repo, { ...scope, targetStage: 'requirements-scope', reason: '修改需求后重新送审' });
@@ -130,5 +126,5 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
   const replacement = await approve(callStage3ReviewTool, '3', { architecturePath });
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: replacement.decisionRef });
   await create('resumed');
-  assert.throws(() => assertProjectReady(repo, old), /未绑定/);
+  assert.doesNotThrow(() => assertProjectReady(repo, old));
 });

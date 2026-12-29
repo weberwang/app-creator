@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateDisplayLayerPlanning, validateSceneReconstructionContract as validateSceneReconstructionContractImpl, validateStructuredFidelityCases } from "./scene-reconstruction-contract.mjs";
 import { validateSceneVisualRouteAnalysis, validateSceneVisualRouteContract } from "./scene-visual-route-contract.mjs";
-import { validateSceneAssetUsageContract, validateSceneCombinationPreacceptance, validateV3ProductionGate, validateVisualImplementationPackageBinding } from "./visual-production-contract.mjs"; import { computeLayoutAnnotationConfirmationSha256, computeLayoutUserMessageSha256 } from "./layout_annotation_confirmation.mjs";
+import { validateSceneAssetUsageContract, validateSceneCombinationPreacceptance, validateV3ProductionGate, validateVisualImplementationPackageBinding } from "./visual-production-contract.mjs";
 import { SHA, LAYOUT_SHA, LAYOUT_DECOMPOSITION_VERSION, allNativeJustification, contract, manifest, displayLayerContract, fidelityCase, effectImageContract, effectImageManifest, textNode, textEffectImageContract, effectImageLayoutResults } from "./scene-reconstruction-test-fixtures.mjs";
 
 /** 每项结构测试使用所请求阶段的清单。 */
@@ -849,7 +849,7 @@ test("visual_route_analysis 必须与 coverage/实施计划/实施包字段一�
   assert(methodErrors.some((item) => item.includes("coverage_audit region") && item.includes("production_method")), methodErrors.join("\n"));
 });
 
-test("三份场景 Schema 同步分离 assembly_analysis 与 visual_route_analysis，摘要仅作可选记录", () => {
+test("三份场景 Schema 同步分离 assembly_analysis 与 visual_route_analysis，只绑定业务字段", () => {
   const paths = [
     "skills/threejs-domain-contracts/references/evidence-manifest.schema.json",
     "skills/threejs-domain-contracts/references/implementation-package.schema.json",
@@ -865,7 +865,7 @@ test("三份场景 Schema 同步分离 assembly_analysis 与 visual_route_analys
   assert.deepEqual(schemas[1].$defs.sceneVisualRouteAnalysis, schemas[2].$defs.sceneVisualRouteAnalysis);
   assert.deepEqual(schemas[0].$defs.allNativeJustification, schemas[1].$defs.allNativeJustification);
   assert.deepEqual(schemas[1].$defs.allNativeJustification, schemas[2].$defs.allNativeJustification);
-  assert(schemas.every((schema) => !schema.$defs.allNativeJustification.required.includes("analysis_artifact_sha256")) && schemas.every((schema) => Object.hasOwn(schema.$defs.allNativeJustification.properties, "analysis_artifact_sha256")));
+  assert(schemas.every((schema) => !schema.$defs.allNativeJustification.required.includes("analysis_artifact_sha256")) && schemas.every((schema) => !Object.hasOwn(schema.$defs.allNativeJustification.properties, "analysis_artifact_sha256")));
   assert(schemas.every((schema) => schema.$defs.allNativeJustification.required.includes("reviewed_region_ids")));
   assert(schemas.every((schema) => schema.$defs.sceneCoverageRegion.properties.visual_route_analysis.$ref === "#/$defs/sceneVisualRouteAnalysis"));
   assert(schemas.every((schema) => schema.$defs.sceneCoverageRegion.properties.assembly_analysis.$ref === "#/$defs/assemblyAnalysis"));

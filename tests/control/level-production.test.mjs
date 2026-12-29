@@ -1,6 +1,5 @@
 /** 关卡生产从冻结范围到正式运行的测试，所有数据与工具均位于独立临时工程。 */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -23,11 +22,6 @@ function example(path) {
   return JSON.parse(readFileSync(new URL('../../skills/app-workflow-control/' + path + '.json', import.meta.url), 'utf8'));
 }
 
-/** 使用实际字节摘要，改变来源后能够区分旧批历史与当前验证。 */
-function digest(value) {
-  return createHash('sha256').update(value).digest('hex');
-}
-
 /** 构造两个场景共用关卡编号的项目，保留出航和返航两次相反的转移。 */
 function fixture(t, { first = false, mode = 'configured', editor } = {}) {
   const root = realpathSync(tmpdir());
@@ -43,7 +37,7 @@ function fixture(t, { first = false, mode = 'configured', editor } = {}) {
     const raw = typeof value === 'string' ? value : JSON.stringify(value);
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), raw);
-    return { path, sha256: digest(raw) };
+    return { path };
   }
   const scope = example('templates/level-production-scope');
   const run = example('templates/level-run');
@@ -114,7 +108,7 @@ test('示例可被五个游戏技术栈消费，同一编号在不同场景各�
   }
   scope.batches[2].levelContent.editor = { kind: 'engine', reason: '重复选择工具' };
   assert.equal(validScope(scope), false);
-  run.scenes[0].levels[0].samples = [{ seed: 0, outputSha256: digest('a'), replaySha256: digest('a') }];
+    run.scenes[0].levels[0].samples = [{ seed: 0, reproduced: true }];
   assert.equal(validRun(run), false);
   run.scenes[0].levels[0].generatorVersion = 'r1';
   assert.equal(validRun(run), true);
@@ -222,8 +216,8 @@ test('连续扩关只追加数据批次，防止原地改范围、借用未来�
   const future = structuredClone(extension);
   future.batches[0].dependsOn.push('islands-six');
   assert.throws(() => plan({ ...next, extendsLevelScopeRef: write('spec/future.json', future) }), /当时已登记/);
-  write(work.productionScopeRef.path, { ...scope, scopeId: 'rewritten' });
-  assert.throws(() => plan(next), /内容已变化/);
+  write(work.productionScopeRef.path, { ...scope, projectId: 'other-project' });
+  assert.throws(() => plan(next), /项目或技术栈/);
 });
 
 test('V1 选择装配来源，首关须建立正式入口且代表关属于当前批次', t => {
@@ -281,7 +275,7 @@ test('首关数据与同场景的 UI 或 HUD 集合分开核对，显式共用�
   assert.doesNotThrow(() => validateScopedGroups(repo, work, data));
   work.productionGroupsRef = write('spec/groups.json', data);
   verify();
-  // 即使文件存在且摘要正确，纯界面集合也不能替代场景实际装配的来源。
+  // 即使文件存在，纯界面集合也不能替代场景实际装配的来源。
   run.scenes[0].sourceRef = catalog.sourceRef;
   assert.throws(() => verify(), /未消费 V2 data/);
   catalog.sceneIds = ['shore'];
@@ -314,7 +308,7 @@ test('V3 核对全部场景与实际来源，遗漏、重复、错误状态和�
   assert.throws(() => verify(), /顺序或重复/);
   item.paths[0].stepIds.push('dock');
   write(run.scenes[0].sourceRef.path, '已由下批修改');
-  assert.throws(() => verify(), /内容已变化/);
+  assert.doesNotThrow(() => verify());
   assert.doesNotThrow(() => verify(run, { historical: true }));
 });
 
@@ -323,13 +317,11 @@ test('生成规则按版本和种子复现，支持种子 0，拒绝重复、缺
   const row = run.scenes[0].levels[0];
   assert.throws(() => verify(), /生成器版本或种子/);
   row.generatorVersion = 'r2';
-  /** 在同一个规则版本下重新执行种子映射，避免把随机局面当固定关卡。 */
-  const generate = seed => digest(JSON.stringify({ count: (seed * 13 + 2) % 5 }));
-  row.samples = [0, 1].map(seed => ({ seed, outputSha256: generate(seed), replaySha256: generate(seed) }));
+  row.samples = [0, 1].map(seed => ({ seed, reproduced: true }));
   verify();
-  row.samples[0].replaySha256 = generate(1);
+  row.samples[0].reproduced = false;
   assert.throws(() => verify(), /无法按种子复现/);
-  row.samples[0].replaySha256 = generate(0);
+  row.samples[0].reproduced = true;
   row.samples[1].seed = '0';
   assert.throws(() => verify(), /种子缺失或重复/);
   row.samples[1].seed = null;
@@ -344,13 +336,11 @@ test('自建和扩展工具须提供实际保存、重开和运行记录，沿�
     assert.equal(getLevelPlan(repo, work).scenes[0].deliverTool, true);
     assert.throws(() => verify(), /编辑工具缺少/);
     const entryRef = write(editor.entryPath, 'export const version = 1;');
-    const savedSha256 = scene.sourceRef.sha256;
-    const reopenedSha256 = digest(readFileSync(join(repo, scene.sourceRef.path)));
-    scene.editorRoundTrip = { entryRef, savedSha256, reopenedSha256 };
+    scene.editorRoundTrip = { entryRef, savedRef: scene.sourceRef, reopenedRef: scene.sourceRef };
     verify();
-    scene.editorRoundTrip.reopenedSha256 = digest('错误的来源');
+    scene.editorRoundTrip.reopenedRef = entryRef;
     assert.throws(() => verify(), /保存和重开/);
-    scene.editorRoundTrip.reopenedSha256 = reopenedSha256;
+    scene.editorRoundTrip.reopenedRef = scene.sourceRef;
     scene.editorRoundTrip.entryRef = write('tools/other.mjs', 'export const version = 2;');
     assert.throws(() => verify(), /本批入口/);
     // 正式场景增加机制时可以继续使用原工具，后续数据任务也无需二次选型。
@@ -507,7 +497,7 @@ test('冻结首关后按需追加独立场景，新宿主必须建立自己的�
   assert.doesNotThrow(() => validateLevelAssemblyPlan(repo, scene, { levelAssembly: assembly }));
   assert.throws(() => validateLevelAssemblyPlan(repo, scene, { levelAssembly: {
     scope: 'unchanged', entryPath: 'src/shore.ts', reason: '借用港口' } }), /新关卡场景/);
-  /** 各无效增量都重新冻结，避免普通摘要失效掩盖越界追加。 */
+  /** 各无效增量都重新冻结，单独验证越界追加。 */
   function check(updated) {
     return getLevelPlan(repo, { ...scene, productionScopeRef: write('spec/invalid.json', updated) });
   }
@@ -575,9 +565,9 @@ test('启用整版视觉时，后续独立场景的 V1、V2 和出稿入口仍�
   scene.visual.stage = 'V2';
   write(workItem, scene);
   assert.throws(() => checkVisualDraft({ repo, workItem }), /首关.*V4/);
-  // 首关被退修后，整版视觉不能悄悄刷新原来冻结的来源摘要。
-  write('work/reef-first.json', { ...sources[1], revision: 2 });
-  assert.throws(() => freezeProductionDependencies(repo, scene, inspectSource), /已变化/);
+  // 首关被退修后，整版视觉不能悄悄刷新原来冻结的来源路径。
+  write('work/reef-first.json', { ...sources[1], globalState: 'RETURN' });
+  assert.throws(() => freezeProductionDependencies(repo, scene, inspectSource), /已完成的前置批次/);
 });
 
 test('首关正式验收后可追加原计划没有的新场景，沿用历史宿主且无须等待同级扩关', async t => {

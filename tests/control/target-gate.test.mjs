@@ -106,7 +106,7 @@ async function checkReviewChain(t, kind, reviewId) {
   assert.equal(loadWork(repo, workItemPath).globalState, 'COMPLETE');
 }
 
-test('V2 缺稿、无依据豁免、跳步、挪用功能图、摘要错误和手填生产清单均不放行', async t => {
+test('V2 缺稿、无依据豁免、跳步、挪用功能图、路径错误和手填生产清单均不放行', async t => {
   const { repo, work, binding, plan, data, groups } = await fixture(t);
   const original = await readFile(join(repo, binding.workItem));
   await assert.rejects(advanceVisual({ ...binding, to: 'V3', groups }), /完整视觉目标/);
@@ -119,16 +119,15 @@ test('V2 缺稿、无依据豁免、跳步、挪用功能图、摘要错误和�
   assert.deepEqual(await readFile(join(repo, binding.workItem)), original);
   const source = await targetBrief(binding);
   await assert.rejects(targetStep(binding, 'master', { ...source, kind: 'runtime-capture' }), /正式设计交稿/);
-  await assert.rejects(targetStep(binding, 'master', { ...source, imageRef: { ...source.imageRef, sha256: '0'.repeat(64) } }), /内容已变化/);
+  await assert.rejects(targetStep(binding, 'master', { ...source, imageRef: { path: 'missing.png' } }), /不存在|缺少/);
   const decision = await readWork(repo, work.modulePlanDecisionRef.path);
   const diagram = (await readWork(repo, decision.manifestRef.path)).items[0].image;
-  const copy = await frozenReview(repo, await put(repo, 'design/master.png', await readFile(join(repo, diagram.path))));
-  await assert.rejects(targetStep(binding, 'master', { ...source, imageRef: copy }), /流程图/);
+  await assert.rejects(targetStep(binding, 'master', { ...source, imageRef: diagram }), /流程图/);
   const wrong = await frozenReview(repo, await put(repo, 'design/small.png', syntheticDesignPng('小图', 64, 64)));
   await assert.rejects(targetStep(binding, 'master', { ...source, imageRef: wrong }), /尺寸/);
   const current = await targetBrief(binding);
   await assert.rejects(targetStep(binding, 'master', source), /本轮/);
-  // 即使文件的尺寸、摘要和任务号都正确，也不能重命名旧图充当本次新制主稿。
+  // 即使文件的尺寸和任务号都正确，也不能重命名旧图充当本次新制主稿。
   await utimes(join(repo, current.imageRef.path), 1, 1);
   await assert.rejects(targetStep(binding, 'master', current), /早于本轮任务/);
   await utimes(join(repo, current.imageRef.path), new Date(), new Date());
@@ -158,7 +157,7 @@ test('V2 缺稿、无依据豁免、跳步、挪用功能图、摘要错误和�
   await targetStep(binding, 'assets', { assets: [] }, groups);
   await assert.rejects(targetStep(binding, 'freeze'), /先决步骤/);
   const preview = await targetStep(binding, 'preview');
-  assert.notEqual(masterRef.sha256, preview.assembledPreviewRef.sha256);
+  assert.notEqual(masterRef.path, preview.assembledPreviewRef.path);
   const fake = await putJson(repo, 'manual.json', { ...data, visualTarget: { mode: 'new', masterRef, ...preview } });
   await assert.rejects(advanceVisual({ ...binding, to: 'V3', groups: fake }), /尚未冻结/);
   const { productionGroupsRef } = await targetStep(binding, 'freeze');
@@ -184,11 +183,14 @@ test('V2 缺稿、无依据豁免、跳步、挪用功能图、摘要错误和�
   await put(repo, approved.decisionRef.path, decisionBytes);
   const bytes = await readFile(join(repo, masterRef.path));
   await put(repo, masterRef.path, syntheticDesignPng('替换', viewport.width, viewport.height));
+  // 同尺寸合法原件仍沿用原卡。文件损坏时必须在推进前识别当前文件错误。
+  assert.equal(inspect(binding).status, 'PASS');
+  await put(repo, masterRef.path, '无效的设计图');
   assert.equal(inspect(binding).status, 'BLOCKED');
-  await assert.rejects(advanceVisual({ ...binding, to: 'V3', groups: productionGroupsRef.path }), /完整效果图/);
+  await assert.rejects(advanceVisual({ ...binding, to: 'V3', groups: productionGroupsRef.path }), /PNG|完整效果图|审阅图片/);
   await put(repo, masterRef.path, bytes);
   await advanceVisual({ ...binding, to: 'V3', groups: productionGroupsRef.path });
-  await put(repo, preview.assembledPreviewRef.path, bytes);
+  await put(repo, preview.assembledPreviewRef.path, '无效预览');
   assert.equal(inspect(binding).status, 'BLOCKED');
 });
 
@@ -289,8 +291,8 @@ test('V4 显示返修拒绝沿用旧确认，重画后续接本工作项的新 V
   }
   const change = { scope: 'production', groupIds: ['main'], reason: '重做主界面布局' };
   const spec = await putJson(repo, 'revision.json', change);
-  const { basisSha256 } = assessChange({ ...binding, spec }).metadata.impact;
-  change.assessment = { basisSha256, decisions: [], display: {
+  const { basisVersion } = assessChange({ ...binding, spec }).metadata.impact;
+  change.assessment = { basisVersion, decisions: [], display: {
     adjust: ['layout', 'size', 'position'], verify: ['input', 'adaptation', 'appearance'], reason: '复核适配、热区与布局',
   } };
   await putJson(repo, spec, change);
@@ -395,7 +397,6 @@ test('V3 只接受同轮实际画面和采样，V4 三视图按令牌读取并�
   const report = await readWork(repo, reportPath);
   const { visualRestoration: original } = report;
   const capturePath = original.runtimeImageRef.path;
-  const captured = await readFile(join(repo, capturePath));
   const capture = await frozenReview(repo, capturePath);
   /** 独立验证每种拒绝理由，始终在 V3 复用同一次实际执行。 */
   async function deny(visualRestoration, error) {
@@ -408,9 +409,7 @@ test('V3 只接受同轮实际画面和采样，V4 三视图按令牌读取并�
   const drift = structuredClone(original);
   drift.runtimeNodes[0].bounds.x += 2;
   await deny(drift, /位置或尺寸偏离/);
-  await put(repo, capturePath, await readFile(join(repo, original.masterRef.path)));
-  await deny({ ...original, runtimeImageRef: await frozenReview(repo, capturePath) }, /不得复制/);
-  await put(repo, capturePath, captured);
+  await deny({ ...original, runtimeImageRef: original.masterRef }, /实际运行画面/);
   await putJson(repo, reportPath, report);
   await advanceVisual({ ...binding, to: 'V4' });
   const pending = await readWork(repo, workItem);
@@ -432,7 +431,7 @@ test('V3 只接受同轮实际画面和采样，V4 三视图按令牌读取并�
   assert.equal(card.items[0].hasImage, false);
   assert.deepEqual(card.comparison.views.map(row => row.id), ['master', 'assembled', 'runtime']);
   assert.equal(card.comparison.components[0].name, '主体');
-  assert.doesNotMatch(JSON.stringify(card.comparison), /sha256|\.png|\.workflow-control/);
+  assert.doesNotMatch(JSON.stringify(card.comparison), /\.png|\.workflow-control/);
   for (const [i, view] of card.comparison.views.entries()) {
     const image = callStage5ReviewTool(repo, 'read_stage5_review_image', { token: card.token, source: 'comparison', itemId: view.id });
     assert.equal(image.mimeType, 'image/png');
@@ -442,7 +441,7 @@ test('V3 只接受同轮实际画面和采样，V4 三视图按令牌读取并�
   const history = await freezeReviewContent(repo, card, bytes => saved.push(bytes));
   assert.equal(saved.length, 3);
   assert.equal(history.assets.length, 3);
-  // 三张图都不变时也要检查 V2.3 的实际来源，避免审阅期间撤换素材清单。
+  // 三张图都不变时，缺少分组来源的 V2.3 清单仍须阻断读取和批准。
   const { visualTarget: frozen } = await readWork(repo, pending.productionGroupsRef.path);
   const toV4 = 'scene-production/V4/runtime-acceptance';
   assert.equal(canAdvance({ node: 'scene-production/V1/module-plan', intent: 'advance', source: pending.modulePlanDecisionRef },
@@ -453,8 +452,8 @@ test('V3 只接受同轮实际画面和采样，V4 三视图按令牌读取并�
     toV4, true, pending, repo, pending), false);
   const manifestBytes = await readFile(join(repo, frozen.manifestRef.path));
   await putJson(repo, frozen.manifestRef.path, { assets: [] });
-  assert.throws(() => readTargetComparison(repo, pending), /素材清单/);
-  await assert.rejects(callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /素材清单/);
+  assert.throws(() => readTargetComparison(repo, pending), /素材分组来源/);
+  await assert.rejects(callStage5ReviewTool(repo, 'submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /素材分组来源/);
   await put(repo, frozen.manifestRef.path, manifestBytes);
   await put(repo, capturePath, '替换运行证据');
   assert.throws(() => callStage5ReviewTool(repo, 'read_stage5_review_image',
@@ -507,7 +506,7 @@ test('迁移旧 V3、V4 保留 V1 和工程，重复调用无写入，已终审�
 });
 
 test('豁免仅接受有 V1 依据的非显示任务，三维世界不摊平为二维主稿', () => {
-  const modulePlanRef = { path: 'plan.json', sha256: '3'.repeat(64) };
+  const modulePlanRef = { path: 'plan.json' };
   const work = { moduleStage: 'V2', modulePlanRef };
   const visualTarget = { mode: 'exempt', basisRef: modulePlanRef, reason: '仅处理逻辑输入' };
   const groups = [{ kind: 'logic' }];

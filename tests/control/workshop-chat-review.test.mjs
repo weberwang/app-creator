@@ -21,7 +21,7 @@ async function pending(call, scope, kind = 'concept') {
   const matches = result.reviews.filter((row) => row.kind === kind && row.pending);
   assert.equal(matches.length, 1, JSON.stringify(result));
   const { targetId } = matches[0];
-  assert.match(targetId, /^[a-f0-9]{64}$/);
+  assert.match(targetId, /^[A-Za-z0-9_-]+$/);
   assert.doesNotMatch(JSON.stringify(result), /"token"|editorSession|inlineText|reviewBodyHtml|claimId/);
   return { ...scope, targetId };
 }
@@ -287,22 +287,16 @@ for (const revise of [true, false]) {
   });
 }
 
-test('等待表单时换稿不能批准，重审只创建新待审，最终以用户修改后的意见退回', async (t) => {
+test('同路径编辑保留待审轮次，按用户修改后的意见退回', async (t) => {
   const scope = await project(t);
   const { projectPath: repo } = scope;
   await withChatMcp(repo, async (call, enqueue) => {
     const conceptPath = await put(repo, 'concept.md', '独立完成待办。');
     await concept(call, scope, { conceptPath });
     const old = await pending(call, scope);
-    enqueue(async () => { await put(repo, conceptPath, '共同完成待办。'); return accept(); });
-    assert.equal((await call(request, { ...old, intent: 'approve' })).status, 'stale');
-    const [stale] = (await call(inspect, scope)).reviews;
-    assert.ok(stale.stale && stale.canRecheck);
-    enqueue(accept());
-    assert.equal((await call(request, { ...scope, targetId: stale.targetId, intent: 'recheck' })).status, 'rechecked');
+    await put(repo, conceptPath, '共同完成待办。');
     const next = await pending(call, scope);
-    assert.notEqual(next.targetId, old.targetId);
-    assert.equal((await call(request, { ...old, intent: 'approve' })).status, 'stale');
+    assert.equal(next.targetId, old.targetId);
     enqueue((form) => {
       assert.equal(form.requestedSchema.properties.feedback.default, '提示词里的意见');
       return accept({ feedback: '补充共同完成的冲突处理' });

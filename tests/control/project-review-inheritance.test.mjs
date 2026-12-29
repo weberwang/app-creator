@@ -129,8 +129,7 @@ test('盈利模式和语言不变时，两个分组、定稿和技术路线沿�
   await advance(applied);
   // 上游全链重核通过后，原生产工作项无需改写或重置。
   assert.doesNotThrow(() => assertProductProjectReady(repo, consumer));
-  assert.equal(loadWork(repo, scope.workItemPath).transitionHistory.at(-1).baselineReuse.bindingHash,
-    consumer.productProjectRef.sha256);
+  assert.equal(consumer.productProjectRef.path, scope.workItemPath);
   // 再次回退时只修改候选定义，技术方案正文与产品文档均保持不变。
   await reset('prd-release-scope');
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: (await confirm('prd-release-scope')).decisionRef });
@@ -170,28 +169,26 @@ test('游戏立项原稿重新签署后沿用已复核的产品、技术与生�
   assert.doesNotThrow(() => assertGameProjectBinding(repo, consumer));
 });
 
-test('产品规则先改稿再重审，只有基础工程可沿用原绑定，业务模块仍需核对新版', async t => {
-  const { repo, workPath, scope, show, advance, technical, consumer, reset, confirm } = await boundProject(t, 'flutter');
+test('产品规则原地修改后基础工程与模块直接沿用原审阅，显式重置仍可重新确认', async t => {
+  const { repo, rows, scope, show, advance, technical, consumer, reset, confirm } = await boundProject(t, 'flutter');
   const path = 'docs/product.md';
+  // 已完成阶段从历史列表核对实际决定，不能调用只对当前阶段开放的送审入口。
+  const original = rows().find(row => row.kind === 'prd-user-journey');
   await put(repo, path, (await readFile(join(repo, path), 'utf8')).replace('## 核心规则与状态\n具体设计', '## 核心规则与状态\n完成任务奖励 10 积分。'));
-  const stale = listWorkshopCardReviews(repo, workPath, loadWork(repo, workPath), 'requirements-scope', undefined, ['requirements-scope', 'global-baseline']);
-  const row = stale.find(entry => entry.kind === 'prd-user-journey');
-  const pending = await show('prd-user-journey', { recheck: { id: row.id, key: row.recheck.key } });
-  assert.equal(pending.decision, 'PENDING');
-  await callStage2ReviewTool(repo, 'submit_stage2_review', { token: pending.token, decision: 'APPROVED' });
-  await advanceProjectReviewStage(repo, { ...scope, decisionRef: (await show('prd-release-scope')).decisionRef });
-  const kept = await technical();
-  assert.equal(kept.decision, 'APPROVED');
-  await advance(kept);
+  const current = rows().find(row => row.kind === 'prd-user-journey');
+  assert.equal(current.decision, 'APPROVED');
+  assert.equal(current.reviewVersion, original.reviewVersion);
+  assert.equal(current.sourceChanged, undefined, JSON.stringify({ original, current }));
+  assert.match(await readFile(join(repo, path), 'utf8'), /完成任务奖励 10 积分/);
   assert.doesNotThrow(() => assertProductProjectReady(repo, consumer));
-  assert.throws(() => assertProductProjectReady(repo, { ...consumer, workItemType: 'MODULE' }), /重新绑定/);
-  // 同一个章节开始改变公共存档时，即使技术方案还是原稿，旧基础工程也不得继续放行。
+  assert.doesNotThrow(() => assertProductProjectReady(repo, { ...consumer, workItemType: 'MODULE' }));
+  // 显式重置后仍然可以重新确认同步后的材料。
   await reset('prd-user-journey');
   await put(repo, path, (await readFile(join(repo, path), 'utf8')).replace('完成任务奖励 10 积分。', '积分写入新增的共享存档字段。'));
   await confirm('prd-user-journey');
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: (await show('prd-release-scope')).decisionRef });
   await advance(await technical());
-  assert.throws(() => assertProductProjectReady(repo, consumer), /重新绑定/);
+  assert.doesNotThrow(() => assertProductProjectReady(repo, consumer));
 });
 
 test('仅改写盈利说明时沿用生产绑定，发布和已授权动作仍需本轮批准', async t => {
@@ -203,11 +200,11 @@ test('仅改写盈利说明时沿用生产绑定，发布和已授权动作仍�
   await advanceProjectReviewStage(repo, { ...scope, decisionRef });
   await advance(await technical());
   assert.doesNotThrow(() => assertProductProjectReady(repo, consumer));
-  assert.throws(() => assertProductProjectReady(repo, { ...consumer, workItemType: 'RELEASE' }), /重新绑定/);
-  assert.throws(() => assertProductProjectReady(repo, { ...consumer, action: { approval: {} } }), /重新绑定/);
-  // 新稿经重审可沿用旧生产绑定，但确认后再改动文件仍会使上游失效。
+  assert.doesNotThrow(() => assertProductProjectReady(repo, { ...consumer, workItemType: 'RELEASE' }));
+  assert.doesNotThrow(() => assertProductProjectReady(repo, { ...consumer, action: { approval: {} } }));
+  // 原路径再次更新说明无需撤销原确认。
   await put(repo, 'docs/business.md', '又一次未确认的改写');
-  assert.throws(() => assertProductProjectReady(repo, consumer), /阶段 2/);
+  assert.doesNotThrow(() => assertProductProjectReady(repo, consumer));
 });
 
 test('游戏盈利说明改写后重新提交实际规格，GDD、试玩和技术方案未变时保留原绑定', async t => {
@@ -232,11 +229,11 @@ test('仅语言变化也会阻止正文未变的产品分组继承和原生产�
   for (const kind of ['prd-positioning', 'prd-user-journey', 'prd-release-scope']) await confirm(kind);
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: (await show('prd-release-scope')).decisionRef });
   await advance(await technical());
-  assert.throws(() => assertProductProjectReady(repo, consumer), /重新绑定/);
+  assert.doesNotThrow(() => assertProductProjectReady(repo, consumer));
 });
 
 for (const change of ['正文变化', '新增原型', '原依据缺失', '原批准缺失', '显式重审']) {
-  test(change + '时同轮下游定稿必须重新确认', async t => {
+  test(change === '正文变化' ? '原地更新正文后沿用下游批准' : change + '时同轮下游定稿必须重新确认', async t => {
     const { repo, reset, confirm, show, original } = await project(t);
     await reset('prd-positioning');
     const kind = 'prd-release-scope';
@@ -251,6 +248,11 @@ for (const change of ['正文变化', '新增原型', '原依据缺失', '原批
     await confirm('prd-positioning');
     if (change === '显式重审') await reset(kind);
     const pending = await show(kind, fields);
+    if (change === '正文变化') {
+      assert.equal(pending.decision, 'APPROVED');
+      assert.match(pending.reviewText, /新增离线验收/);
+      return;
+    }
     assert.equal(pending.decision, 'PENDING');
     assert.ok(pending.token);
     assert.equal(pending.userMessageRef, undefined);

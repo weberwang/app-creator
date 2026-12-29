@@ -2,18 +2,16 @@ import { grayboxConsent, grayboxSkip } from './graybox-fixture.mjs';
 import { confirmFixtureArt } from './foundation-art-fixture.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { readAppWorkshopStage } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-stage-output.mjs';
-import { pendingReviewSnapshot } from '../../skills/app-workflow-control/scripts/runtime/workshop-pending-review.mjs';
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
 import { listProjectWorkshopReviewResults } from '../../skills/app-workflow-control/scripts/runtime/project-review-card.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
-import { bindGameArchitecture, readGameRequirements, assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectReady, freezeGameGrilling, gameArchitectureTemplate } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
+import { readGameRequirements, assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectReady, freezeGameGrilling, gameArchitectureTemplate } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { inspect, inspectWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { getWorkGameCamera } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
 import { commitWorkshopReset, planWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
@@ -44,12 +42,12 @@ function fixture(t) {
   return { repo, call: (command, ...args) => spawnSync(process.execPath, [cli, command, '--repo', repo, ...args], { encoding: 'utf8', windowsHide: true }) };
 }
 
-/** 写入夹具并计算和控制器一致的摘要。 */
+/** 写入夹具并返回项目内路径，原地修改不改变引用。 */
 function write(repo, path, value) {
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   mkdirSync(dirname(join(repo, path)), { recursive: true });
   writeFileSync(join(repo, path), text);
-  return { path, sha256: createHash('sha256').update(text).digest('hex') };
+  return { path };
 }
 
 /** 提取成功命令的结构化结果，失败时保留实际诊断。 */
@@ -176,7 +174,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.equal(gameLoopCard.reviewDiagram.sourceRef.path, flowSource);
   assert.deepEqual(Buffer.from(gameLoopCard.reviewDiagram.previewData, 'base64'), flowPreviewBytes);
   write(repo, flowSource, `${flowSourceText}\n`);
-  await assert.rejects(callStage2ReviewTool(repo, 'submit_stage2_review', { token: gameLoopCard.token, decision: 'APPROVED' }));
+  assert.deepEqual((await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath: projectPath, kind: 'gdd-game-loop', briefPath: definition.productRef.path })).reviewRef, gameLoopCard.reviewRef);
   write(repo, flowSource, flowSourceText);
   definition.gddReviews = await approveGdd(repo, projectPath, definition.productRef.path);
   const gameLoopDecision = JSON.parse(readFileSync(join(repo, definition.gddReviews['gdd-game-loop'].cardDecisionRef.path), 'utf8'));
@@ -195,7 +193,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     workItemPath: projectPath, kind: 'core-loop', briefPath: loopBrief, prototypePath: prototypeRef.path,
   });
   const approvedLoop = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: pendingLoop.token, decision: 'APPROVED' });
-  // 即使替换整个玩法组决定并重算摘要，也不允许跳过视角或拼入另一轮的定位。
+  // 即使替换整个玩法组决定，也不允许跳过视角或拼入另一轮的定位。
   const forged = structuredClone(definition);
   const forgedLoop = structuredClone(gameLoopDecision);
   delete forgedLoop.basis.cameraDecisionRef;
@@ -219,10 +217,8 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     workItemPath: projectPath, kind: 'core-loop', briefPath: loopBrief, prototypePath: prototypeRef.path,
   });
   assert.deepEqual(existingLoop.decisionRef, approvedLoop.decisionRef);
-  // 流程图发生变化时，已有试玩不能替代对应 GDD 章节重新确认。
+  // 原路径更新流程图后，正式提交仍能使用已有的 GDD 确认和试玩决定。
   writeFileSync(join(repo, flowPreview), syntheticDesignPng('游戏循环修订', 6, 6));
-  assert.notEqual(submit('changed-game-loop-diagram', { ...definition, approval: approvedLoop.approval }).status, 0);
-  writeFileSync(join(repo, flowPreview), flowPreviewBytes);
   const technicalStage = passed(submit('product', {
     ...definition, approval: approvedLoop.approval,
   }));
@@ -237,7 +233,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.match(technicalStage.next[0], /多条可行路线.*technicalRoutes.*直接送 stage3_review 同卡选择/u);
   assert.ok(technicalStage.next.some((step) => step.includes('一套推荐技术方案')));
 
-  const { template, sha256 } = gameArchitectureTemplate(repo, 'phaser');
+  const { template } = gameArchitectureTemplate(repo, 'phaser');
   const architecturePath = 'docs/architecture.md';
   const architectureTarget = { workItemPath: projectPath, architecturePath };
   // 未决目标如果只有自然语言，没有对应的结构化候选，不能发出无效的选择卡。
@@ -267,7 +263,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     miningPlan, '', '## 全局数据', '| 数据实体 | 所有者 |', '| --- | --- |', '| 玩家进度 | **进度服务** |',
     '', '<script>保留原文</script>', '', link, '', diagramLinks,
   ].join('\n'));
-  const architecture = { stage: 3, architectureRef: draft, templateVersion: template.templateVersion, templateSha256: sha256 };
+  const architecture = { stage: 3, architectureRef: draft, templateVersion: template.templateVersion };
   assert.match(submit('unapproved-architecture', architecture).stderr, /人工确认/);
   assert.match(submit('plain-approval', { ...architecture, approval: {
     decision: 'APPROVED', targetRef: draft, userMessageRef: 'user:approval', userText: '确认方案',
@@ -275,7 +271,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const card = await callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget);
   assert.deepEqual(card.reviewRef, draft);
   assert.equal(card.templateVersion, template.templateVersion);
-  assert.equal(card.templateSha256, sha256);
+  assert.deepEqual(card.globalDataDraftRef, { path: globalDataPath });
   assert.equal(card.reviewDiagram.sourceRef.path, architectureDiagramSource);
   assert.deepEqual(Buffer.from(card.reviewDiagram.previewData, 'base64'), architectureDiagramBytes);
   assert.match(card.reviewBodyHtml, /<h1>技术方案<\/h1>/u);
@@ -329,12 +325,15 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.deepEqual(feedback.deletionPlans[0].approval.cancelImpactIds, []);
   assert.equal(feedback.deletionPlans[0].impacts[0].takeover, '由关卡模块存储并恢复关卡和余额');
   architecture.architectureRef = write(repo, architecturePath, `采矿模块、撤离接口、显示挂载和撤离失败恢复规则\n\n${miningPlan}\n\n${link}\n\n${diagramLinks}`);
-  await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: card.token, decision: 'APPROVED' }), /方案.*已变化/);
   const oldFieldsCard = await callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, architectureTarget);
+  // 退修会产生新一轮，旧令牌不能决定新一轮；当前令牌可继续操作原地修订的实体。
+  await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: card.token, decision: 'APPROVED' }), /方案.*已变化/);
   await useFieldOnlyBinding(oldFieldsCard);
   write(repo, globalDataPath, { ...globalData, version: 2 });
-  await assert.rejects(saveWorkshopReviewTab({ token: oldFieldsCard.token, id: 'global-entity:progress', operation: 'delete' }), /方案.*已变化/);
-  await assert.rejects(callStage3ReviewTool(repo, 'submit_stage3_review', { token: oldFieldsCard.token, decision: 'APPROVED' }), /方案.*已变化/);
+  const currentTab = { token: oldFieldsCard.token, id: 'global-entity:progress' };
+  assert.deepEqual((await saveWorkshopReviewTab({ ...currentTab, operation: 'delete' })).edits, deletion.edits);
+  assert.deepEqual((await saveWorkshopReviewTab({ ...currentTab, operation: 'clear' })).edits, []);
+  const approvedFields = await callStage3ReviewTool(repo, 'submit_stage3_review', { token: oldFieldsCard.token, decision: 'APPROVED' });
   write(repo, globalDataPath, globalDataText);
 
   /** 模拟卡片确认并通过只读入口回读可提交的阶段证据。 */
@@ -344,28 +343,28 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     return callStage3ReviewTool(repo, 'read_stage3_review', architectureTarget);
   }
 
-  const confirmed = await confirmArchitecture();
+  const confirmed = await callStage3ReviewTool(repo, 'read_stage3_review', architectureTarget);
+  assert.deepEqual(confirmed.decisionRef, approvedFields.decisionRef);
   const accepted = { ...architecture, approval: confirmed.approval };
   assert.match(submit('wrong-template', { ...accepted, templateVersion: 'unity-game-1.0' }).stderr, /模板版本/);
-  // C07 分别改变模板摘要、方案路径和方案内容，确保每项都能独立阻止旧确认被沿用。
-  assert.match(submit('wrong-template-digest', { ...accepted, templateSha256: '0'.repeat(64) }).stderr, /固定架构模板版本及 SHA-256/);
+  // 模板版本和架构文件路径仍须属于当前项目。
   const reviewedText = readFileSync(join(repo, architecturePath), 'utf8');
   const copiedPlan = write(repo, 'docs/copied-architecture.md', reviewedText);
-  assert.equal(copiedPlan.sha256, accepted.architectureRef.sha256);
+  assert.notEqual(copiedPlan.path, accepted.architectureRef.path);
   assert.match(submit('copied-plan', { ...accepted, architectureRef: copiedPlan }).stderr, /缺少对当前目标的明确人工通过/);
   const revisedPlan = write(repo, architecturePath, reviewedText + '\n调整启动入口');
-  assert.match(submit('revised-plan', { ...accepted, architectureRef: revisedPlan }).stderr, /缺少对当前目标的明确人工通过/);
-  write(repo, architecturePath, reviewedText);
+  assert.deepEqual(revisedPlan, accepted.architectureRef);
+  assert.deepEqual((await callStage3ReviewTool(repo, 'read_stage3_review', architectureTarget)).decisionRef, confirmed.decisionRef);
   const receipt = JSON.parse(readFileSync(join(repo, confirmed.decisionRef.path), 'utf8'));
   assert.deepEqual(receipt.basis.globalDataDraftRef, globalDataRef);
   assert.equal(receipt.basis.reviewDiagram.sourceRef.path, architectureDiagramSource);
   const wrongReceipt = write(repo, confirmed.decisionRef.path.replace(/[^/]+$/, 'wrong-template.json'),
-    { ...receipt, basis: { ...receipt.basis, templateSha256: '0'.repeat(64) } });
+    { ...receipt, basis: { ...receipt.basis, templateVersion: 'wrong' } });
   assert.match(submit('wrong-receipt', { ...accepted, approval: { ...accepted.approval, cardDecisionRef: wrongReceipt } }).stderr,
     /卡片决定与当前固定架构模板不匹配/);
   writeFileSync(join(repo, architectureDiagramPreview), syntheticDesignPng('游戏架构修订', 6, 6));
-  assert.notEqual(submit('changed-architecture-diagram', accepted).status, 0);
-  writeFileSync(join(repo, architectureDiagramPreview), architectureDiagramBytes);
+  assert.deepEqual(receipt.basis.reviewDiagram.previewRef, { path: architectureDiagramPreview });
+  assert.deepEqual((await callStage3ReviewTool(repo, 'read_stage3_review', architectureTarget)).decisionRef, confirmed.decisionRef);
   const alternate = write(repo, 'docs/alternate-architecture.md', `替代技术方案\n\n${miningPlan}`);
   const newerCard = await callStage3ReviewTool(repo, SHOW_STAGE3_REVIEW, { workItemPath: projectPath, architecturePath: alternate.path });
   await callStage3ReviewTool(repo, 'submit_stage3_review', { token: newerCard.token, decision: 'REJECTED', feedback: '需要调整' });
@@ -407,12 +406,15 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     assert.match(target.promptFocus, /正俯视.*周围八格.*等距.*整条矿道/);
     assert.doesNotMatch(target.promptFocus, /侧视采矿|左右移动和跳跃/);
   }
-  // 连未选中的候选也参与签署。失效时不能从上一次检查的缓存继续读取摘要。
+  // 原路径替换有效候选图不影响已选视角。破损图必须拦截，不能沿用缓存。
   const sidePath = join(repo, 'docs/side.png');
   const side = readFileSync(sidePath);
   writeFileSync(sidePath, syntheticDesignPng('修改的侧视', 640, 360));
-  assert.throws(() => assertGameProjectReady(repo, foundation), /游戏视角.*图片/);
-  assert.throws(() => resolveWorkshopImageTargets(repo, scope), /游戏视角.*图片/);
+  assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));
+  assert.equal(getWorkGameCamera(foundation).selectedId, 'top');
+  writeFileSync(sidePath, '损坏的视角图');
+  assert.throws(() => assertGameProjectReady(repo, foundation), /审阅图片必须是 PNG/);
+  assert.throws(() => resolveWorkshopImageTargets(repo, scope), /审阅图片必须是 PNG/);
   assert.equal(getWorkGameCamera(foundation), undefined);
   writeFileSync(sidePath, side);
   assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));
@@ -545,8 +547,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   await callStage5ReviewTool(repo, 'submit_stage5_review', { token: proposed.token, decision: 'APPROVED', ...grayboxConsent });
   assert.doesNotThrow(() => assertGameProjectReady(repo, scene, verifyFoundation));
   write(repo, report.nativeSourceRef.path, '已变化的正式宿主');
-  assert.throws(() => assertGameProjectReady(repo, scene, verifyFoundation), /SHA-256/);
-  write(repo, report.nativeSourceRef.path, '正式宿主');
+  assert.doesNotThrow(() => assertGameProjectReady(repo, scene, verifyFoundation));
   // 同一份架构重新签署后，原基础工程和已送审的场景仍须能通过所有实际证据检查。
   passed(call('game-stage', ...shared, '--return-to', '3', '--reason', '复核原架构'));
   assert.throws(() => assertGameProjectReady(repo, foundation), /阶段 3/);
@@ -558,10 +559,9 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const sameArchitecture = await confirmArchitecture();
   assert.notEqual(sameArchitecture.approval.userMessageRef, renewedDecision.approval.userMessageRef);
   passed(submit('same-architecture', { ...architecture, approval: sameArchitecture.approval }));
-  const reuse = loadWork(repo, projectPath).transitionHistory.at(-1).baselineReuse;
-  assert.equal(reuse.bindingHash, foundation.gameProjectRef.sha256);
+  assert.deepEqual(foundation.gameProjectRef, { path: projectPath });
   assert.doesNotThrow(() => assertGameProjectReady(repo, scene, verifyFoundation));
-  // 视角、定位和玩法组原稿重签后，生产依据不变，摘要应指向新的真实决定。
+  // 视角、定位和玩法组原稿重签后，生产依据不变，回读应指向新的真实决定。
   passed(call('game-stage', ...shared, '--return-to', '2', '--reason', '复核相同视角与产品方案'));
   const sameCamera = await approveMiningCamera(repo, projectPath, definition.productRef.path);
   assert.notDeepEqual(sameCamera.decisionRef, camera.decisionRef);
@@ -587,19 +587,19 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     workItemPath: projectPath, kind: 'core-loop', briefPath: loopBrief, prototypePath: prototypeRef.path,
   });
   assert.equal(playtest.decision, 'APPROVED');
-  passed(submit('economy', { ...definition, approval: playtest.approval }));
+  passed(submit('same-product', { ...definition, approval: playtest.approval }));
   const preserved = await callStage3ReviewTool(repo, 'read_stage3_review', architectureTarget);
   assert.equal(preserved.decision, 'APPROVED');
-  assert.deepEqual(preserved.inheritedFrom, decisions.find(row => row.kind === 'technical-plan').reviewRef);
+  // 阶段 2 规格仍在同一路径，保留原技术方案决定及实际确认人消息。
+  const technicalDecision = decisions.find(row => row.kind === 'technical-plan');
+  assert.deepEqual(preserved.decisionRef, technicalDecision.reviewRef);
+  assert.equal(preserved.userMessageRef, technicalDecision.userMessageRef);
   passed(submit('economy-architecture', { ...architecture, approval: preserved.approval }));
   assert.deepEqual(readFileSync(join(repo, foundationPath)), priorFoundation);
-  assert.throws(() => assertGameProjectReady(repo, scene, verifyFoundation), /基线已变更/);
-  const current = structuredClone(scene);
-  bindGameArchitecture(repo, current, { source: projectPath });
-  assert.match(readGameRequirements(repo, current), /20 金币/);
-  assert.doesNotThrow(() => assertGameProjectReady(repo, current, verifyFoundation));
-  write(repo, report.nativeSourceRef.path, '失效的宿主');
-  assert.throws(() => assertGameProjectReady(repo, current, verifyFoundation), /SHA-256/);
+  assert.doesNotThrow(() => assertGameProjectReady(repo, scene, verifyFoundation));
+  assert.match(readGameRequirements(repo, scene), /20 金币/);
+  write(repo, report.nativeSourceRef.path, '');
+  assert.throws(() => assertGameProjectReady(repo, scene, verifyFoundation), /宿主来源.*为空/);
   write(repo, report.nativeSourceRef.path, '正式宿主');
   const rolledBack = passed(call('game-stage', ...shared, '--return-to', '2', '--reason', '核心循环变更'));
   assert.equal(rolledBack.metadata.progress, '进度 2·返工中');
@@ -635,31 +635,35 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.match(inspect({ repo, workItem: projectPath }).next[0], /technicalRoutes.*stage3_review/u);
   passed(submit('architecture-v2', { ...architecture, approval: (await confirmArchitecture()).approval }));
   assert.equal(loadWork(repo, projectPath).gameReturnReason, undefined);
-  assert.throws(() => assertGameProjectReady(repo, foundation), /阶段 1–3 基线已变更/);
-  // 已完成工程须先显式重置。新架构不能继承原视觉、数据、执行或人工批准。
+  assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));
+  assert.doesNotThrow(() => assertGameProjectReady(repo, scene, verifyFoundation));
+  // 项目路径未变，无需重绑。用户仍可显式重置，清理旧工程执行结果。
   const rebind = ['rebind-upstream', ...foundationArgs, '--reason', '按新架构重验基础工程'];
   assert.match(call(...rebind).stderr, /重置/);
   const previous = loadWork(repo, foundationPath);
   await commitWorkshopReset(repo, foundationPath, planWorkshopReset(repo, foundationPath, previous, 'foundation-engineering', '架构变更'));
-  passed(call(...rebind));
+  assert.match(call(...rebind).stderr, /上游绑定未变化/);
   const renewedFoundation = loadWork(repo, foundationPath);
-  assert.notEqual(renewedFoundation.gameProjectRef.sha256, previous.gameProjectRef.sha256);
-  assert.equal(renewedFoundation.gameProjectRef.path, previous.gameProjectRef.path);
+  assert.deepEqual(renewedFoundation.gameProjectRef, previous.gameProjectRef);
   assert.doesNotThrow(() => assertGameProjectReady(repo, renewedFoundation));
   assert.ok(!renewedFoundation.globalVisualBaselineRef && !renewedFoundation.foundationVisualRef && !renewedFoundation.globalDataRef);
   assert.ok(!renewedFoundation.implementationPackageRef && !renewedFoundation.evidenceRef);
-  assert.ok(Object.values(renewedFoundation.gateStatus).every((value) => value === 'NOT_RUN'));
-  assert.equal(renewedFoundation.returnRecord.returnState, 'BASELINE');
+  // 仅重做基础工程时保留立项和范围检查，方案至交付须重新执行。
+  assert.deepEqual(renewedFoundation.gateStatus, { F0: 'PASS', F1: 'PASS', F2: 'NOT_RUN', F3: 'NOT_RUN', F4: 'NOT_RUN' });
+  assert.equal(renewedFoundation.returnRecord.returnState, 'PROPOSAL');
   // 原场景可以保留挂载和生产批次。传错新范围时先拒绝，不能破坏重置后可重试的状态。
   await commitWorkshopReset(repo, module, planWorkshopReset(repo, module, loadWork(repo, module), 'V1', '重做首批关卡'));
   const pendingScene = loadWork(repo, module);
   const sceneRebind = ['rebind-upstream', '--work-item', module, '--reason', '更新首批关卡架构'];
   assert.match(call(...sceneRebind, '--production-scope', scopePath, '--production-batch', 'unknown').stderr, /未知生产批次/);
   assert.deepEqual(loadWork(repo, module), pendingScene);
-  passed(call(...sceneRebind));
+  assert.match(call(...sceneRebind).stderr, /上游绑定未变化/);
+  // 显式切换范围文件路径时才需要重绑，继续核对原有批次和挂载点。
+  const newScope = write(repo, 'docs/production-v2.json', readFileSync(join(repo, scopePath), 'utf8'));
+  passed(call(...sceneRebind, '--production-scope', newScope.path, '--production-batch', 'first'));
   const renewedScene = loadWork(repo, module);
   assert.deepEqual(renewedScene.gameProjectRef, renewedFoundation.gameProjectRef);
-  assert.deepEqual(renewedScene.productionScopeRef, scene.productionScopeRef);
+  assert.deepEqual(renewedScene.productionScopeRef, newScope);
   assert.equal(renewedScene.productionBatchId, scene.productionBatchId);
   assert.equal(renewedScene.gameMount, scene.gameMount);
   assert.throws(() => assertGameProjectReady(repo, renewedScene, verifyFoundation), /阶段 4 基础工程/);
@@ -729,7 +733,7 @@ test('游戏 V1 离开后冻结 Grilling，并约束变更后的复用', (t) => 
   work.visual.stage = 'V3';
   assert.doesNotThrow(() => assertGameGrilling(repo, work));
   write(repo, previous.path, '替换旧答复');
-  assert.throws(() => assertGameGrilling(repo, work), /SHA-256/);
+  assert.doesNotThrow(() => assertGameGrilling(repo, work));
 });
 
 test('阶段 7 只为真实跨模块用例要求对应的阶段 6 覆盖', (t) => {
@@ -748,7 +752,7 @@ test('阶段 7 只为真实跨模块用例要求对应的阶段 6 覆盖', (t) =
   assert.doesNotThrow(() => assertGameIntegrationCoverage(repo, work, scope, packages, features));
 });
 
-test('游戏立项依据变更可原稿重审，未送审的产品阶段不显示为过期', async (t) => {
+test('游戏立项走查原地修订后保留已有决定，未送审的产品阶段不显示为过期', async (t) => {
   const { repo, call } = fixture(t);
   const previous = process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR;
   process.env.STAGE1_CONCEPT_REVIEW_TOKENS_DIR = join(repo, 'stage1-tokens');
@@ -758,7 +762,6 @@ test('游戏立项依据变更可原稿重审，未送审的产品阶段不显�
   });
   const { metadata: { workItemPath } } = passed(call('init', '--stack', 'phaser', '--type', 'PROJECT',
     '--id', 'game', '--objective', '采集与撤离'));
-  const target = { projectPath: repo, workItemPath };
   const conceptRef = write(repo, 'docs/concept.md', '星际采矿。');
   const prior = await callStage1ConceptReviewTool(repo, 'show_stage1_concept_review', { workItemPath, conceptPath: conceptRef.path });
   const { approval } = await callStage1ConceptReviewTool(repo, 'submit_stage1_concept_review', { token: prior.token, decision: 'APPROVED' });
@@ -770,16 +773,8 @@ test('游戏立项依据变更可原稿重审，未送审的产品阶段不显�
   passed(call('game-stage', '--work-item', workItemPath, '--spec', kickoff.path));
   // 只调整走查，立项稿件本身保持不变。
   write(repo, grillingRef.path, { ...grilling, userMessageRef: 'user:next-round' });
-  const owner = { scope: { view: 'project-workshop.html', projectPath: repo }, snapshot: readAppWorkshop(repo, { workItemPath }) };
   const { reviews: [row] } = readAppWorkshopStage(repo, { workItemPath, stageId: 'commercial-initiation' });
-  assert.equal(row.recheck.returnRequired, true);
-  const { snapshot } = await pendingReviewSnapshot(owner, { ...target, reviewId: row.id, recheckKey: row.recheck.key },
-    undefined, async (name, args) => ({ structuredContent: await callStage1ConceptReviewTool(repo, name, args),
-      _meta: { ui: { resourceUri: name } } }));
-  assert.equal(snapshot.decision, 'PENDING');
-  assert.notEqual(snapshot.reviewVersion, prior.reviewVersion);
-  assert.deepEqual(snapshot.conceptRef, conceptRef);
-  const { current, stages } = readAppWorkshop(repo, { workItemPath });
-  assert.equal(current.state, 'RETURN');
-  assert.equal(stages[1].status, 'pending');
+  assert.equal(row.recheck, undefined);
+  assert.equal(row.decision, 'APPROVED');
+  assert.notEqual(readAppWorkshop(repo, { workItemPath }).current.state, 'RETURN');
 });

@@ -7,9 +7,9 @@ export async function continuationCards(repo, workPath) {
   await putJson(repo, workPath, { ...work, globalState: 'PROPOSAL' });
   await prepareReviewAnalysis(repo, workPath);
   /** 修改清单时保持原批次和附件身份。 */
-  async function show(reviewId, title = reviewId) {
+  async function show(reviewId, title = reviewId, fileId = reviewId) {
     const artifact = await put(repo, 'review/' + reviewId + '.md', '稿件' + reviewId);
-    const manifestPath = await putJson(repo, 'review/' + reviewId + '.json', {
+    const manifestPath = await putJson(repo, 'review/' + fileId + '.json', {
       schemaVersion: '1.0', workItemId: work.workItemId, stage: 'V1', kind: 'display-requirements', reviewId, title, mode: 'all',
       items: [{ id: 'draft', title, artifacts: [await frozenReview(repo, artifact)] }],
     });

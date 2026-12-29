@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { deriveAutomaticLayoutFacts, deriveLayoutNodesFromDecompositionElements, computeLayoutNodeIdentitySha256 } from "./layout_annotation_contract.mjs";
+import { deriveAutomaticLayoutFacts, deriveLayoutNodesFromDecompositionElements } from "./layout_annotation_contract.mjs";
 import { validateEffectImageParentChildLayoutNodes, axisAlignmentOffset } from "../../cocos-domain-contracts/scripts/layout-node-parent-geometry.mjs";
 import { buildLayoutNodesDocument } from "./layout_review_bundle.mjs";
 import { validateReviewNodesDocument } from "./layout_review_page.mjs";
@@ -110,7 +110,7 @@ test("新增定位参照改变布局身份，参照的实际几何决定偏移",
   const independent = factsOf();
   const source = elements(); delete source[2].ui_layout.position_reference_id;
   const parentRelative = factsOf(source);
-  assert.notEqual(computeLayoutNodeIdentitySha256(independent), computeLayoutNodeIdentitySha256(parentRelative));
+  assert.notDeepEqual(independent, parentRelative);
   const label = independent.find((node) => node.layout_node_id === "label");
   assert.deepEqual(label.offset, axisAlignmentOffset(label.reference_target_bounds, label.bounds, label.axis_alignment));
 });

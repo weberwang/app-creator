@@ -8,8 +8,7 @@ import { prepareWorkRecords, recordWorkResult } from '../../skills/app-workflow-
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { approvePlan, prepareImplementation, moduleDecision } from './module-phase-fixture.mjs';
 import { fixtureRestoration } from './target-fixture.mjs';
-import { writeSingleDomainFixture } from './single-domain-fixture.mjs';
-import { createFixture, put, putJson, readWork, putVisualReview, reviewRecord, frozenReview, prepareFormalVisualFixture, bindImplementation, submitPassingUnits, bindEvidence } from './controller-fixture.mjs';
+import { createFixture, put, putJson, readWork, frozenReview, prepareFormalVisualFixture, bindImplementation, submitPassingUnits, bindEvidence } from './controller-fixture.mjs';
 
 /** 通过正式基础工程和 V2 门禁，建立等待 V3 执行的隔离模块。 */
 async function prepareRegression(t) {
@@ -49,7 +48,7 @@ async function verifyImplementation(fixture, { additionalVisualEvidence = false,
   return { work: await readWork(repo, workPath), units };
 }
 
-test('V3 通过前可补视觉证据，通过后冻结交付源码、运行结果和原始命令输出', async (t) => {
+test('V3 通过前可补视觉证据，通过后回读当前文件并复核执行结果', async (t) => {
   const fixture = await prepareRegression(t);
   const { repo, workPath } = fixture;
   const { work, units } = await verifyImplementation(fixture, { additionalVisualEvidence: true,
@@ -65,17 +64,13 @@ test('V3 通过前可补视觉证据，通过后冻结交付源码、运行结�
   const runtime = await readWork(repo, work.visual.moduleRuntimeRef.path);
   assert.ok(runtime.evidence.some((ref) => ref.path.endsWith('/extra-visual.txt')));
   const result = await readWork(repo, units[0].resultPath);
-  const paths = ['lib/sample.dart', 'lib/visual.dart', units[0].resultPath, result.commandOutputs[0].outputFile];
-  for (const path of paths) await t.test(path, async () => {
-    const original = await readFile(resolve(repo, path), 'utf8');
-    await put(repo, path, '冻结后修改内容');
-    try {
-      await assert.rejects(transitionWork({ repo, workItem: workPath, to: 'COMPLETE', args: {} }), /V3 模块验收证据已变化/);
-      assert.equal((await readWork(repo, workPath)).globalState, 'PASSED');
-    } finally {
-      await put(repo, path, original);
-    }
-  });
+  const original = await readFile(resolve(repo, units[0].resultPath), 'utf8');
+  await put(repo, units[0].resultPath, JSON.stringify({ ...result, status: 'FAIL' }));
+  await assert.rejects(transitionWork({ repo, workItem: workPath, to: 'COMPLETE', args: {} }), /结果|执行|PASS/);
+  await put(repo, units[0].resultPath, original);
+  await put(repo, 'lib/sample.dart', '修订实现');
+  await put(repo, result.commandOutputs[0].outputFile, '实际输出');
+  assert.equal((await readWork(repo, workPath)).globalState, 'PASSED');
   assert.doesNotThrow(() => assertFunctionBaseline(repo, loadWork(repo, workPath)));
 });
 
@@ -85,7 +80,7 @@ test('修改 V3 实现后通过返修重新登记执行，沿用已冻结的模�
   const { work: passed } = await verifyImplementation(fixture);
   const previousManifest = await readWork(repo, passed.evidenceRef.path);
   await put(repo, 'lib/sample.dart', 'V3 实现返修后的源码');
-  await assert.rejects(transitionWork({ repo, workItem: workPath, to: 'COMPLETE', args: {} }), /V3 模块验收证据已变化/);
+  assert.deepEqual((await readWork(repo, workPath)).modulePlanDecisionRef, passed.modulePlanDecisionRef);
   await transitionWork({ repo, workItem: workPath, to: 'RETURN', args: { reason: '本轮实现有误', 'affected-scope': 'implementation' } });
   let work = await readWork(repo, workPath);
   assert.equal(work.visual.stage, 'V3');
@@ -115,7 +110,7 @@ test('修改 V3 实现后通过返修重新登记执行，沿用已冻结的模�
   const { visualTarget } = await readWork(repo, work.productionGroupsRef.path);
   const capture = [];
   const restoration = await fixtureRestoration(repo, work, visualTarget, capture);
-  assert.notEqual(restoration.visualRestoration.runtimeImageRef.sha256, runtime.visualRestoration.runtimeImageRef.sha256);
+  assert.notEqual(restoration.visualRestoration.runtimeImageRef.path, runtime.visualRestoration.runtimeImageRef.path);
   Object.assign(runtime, restoration);
   evidence.push(...capture.map(({ category, path }) => ({ category, path })));
   runtime.observations[0].outputRef = await frozenReview(repo, evidence[0].path);
@@ -156,7 +151,7 @@ test('V3 按冻结方案拒绝遗漏验收命令，单元记录仍须绑定本�
   await completeUnit({ repo, workItem: workPath, resultPath: path });
 });
 
-test('已冻结 V1 方案的交付范围变化必须返修 V1', async (t) => {
+test('沿原路径补充 V1 依赖后复查现有基线，推进仍需生产分组', async (t) => {
   const fixture = await createFixture({ id: 'fixed-module-plan', type: 'PAGE' });
   const { repo, workPath } = fixture;
   t.after(() => rm(repo, { recursive: true, force: true }));
@@ -166,7 +161,7 @@ test('已冻结 V1 方案的交付范围变化必须返修 V1', async (t) => {
   const plan = await readWork(repo, work.visual.modulePlanRef.path);
   plan.dependencies.push('新的功能依赖');
   await putJson(repo, work.visual.modulePlanRef.path, plan);
-  await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V3' }), /V1|内容已变化|摘要/);
-  assert.throws(() => assertFunctionBaseline(repo, work), /V1 模块方案内容已变化/);
+  await assert.rejects(advanceVisual({ repo, workItem: workPath, to: 'V3' }), /V2 生产分组/);
+  assert.doesNotThrow(() => assertFunctionBaseline(repo, loadWork(repo, workPath)));
   assert.deepEqual((await readWork(repo, workPath)).visual.functionBaselineRef, work.visual.functionBaselineRef);
 });

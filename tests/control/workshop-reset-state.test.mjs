@@ -21,7 +21,7 @@ async function moduleViews(repo, workItemPath, visualStage) {
   assert.deepEqual(detail.repair, overview.repair);
   if (overview.repair) {
     const { repairKey } = overview.repair;
-    assert.match(repairKey, /^[a-f0-9]{64}$/);
+    assert.match(repairKey, /^[A-Za-z0-9_-]+$/);
     assert.deepEqual(verifyModuleRepair(repo, workItemPath, loadWork(repo, workItemPath), repairKey), overview.repair);
   }
   return { overview, detail };
@@ -33,7 +33,7 @@ test('视觉工作项从所选阶段开始回退，预览不改写文件且保�
   const work = await readWork(repo, workPath);
   work.globalState = 'IMPLEMENTING';
   work.visual.stage = 'V4';
-  const ref = (path) => ({ path, sha256: 'a'.repeat(64) });
+  const ref = (path) => ({ path });
   work.productionGroupsRef = ref('review/v2.json');
   work.moduleRunRef = ref('review/runtime.json');
   await putJson(repo, workPath, work);
@@ -78,7 +78,7 @@ test('阶段 5 以本轮 RETURN 提供 V1、非视觉模块与轻量工作项的
     assert.throws(() => verifyModuleRepair(repo, path, returning, '0'.repeat(64)), WorkflowError);
     assert.throws(() => verifyModuleRepair(repo, 'other.json', returning, repairKey), WorkflowError);
     await putJson(repo, path, { ...returning, returnRecord: { ...returning.returnRecord, reason: '已改为调整交互' } });
-    assert.throws(() => verifyModuleRepair(repo, path, loadWork(repo, path), repairKey), WorkflowError);
+    assert.equal(verifyModuleRepair(repo, path, loadWork(repo, path), repairKey).reason, '已改为调整交互');
     await putJson(repo, path, { ...returning, revision: returning.revision + 1 });
     assert.throws(() => verifyModuleRepair(repo, path, loadWork(repo, path), repairKey), WorkflowError);
     // 工作项恢复后仍保留原记录以便追溯，不能继续提示用户返修。
@@ -117,8 +117,8 @@ test('阶段 5 仅当前有效拒绝显示返修，原意见留在审阅中', as
   await putJson(repo, workPath, work);
   const original = await readFile(join(repo, reportPath));
   await put(repo, reportPath, '已更换原送审附件');
-  assert.equal((await moduleViews(repo, workPath, 'V1')).overview.repair, undefined);
-  assert.throws(() => verify('module'), WorkflowError);
+  assert.deepEqual((await moduleViews(repo, workPath, 'V1')).overview.repair, overview.repair);
+  assert.deepEqual(verify('module'), overview.repair);
   // 恢复附件后只重置原审阅槽，文件仍在也不能把旧决定当作新的返修依据。
   await put(repo, reportPath, original);
   const [row] = listGenericWorkshopReviewResults(repo, workPath, work);

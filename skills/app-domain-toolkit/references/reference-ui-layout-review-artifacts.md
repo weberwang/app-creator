@@ -6,7 +6,7 @@ Cocos、Phaser、Three.js 正式二维显示在 V2 执行[布局推理](../../ap
 
 用户明确要求独立布局标注时，调用本栈的 `scripts/generate_layout_annotation.mjs`，把 `--output` 指向独立候选目录。同批保存标准 `layout.png`、唯一 `layout-nodes.json`、实际消费的 `layout-decision.json` 和 `generation-result.json`。修改后使用新候选目录；引用路径使用项目根相对路径。
 
-`generation-result.json` 由生成器写入。stdout 额外返回 `generation_result_file` 和 `generation_result_sha256`，如需保存 stdout，写入独立日志。生成结果使用实际文件路径和摘要绑定同批工件。
+`generation-result.json` 由生成器写入。stdout 额外返回 `generation_result_file`，如需保存 stdout，写入独立日志。生成结果使用实际文件路径绑定同批工件。
 
 ## 送审卡片
 
@@ -28,4 +28,4 @@ Cocos、Phaser、Three.js 正式二维显示在 V2 执行[布局推理](../../ap
 
 > 适用技术栈：cocos、phaser、threejs。
 
-成功后同目录应有 `layout.png`、`layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`。stdout 额外返回 `generation_result_file` 与 `generation_result_sha256`，调用方据实际路径读取生成结果。stdout 如需保存，使用独立日志路径。
+成功后同目录应有 `layout.png`、`layout-nodes.json`、`layout-decision.json` 和 `generation-result.json`。stdout 额外返回 `generation_result_file`，调用方据实际路径读取生成结果。stdout 如需保存，使用独立日志路径。

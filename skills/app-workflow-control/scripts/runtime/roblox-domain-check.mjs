@@ -26,7 +26,7 @@ export function validateRobloxEngineeringEvidence(repo, work, manifest, pack) {
 
 /** 场景多目标先绑定公共冻结身份，再核对 Roblox 对象、来源与实际阶段材料。 */
 export async function validateRobloxScene(repo, work, target, stage, envelope, identity) {
-  // 公共场景领域入口沿用 path 引用；原生证据内容通过包装内的摘要引用单独绑定。
+  // 公共场景领域入口沿用 path 引用；原生证据内容通过包装内的文件引用单独绑定。
   const expected = {
     schemaVersion: '1.0', workItemId: work.workItemId, projectId: work.projectId,
     stack: 'roblox', workItemType: 'SCENE', visualStageModel: 'module-four-phase-v1',

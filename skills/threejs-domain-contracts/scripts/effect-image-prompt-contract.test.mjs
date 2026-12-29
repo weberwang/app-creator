@@ -259,9 +259,9 @@ test("历史提示词批准绑定目标、部件、源文件、正式文件和�
   delete record.global_visual_consistency_prompt;
   delete record.state_prompt;
   const approval = { assetId: EFFECT_ASSET_ID, regionId: effectRegion().region_id,
-    candidateVersion: "candidate-2026-08-22", referenceTarget: { path: TARGET_FILE, sha256: "b".repeat(64) },
-    sourceFile: asset.source_file, runtimeFile: asset.output_file, runtimeSha256: "c".repeat(64),
-    fullPromptSha256: createHash("sha256").update(prompt).digest("hex") };
+    candidateVersion: "candidate-2026-08-22", referenceTarget: { path: TARGET_FILE },
+    sourceFile: asset.source_file, runtimeFile: asset.output_file,
+    fullPrompt: prompt };
   const options = { ...effectImageValidationOptions(), referenceOriginalSha256: TARGET_SHA,
     verifiedHistoricalPromptApprovals: new Map([[asset.id, approval]]) };
   const context = effectImageValidationContext();
@@ -271,9 +271,9 @@ test("历史提示词批准绑定目标、部件、源文件、正式文件和�
   assert(strict.some((issue) => issue.includes("canonical")));
   for (const bad of [
     { assetId: "other" }, { regionId: "other" }, { candidateVersion: "other" },
-    { referenceTarget: { ...approval.referenceTarget, sha256: "a".repeat(64) } },
-    { sourceFile: "other.png" }, { runtimeFile: "other.png" }, { runtimeSha256: "a".repeat(64) },
-    { fullPromptSha256: "a".repeat(64) },
+    { referenceTarget: { path: "other.png" } },
+    { sourceFile: "other.png" }, { runtimeFile: "other.png" },
+    { fullPrompt: "other" },
   ]) {
     const forged = new Map([[asset.id, { ...approval, ...bad }]]);
     assert.equal(hasVerifiedHistoricalPromptApproval(asset, record, context, { ...options, verifiedHistoricalPromptApprovals: forged }), false);

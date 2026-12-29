@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { visualResearchFixture } from './visual-research-fixture.mjs';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -11,7 +10,7 @@ import { bindWorkSource } from '../../skills/app-workflow-control/scripts/runtim
 
 const repositories = [];
 
-/** 为每个用例准备实际文件和绑定摘要，保证校验覆盖真实文件读取。 */
+/** 为每个用例准备实际文件和项目相对路径，保证校验覆盖真实文件读取。 */
 function fixture() {
   const repo = mkdtempSync(join(tmpdir(), 'foundation-visual-'));
   repositories.push(repo);
@@ -19,7 +18,7 @@ function fixture() {
     const absolute = join(repo, path);
     mkdirSync(dirname(absolute), { recursive: true });
     writeFileSync(absolute, typeof value === 'string' ? value : JSON.stringify(value));
-    return { path, sha256: createHash('sha256').update(readFileSync(absolute)).digest('hex') };
+    return { path };
   };
   const directionRef = put('visual/direction.txt', '场景视觉方向');
   const foundation = bindWorkSource({
@@ -86,13 +85,13 @@ test('模块不能使用其他项目或技术栈的冻结清单', () => {
   assert.throws(() => assertFoundationVisual(f.repo, f.work, f.options), /技术栈/);
 });
 
-test('模块不能使用内容已改变的冻结清单或基线', () => {
+test('同路径更新仍核对完整画面决定与基线的实际路线', () => {
   const f = fixture();
   f.put('visual/foundation.json', { ...f.manifest, changed: true });
-  assert.throws(() => assertFoundationVisual(f.repo, f.work, f.options), /内容已变化/);
-  f.configure();
-  f.put('visual/baseline.json', { changed: true });
-  assert.throws(() => assertFoundationVisual(f.repo, f.work, f.options), /内容已变化/);
+  assert.throws(() => assertFoundationVisual(f.repo, f.work, f.options), /baselineDecisionRef/);
+  const baseline = JSON.parse(readFileSync(join(f.repo, f.work.globalVisualBaselineRef.path), 'utf8'));
+  f.put('visual/baseline.json', { ...baseline, designRoute: 'image' });
+  assert.throws(() => assertFoundationVisual(f.repo, f.work, f.options), /登记路线与实际路线不一致/);
 });
 
 test('模块不能使用未完成的基础工程和不一致的视觉基线', () => {

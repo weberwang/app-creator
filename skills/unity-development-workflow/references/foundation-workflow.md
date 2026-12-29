@@ -42,7 +42,7 @@
 
 ## 机器可读输出
 
-以 `schemas/s00-report.schema.json` 和 `templates/s00-report.yaml` 输出 `s00-report.yaml`。国际化实现记入 `scope`、实际 `changedPaths` 和 `qualityReports`，后者引用本次配置、接口、源文件与结构回读证据。`sharedCapabilities` 只列有至少两个场景需求的可复用业务能力，不为国际化伪造第二个场景。S00 进入 `PASS` 前核对当前对象身份、批准范围、实际变更及已保存 Unity 事实；编译、构建与运行绑定的未执行项单独记录。SHA/hash 不作为验收硬门。
+以 `schemas/s00-report.schema.json` 和 `templates/s00-report.yaml` 输出 `s00-report.yaml`。国际化实现记入 `scope`、实际 `changedPaths` 和 `qualityReports`，后者引用本次配置、接口、源文件与结构回读证据。`sharedCapabilities` 只列有至少两个场景需求的可复用业务能力，不为国际化伪造第二个场景。S00 进入 `PASS` 前核对当前对象身份、批准范围、实际变更及已保存 Unity 事实；编译、构建与运行绑定的未执行项单独记录。
 
 ## 通过条件
 

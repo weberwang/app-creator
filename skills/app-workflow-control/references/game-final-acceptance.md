@@ -6,7 +6,7 @@
 
 1. 对照阶段 1 的核心目标、阶段 2 的 GDD 和盈利选择、阶段 5 确认的本版内容、阶段 6 联动记录，提前冻结最终集成范围。按[系统覆盖](game-project-stages.md)保留来源和必测用例。不能把未实现的承诺从范围里删掉。
 2. 从正式入口运行同一候选的关键路径、失败恢复和适用压力场景。保留真实操作、预期和实际结果。将独立用例证据登记到本轮回归报告和 Evidence Manifest，冻结 `integrationEvidenceRef`。报告和范围均须归属本项目、技术栈和工作项。没有真实运行证据时列出缺口，禁止用源码或计划代填通过。
-3. 使用控制器返回的 `metadata.finalAcceptance` 取得审阅身份、候选引用、检查顺序和量表。用 `workflow_evidence_review` 在 VALIDATING 送审，一次提交整份清单。已有工坊调用 `refresh_app_workshop`，沿用当前项目和工作项。提交新材料必须重送本批次，不能复用旧确认。候选标识取回归报告摘要前 12 位，校验使用完整路径和摘要。
+3. 使用控制器返回的 `metadata.finalAcceptance` 取得审阅身份、候选引用、检查顺序和量表。用 `workflow_evidence_review` 在 VALIDATING 送审，一次提交整份清单。已有工坊调用 `refresh_app_workshop`，沿用当前项目和工作项。候选标识使用当前回归报告路径，回读时核对本批次的实际用例和结果。
 
 ## 验收项目
 

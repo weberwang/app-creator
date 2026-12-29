@@ -97,7 +97,7 @@ export function auditCreatorResources(root, { manifest, stage = 'verify', scope,
   }
   const active = groups.filter(group => owned(group.consumer) || group.entries.some(entry => owned(entry.file))
     || group.dependencies.some(owned));
-  if (refs && active.length && !refs.some(ref => ref?.path === PLAN_PATH && ref.sha256 === plan.sha256)) {
+  if (refs && active.length && !refs.some(ref => ref?.path === PLAN_PATH)) {
     issue('needs-evidence', null, '须在生产前通过 systemCoverage.modules[].designRefs 冻结 ' + PLAN_PATH);
   }
   // 各正式入口都须与项目实际调用匹配。规划期允许未来的文件尚未创建。
@@ -106,8 +106,8 @@ export function auditCreatorResources(root, { manifest, stage = 'verify', scope,
     const related = [group.consumer, ...files, ...group.dependencies];
     if (moduleRefs && active.includes(group)) {
       for (const local of moduleRefs(group)) {
-        if (!local.some(ref => ref.path === PLAN_PATH && ref.sha256 === plan.sha256)
-          || !local.some(ref => ref.path === group.basis.path && ref.sha256 === group.basis.sha256)) {
+        if (!local.some(ref => ref.path === PLAN_PATH)
+          || !local.some(ref => ref.path === group.basis.path)) {
           issue('needs-evidence', null, '所属模块没有冻结当前决策及业务依据 ' + group.id);
         }
       }

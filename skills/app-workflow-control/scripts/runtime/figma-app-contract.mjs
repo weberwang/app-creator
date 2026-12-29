@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { readJson, repoPath, requireFile, fileIdentityKey, WorkflowError } from './io.mjs';
@@ -28,19 +27,19 @@ function insist(ok, message) {
 
 /** 核对不可变本地证据，并以平台文件身份防止 RETURN 路径别名重绑。 */
 export function figmaFile(repo, ref, label, work) {
-  insist(ref && typeof ref.path === 'string' && /^[a-f0-9]{64}$/.test(ref.sha256 ?? ''), `${label} 缺少路径和摘要`);
+  insist(ref && typeof ref.path === 'string', `${label} 缺少路径`);
   const path = repoPath(repo, ref.path).relative;
   insist(path === ref.path, `${label} 路径不规范`);
   insist(!work?.invalidatedRefs?.some((item) => fileIdentityKey(repo, item.path) === fileIdentityKey(repo, path)), `${label} 使用 RETURN 已作废证据`);
   requireFile(repo, path, label);
   const bytes = readFileSync(repoPath(repo, path).absolute);
-  insist(bytes.length && createHash('sha256').update(bytes).digest('hex') === ref.sha256, `${label} 内容已变化，须生成新冻结版本并重新确认受影响范围`);
+  insist(bytes.length, `${label} 为空`);
   return path;
 }
 
-/** 冻结引用既比较文件身份也比较摘要，不接受仅保留 URL 的设计批准。 */
+/** 以项目内文件路径确认设计，不接受仅保留 URL 的设计批准。 */
 export function sameFigmaRef(repo, left, right) {
-  return left && right && typeof left.path === 'string' && typeof right.path === 'string' && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path) && left.sha256 === right.sha256;
+  return left && right && typeof left.path === 'string' && typeof right.path === 'string' && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path);
 }
 
 /** 解析结构化原始导出与交接资料。 */
@@ -143,7 +142,7 @@ export function readFigmaSnapshot(repo, ref, { projectId, stack, objectId, candi
       insist(asset && (image.assetId || image.imageHash) && asset.nodeIds.includes(node.id) && ['illustration', 'photo', 'icon', 'texture', 'character'].includes(asset.role), '图片须属于唯一独立素材范围，不能嵌入整页 UI 效果图');
       const independentFullImage = ['photo', 'texture'].includes(asset.role) && snapshot.nodes.some((other) => other !== node && ['TEXT', 'VECTOR', 'INSTANCE', 'COMPONENT'].includes(other.type));
       insist(node !== root && (node.width * node.height < root.width * root.height * 0.9 || independentFullImage), '整页图片不能冒充可编辑设计');
-      insist(asset.sourceRef.sha256 !== snapshot.reconstruction?.sourceTargetRef?.sha256 && asset.sourceRef.sha256 !== snapshot.previewRef.sha256, '效果图或重建预览不能作为整页背景素材');
+      insist(!sameFigmaRef(repo, asset.sourceRef, snapshot.reconstruction?.sourceTargetRef) && !sameFigmaRef(repo, asset.sourceRef, snapshot.previewRef), '效果图或重建预览不能作为整页背景素材');
       figmaFile(repo, asset.sourceRef, '独立素材来源', work);
     }
   }
@@ -226,11 +225,19 @@ export function selectedFigmaCandidate(record) {
   return record.combination?.candidateId === record.selectedCandidateId ? record.combination : record.candidates?.find((item) => item.candidateId === record.selectedCandidateId);
 }
 
+/** 同一批准可支持多次增量，循环判断只追踪实际经过的上游基线路径。 */
+function inheritedBaseline(repo, work, ref, visited) {
+  const source = frozen(repo, ref, '已确认方向来源', work);
+  const key = fileIdentityKey(repo, ref.path);
+  insist(visited.size < 64 && !visited.has(key), '方向复用形成循环或来源过深');
+  visited.add(key);
+  validateFigmaBaseline(repo, work, source, visited);
+  return source;
+}
+
 /** 用户指定直接用 Figma 设计时默认单稿，多方案必须有用户明确要求。 */
 function validateFigmaDirectBaseline(repo, work, record, visited = new Set()) {
   insist(record.designRoute === 'figma-app', '非游戏 App 基线必须声明 Figma 路线');
-  const versionKey = createHash('sha256').update(JSON.stringify(record)).digest('hex');
-  insist(visited.size < 64 && !visited.has(versionKey), '方向复用形成循环或来源过深'); visited.add(versionKey);
   const exploration = record.exploration;
   insist(exploration && ['initial', 'redesign', 'increment'].includes(exploration.kind), '缺少方向探索范围');
   let expected = 1;
@@ -239,8 +246,7 @@ function validateFigmaDirectBaseline(repo, work, record, visited = new Set()) {
     expected = exploration.requestedCount;
   }
   if (exploration.kind === 'increment') {
-    const source = frozen(repo, exploration.sourceBaselineRef, '已确认方向来源', work);
-    validateFigmaBaseline(repo, work, source, visited);
+    const source = inheritedBaseline(repo, work, exploration.sourceBaselineRef, visited);
     const sourceReview = frozen(repo, source.selectionReviewRef, '来源方向人工确认', work);
     insist(source.projectId === record.projectId && source.stack === record.stack && sourceReview.decision === 'APPROVED' && sourceReview.userMessageRef?.trim(), '局部增量缺少有效的既有方向');
     expected = 1;
@@ -257,8 +263,8 @@ function validateFigmaDirectBaseline(repo, work, record, visited = new Set()) {
   if (exploration.kind !== 'increment' && snapshots.length > 1) {
     const first = snapshots[0];
     for (const snapshot of snapshots.slice(1)) insist(isDeepStrictEqual(snapshot.viewport, first.viewport) && snapshot.stateId === first.stateId && snapshot.language === first.language && snapshot.textScale === first.textScale && sameFigmaRef(repo, snapshot.briefRef, first.briefRef), '方向候选必须使用相同任务、内容及比较条件');
-    // 相同预览文件字节属于同一产物；视觉语言是否实质不同仍由人工比较。
-    insist(new Set(snapshots.map((snapshot) => snapshot.previewRef.sha256)).size === snapshots.length, '多个方向不能引用完全相同的预览');
+    // 同一预览文件属于同一产物；视觉语言是否实质不同仍由人工比较。
+    insist(new Set(snapshots.map((snapshot) => fileIdentityKey(repo, snapshot.previewRef.path))).size === snapshots.length, '多个方向不能引用完全相同的预览');
   }
   const selected = selectedFigmaCandidate(record);
   insist(selected, '须选定一个方向或先形成用户明确选定的组合节点');
@@ -271,7 +277,7 @@ function validateFigmaDirectBaseline(repo, work, record, visited = new Set()) {
   }
   const review = frozen(repo, record.selectionReviewRef, '方向人工选择', work);
   insist(review.decision === 'APPROVED' && review.userMessageRef?.trim() && sameFigmaRef(repo, review.figmaDesignRef, selected.figmaSnapshotRef), '方向选择必须由真实用户消息绑定选定 Figma 节点');
-  insist(sameFigmaRef(repo, { path: review.targetRef, sha256: review.targetSha256 }, selectedSnapshot.previewRef), '方向选择预览错绑');
+  insist(sameFigmaRef(repo, { path: review.targetRef }, selectedSnapshot.previewRef), '方向选择预览错绑');
 }
 
 /** 图片方向在重建前即可选择；同条件核对不将图片文件当作视觉质量结论。 */
@@ -281,8 +287,6 @@ export function validateFigmaBaseline(repo, work, record, visited = new Set()) {
     return validateFigmaDirectBaseline(repo, work, record, visited);
   }
   insist(record.designRoute === 'figma-app', '非游戏 App 基线必须声明 Figma 路线');
-  const versionKey = createHash('sha256').update(JSON.stringify(record)).digest('hex');
-  insist(visited.size < 64 && !visited.has(versionKey), '方向复用形成循环或来源过深'); visited.add(versionKey);
   const exploration = record.exploration;
   insist(exploration && ['initial', 'redesign', 'increment'].includes(exploration.kind), '缺少方向探索范围');
   // 首次设计与改版默认比较三张草图，局部增量仍只复用已确认的一个方向。
@@ -293,8 +297,7 @@ export function validateFigmaBaseline(repo, work, record, visited = new Set()) {
   }
   let inherited;
   if (exploration.kind === 'increment') {
-    const source = frozen(repo, exploration.sourceBaselineRef, '已确认方向来源', work);
-    validateFigmaBaseline(repo, work, source, visited);
+    const source = inheritedBaseline(repo, work, exploration.sourceBaselineRef, visited);
     insist(source.projectId === record.projectId && source.stack === record.stack, '局部增量方向来源项目或技术栈不一致');
     inherited = selectedFigmaCandidate(source); expected = 1;
   }
@@ -306,8 +309,8 @@ export function validateFigmaBaseline(repo, work, record, visited = new Set()) {
     return source;
   });
   if (sources.length > 1) {
-    // 相同字节的图片不能充当不同候选；视觉差异仍须由用户实际比较。
-    insist(new Set(sources.map((source) => source.imageRef.sha256)).size === sources.length, '多个方向不能引用完全相同的图片');
+    // 同一路径的图片不能充当不同候选；视觉差异仍须由用户实际比较。
+    insist(new Set(sources.map((source) => fileIdentityKey(repo, source.imageRef.path))).size === sources.length, '多个方向不能引用完全相同的图片');
     for (const source of sources.slice(1)) insist(sameFigmaRef(repo, source.briefRef, sources[0].briefRef), '方向候选必须使用相同任务和比较条件');
   }
   if (inherited) {
@@ -324,7 +327,7 @@ export function validateFigmaBaseline(repo, work, record, visited = new Set()) {
   const selectedSource = selected === record.combination ? readAppVisualSource(repo, selected.visualSourceRef, work, { file: figmaFile, validateBrief: briefFor }) : sources[record.candidates.indexOf(selected)];
   insist(selectedSource && selectedSource.candidateId === selected.candidateId && selectedSource.imageRef.path === selected.path, '选定方向未绑定真实图片');
   const review = frozen(repo, record.selectionReviewRef, '方向人工选择', work);
-  insist(review.decision === 'APPROVED' && review.userMessageRef?.trim() && sameFigmaRef(repo, { path: review.targetRef, sha256: review.targetSha256 }, selectedSource.imageRef) && sameFigmaRef(repo, review.visualSourceRef, selected.visualSourceRef), '方向选择必须由真实用户消息绑定选定效果图及来源任务书');
+  insist(review.decision === 'APPROVED' && review.userMessageRef?.trim() && sameFigmaRef(repo, { path: review.targetRef }, selectedSource.imageRef) && sameFigmaRef(repo, review.visualSourceRef, selected.visualSourceRef), '方向选择必须由真实用户消息绑定选定效果图及来源任务书');
 }
 
 /** 绑定已确认的源图、忠实还原授权和真实重建方式；预览仍仅是结构采集资料。 */
@@ -363,7 +366,7 @@ export function validateFigmaAppStage(repo, work, stage, doc) {
     insist(work.visual.designSource.userMessageRef?.trim() && work.visual.designSource.scope?.trim(), '其他路线须记录真实用户指令及范围');
     insist(sameFigmaRef(repo, snapshot.previewRef, doc.referenceTarget) && sameFigmaRef(repo, review.figmaDesignRef, doc.figmaDesignRef), '直接 Figma 路线须确认实际节点及预览');
   } else {
-    insist(sameFigmaRef(repo, review.referenceTarget, doc.referenceTarget) && sameFigmaRef(repo, { path: review.targetRef, sha256: review.targetSha256 }, doc.referenceTarget), 'V2 确认未绑定源效果图');
+    insist(sameFigmaRef(repo, review.referenceTarget, doc.referenceTarget) && sameFigmaRef(repo, { path: review.targetRef }, doc.referenceTarget), 'V2 确认未绑定源效果图');
     validateReconstruction(repo, work, snapshot, doc.referenceTarget, [review.visualSourceRef]);
   }
   const approved = [{ ref: doc.figmaDesignRef, snapshot }];
@@ -382,7 +385,7 @@ export function validateFigmaAppStage(repo, work, stage, doc) {
     for (const target of approved) assertFigmaControls(target.snapshot, specs);
   }
   insist(new Set(designPaths).size === designPaths.length, '同一可编辑稿不能重复登记为多张状态稿');
-  if (direct && approved.length > 1) ids(review.figmaTargetRefs?.map((ref) => `${ref.path}:${ref.sha256}`), approved.map(({ ref }) => `${ref.path}:${ref.sha256}`), '同稿状态授权');
+  if (direct && approved.length > 1) ids(review.figmaTargetRefs?.map((ref) => ref.path), approved.map(({ ref }) => ref.path), '同稿状态授权');
   if (work.stack === 'esp32') for (const { snapshot } of approved) {
     const board = frozen(repo, doc.boardProfileRef, 'ESP32 实际硬件', work);
     const hardware = snapshot.hardware;

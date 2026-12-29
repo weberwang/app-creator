@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { isValidFrameAnimationFps, MAX_FRAME_ANIMATION_FPS } from "../../app-domain-toolkit/scripts/animation/frame-rate.mjs";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
@@ -191,10 +190,6 @@ export function validateReportedAnchor(report, settings, label, errors) {
   }
 }
 
-/** 计算文件内容 SHA-256，保持与 visual manifest 文件门相同的表示。 */
-export function sha256Bytes(bytes) {
-  return "sha256:" + createHash("sha256").update(bytes).digest("hex");
-}
 
 /** 解析项目内路径；调用方可提供更严格的 symlink/junction 检查器。 */
 function defaultResolvePath(projectRoot, file) {

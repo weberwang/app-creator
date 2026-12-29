@@ -124,7 +124,7 @@ export function normalizeProductionExpectedAssets(value) {
       width: item.width,
       height: item.height,
       alpha: item.alpha, transparency_requirements: item.transparency_requirements,
-      // SHA 仅作为可选追踪字段保留在原始输入，不纳入生产资产身份投影。
+      // 按组件、状态、资产编号和文件路径绑定实际生产对象。
       asset_scope: item.asset_scope ?? item.assetScope ?? "",
       atomic_visual_key: item.atomic_visual_key ?? item.atomicVisualKey ?? "",
       component_id: item.component_id ?? item.componentId ?? "",

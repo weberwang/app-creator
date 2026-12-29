@@ -3,7 +3,7 @@
   "baselineId": "replace-direction-baseline",
   "projectId": "replace-project",
   "stack": "flutter",
-  "visualResearchRef": { "path": "docs/visual-research.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" },
+  "visualResearchRef": { "path": "docs/visual-research.json" },
   "designRoute": "figma-app",
   "exploration": {
     "kind": "initial"
@@ -13,8 +13,7 @@
       "candidateId": "direction-a",
       "path": "design/candidates/direction-a.png",
       "visualSourceRef": {
-        "path": "design/candidates/direction-a-source.json",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        "path": "design/candidates/direction-a-source.json"
       },
       "qualityChecks": [
         {
@@ -43,8 +42,7 @@
       "candidateId": "direction-b",
       "path": "design/candidates/direction-b.png",
       "visualSourceRef": {
-        "path": "design/candidates/direction-b-source.json",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        "path": "design/candidates/direction-b-source.json"
       },
       "qualityChecks": [
         {
@@ -73,8 +71,7 @@
       "candidateId": "direction-c",
       "path": "design/candidates/direction-c.png",
       "visualSourceRef": {
-        "path": "design/candidates/direction-c-source.json",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        "path": "design/candidates/direction-c-source.json"
       },
       "qualityChecks": [
         {
@@ -102,7 +99,6 @@
   ],
   "selectedCandidateId": "",
   "selectionReviewRef": {
-    "path": "design/figma/direction-selection.json",
-    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    "path": "design/figma/direction-selection.json"
   }
 }

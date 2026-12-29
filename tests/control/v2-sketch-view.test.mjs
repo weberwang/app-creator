@@ -69,9 +69,9 @@ function sample(decision = 'PENDING', feedback = '') {
     token: 'a'.repeat(32), title: '报名页面草图', designSummary: '展示报名信息与提交状态', decision, feedback,
     referenceResearch: { entries: [{ label: '本地方案', summary: '表单和提交反馈保持靠近', source: 'project/notes.md' }] },
     researchContext: { projectPath: 'E:/workshop', workItemPath: 'work/registration.json',
-      planRef: { path: 'work/plan.json', sha256: 'f'.repeat(64) }, reviewVersion: 3 },
+      planRef: { path: 'work/plan.json' }, reviewVersion: 3 },
     ...(decision === 'APPROVED' && { continuation: { projectPath: 'E:/workshop', workItemPath: 'work/registration.json',
-      decisionRef: { path: 'evidence/sketch-reviewed.json', sha256: 'd'.repeat(64) } } }),
+      decisionRef: { path: 'evidence/sketch-reviewed.json' } } }),
     sketches: [{
       id: 'ready', name: '填写状态', stateId: 'form-ready', state: '表单待提交',
       regions: [

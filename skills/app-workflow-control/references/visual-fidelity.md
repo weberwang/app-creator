@@ -79,7 +79,7 @@ V2.1 的 `measurementsRef` 关联各状态的原稿标注副本 `overlays`。工
 
 ## V2.2 至 V4 校验
 
-1. 拆解沿用原稿标识。可见节点的素材参考区按原稿标注向外取整。若显式填写 `referenceBounds`，必须与该区域一致。实际布局框用设计视口单位。V2.3 交付实际选帧、图集、切片和来源。字体由拆解中的 `text.fontFamily` 和 `fontSize` 指定，在 V2.3 的 `assets.json` 可用顶层 `fonts: [{componentId,fontRef}]` 绑定项目内实际字体文件及 SHA-256。修正字体文件回到 assets，修改排版声明回到 layout。
+1. 拆解沿用原稿标识。可见节点的素材参考区按原稿标注向外取整。若显式填写 `referenceBounds`，必须与该区域一致。实际布局框用设计视口单位。V2.3 交付实际选帧、图集、切片和来源。字体由拆解中的 `text.fontFamily` 和 `fontSize` 指定，在 V2.3 的 `assets.json` 可用顶层 `fonts: [{componentId,fontRef}]` 绑定项目内实际字体文件。修正字体文件回到 assets，修改排版声明回到 layout。
 2. 预览在混合前按真实选帧、缩放、裁切及文字排版读取每个图层的非零 alpha 投影。它不代表被其他层覆盖后的最终轮廓。正式 `visualTarget` 保存 `measurementsRef`、`layerMetricsRef` 和 `fidelityRef`。冻结及交接复查来源、覆盖和偏差。逐字形的字体回退与光学居中由用户核对。
 3. V3 从实际运行树采集 `visualRestoration.runtimeNodes`。图像和文字在 `bounds` 外补实测 `visibleBounds`，纯色默认填满节点。差异稿标注在同级 `variantNodes` 按 `{stateId,id,bounds,visibleBounds}` 补齐。按原稿另报 `subjectBounds`、`hitBounds` 及上述文字读数。运行可见框与主体还会独立核对 V2.4 正式图层。保留原生采样输出与状态来源，不允许把预览或冻结值拷入报告。
 4. 默认提交左上原点的设计坐标。若采集的是屏幕像素，在 `visualRestoration.sampling` 指定 `{"origin":"bottom-left","viewport":{"x":0,"y":0,"width":640,"height":960}}`。可选 `top-left`。视口是扣除外部留边后的实际等比内容区。控制器换算节点矩形、热区、父框、可见框和字号。相机投影、世界矩阵、旋转、裁切及非等比适配先由目标栈应用。其他观察合同仍用各自指定的单位。

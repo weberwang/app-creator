@@ -81,7 +81,7 @@ async function checkAlpha(sharp, input, transparent, label) {
   }
 }
 
-/** 只接受已验摘要的位图字节，不接受 SVG 代码、远程 URL 或命令。选帧和透明校验先于缩放补边。 */
+/** 只接受已核对的位图字节，不接受 SVG 代码、远程 URL 或命令。选帧和透明校验先于缩放补边。 */
 async function readFrame(sharp, bytes, { frame }, label) {
   imageType(bytes);
   const image = sharp(bytes, { limitInputPixels: PIXEL_LIMIT, failOn: 'error' });

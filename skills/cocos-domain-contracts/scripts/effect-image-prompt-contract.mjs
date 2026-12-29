@@ -109,7 +109,7 @@ function isSummaryDigestField(value) {
   return /(^|[_-])(sha(?:1|224|256|384|512)?|hash|checksum|fingerprint|digest|diff_identity)([_-]|$)/.test(normalized);
 }
 
-/** 递归移除仅供追踪的摘要字段，保留输入路径、顺序、裁切与其余实际参数。 */
+/** 递归忽略不能证明身份的自报字段，保留输入路径、顺序、裁切与其余实际参数。 */
 function withoutSummaryDigests(value) {
   if (Array.isArray(value)) return value.map(withoutSummaryDigests);
   if (!isObject(value)) return value;
@@ -143,7 +143,7 @@ function factContainers(region = {}) {
   return containers;
 }
 
-/** 将 scene contract 中对应 region 与 coverage region 合并，后者覆盖同名旧摘要。 */
+/** 将 scene contract 中对应 region 与 coverage region 合并，以后者的区域事实为准。 */
 export function resolveEffectImagePromptRegion(region, sceneReconstructionContract = null) {
   const direct = isObject(region) ? region : {};
   const regions = sceneReconstructionContract?.coverage_regions ?? sceneReconstructionContract?.coverageRegions ?? [];

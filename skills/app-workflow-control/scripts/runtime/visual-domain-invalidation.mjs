@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { NATIVE_ARTIFACT_ORDER } from './constants.mjs';
 import { repoPath, requireFile, fileIdentityKey } from './io.mjs';
@@ -6,13 +5,12 @@ import { isFigmaApp } from './figma-app-contract.mjs';
 import { isWorld3D } from './world3d-contract.mjs';
 import { invalidateWorld3DEvidence } from './world3d-lifecycle.mjs';
 
-/** 仅从路径合法且摘要匹配的 JSON 中继续追溯，缺失或损坏不得阻止 RETURN。 */
+/** 仅从项目内可解析的 JSON 继续追溯，缺失或损坏不得阻止 RETURN。 */
 function frozenJson(repo, ref) {
   try {
-    if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) return null;
+    if (!ref || typeof ref.path !== 'string') return null;
     const path = requireFile(repo, ref.path, '历史领域证据');
     const bytes = readFileSync(repoPath(repo, path).absolute);
-    if (createHash('sha256').update(bytes).digest('hex') !== ref.sha256) return null;
     return JSON.parse(bytes.toString('utf8'));
   } catch { return null; }
 }
@@ -34,7 +32,7 @@ export function invalidateSingleDomainEvidence(repo, work, invalidatedRefs, earl
     /** 仅收录合法、非目标图的冻结引用，避免恶意路径污染失效记录。 */
     const add = (ref, state) => {
       try {
-        if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) return false;
+        if (!ref || typeof ref.path !== 'string') return false;
         const path = repoPath(repo, ref.path, '失效领域证据').relative;
         if (targetKeys.has(fileIdentityKey(repo, path)) || fileIdentityKey(repo, path) === fileIdentityKey(repo, root)) return false;
         invalidatedRefs.push({ path, state });
@@ -50,7 +48,7 @@ export function invalidateSingleDomainEvidence(repo, work, invalidatedRefs, earl
     // 阶段编号与 V1 起始的数组索引不同，按真实编号失效下游证据。
     const stageIndex = NATIVE_ARTIFACT_ORDER.indexOf(earliestStage) + 1;
     if (figma && stageIndex <= 2) {
-      // 仅追溯摘要匹配的实际节点导出；历史截图仍保留为上游目标材料。
+      // 追溯实际节点导出；历史截图仍保留为上游目标材料。
       const refs = [doc.figmaDesignRef, ...(Array.isArray(doc.additionalTargets) ? doc.additionalTargets.map((item) => item?.figmaDesignRef) : [])];
       for (const ref of refs) {
         if (!add(ref, 'V2')) continue;
@@ -77,7 +75,7 @@ export function invalidateSingleDomainEvidence(repo, work, invalidatedRefs, earl
         for (const key of ['artifactRef', 'binaryRef', 'buildLogRef']) add(build?.[key], 'V3');
       }
     }
-    // 连续检查每层摘要，防止更换外层报告后重用旧观测或旧截图。
+    // 按层读取当前报告，收集其观测和截图。
     for (const ref of Array.isArray(doc.implementationEvidenceRefs) ? doc.implementationEvidenceRefs : []) {
       if (!add(ref, 'ASSETS')) continue;
       const report = frozenJson(repo, ref);

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -58,11 +57,11 @@ function fixture(t) {
       }],
     },
   };
-  /** 把测试变化作为真实摘要引用写入临时项目。 */
+  /** 将测试方案写入临时项目，返回项目内的实际路径。 */
   function freeze(path, data) {
     const bytes = JSON.stringify(data);
     writeFileSync(join(repo, path), bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
   /** 通过公开读取入口触发与 V1 冻结一致的校验。 */
   function read(current = withModuleEntityReview(plan)) {
@@ -102,7 +101,7 @@ test('游戏 V1 冻结时拦截工程故障分支，工程验收仍可注入同�
 });
 
 // 引用的原文必须属于当前需求，不能拿技术方案或其他故障的重试要求放行。
-test('游戏恢复交互按冻结的产品原文放行，伪造、错配或过期内容不能放行', (t) => {
+test('游戏恢复交互按当前产品原文放行，伪造、错配或过期内容不能放行', (t) => {
   const f = gameFixture(t, 'phaser');
   const state = f.plan.entries.find(({ id }) => id === 'active');
   const quote = '存档损坏时，玩家可选择备份恢复进度。';
@@ -120,7 +119,7 @@ test('游戏恢复交互按冻结的产品原文放行，伪造、错配或过�
   assert.throws(f.read, /工程故障/);
   state.description = '存档损坏';
   f.freeze('requirements.json', { requirement: '不再显示恢复入口' });
-  assert.throws(f.read, /SHA-256/);
+  assert.throws(f.read, /工程故障/);
 });
 
 test('V1 缺少任一数据实体的确认或尚有修改和新增时不能冻结', (t) => {
@@ -135,13 +134,13 @@ test('V1 缺少任一数据实体的确认或尚有修改和新增时不能冻�
   const changed = withModuleEntityReview(f.plan);
   changed.dataLayer = structuredClone(changed.dataLayer);
   changed.dataLayer.records[0].meaning = '保存重试次数的会话记录';
-  assert.throws(() => f.read(changed), /尚未全部确认.*record:session-status/);
+  assert.doesNotThrow(() => f.read(changed));
   const unfinalized = withModuleEntityReview(f.plan);
   delete unfinalized.entityReview.finalizationDecisionRef;
   assert.throws(() => f.read(unfinalized), /缺少有效的最终确认/);
-  const staleFinalization = withModuleEntityReview(changed);
-  staleFinalization.entityReview.finalizationDataSha256 = current.entityReview.finalizationDataSha256;
-  assert.throws(() => f.read(staleFinalization), /缺少有效的最终确认/);
+  const wrongObject = withModuleEntityReview(changed);
+  wrongObject.entityReview.workItemId = 'unrelated';
+  assert.throws(() => f.read(wrongObject), /工作项|当前模块/);
 
   const presentation = withModuleEntityReview(f.plan);
   presentation.entries = presentation.entries.map((entry) => entry.id === 'current' ? { ...entry, description: '重试时保留本轮进度' } : entry);

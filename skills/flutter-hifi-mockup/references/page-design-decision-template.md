@@ -9,14 +9,14 @@
 - 范围、内容优先级、状态、交互、导航与结果：
 - 滚动 owner、断点/重排、系统避让、无障碍：
 - data/UI/asset ownership 边界：
-- 适用的 layout-spec 路径 / validator / 外部 spec hash（`phase: sketch` 是关系数据，不要求草图画面）：
+- 适用的 layout-spec 路径 / validator（`phase: sketch` 是关系数据，不要求草图画面）：
 - 若使用 Code Sketch，记录 snapshot-id、diff、可用的 code SHA 和截图身份，以及独立审阅结论；截图由用户人工检查：
 
 ## 高保真冻结
 
 - 全局方向：
 - 所选 Figma fileKey／nodeId／节点链接／candidate ID／状态／视口：
-- 真实预览快照路径及 SHA-256；设计节点结构冻结记录与摘要：
+- 真实预览快照路径；设计节点结构冻结记录与路径：
 - 用户确认时间：
 - 必须遵守的视觉约束 / 允许偏差：
 - 参考条件（语言、真实文案、内容状态、安全区；画布与资源密度沿用冻结图记录）：

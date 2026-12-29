@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { assertModuleGlobalData } from '../../skills/app-workflow-control/scripts/runtime/foundation-data.mjs';
 import { callEntityPanelTool } from '../../skills/app-workflow-control/scripts/runtime/module-entity-panel-tools.mjs';
-import { assertFinalizedModuleEntityReview, moduleReviewEntities } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review.mjs';
+import { assertFinalizedModuleEntityReview } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review.mjs';
 import { assertNewSharedIds, publishedModuleEntities } from '../../skills/app-workflow-control/scripts/runtime/module-shared-data.mjs';
 import { advanceVisual, assessChange, initializeWork, loadWork, reviseModule, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { bindImplementation, createFixture, frozenReview, prepareFormalVisualFixture, putFoundationDataFixture, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
@@ -60,25 +60,26 @@ async function register(repo, workItem, kind = 'shared-new') {
   }
   assert.equal(impact.route.level, 'L2');
   assert.equal(impact.route.phase, 'V1');
-  plan.assessment = { basisSha256: impact.basisSha256, noDisplayReason: '数据服务内部交接', decisions: [],
+  plan.assessment = { basisVersion: impact.basisVersion, noDisplayReason: '数据服务内部交接', decisions: [],
     relatedWorkItems: impact.relatedWorkItems.map(item => ({ workItemPath: item.workItemPath, action: 'verify', reason: '复核读取' })) };
   await putJson(repo, spec, plan);
   await reviseModule({ repo, workItem, spec });
   return loadWork(repo, workItem);
 }
 
-/** 独立终审必须绑定来源路径和实体版本，正式页面也要能通过同一份引用完成 V1 冻结。 */
+/** 实体终审与来源核验分别检查用户决定和共享引用，正式页面沿用同一份有效引用。 */
 async function verifyVisualConsumer(repo, layer) {
   const page = await initializeWork({ repo, args: { id: 'history', stack: 'flutter', type: 'PAGE', objective: '查询历史订单' } });
   const workPath = page.metadata.workItemPath;
   const { plan, planPath } = await prepareFormalVisualFixture({ repo, workPath });
   const reviewed = withModuleEntityReview({ ...plan, dataLayer: layer });
   const [ref] = layer.moduleData;
-  for (const patch of [{ sha256: '0'.repeat(64) }, { workItemPath: workPath }]) {
-    const changed = { ...layer, moduleData: [{ ...ref, ...patch }] };
-    assert.throws(() => assertFinalizedModuleEntityReview({ ...reviewed, dataLayer: changed }), /最终确认/);
-  }
   const work = loadWork(repo, workPath);
+  assert.doesNotThrow(() => assertFinalizedModuleEntityReview(reviewed));
+  for (const [patch, reason] of [[{ id: 'local' }, /未生效/], [{ workItemPath: workPath }, /不能引用自身/]]) {
+    const changed = { ...layer, moduleData: [{ ...ref, ...patch }] };
+    assert.throws(() => assertModuleGlobalData(repo, work, { ...reviewed, dataLayer: changed }), reason);
+  }
   work.visual.modulePlanRef = await frozenReview(repo, await putJson(repo, planPath, reviewed));
   await putJson(repo, workPath, work);
   await approvePlan(repo, workPath);
@@ -91,8 +92,7 @@ test('新增共享定义必须经过 V1 真实批准和 V4 验收后才可按实
   const plan = await preparePlan(repo, workItem, { records: [record, { ...record, id: 'local' }] });
   const pending = await register(repo, workItem);
   assert.deepEqual(publishedModuleEntities(repo, pending), []);
-  const reviewed = moduleReviewEntities({ ...plan, objectId: plan.workItemId });
-  const reference = { workItemPath: workItem, id: record.id, sha256: reviewed.get('record:order').sha256 };
+  const reference = { workItemPath: workItem, id: record.id };
   const layer = { records: [], noDataReason: '只读订单', moduleData: [reference] };
   const reader = loadWork(repo, consumer);
   /** 使用同一消费工作项逐个替换引用条件，避免误把另一门禁的报错判为匹配。 */
@@ -105,7 +105,7 @@ test('新增共享定义必须经过 V1 真实批准和 V4 验收后才可按实
   assert.throws(() => verify(layer), /未通过来源模块 V4/);
   await transitionWork({ repo, workItem, to: 'PASSED', args: { decision: decision.path } });
   const accepted = loadWork(repo, workItem);
-  assert.deepEqual(publishedModuleEntities(repo, accepted), [{ id: 'order', sha256: reference.sha256, record }]);
+  assert.deepEqual(publishedModuleEntities(repo, accepted), [{ id: 'order', record }]);
   assert.doesNotThrow(() => verify(layer));
   assert.doesNotThrow(() => verify({ ...layer, moduleData: [{ ...reference, fields: ['number'], purpose: '展示订单号' }] }));
   for (const fields of [[], ['number', 'number'], ['missing'], 'number']) {
@@ -113,29 +113,32 @@ test('新增共享定义必须经过 V1 真实批准和 V4 验收后才可按实
   }
   assert.throws(() => verify({ ...layer, moduleData: [{ ...reference, purpose: ' ' }] }), /用途须为非空/);
   assert.throws(() => verify({ ...layer, moduleData: [{ ...reference, workItemPath: consumer }] }), /不能引用自身/);
-  const changed = { ...plan, dataLayer: { records: [{ ...record, owner: '另一个模块' }] } };
-  assert.throws(() => assertModuleGlobalData(repo, accepted, changed), /首次验收定义不一致.*global-data/);
-  for (const patch of [{ projectId: 'elsewhere' }, { stack: 'expo' }, { productProjectRef: { path: 'project.json', sha256: '0'.repeat(64) } }]) {
+  const changed = { ...plan, dataLayer: { records: [{ ...record, meaning: '提交成功的订单' }] } };
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, accepted, changed));
+  changed.dataLayer.records[0].id = 'unregistered';
+  assert.throws(() => assertModuleGlobalData(repo, accepted, changed), /唯一、同名的 V1 定义/);
+  for (const patch of [{ projectId: 'elsewhere' }, { stack: 'expo' }, { productProjectRef: { path: 'project.json' } }]) {
     assert.throws(() => verify(layer, { ...reader, ...patch }), /同一基线/);
   }
   assert.throws(() => verify({ ...layer, records: [record] }), /与本地定义或全局引用冲突/);
   assert.throws(() => verify({ ...layer, globalData: { records: [{ id: 'order' }] } }), /与本地定义或全局引用冲突/);
   assert.throws(() => verify({ ...layer, moduleData: [reference, reference] }), /唯一实体 ID/);
-  assert.throws(() => verify({ ...layer, moduleData: [{ ...reference, sha256: accepted.modulePlanRef.sha256 }] }), /冻结摘要不一致/);
-  assert.throws(() => verify({ ...layer, moduleData: [{ ...reference, id: 'local', sha256: reviewed.get('record:local').sha256 }] }), /未生效/);
+  assert.doesNotThrow(() => verify(structuredClone(layer)));
+  assert.throws(() => verify({ ...layer, moduleData: [{ ...reference, id: 'local' }] }), /未生效/);
   await preparePlan(repo, consumer, layer);
   const extension = await register(repo, consumer, 'shared-add');
   assert.throws(() => verify({ records: [] }, extension), /共享扩展必须引用/);
   await prepareImplementation(repo, consumer);
   assert.equal(loadWork(repo, consumer).moduleStage, 'V3');
   await verifyVisualConsumer(repo, layer);
-  // 不能只凭 effective 和原实体摘要放行，验收冻结材料和批准决定也要保持有效。
+  // 不能只凭 effective 放行，验收记录和批准决定也要保持有效。
   const run = await readWork(repo, accepted.moduleRunRef.path);
-  await putJson(repo, accepted.moduleRunRef.path, { changed: true });
-  assert.throws(() => verify(layer), /冻结记录/);
+  await putJson(repo, accepted.moduleRunRef.path, { ...run, evidence: [] });
+  assert.throws(() => verify(layer), /冻结记录缺少当前证据清单/);
   await putJson(repo, accepted.moduleRunRef.path, run);
-  await putJson(repo, accepted.modulePlanDecisionRef.path, { changed: true });
-  assert.throws(() => verify(layer), /审阅决定/);
+  const approval = await readWork(repo, accepted.modulePlanDecisionRef.path);
+  await putJson(repo, accepted.modulePlanDecisionRef.path, { ...approval, decision: 'REJECTED' });
+  assert.throws(() => verify(layer), /需要当前版本的人工确认/);
 });
 
 test('登记和冻结均拒绝重名、缺失定义、不完整契约和虚构的验收条目', async t => {
@@ -168,7 +171,7 @@ test('未声明 globalData 时也不能覆盖阶段 4 已冻结的同名实体',
   await bindImplementation({ repo, work, workPath, stage: 'foundation' });
   await putFoundationDataFixture(repo, work, [{ ...orderRecord(), verification: 'fixture-flow' }]);
   const card = await callEntityPanelTool(repo, 'show_stage4_global_entities', { projectPath: repo, workItemPath: workPath });
-  await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: card.token, planSha256: card.planSha256, action: 'finalize' });
+  await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: card.token, reviewVersion: card.reviewVersion, action: 'finalize' });
   await transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} });
   const frozen = loadWork(repo, workPath);
   await assert.rejects(register(repo, workItem), /已由阶段 4 定义/);
@@ -187,8 +190,8 @@ test('共享定义方新增可选字段后工程核验生效，只读旧字段�
   const decision = await moduleDecision(repo, workItem, 'V4');
   await transitionWork({ repo, workItem, to: 'PASSED', args: { decision: decision.path } });
   const first = loadWork(repo, workItem);
-  const [{ sha256 }] = publishedModuleEntities(repo, first);
-  const link = { id: record.id, workItemPath: workItem, sha256, fields: ['number'], purpose: '展示订单号' };
+  assert.deepEqual(publishedModuleEntities(repo, first), [{ id: record.id, record }]);
+  const link = { id: record.id, workItemPath: workItem, fields: ['number'], purpose: '展示订单号' };
   const layer = { records: [], noDataReason: '只读订单', moduleData: [link] };
   await preparePlan(repo, consumer, layer);
   const reader = loadWork(repo, consumer);
@@ -199,7 +202,7 @@ test('共享定义方新增可选字段后工程核验生效，只读旧字段�
   const spec = await putJson(repo, 'checkout/extend.json', input);
   const { impact } = assessChange({ repo, workItem, spec }).metadata;
   assert.deepEqual(impact.relatedWorkItems, []);
-  input.assessment = { basisSha256: impact.basisSha256, noDisplayReason: '无显示变化', decisions: [], relatedWorkItems: [] };
+  input.assessment = { basisVersion: impact.basisVersion, noDisplayReason: '无显示变化', decisions: [], relatedWorkItems: [] };
   await putJson(repo, spec, input);
   await reviseModule({ repo, workItem, spec });
   const next = loadWork(repo, workItem);
@@ -220,11 +223,10 @@ test('共享定义方新增可选字段后工程核验生效，只读旧字段�
   assert.equal(current.moduleAcceptanceRef, undefined);
   const [published] = publishedModuleEntities(repo, current);
   assert.deepEqual(published.record, record);
-  assert.notEqual(published.sha256, sha256);
+  assert.equal(published.id, record.id);
   assert.doesNotThrow(() => assertModuleGlobalData(repo, reader, { dataLayer: layer }));
   assert.deepEqual(loadWork(repo, consumer), reader);
   link.fields = ['status'];
-  assert.throws(() => assertModuleGlobalData(repo, reader, { dataLayer: layer }), /冻结摘要不一致/);
-  link.sha256 = published.sha256;
+  // 提供方已发布更新，消费者无需手动重建字段引用。
   assert.doesNotThrow(() => assertModuleGlobalData(repo, reader, { dataLayer: layer }));
 });

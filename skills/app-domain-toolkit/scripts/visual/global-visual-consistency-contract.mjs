@@ -77,11 +77,10 @@ export function collectGlobalAnchorPaths(baseline) {
 
 /** 返回全局基线的稳定身份，供生成记录和证据失效判断复用。 */
 export function globalVisualBaselineIdentity(baseline) {
-  if (!isObject(baseline)) return { id: "", version: "", style_fingerprint: "", document: "" };
+  if (!isObject(baseline)) return { id: "", version: "", document: "" };
   return {
     id: baseline.id ?? "",
     version: baseline.version ?? "",
-    style_fingerprint: baseline.style_fingerprint ?? "",
     document: baseline.document ?? "",
   };
 }

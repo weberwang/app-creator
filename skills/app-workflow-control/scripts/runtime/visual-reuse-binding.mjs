@@ -141,9 +141,9 @@ function samePath(repo, left, right) {
   return process.platform === 'win32' ? leftPath.toLowerCase() === rightPath.toLowerCase() : leftPath === rightPath;
 }
 
-/** 比较路径和内容指纹的共同身份。 */
+/** 比较项目内规范路径。 */
 function sameFileIdentity(repo, left, right) {
-  return Boolean(left && right && left.sha256 === right.sha256 && samePath(repo, left.path, right.path));
+  return Boolean(left && right && samePath(repo, left.path, right.path));
 }
 
 /** 复验场景阶段确认的来源链，返回真实来源工作项身份。 */

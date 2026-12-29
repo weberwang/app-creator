@@ -50,7 +50,7 @@ export async function stage4ArtFixture(t, stack = 'phaser', context) {
   const sketch = { stage: '4', kind: 'global-style-sketches', reviewId: 'sketches', title: '风格草图',
     mode: 'select-one', hasCharacters: true, styleDecisionRef: confirmed.decisionRef, items: images };
   const sketchArgs = { workItemPath: workPath, manifestPath: sketchPath };
-  /** 使用独立的测试文件验证各图的身份和摘要，不判断显示效果。 */
+  /** 使用独立的测试文件验证各图的身份，不判断显示效果。 */
   async function page(id, title) {
     const path = await put(repo, root + id + '.png', syntheticDesignPng(id, 24, 24));
     return { id, title, description: title + '的项目依据', image: await frozenReview(repo, path) };

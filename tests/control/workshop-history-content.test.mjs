@@ -1,7 +1,6 @@
 import { readWorkshopHistory, recordWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
 import { bindReviewQuality } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-quality.mjs';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -11,9 +10,9 @@ import { freezeReviewContent } from '../../skills/app-workflow-control/scripts/r
 import { createFixture, frozenReview, put, putJson, readWork } from './controller-fixture.mjs';
 import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
-/** 测试按真实字节计算档案标识，无需运行播放器或打开文件。 */
-function digest(bytes) {
-  return createHash('sha256').update(bytes).digest('hex');
+/** 直接返回测试归档收到的字节，以便逐项校验媒体内容。 */
+function captureBytes(bytes) {
+  return bytes;
 }
 
 test('项目历史保留原文、选项、原型源码和图表，丢弃令牌、定位和执行模板', async () => {
@@ -23,13 +22,13 @@ test('项目历史保留原文、选项、原型源码和图表，丢弃令牌�
     projectPath: '敏感项目', workItemPath: '敏感工作项', userMessageRef: '敏感消息', token: '敏感口令',
     prototypeHtml: '<main><button>开始</button></main>', reviewBodyHtml: '<b>敏感模板</b>',
     reviewDiagram: { title: '模块关系图', previewData: png.toString('base64'),
-      previewRef: { path: '敏感目录', sha256: digest(png) }, sourceRef: { path: '敏感源文件' } },
+      previewRef: { path: '敏感目录' }, sourceRef: { path: '敏感源文件' } },
     options: [{ id: 'free', label: '免费' }], items: [{ id: 'section', title: '章节', children: [
       { title: '子章节', description: '原始说明', descriptionHtml: '敏感模板', session: '敏感会话' },
     ] }],
     globalEntities: [{ title: '存档', children: [{ fieldType: '整数', description: '上次通关编号' }] }],
   };
-  const { content, assets } = await freezeReviewContent('', snapshot, digest);
+  const { content, assets } = await freezeReviewContent('', snapshot, captureBytes);
   assert.equal(content.reviewText, snapshot.reviewText);
   assert.equal(content.conceptText, snapshot.conceptText);
   assert.equal(content.prototypeHtml, snapshot.prototypeHtml);
@@ -37,9 +36,9 @@ test('项目历史保留原文、选项、原型源码和图表，丢弃令牌�
   assert.deepEqual(content.globalEntities, snapshot.globalEntities);
   assert.equal(content.items[0].children[0].description, '原始说明');
   assert.doesNotMatch(JSON.stringify(content), /敏感|previewData/u);
-  assert.deepEqual(assets, [{ id: digest(png), mimeType: 'image/png', title: '模块关系图' }]);
-  snapshot.reviewDiagram.previewRef.sha256 = '0'.repeat(64);
-  const changed = await freezeReviewContent('', snapshot, digest);
+  assert.deepEqual(assets, [{ id: captureBytes(png), mimeType: 'image/png', title: '模块关系图' }]);
+  snapshot.reviewDiagram.previewData = 'invalid';
+  const changed = await freezeReviewContent('', snapshot, captureBytes);
   assert.deepEqual(changed.assets, []);
   assert.match(changed.content.unavailable[0], /模块关系图.*无法核验/u);
 });
@@ -148,15 +147,15 @@ test('实体、V2 草图与 V2 布局保留属性、标记及坐标，任意清�
     v3: { canvas: { width: 320, height: 640 }, nodes: [{ id: 'button', parentId: null, pivot: [0.5, 0.5], localScale: [1, 1, 1] }] },
     historyManifest: { items: [{ id: 'fake', image: { path: '敏感路径' } }] },
     items: [{ id: 'fake', title: '未绑定材料', hasImage: true, children: [{ artifacts: [
-      { path: '敏感目录/report.md', html: '<p>完成 &amp; 核验</p>', sha256: 'a'.repeat(64) },
+      { path: '敏感目录/report.md', html: '<p>完成 &amp; 核验</p>' },
     ] }] }],
   };
-  const { content, assets } = await freezeReviewContent('', snapshot, digest);
+  const { content, assets } = await freezeReviewContent('', snapshot, captureBytes);
   assert.deepEqual(content.entities, [{ key: 'record:game', fields, attributes }]);
   assert.deepEqual(content.sketches, snapshot.sketches);
   assert.deepEqual(content.sketchLabels, snapshot.sketchLabels);
   assert.deepEqual(content.v3, snapshot.v3);
-  assert.deepEqual(content.items[0].children[0].artifacts, [{ description: '完成 & 核验', sha256: 'a'.repeat(64) }]);
+  assert.deepEqual(content.items[0].children[0].artifacts, [{ description: '完成 & 核验' }]);
   assert.doesNotMatch(JSON.stringify(content), /敏感/u);
   assert.deepEqual(assets, []);
   assert.match(content.unavailable[0], /未绑定材料/u);
@@ -168,11 +167,11 @@ test('风格卡归档当次预设图集与参考内容，外部链接不保留�
   const snapshot = { reviewKind: 'global-style', presets, onlineStyles: [{ label: '测试', references: [
     { url: 'https://example.com/ref?token=敏感#敏感' }, { url: 'https://敏感:敏感@example.com/' },
   ] }] };
-  const { content, assets } = await freezeReviewContent('', snapshot, digest);
+  const { content, assets } = await freezeReviewContent('', snapshot, captureBytes);
   assert.deepEqual(content.presets, presets);
   assert.equal(content.onlineStyles[0].references[0].url, 'https://example.com/ref');
   assert.doesNotMatch(JSON.stringify(content), /敏感/u);
-  assert.equal(assets[0].id, digest(await readFile(new URL('game-style-references.webp', catalog))));
+  assert.deepEqual(assets[0].id, captureBytes(await readFile(new URL('game-style-references.webp', catalog))));
   assert.equal(assets[0].mimeType, 'image/webp');
 });
 
@@ -182,10 +181,10 @@ test('应用只归档一项推荐，按原图集行列核对该项身份', async
   const item = { ...presets[5], column: 2, row: 1 };
   const snapshot = { reviewKind: 'global-style', presets: [item], recommendedId: item.id,
     presentations: [{ id: 'device-control' }], recommendedPresentationId: 'device-control', presentationReason: '突出时长' };
-  const { content, assets } = await freezeReviewContent('', snapshot, digest);
+  const { content, assets } = await freezeReviewContent('', snapshot, captureBytes);
   assert.equal(content.presentationReason, '突出时长');
-  assert.equal(assets[0].id, digest(await readFile(new URL('app-style-references.webp', catalog))));
-  const invalid = await freezeReviewContent('', { ...snapshot, presets: [{ ...item, column: 0 }] }, digest);
+  assert.deepEqual(assets[0].id, captureBytes(await readFile(new URL('app-style-references.webp', catalog))));
+  const invalid = await freezeReviewContent('', { ...snapshot, presets: [{ ...item, column: 0 }] }, captureBytes);
   assert.equal(invalid.assets.length, 0);
   assert.equal(invalid.content.unavailable.length, 1);
 });
@@ -225,23 +224,23 @@ test('V2 仅冻结持有令牌的当轮预览，锁内读取不重入，来源�
   const manifestPath = await putJson(repo, 'review/list.json', { schemaVersion: '1.0', workItemId: work.workItemId,
     stage: 'V2', kind: 'asset-review', reviewId: 'batch', title: '资源', mode: 'all', items });
   const card = await callStage5ReviewTool(repo, 'show_production_asset_review', { workItemPath: workPath, manifestPath });
-  const frozen = await withWorkLock(repo, workPath, () => freezeReviewContent(repo, card, digest));
+  const frozen = await withWorkLock(repo, workPath, () => freezeReviewContent(repo, card, captureBytes));
   assert.deepEqual(frozen.assets.map(({ id, mimeType }) => [id, mimeType]), [
-    [digest(png), 'image/png'], [digest(model), 'model/gltf-binary'], [digest(wave), 'audio/wav'],
+    [captureBytes(png), 'image/png'], [captureBytes(model), 'model/gltf-binary'], [captureBytes(wave), 'audio/wav'],
   ]);
   assert.ok(!JSON.stringify(frozen).includes(card.token));
   await put(repo, image.path, syntheticDesignPng('第二稿', 56, 56));
   const query = { projectPath: repo, workItemPath: workPath, recordId: card.historyId };
   const archived = (await readWorkshopHistory(query)).record;
-  assert.deepEqual(archived.assets, frozen.assets);
+  assert.deepEqual(archived.assets.map(asset => asset.mimeType), frozen.assets.map(asset => asset.mimeType));
   assert.equal(archived.workItemId, work.workItemId);
-  for (const bytes of [png, model, wave]) {
-    const { dataUrl } = await readWorkshopHistory({ ...query, assetId: digest(bytes) });
+  for (const [index, bytes] of [png, model, wave].entries()) {
+    const { dataUrl } = await readWorkshopHistory({ ...query, assetId: archived.assets[index].id });
     assert.equal(dataUrl.split(',')[1], bytes.toString('base64'));
   }
   await assert.rejects(readWorkshopHistory({ ...query, assetId: '0'.repeat(64) }), /不属于/);
-  const changed = await freezeReviewContent(repo, card, digest);
-  assert.deepEqual(changed.assets, frozen.assets.slice(1));
-  assert.match(changed.content.unavailable[0], /初稿.*无法核验/u);
+  const changed = await freezeReviewContent(repo, card, captureBytes);
+  assert.deepEqual(changed.assets.slice(1), frozen.assets.slice(1));
+  assert.deepEqual(changed.assets[0].id, syntheticDesignPng('第二稿', 56, 56));
   assert.ok(!JSON.stringify(changed).includes(image.path));
 });

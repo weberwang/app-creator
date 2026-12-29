@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { decodePngRgba, encodePngRgba } from "../../../app-asset-workflow/scripts/png-raster.mjs";
@@ -49,11 +48,6 @@ export function inspectTransparencyPixels(image, { alphaThreshold = 1, region } 
       height: maxY - minY + 1,
     },
   };
-}
-
-/** 以固定前缀记录预览和源图的真实字节身份。 */
-function sha256(bytes) {
-  return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 }
 
 /** 按当前平台的路径大小写规则比较可能冲突的产物路径。 */
@@ -109,7 +103,7 @@ export async function assertTransparencyPreviewPathsAvailable(options = {}) {
 /**
  * 读取实际 PNG Alpha 并生成深浅底检查图；可选候选摘要仅随输出记录。
  */
-export async function writeTransparencyPreviews({ sourceFile, previewDirectory, candidateSha256, reservedPaths = [] } = {}) {
+export async function writeTransparencyPreviews({ sourceFile, previewDirectory, reservedPaths = [] } = {}) {
   const files = await assertTransparencyPreviewPathsAvailable({ sourceFile, previewDirectory, reservedPaths });
   const bytes = await readFile(sourceFile);
   const image = decodePngRgba(bytes);
@@ -148,10 +142,8 @@ export async function writeTransparencyPreviews({ sourceFile, previewDirectory, 
   }
 
   return {
-    ...(candidateSha256 ? { candidate_sha256: candidateSha256 } : {}),
     source_file: sourceFile,
-    source_sha256: sha256(bytes),
-    light: { file: files.light, sha256: sha256(lightBytes), background_color: backgrounds.light.hex },
-    dark: { file: files.dark, sha256: sha256(darkBytes), background_color: backgrounds.dark.hex },
+    light: { file: files.light, background_color: backgrounds.light.hex },
+    dark: { file: files.dark, background_color: backgrounds.dark.hex },
   };
 }

@@ -7,13 +7,13 @@ import { listProjectWorkshopReviewResults } from './project-review-card.mjs';
 import { needsDisplayPlanReview } from './display-plan-review.mjs';
 import { bindingFor, slotKey } from './stage5-review-records.mjs';
 import { isCurrentReviewBatch, listGenericWorkshopReviewResults } from './stage5-review-tools.mjs';
-import { historyDigest, historyRows, historyScope } from './workshop-history-store.mjs';
+import { historyRows, historyScope } from './workshop-history-store.mjs';
 import { readTargetJson } from './target-records.mjs';
 import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
 
-/** 决定文件保留历史副本，必须与活动槽登记的路径和摘要同时相符。 */
+/** 决定文件保留历史副本，必须与活动槽登记的路径相符。 */
 function matches(ref, expected) {
-  return ref?.path === expected.path && ref.sha256 === expected.sha256;
+  return ref?.path === expected.path;
 }
 
 /** 只重验指定批次。推进后的原卡已不能再送审，但仍须核验原稿、全部附件及上游。 */
@@ -39,7 +39,7 @@ function projectRow({ repo, workItemPath, work }, node) {
 
 /** 新稿会替换旧槽，历史仅作撤销检查，不能单独用作决定或新稿的凭据。 */
 function originalRevisionSource({ repo, workItemPath }, record) {
-  const revision = historyDigest(record.generation);
+  const revision = record.generation;
   const rows = historyRows(historyScope(repo, workItemPath));
   const old = rows.find((item) => item.revision === revision && item.kind === (record.kind ?? 'concept')
     && item.batchId === record.reviewId);
@@ -79,7 +79,7 @@ export function assertContinuationDecision(current, entry, record, receipt) {
   if (revise && (receipt.workItemPath !== entry.workItemPath || receipt.node !== entry.node
     || !receipt.reviewVersion || receipt.reviewVersion === record.generation)) throw invalid();
   if (record.slotKey) {
-    // 局部修订会换执行证据目录，V4 新卡以同一业务批次和新目录定位，原退回决定仍按旧摘要复核。
+    // 局部修订会换执行证据目录，V4 新卡以同一业务批次和新目录定位，原退回决定仍按原代次复核。
     const runtimeRevision = revise && record.stage === 'V4' && record.kind === 'runtime-acceptance';
     const activeKey = runtimeRevision ? slotKey(bindingFor(repo, current.workItemPath, work, undefined, record)) : record.slotKey;
     const row = batch(current, activeKey, entry.intent === 'advance');
@@ -87,7 +87,7 @@ export function assertContinuationDecision(current, entry, record, receipt) {
       || entry.node !== [row.phaseId, row.visualStage ?? '', row.kind].join('/')) throw invalid();
     if (revise) {
       if (receipt.reviewId !== row.reviewId || receipt.reviewVersion !== row.reviewVersion || row.decision !== 'PENDING'
-        || row.manifestRef.sha256 === record.manifestRef.sha256 || !originalRevisionSource(current, record)) throw invalid();
+        || !originalRevisionSource(current, record)) throw invalid();
     } else if (row.reviewVersion !== record.generation || !matches(row.decisionRef, entry.source)) throw invalid();
     return;
   }
@@ -95,9 +95,8 @@ export function assertContinuationDecision(current, entry, record, receipt) {
     const visual = work.visual;
     if (!visual || visual.objectId !== record.objectId || !needsDisplayPlanReview(repo, work)) throw invalid();
     if (revise) {
-      if (visual.displayPlanReviewRef || visual.displayPlanDraftRevision !== receipt.reviewVersion
-        || visual.displayPlanDraftRef.sha256 === record.targetSha256) throw invalid();
-    } else if (!matches(visual.displayPlanReviewRef, entry.source) || visual.displayPlanDraftRef.sha256 !== record.targetSha256) throw invalid();
+      if (visual.displayPlanReviewRef || visual.displayPlanDraftRevision !== receipt.reviewVersion) throw invalid();
+    } else if (!matches(visual.displayPlanReviewRef, entry.source) || visual.displayPlanDraftRef?.path !== record.targetRef) throw invalid();
     return;
   }
   const row = projectRow(current, entry.node);

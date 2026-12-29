@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -15,7 +14,7 @@ export function putResource(root, path, data) {
   const bytes = typeof data === 'string' ? data : JSON.stringify(data);
   mkdirSync(dirname(join(root, path)), { recursive: true });
   writeFileSync(join(root, path), bytes);
-  return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { path };
 }
 
 /** 已批准需求与决策分开冻结，生产前不依赖先写一行加载代码。 */
@@ -30,5 +29,5 @@ export function planResource(root, file, key, type = 'SpriteFrame', overrides = 
     entries: [{ file, key, type }], dependencies: [], ...overrides,
   };
   const ref = putResource(root, 'docs/creator-resource-plan.json', { schemaVersion: '1.0', groups: [group] });
-  return { group, ref, requirements: { path: basis.path, sha256: basis.sha256 } };
+  return { group, ref, requirements: { path: basis.path } };
 }

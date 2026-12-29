@@ -36,7 +36,7 @@
     "scenes": ["MainScene"],
     "states": ["default"],
     "bindings": {
-      "code_candidate": "sha256:<64 位小写十六进制>",
+      "code_candidate": "candidate-01",
       "visual_baseline": "1.0.0"
     }
   },

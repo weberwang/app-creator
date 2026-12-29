@@ -34,7 +34,7 @@ function removeExpiredPreviews(root, now) {
   }
 }
 
-/** 令牌绑定项目、操作选项和计划摘要，重连后的 MCP 进程也能核对同一预览。 */
+/** 令牌绑定项目、操作选项和影响范围，重连后的 MCP 进程也能核对同一预览。 */
 export async function saveResetPreview(preview) {
   const now = Date.now();
   const root = previewDirectory(true);
@@ -54,7 +54,7 @@ export function readResetPreview(repo, token) {
   if (!stat?.isFile() || stat.nlink !== 1 || stat.size > MAX_RECEIPT_BYTES) throw new WorkflowError(expired);
   const preview = readJson(root, name, '重置预览');
   if (preview.repo !== repo || !Number.isSafeInteger(preview.expires) || preview.expires <= Date.now()
-    || !/^[a-f0-9]{64}$/.test(preview.hash) || typeof preview.input?.workItemPath !== 'string') {
+    || typeof preview.input?.workItemPath !== 'string') {
     throw new WorkflowError(expired);
   }
   return preview;

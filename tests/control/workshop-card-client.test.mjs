@@ -290,7 +290,7 @@ test('提交报错可能发生在落盘后，再次确认须先回读原决定',
   async function raw(method, params) {
     calls.push(params.name);
     if (calls.length === 1) return { isError: true };
-    return { structuredContent: { ...snapshot, decisionSource: 'panel', decisionRef: { path: 'result', sha256: 'a'.repeat(64) },
+    return { structuredContent: { ...snapshot, decisionSource: 'panel', decisionRef: { path: 'result' },
       workshopContinuation: continuation() } };
   }
   assert.equal((await api.submitProjectReview(raw, snapshot, submission)).isError, true);

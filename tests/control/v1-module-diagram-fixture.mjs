@@ -28,7 +28,7 @@ export async function createModuleDiagramFixture(repo, prefix = 'approval') {
   const source = await frozenReview(repo, diagramPath);
   const item = {
     id: 'module-design-diagram', title: '模块设计图', description: '检查模块流程及要素',
-    image: { ...await frozenReview(repo, imagePath), sourceHashes: [source.sha256] }, artifacts: [source],
+    image: { ...await frozenReview(repo, imagePath) }, artifacts: [source],
   };
   return { item, image, diagramPath };
 }

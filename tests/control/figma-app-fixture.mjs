@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -9,7 +8,7 @@ import { extractFigmaLineLayout } from '../../skills/app-workflow-control/script
 export function writeFigmaFixture(repo, path, value) {
   const bytes = Buffer.isBuffer(value) ? value : Buffer.from(typeof value === 'string' ? value : JSON.stringify(value));
   mkdirSync(dirname(join(repo, path)), { recursive: true }); writeFileSync(join(repo, path), bytes);
-  return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { path };
 }
 
 /** 读取已存在合成记录，便于保留测试专门设置的状态与来源。 */
@@ -52,7 +51,7 @@ export function figmaSnapshotFixture(repo, work, { prefix, previewRef, candidate
       properties: { insets: { top: 8, right: 8, bottom: 8, left: 8 }, colors: { background: '#ffffff', foreground: '#222222' }, border: { width: 0, color: '#00000000' }, shape: { kind: 'rectangle', radius: 0 } } },
   ];
   if (nativePlan) {
-    const elements = nativePlan.elements.filter((item) => item.targetRef.path === previewRef.path && item.targetRef.sha256 === previewRef.sha256);
+    const elements = nativePlan.elements.filter((item) => item.targetRef.path === previewRef.path);
     // 每个目标视口都有自己的根元素，不能按主视口的固定 ID 识别。
     const rootElement = elements.find((item) => item.parentId === null);
     const keys = new Map(elements.map((item, index) => [item.id, item === rootElement ? '1:1' : `1:${index + 2}`]));
@@ -101,7 +100,7 @@ export function attachFigmaBaselineFixture(repo, work) {
   const chosen = record.candidates.find((item) => item.candidateId === record.selectedCandidateId);
   const briefRef = writeFigmaFixture(repo, `figma-fixture/${work.workItemId}/baseline-brief.json`, { targetUsers: '合成测试用户', primaryTask: '相同任务', context: '相同条件', intent: 'explore', realContent: ['相同真实内容'], keyStates: ['默认'], platformConstraints: ['目标视口'], hardConstraints: ['相同业务'], explorationSpace: ['布局/排版'] });
   record.candidates = [chosen].map((candidate, index) => {
-    const previewRef = { path: candidate.path, sha256: createHash('sha256').update(readFileSync(join(repo, candidate.path))).digest('hex') };
+    const previewRef = { path: candidate.path };
     const { ref } = figmaSnapshotFixture(repo, work, { prefix: `figma-fixture/${work.workItemId}/baseline-${candidate.candidateId}`, previewRef, candidateId: candidate.candidateId, variant: index, briefRef });
     const snapshot = read(repo, ref);
     return { ...candidate, visualSourceRef: snapshot.reconstruction.visualSourceRef };
@@ -140,7 +139,7 @@ export function attachFigmaAppFixture(repo, work, doc, options = {}) {
   if (!target) target = { schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, candidateId: work.visual.candidateId, stage: 'V2', purpose: 'target', decision: 'APPROVED', userMessageRef: 'test-only://selected-image' };
   target = { ...target, rebuildAuthorization: target.rebuildAuthorization ?? { scope: 'faithful', userMessageRef: 'test-only://rebuild-authorized' },
     scope: target.scope ?? { kind: 'full-object', designItemIds: [], conditionIds: [] }, schemaVersion: target.schemaVersion ?? '1.0',
-    referenceTarget: target.referenceTarget ?? doc.referenceTarget, targetRef: target.targetRef ?? doc.referenceTarget.path, targetSha256: target.targetSha256 ?? doc.referenceTarget.sha256,
+    referenceTarget: target.referenceTarget ?? doc.referenceTarget, targetRef: target.targetRef ?? doc.referenceTarget.path,
     workItemId: target.workItemId ?? work.workItemId, objectId: target.objectId ?? work.visual.objectId, targetId: target.targetId ?? work.visual.objectId, candidateId: target.candidateId ?? work.visual.candidateId,
     stage: target.stage ?? 'V2', purpose: target.purpose ?? 'target', decision: target.decision ?? 'APPROVED', userMessageRef: target.userMessageRef ?? 'test-only://selected-image',
     visualSourceRef, approvedVisualSourceRefs: extraSources.length ? extraSources : [visualSourceRef],

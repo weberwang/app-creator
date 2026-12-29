@@ -187,7 +187,7 @@ function evidenceIndex(repo, work, manifest, excludedPaths) {
   return { root: `${pathKey(repo, work.evidenceRoot)}/`, reserved, identities, passed };
 }
 
-/** 每条引用仍独立核验摘要、当前文件身份及控制记录结构。 */
+/** 每条引用仍独立核验当前文件身份及控制记录结构。 */
 function rawEvidence(repo, index, ref, label) {
   const path = productionIdentity(repo, ref, label);
   const { absolute, key } = evidencePath(repo, path);
@@ -310,7 +310,7 @@ export function validateProductionIntegrationScope(repo, work, integrationScope)
   }
   if (work.workItemType !== 'INTEGRATION' || work.integrationPurpose !== 'final') throw new WorkflowError('生产总范围的整体检查只能用于最终集成');
   const frozen = integrationScope.productionScopeRef;
-  if (!frozen?.path || frozen.sha256 !== work.productionScopeRef.sha256 || pathKey(repo, frozen.path) !== pathKey(repo, work.productionScopeRef.path)) throw new WorkflowError('最终集成范围未绑定当前冻结的生产总范围');
+  if (!frozen?.path || pathKey(repo, frozen.path) !== pathKey(repo, work.productionScopeRef.path)) throw new WorkflowError('最终集成范围未绑定当前冻结的生产总范围');
   const expectedCasesMap = expectedCases(result);
   const scopeObjects = new Map(integrationScope.objects.map((entry) => [entry.objectId, entry]));
   for (const object of result.objects.values()) {

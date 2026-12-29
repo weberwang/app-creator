@@ -4,8 +4,7 @@
   "projectId": "replace-with-project-id",
   "stack": "unity",
   "visualResearchRef": {
-    "path": "docs/visual-research.json",
-    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    "path": "docs/visual-research.json"
   },
   "candidates": [
     {
@@ -104,7 +103,6 @@
   ],
   "selectedCandidateId": "",
   "selectionReviewRef": {
-    "path": "art/reviews/baseline-human-review.json",
-    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    "path": "art/reviews/baseline-human-review.json"
   }
 }

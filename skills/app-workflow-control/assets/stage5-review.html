@@ -511,7 +511,7 @@
       let active = 0, length = 0;
       /** 同批同源的相同内容可合并，缺少摘要时按本轮条目标识隔离。 */
       function key(item, deliveryKey, source) {
-        return JSON.stringify([deliveryKey, source, item.imageSha256 ? 'sha:' + item.imageSha256 : 'id:' + item.id]);
+        return JSON.stringify([deliveryKey, source, item.imagePath ?? item.id]);
       }
       /** 缓存按最近使用顺序淘汰，避免保留整批大图。 */
       function remove(id) {

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
@@ -11,7 +10,7 @@ import sharp from "../../../scripts/runtime/image-runtime.mjs";
 import * as core from "./frame-atlas-core.mjs";
 import { createVideoAtlasTools } from "../../../../app-domain-toolkit/scripts/animation/video-to-atlas.mjs";
 export const VIDEO_ATLAS_SCHEMA = "cocos-video-atlas/2";
-const { VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, sha256Bytes, writeAtlasOutputs, createCocosAtlasContract } = core;
+const { VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, writeAtlasOutputs, createCocosAtlasContract } = core;
 const tools = createVideoAtlasTools({ core, sharp, schema: VIDEO_ATLAS_SCHEMA, contractMethod: "createCocosAtlasContract", contractKey: "cc", toolName: "cocos-video-to-atlas", temporaryPrefix: "cocos-video-atlas-", includeRuntimeBinding: false });
 export { VideoAtlasError };
 export const { normalizeVideoAtlasOptions, runExternalCommand, renderVideoAtlasPreview, videoToAtlas } = tools;

@@ -1,10 +1,9 @@
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
-import { createReviewReader, currentDecision, currentSlot, reviewStageRoot, slotKey } from './stage5-review-records.mjs';
+import { bindingFor, createReviewReader, currentDecision, currentSlot, reviewStageRoot, slotKey } from './stage5-review-records.mjs';
 import { EVIDENCE_STAGES, isCurrentReviewBatch, KINDS } from './stage5-review-validation.mjs';
 import { getWorkSource } from './work-source.mjs';
 import { STAGES, VERSION_REVIEW } from './constants.mjs';
-import { moduleChangeHash } from './module-change-history.mjs';
 import { isGameFinal } from './game-final-acceptance.mjs';
 
 /** 游戏整体验收不能因从未送审、目录缺失或仅存在其他阶段的槽而跳过。 */
@@ -31,7 +30,7 @@ export function assertStageReviews(repo, work, stage, applicableKinds) {
   const artOutputs = new Set();
   let accepted = false;
   for (const name of readdirSync(directory.absolute)) {
-    if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
+    if (!/^(?!.*-[a-f0-9-]{36}\.json$)[A-Za-z0-9_-]+\.json$/.test(name)) continue;
     const slot = readJson(repo, directory.relative + '/' + name, '工程审阅槽');
     // V2 和 V3 等阶段可共用目录。在读取会被覆盖或删除的清单前，先按槽身份识别本轮批次。
     const binding = { repo, workItemPath, workItemId: work.workItemId, evidenceRoot, stage: slot?.reviewStage,
@@ -43,11 +42,11 @@ export function assertStageReviews(repo, work, stage, applicableKinds) {
     }
     // 本版收尾决定约束最终集成，不能因用户继续扩展或退回清单撤销已经通过的 V4。
     if (binding.kind === VERSION_REVIEW || binding.stage !== stage || (applicableKinds && !applicableKinds.has(binding.kind))) continue;
-    // 审阅槽只记录当时的差异，仍须由当前工作项独立计算本轮适用范围。
-    binding.moduleChangeHash = moduleChangeHash(work, binding.kind);
     const manifest = JSON.parse(read(repo, slot.manifestRef, '工程审阅清单', 1024 * 1024).bytes);
     if (manifest?.kind !== binding.kind || manifest.workItemId !== work.workItemId || manifest.stage !== stage
       || manifest.reviewId !== binding.reviewId) throw new WorkflowError('工程审阅清单与本轮送审范围不一致');
+    // 与送审入口共用当前批次、运行记录和收尾选择，避免漏读授权范围。
+    Object.assign(binding, bindingFor(repo, workItemPath, work, slot.manifestRef, manifest));
     const decision = currentDecision(binding, currentSlot(binding));
     if (decision?.decision !== 'APPROVED') {
       const reason = decision?.decision === 'REJECTED' ? '已退回，请修改后重新送审'
@@ -65,12 +64,12 @@ export function assertStageReviews(repo, work, stage, applicableKinds) {
     if (final && binding.kind === 'final-acceptance' && binding.reviewId === 'final-acceptance') accepted = true;
     if (stage === '4') {
       if (['global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design'].includes(binding.kind)) {
-        artOutputs.add(slot.decisionRef.sha256);
+        artOutputs.add(slot.decisionRef.path);
       }
-      if (binding.kind === 'global-art-boards') artInputs.add(manifest.sketchDecisionRef.sha256);
-      if (binding.kind === 'global-visual-baseline' && manifest.uiStandardsDecisionRef) artInputs.add(manifest.uiStandardsDecisionRef.sha256);
+      if (binding.kind === 'global-art-boards') artInputs.add(manifest.sketchDecisionRef.path);
+      if (binding.kind === 'global-visual-baseline' && manifest.uiStandardsDecisionRef) artInputs.add(manifest.uiStandardsDecisionRef.path);
       if (['global-ui-standards', 'global-character-design', 'global-visual-baseline'].includes(binding.kind) && manifest.artDecisionRef) {
-        artInputs.add(manifest.artDecisionRef.sha256);
+        artInputs.add(manifest.artDecisionRef.path);
       }
     }
     // 图集随决定导出，不在送审清单的 items 内。按已确认导出记录逐一复核正式文件。
@@ -83,7 +82,7 @@ export function assertStageReviews(repo, work, stage, applicableKinds) {
   }
   if (final && !accepted) requireFinalCard();
   // 单独来源的视觉基线没有图片选稿链；部分范围核验也不要求范围外的决定。
-  if ((!applicableKinds || applicableKinds.has('global-visual-baseline')) && [...artOutputs].some(hash => !artInputs.has(hash))) {
+  if ((!applicableKinds || applicableKinds.has('global-visual-baseline')) && [...artOutputs].some(path => !artInputs.has(path))) {
     throw new WorkflowError('整体画风选稿后须依次确认专项设定和完整画面合成定稿', 'ENGINEERING_REVIEW_REQUIRED');
   }
 }

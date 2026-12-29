@@ -9,7 +9,7 @@ description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项�
 
 ## 状态和边界
 
-[新增设计](references/project-designs.md)。阶段 5 各模块每批必做 [V0 需求分析](references/requirement-exploration.md)和[生产分析](references/content-production.md)，含轻量修复和设计提案。用 `v0_review` 审差异，待决不推进。[评估影响](references/change-impact.md)后直做，[沿用确认](references/review-reuse.md)。正式显示变化先确认稿，灰盒除外。清理或疑似重复时[先建议，逐项确认](references/stage5-review-cards.md)。
+[新增设计](references/project-designs.md)。阶段 5 各模块每批必做 [V0 需求分析](references/requirement-exploration.md)和[生产分析](references/content-production.md)，含轻量修复和设计提案。用 `v0_review` 审差异，待决不推进。改记录[先查全影响再同步](references/change-impact.md)，[沿用确认](references/review-reuse.md)。正式显示变化先确认稿，灰盒除外。清理或疑似重复时[先建议，逐项确认](references/stage5-review-cards.md)。
 
 阶段 5 V1–V3 用持续模式。游戏 V1 [首版完整灰盒](references/game-graybox.md)集成实测，原卡等试玩确认或明确跳过。V1 [方案](../app-domain-toolkit/references/module-design/overview.md)确认后，V2 [整卡确认后拆解生产](references/visual-target.md)，交稿前保存[独立原稿测量](references/visual-fidelity.md)，纠错按根因保留有效批准。按[局部复用和运行时变化](references/visual-target.md#asset-layering)决定分层，V3 逐态验证，V4 核验交付。[多态复用](references/version-visual-gate.md#v2-state-variants)。程序只绘纯色底。游戏禁 SaaS 风，按[事件](references/version-visual-gate.md#game-feedback)验证手感与反馈。
 

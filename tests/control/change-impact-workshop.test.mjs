@@ -51,7 +51,7 @@ async function revisionFixture(t, type = 'PAGE') {
   };
   previous.productionGroupsRef = await frozenReview(repo, await putJson(repo, 'private/old-groups.json', groups));
   const assessment = {
-    basisSha256: 'a'.repeat(64), directGroupIds: [groupIds[0]],
+    basisVersion: 'a'.repeat(64), directGroupIds: [groupIds[0]],
     decisions: visual ? [
       { groupIds: ['panel'], action: 'modify', reason: '面板顶边跟随导航栏' },
       { groupIds: ['help'], action: 'verify', reason: '浮层锚点独立' },
@@ -65,7 +65,7 @@ async function revisionFixture(t, type = 'PAGE') {
   const work = structuredClone(previous);
   const archivePath = previous.evidenceRoot + '/revision-' + (++work.revision) + '.json';
   const archive = { work: previous, impact, retainedSources: [], preview: { displayRequired: visual, relatedWorkItems: assessment.relatedWorkItems,
-    basisSha256: assessment.basisSha256, directGroupIds: assessment.directGroupIds, groupIds, stateIds } };
+    basisVersion: assessment.basisVersion, directGroupIds: assessment.directGroupIds, groupIds, stateIds } };
   work.moduleRevision = { ...impact, archiveRef: await frozenReview(repo, await putJson(repo, archivePath, archive)) };
   work.evidenceRoot += '-return-' + work.revision;
   if (visual) {

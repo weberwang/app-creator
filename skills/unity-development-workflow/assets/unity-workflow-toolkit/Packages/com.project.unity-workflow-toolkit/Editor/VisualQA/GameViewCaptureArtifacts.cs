@@ -1,7 +1,6 @@
 using System;
 using System.Globalization;
 using System.IO;
-using System.Security.Cryptography;
 using System.Text;
 using Project.UnityWorkflow.Core;
 using UnityEngine;
@@ -156,12 +155,6 @@ namespace Project.UnityWorkflow.VisualQA
                 {
                     return Failure("EXISTING_ARTIFACT_INVALID", "既有 PNG 或采集报告损坏、不匹配，已拒绝复用。", request);
                 }
-                if ((!string.IsNullOrEmpty(saved.screenshot.sha256) &&
-                     !string.Equals(saved.screenshot.sha256, HashBytes(pngBytes), StringComparison.Ordinal)) ||
-                    (HasLayoutRequest(request.layoutMeasurement) && string.IsNullOrEmpty(saved.screenshot.sha256)))
-                {
-                    return Failure("EXISTING_ARTIFACT_INVALID", "既有截图字节摘要与采集记录不一致，已拒绝复用。", request);
-                }
                 if (!HasValidLayoutEvidence(request, saved))
                 {
                     return Failure("EXISTING_LAYOUT_INVALID", "同帧布局报告缺失、内容变化或请求身份不一致，已拒绝复用。", request);
@@ -181,34 +174,17 @@ namespace Project.UnityWorkflow.VisualQA
                     DestroyTexture(decoded);
                 }
 
-                // 旧截图报告没有可选字段，Unity 可能将空引用还原为空实例。
+                // 未请求布局时，Unity 可能将空引用还原为空实例。
                 if (!HasLayoutRequest(request.layoutMeasurement))
                 {
                     saved.layoutMeasurement = null;
-                    saved.layoutRequestSha256 = null;
                 }
-                if (string.IsNullOrEmpty(saved.screenshot.sha256)) saved.screenshot.sha256 = null;
                 return saved;
             }
             catch (Exception)
             {
                 return Failure("EXISTING_ARTIFACT_INVALID", "既有 PNG 或采集报告无法读取或解码，已拒绝复用。", request);
             }
-        }
-
-        /// <summary>使用实际字节生成与工作流一致的小写 SHA-256。</summary>
-        public static string HashBytes(byte[] bytes)
-        {
-            using (SHA256 hash = SHA256.Create())
-            {
-                return BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-", string.Empty).ToLowerInvariant();
-            }
-        }
-
-        /// <summary>冻结全部嵌套布局参数，防止轮询时以同路径替换测量范围。</summary>
-        public static string HashLayoutRequest(LayoutMeasurementRequest request)
-        {
-            return !HasLayoutRequest(request) ? null : HashBytes(Encoding.UTF8.GetBytes(JsonUtility.ToJson(request)));
         }
 
         /// <summary>Unity 内联反序列化可能为缺失字段构造空对象，按完整空值识别未请求布局。</summary>
@@ -223,24 +199,34 @@ namespace Project.UnityWorkflow.VisualQA
                 (request.targets != null && request.targets.Count > 0));
         }
 
-        /// <summary>重读原生布局报告，核对请求、帧号、任务与真实摘要。</summary>
+        /// <summary>重读原生布局报告，核对请求、帧号、任务与实际测量范围。</summary>
         private static bool HasValidLayoutEvidence(GameViewCaptureRequest request, GameViewCaptureResult result)
         {
             if (!HasLayoutRequest(request.layoutMeasurement))
             {
-                return (result.layoutMeasurement == null || string.IsNullOrEmpty(result.layoutMeasurement.path)) &&
-                       string.IsNullOrEmpty(result.layoutRequestSha256);
+                return result.layoutMeasurement == null || string.IsNullOrEmpty(result.layoutMeasurement.path);
             }
             GameViewLayoutMeasurement reference = result.layoutMeasurement;
-            if (reference == null || !string.Equals(result.layoutRequestSha256, HashLayoutRequest(request.layoutMeasurement), StringComparison.Ordinal) ||
+            if (reference == null ||
                 !string.Equals(reference.path, Normalize(request.layoutMeasurement.outputPath), StringComparison.Ordinal) ||
                 reference.frameCount != result.screenshot.frameCount || string.IsNullOrWhiteSpace(reference.runId)) return false;
             string path = WorkflowPaths.ResolveProjectRelative(reference.path);
             if (!File.Exists(path)) return false;
             byte[] bytes = File.ReadAllBytes(path);
-            if (bytes.Length == 0 || !string.Equals(reference.sha256, HashBytes(bytes), StringComparison.Ordinal)) return false;
+            if (bytes.Length == 0) return false;
             var report = JsonUtility.FromJson<LayoutMeasurementReport>(Encoding.UTF8.GetString(bytes));
-            return report != null && (report.status == "PASS" || report.status == "MEASURED") &&
+            // 按测量目标逐项核对实际读数，避免同一路径被不同任务或范围复用。
+            var measurement = request.layoutMeasurement;
+            if (report == null || measurement.targets == null || report.measurements == null ||
+                report.measurements.Count != measurement.targets.Count || report.stateId != measurement.stateId ||
+                report.layoutPlanPath != Normalize(measurement.layoutPlanPath) || report.textOnly != measurement.textOnly) return false;
+            for (int index = 0; index < measurement.targets.Count; index++)
+            {
+                var target = measurement.targets[index];
+                var item = report.measurements[index];
+                if (target == null || item == null || item.id != target.id) return false;
+            }
+            return (report.status == "PASS" || report.status == "MEASURED") &&
                    report.measurementSource == "UNITY_EDITOR_LOADED_SCENE" && report.includesComponentSnapshots &&
                    report.runId == reference.runId && report.frameCount == reference.frameCount &&
                    report.taskId == request.taskId && report.candidateId == request.candidateId &&

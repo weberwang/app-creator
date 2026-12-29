@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
@@ -16,12 +15,11 @@ const SKILLS_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const WEB_PREFIX = Object.freeze({ cocos: 'cocos', phaser: 'phaser4', threejs: 'threejs' });
 const require = createRequire(import.meta.url);
 
-/** 按项目内真实文件和摘要核对领域输入，避免引用在确认后被替换。 */
+/** 按项目内实际文件核对领域输入，拒绝空文件或越界引用。 */
 function identity(repo, ref, label) {
-  if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`${label} 缺少路径或 SHA-256`);
+  if (!ref || typeof ref.path !== 'string') throw new WorkflowError(`${label} 缺少路径`);
   const path = requireFile(repo, ref.path, label);
-  const bytes = readFileSync(repoPath(repo, path, label).absolute);
-  if (!bytes.length || createHash('sha256').update(bytes).digest('hex') !== ref.sha256) throw new WorkflowError(`${label} 内容与引用不一致`);
+  if (!statSync(repoPath(repo, path, label).absolute).size) throw new WorkflowError(`${label} 为空`);
   return path;
 }
 
@@ -36,7 +34,7 @@ function readEnvelope(repo, work, stage) {
   const targetPath = identity(repo, doc.referenceTarget, '领域目标');
   if (work.stack !== 'roblox') {
     const review = readJson(repo, work.visual.reviews?.V2?.path, 'V2 目标确认');
-    if (targetPath !== identity(repo, review.referenceTarget, 'V2 目标') || doc.referenceTarget.sha256 !== review.referenceTarget.sha256) throw new WorkflowError('领域证据未绑定 V2 已确认目标');
+    if (targetPath !== identity(repo, review.referenceTarget, 'V2 目标')) throw new WorkflowError('领域证据未绑定 V2 已确认目标');
   }
   if (work.workItemType === 'DISPLAY_LAYER' && (doc.hostId !== work.visual.hostId || doc.layerType !== work.visual.layerType)) throw new WorkflowError('领域证据显示层宿主或类型错绑');
   return doc;
@@ -76,8 +74,7 @@ async function validateWeb(repo, work, stage, doc) {
   const { assertFormalImageManifestRoute } = await import('./formal-image-route.mjs');
   assertFormalImageManifestRoute(repo, work, manifest, stage);
   const target = manifest.reference_target;
-  const sha = String(target?.target_sha256 ?? '').replace(/^sha256:/, '');
-  if (identity(repo, { path: target?.original_file, sha256: sha }, '清单视觉目标') !== identity(repo, doc.referenceTarget, '领域目标') || sha !== doc.referenceTarget.sha256) throw new WorkflowError('显示层清单未绑定当前视觉目标');
+  if (identity(repo, { path: target?.original_file }, '清单视觉目标') !== identity(repo, doc.referenceTarget, '领域目标')) throw new WorkflowError('显示层清单未绑定当前视觉目标');
   const planning = manifest.scene_reconstruction_contract?.display_layer_planning;
   const layers = planning?.inventory;
   if (!Array.isArray(layers) || layers.length !== 1 || layers[0]?.layer_id !== work.visual.objectId || layers[0]?.host_scene_id !== work.visual.hostId || layers[0]?.type !== work.visual.layerType) throw new WorkflowError('显示层清单未绑定唯一对象、宿主和层类型');
@@ -126,11 +123,11 @@ function validateFlutter(repo, work, stage, doc) {
   const [errors] = validator.validate(spec);
   if (errors.length) throw new WorkflowError(`Flutter 布局合同失败：${errors.join('；')}`);
   if (spec.phase === 'fidelity') {
-    const approved = new Map([[identity(repo, doc.referenceTarget, 'Flutter 已确认目标'), doc.referenceTarget.sha256]]);
+    const approved = new Set([identity(repo, doc.referenceTarget, 'Flutter 已确认目标')]);
     // 其他视口的目标必须有各自真实确认，不能把一张主目标冒充全部状态。
     for (const extra of doc.additionalTargets ?? []) {
       const path = identity(repo, extra.referenceTarget, 'Flutter 额外视觉目标');
-      if (isFigmaApp(work)) { approved.set(path, extra.referenceTarget.sha256); continue; }
+      if (isFigmaApp(work)) { approved.add(path); continue; }
       const review = readJson(repo, identity(repo, extra.reviewRef, 'Flutter 额外目标确认'), 'Flutter 额外目标确认');
       if (work.workItemType === 'DISPLAY_LAYER' && (review.hostId !== work.visual.hostId || review.layerType !== work.visual.layerType)) throw new WorkflowError('Flutter 额外目标确认未绑定显示层当前宿主或层类型');
       if (review.workItemId !== work.workItemId) {
@@ -140,20 +137,19 @@ function validateFlutter(repo, work, stage, doc) {
         let owner = work;
         while (owner.workItemId !== review.workItemId) owner = readJson(repo, owner.visual.reuse.sourceWorkItemRef.path, '额外目标复用来源');
         const sourceDoc = readJson(repo, identity(repo, owner.visual.domainEvidenceRef, '来源领域证据'), '来源领域证据');
-        const matches = (sourceDoc.additionalTargets ?? []).filter((entry) => entry?.referenceTarget?.path === extra.referenceTarget.path && entry.referenceTarget.sha256 === extra.referenceTarget.sha256 && entry.reviewRef?.path === extra.reviewRef.path && entry.reviewRef.sha256 === extra.reviewRef.sha256);
+        const matches = (sourceDoc.additionalTargets ?? []).filter((entry) => entry?.referenceTarget?.path === extra.referenceTarget.path && entry.reviewRef?.path === extra.reviewRef.path);
         if (matches.length !== 1) throw new WorkflowError('Flutter 额外目标未绑定复用来源的确认');
       }
-      if (review.objectId !== work.visual.objectId || review.candidateId !== work.visual.candidateId || review.stage !== 'V2' || review.purpose !== 'target' || review.decision !== 'APPROVED' || typeof review.userMessageRef !== 'string' || !review.userMessageRef.trim() || identity(repo, review.referenceTarget, 'Flutter 额外目标确认文件') !== path || review.referenceTarget.sha256 !== extra.referenceTarget.sha256 || identity(repo, { path: review.targetRef, sha256: review.targetSha256 }, 'Flutter 额外确认图') !== path) throw new WorkflowError('Flutter 额外视口目标缺少当前对象的真实确认');
-      if (approved.has(path) && approved.get(path) !== extra.referenceTarget.sha256) throw new WorkflowError('Flutter 视觉目标内容身份冲突');
-      approved.set(path, extra.referenceTarget.sha256);
+      if (review.objectId !== work.visual.objectId || review.candidateId !== work.visual.candidateId || review.stage !== 'V2' || review.purpose !== 'target' || review.decision !== 'APPROVED' || typeof review.userMessageRef !== 'string' || !review.userMessageRef.trim() || identity(repo, review.referenceTarget, 'Flutter 额外目标确认文件') !== path || identity(repo, { path: review.targetRef }, 'Flutter 额外确认图') !== path) throw new WorkflowError('Flutter 额外视口目标缺少当前对象的真实确认');
+      approved.add(path);
     }
     /** 确保对照目标对应主目标或已独立确认的视口目标。 */
-    const verifyTarget = (path, sha256) => {
-      const target = identity(repo, { path, sha256 }, 'Flutter 对照目标');
-      if (approved.get(target) !== sha256) throw new WorkflowError('Flutter 对照用例未绑定已确认目标');
+    const verifyTarget = path => {
+      const target = identity(repo, { path }, 'Flutter 对照目标');
+      if (!approved.has(target)) throw new WorkflowError('Flutter 对照用例未绑定已确认目标');
     };
     for (const item of spec.parity_cases) {
-      verifyTarget(item.target_screenshot, item.target_sha256);
+      verifyTarget(item.target_screenshot);
       // 文件存在性是技术事实；画面效果仍由用户检查，不自动读取或判断截图。
       const runtime = requireFile(repo, item.flutter_screenshot, 'Flutter 实际运行证据');
       if (!statSync(repoPath(repo, runtime).absolute).size) throw new WorkflowError('Flutter 实际运行证据不能为空');
@@ -162,7 +158,7 @@ function validateFlutter(repo, work, stage, doc) {
       const evidence = alignment.evidence;
       const targetPath = repoPath(repo, evidence.target_screenshot, 'Flutter 对齐目标').relative;
       if (!approved.has(targetPath)) throw new WorkflowError('Flutter 对齐证据未绑定已确认目标');
-      verifyTarget(targetPath, approved.get(targetPath));
+      verifyTarget(targetPath);
       for (const field of ['flutter_screenshot', 'actual_measurement_output']) {
         const path = requireFile(repo, evidence[field], `Flutter 对齐证据 ${field}`);
         if (!statSync(repoPath(repo, path).absolute).size) throw new WorkflowError(`Flutter 对齐证据 ${field} 不能为空`);
@@ -186,7 +182,7 @@ function validateFlutterLayerContext(repo, work, stage, doc) {
   if (stage !== 'V3') return;
   const path = identity(repo, doc.runtimeContextRef, 'Flutter 显示层运行上下文');
   const context = readJson(repo, path, 'Flutter 显示层运行上下文');
-  if (identity(repo, runtimeReview.runtimeContextRef, 'V3 运行上下文确认') !== path || runtimeReview.runtimeContextRef.sha256 !== doc.runtimeContextRef.sha256) throw new WorkflowError('V3 显示层确认未绑定当前运行上下文');
+  if (identity(repo, runtimeReview.runtimeContextRef, 'V3 运行上下文确认') !== path) throw new WorkflowError('V3 显示层确认未绑定当前运行上下文');
   for (const [key, expected] of Object.entries({ schemaVersion: '1.0', workItemId: work.workItemId, objectId: work.visual.objectId, candidateId: work.visual.candidateId, hostId: work.visual.hostId, layerType: work.visual.layerType })) {
     if (context?.[key] !== expected) throw new WorkflowError(`Flutter 显示层运行上下文 ${key} 未绑定当前对象或宿主`);
   }

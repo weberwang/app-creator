@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { projectReviewKey } from '../../skills/app-workflow-control/scripts/runtime/project-review-storage.mjs';
 import { mkdtemp, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +8,7 @@ import test from 'node:test';
 import { readWorkshopStageStamp, watchWorkshopStages } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-tools.mjs';
 import { createWorkshopRefresh } from '../../skills/app-workflow-control/scripts/runtime/workshop-refresh.mjs';
 import { readAppWorkshop } from '../../skills/app-workflow-control/scripts/runtime/app-workshop-state.mjs';
-import { atomicWriteJson, fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
+import { atomicWriteJson } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
 import { recordWorkshopHistory } from '../../skills/app-workflow-control/scripts/runtime/workshop-history.mjs';
 
 /** 使用真实临时目录检查文件通知，不依赖工坊服务或本机项目。 */
@@ -113,7 +113,7 @@ test('原卡可查询阶段审阅槽、轮换目录或实体历史索引的变�
   const input = { workItemPath, kind: 'entity-review', version: '1', snapshot: { title: '实体审阅' }, viewOnly: true };
   await changed(() => recordWorkshopHistory(repo, input));
   await recordWorkshopHistory(repo, input);
-  await atomicWriteJson(repo, `${work.evidenceRoot}/stage5-card-reviews/${name}-decision.json`, {});
+  await atomicWriteJson(repo, `${work.evidenceRoot}/stage5-card-reviews/${name}-11111111-1111-4111-8111-111111111111.json`, {});
   await writeFile(join(repo, current + '.tmp'), 'partial');
   assert.equal(readAppWorkshop(repo).stageStamp, watch.stageStamp);
   assert.deepEqual(await registry.read({ editorId: 'editor', revision }, signal), { revision, changed: false });
@@ -127,7 +127,7 @@ test('项目活动表、基础工程保留的风格轮次和实体记录只更�
   const work = { schemaVersion: '1.0', workItemType: 'PROJECT', workItemId: 'setup', projectId: 'project',
     globalState: 'PROPOSAL', stageId: 'global-baseline', objective: '方案审阅', evidenceRoot: 'proof/setup' };
   await atomicWriteJson(repo, path, work);
-  const key = createHash('sha256').update(fileIdentityKey(repo, path)).digest('hex');
+  const key = projectReviewKey(repo, path);
   let stamp = readWorkshopStageStamp(selected);
   let notify;
   const close = watchWorkshopStages(selected, () => notify?.());

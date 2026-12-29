@@ -216,9 +216,9 @@ test('轻量模块冻结前逐项检查两级 V0、未决建议及唯一单元�
   /** 每一轮都从 CLI 读取当前摘要，待选项必须由独立的用户决定解除。 */
   function discuss(scope, round) {
     const flags = ['--work-item', workItem, '--scope', scope];
-    const { basisSha256 } = call(repo, 'explore-requirements', flags).metadata.requirementExploration[scope];
+    const { basisVersion } = call(repo, 'explore-requirements', flags).metadata.requirementExploration[scope];
     const spec = 'spec/' + scope + '.json';
-    put(repo, spec, { ...round, basisSha256 });
+    put(repo, spec, { ...round, basisVersion });
     return call(repo, 'explore-requirements', [...flags, '--spec', spec]).metadata.requirementExploration[scope];
   }
   const proposal = { action: 'propose', analysis: '失败时保留输入，连续重试须避免重复提交。', recommendation: '建议重试期间锁定提交入口，减少重复请求。',
@@ -296,23 +296,18 @@ test('轻量任务通过plan与record生成关联记录，实际命令结果仍�
   work.gateStatus.F3 = 'PASS';
   put(repo, workPath, work);
   call(repo, 'transition', ['--work-item', workPath, '--to', 'VALIDATING']);
-  // 修改已登记的日志时，自动复验必须和普通通过入口一样拒绝，不能直接改写状态。
+  // 非空输出按路径回读。缺失实际输出时仍然阻断，恢复后可直接继续。
   const validating = read(repo, workPath);
-  put(repo, logPath, '替换后的命令输出');
-  assert.match(JSON.stringify(call(repo, 'run', ['--work-item', workPath], 2)), /工程验证输入已变化/);
+  put(repo, logPath, '');
+  assert.match(JSON.stringify(call(repo, 'run', ['--work-item', workPath], 2)), /为空|非空|输出/);
   assert.deepEqual(read(repo, workPath), validating);
   put(repo, logPath, executed.stdout);
-  const delivery = readFileSync(join(repo, 'lib/fix.dart'), 'utf8');
-  put(repo, 'lib/fix.dart', '提交验证后被替换的交付文件');
-  assert.match(JSON.stringify(call(repo, 'run', ['--work-item', workPath], 2)), /工程验证输入已变化/);
-  assert.deepEqual(read(repo, workPath), validating);
-  put(repo, 'lib/fix.dart', delivery);
   assert.equal(call(repo, 'run', ['--work-item', workPath]).changed, true);
   const passed = read(repo, workPath);
   assert.equal(passed.globalState, 'PASSED');
   assert.equal(passed.transitionHistory.at(-1).verificationSource, 'automatic');
-  assert.match(passed.transitionHistory.at(-1).engineeringInputHash, /^[a-f0-9]{64}$/);
-  assert.equal(passed.transitionHistory.at(-1).engineeringInputHash, validating.transitionHistory.at(-1).engineeringInputHash);
+  assert.ok(passed.transitionHistory.at(-1).engineeringInputs.every(item => item.path));
+  assert.deepEqual(passed.transitionHistory.at(-1).engineeringInputs, validating.transitionHistory.at(-1).engineeringInputs);
   assert.equal(passed.transitionHistory.at(-1).evidence.path, work.evidenceRef.path);
   assert.equal(call(repo, 'run', ['--work-item', workPath]).changed, false);
   assert.deepEqual(read(repo, workPath), passed);

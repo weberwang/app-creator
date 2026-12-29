@@ -91,7 +91,7 @@ export function workshopMarkdownTables(text) {
 }
 
 /** 从真实 Markdown 标题生成审阅层级，代码围栏中的井号仍属于正文。 */
-export function markdownReviewSections(text, globalFields, digest) {
+export function markdownReviewSections(text, globalFields) {
   const root = { children: [], lines: [] };
   const stack = [{ level: 0, node: root }];
   let fence;
@@ -112,7 +112,7 @@ export function markdownReviewSections(text, globalFields, digest) {
     while (stack.at(-1).level >= level) stack.pop();
     const parent = stack.at(-1).node;
     const title = heading[2].trim();
-    const id = `section-${digest(`${parent.id ?? 'root'}\n${title}\n${parent.children.length}`).slice(0, 20)}`;
+    const id = `${parent.id ?? 'section'}-${parent.children.length}`;
     const node = { id, title, heading: line, lines: [], children: [] };
     parent.children.push(node);
     stack.push({ level, node });

@@ -1,6 +1,6 @@
 # 从选中 UI 原稿到公共规范
 
-适用于所有实际交付图形界面的项目。按[阶段 4 审阅](stage4-style-review.md#选稿与基线确认)在同一基础工程内使用现有美术卡。每张卡使用独立且稳定的 `reviewId`。退回或局部修改都在原卡重交完整清单。下文的引用均为含项目相对路径 `path` 和当前文件 `sha256` 的对象。
+适用于所有实际交付图形界面的项目。按[阶段 4 审阅](stage4-style-review.md#选稿与基线确认)在同一基础工程内使用现有美术卡。每张卡使用独立且稳定的 `reviewId`。退回或局部修改都在原卡重交完整清单。下文的引用均为含项目相对路径 `path` 的对象。
 
 ## 只比较设计方向
 
@@ -64,7 +64,7 @@
 
 ## 合成、冻结与修订
 
-完整画面 `global-visual-baseline` 使用同一 `uiReference`、`mode: "all"` 和公共规范决定 `uiStandardsDecisionRef`。其 `artDecisionRef` 引用专项决定，已提前确认角色时引用该角色决定。每张画面写明 `controlIds` 和 `generationRef`。生成记录按原顺序复制 `standardInputs`。直接交稿时使用控制器 `uiInputs` 生成该字段，按所用图页的编号、图像摘要、控件列表、说明、分类、视觉参数和生成记录摘要逐项绑定。除前两张原图外，按顺序传入适用专项原稿、提前角色原稿和该画面使用的规范图。严禁附加未选候选。依据业务需要展示典型页面、主场景、关键状态、覆盖层和反馈。
+完整画面 `global-visual-baseline` 使用同一 `uiReference`、`mode: "all"` 和公共规范决定 `uiStandardsDecisionRef`。其 `artDecisionRef` 引用专项决定，已提前确认角色时引用该角色决定。每张画面写明 `controlIds` 和 `generationRef`。生成记录按原顺序复制 `standardInputs`。直接交稿时使用控制器 `uiInputs` 生成该字段，逐项记录所用图页的 `id`、`image` 和 `generationRef`，另按 `controls` 核对控件覆盖范围。除前两张原图外，按顺序传入适用专项原稿、提前角色原稿和该画面使用的规范图。严禁附加未选候选。依据业务需要展示典型页面、主场景、关键状态、覆盖层和反馈。
 
 只有合成卡获批后，才能将其决定作为 `baselineDecisionRef` 写入 `foundationVisualRef` 指向的冻结清单。图片及设计工具路线的选中预览必须对应该卡的真实图页，三维方向文件须为该图页的 `artifacts` 附件。已有独立基线选择、工具快照、调研和质量证据仍须核对。模块从同一冻结版本继承当前生效的视觉特征与控件原稿，按自身功能布局。
 

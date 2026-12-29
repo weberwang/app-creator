@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -175,9 +175,8 @@ export function findEntityPanelToken(repo, workItemPath, planPath) {
 export function createEntityPanelLink(repo, target, key) {
   const { entity, record } = entityPanelContext(repo, target, key);
   const projectRoot = record.repo;
-  const hash = createHash('sha256').update(JSON.stringify(record)).digest('hex').slice(0, 24);
   const safeName = (entity.name || key).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').slice(0, 40).replace(/[.\s-]+$/g, '') || '数据实体';
-  const prefix = `${safeName}-${hash}`;
+  const prefix = `实体-${safeName}`;
   const directory = dirname(repoPath(projectRoot, record.target.reviewPath).absolute);
   const primaryPath = join(directory, `${prefix}${ENTITY_FILE_EXTENSION}`);
   assertProjectParents(projectRoot, primaryPath);
@@ -186,8 +185,7 @@ export function createEntityPanelLink(repo, target, key) {
 
   /** 已存在的有效文件始终定位到原标签，失效文件保持原样。 */
   function findExisting() {
-    const names = readdirSync(directory).filter((name) => name.endsWith(`-${hash}${ENTITY_FILE_EXTENSION}`)
-      || (name.includes(`-${hash}-`) && name.endsWith(ENTITY_FILE_EXTENSION)));
+    const names = readdirSync(directory).filter((name) => name.endsWith(ENTITY_FILE_EXTENSION));
     for (const name of names) {
       const path = join(directory, name);
       const token = existingEntityToken(path, record);

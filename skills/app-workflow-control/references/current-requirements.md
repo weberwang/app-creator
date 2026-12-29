@@ -28,10 +28,12 @@ node <控制器目录>/scripts/workflow-control.mjs current-requirements --repo 
 
 交付版保留变更登记前的有效方案。真实工程验证或适用的人工验收通过后，本轮变化才进入交付版，两类证据分别标注。已撤销的验收不能证明交付。没有待验证差异或工作版专属规划时，两版内容相同。
 
-控制器复核已绑定的原件、批准记录及归档摘要。已绑定材料缺失或失效时，应恢复对应材料或走正式复核流程。未登记项目基线的独立模块仍可查看已知范围，正文会说明缺少的上游依据。查询范围包括指定工作项和标准工作项目录内同项目、同技术栈、同一批准版本的正式模块。
+控制器复核已绑定的原件、批准记录及归档来源。已绑定材料缺失或失效时，应恢复对应材料或走正式复核流程。未登记项目基线的独立模块仍可查看已知范围，正文会说明缺少的上游依据。查询范围包括指定工作项和标准工作项目录内同项目、同技术栈、同一批准版本的正式模块。
 
 ## 保存当前版
 
 控制器在增量登记、增量方案冻结和验证通过后自动同步。响应中的 `metadata.currentRequirements.files` 和 `metadata.currentRequirements.workingFiles` 分别指向交付版和工作版。手动导出或恢复时，在上述命令末尾加入 `--write`，从 `metadata.files` 和 `metadata.workingFiles` 读取项目相对路径。
 
-两版共用一个内容寻址的快照目录 `.workflow-control/current-requirements/<workItemId>/<sha256>/`。交付版文件为 `GDD.md` 或 `PRD.md`、`architecture.md`、`dataDictionary.md` 和 `design.md`。工作版文件名加 `working-` 前缀。全部写完后才公开目录，内容相同的重试只核对文件。若收到 `documentSyncError`，保留已登记的变更归档，修复提示中的原件或输出缺口后重试导出，无需重复登记。控制器不会覆盖被手工修改的快照。
+日常规则的入口在 `metadata.modules[].documents`，按 `path` 打开最新源文件，用 `moduleIds` 核对使用方。不要把源文件复制成版本快照。源文件与下列生成的汇总文档分开维护。
+
+两版共用固定目录 `.workflow-control/current-requirements/<workItemId>/`。交付版为 `GDD.md` 或 `PRD.md`、`architecture.md`、`dataDictionary.md` 和 `design.md`，工作版加 `working-` 前缀。首次生成后只替换内容有变化的文件。`.index.json` 记录上次写入和中断进度，防止覆盖手改。一次需要读取整套一致内容时直接用查询响应。如遇 `documentSyncError`，核对手改和缺失文件后重试导出，无需重复登记。

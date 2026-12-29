@@ -1,6 +1,4 @@
-import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createReadStream } from "node:fs";
 import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -8,16 +6,11 @@ import { isValidFrameAnimationFps, MAX_FRAME_ANIMATION_FPS } from "./frame-rate.
 
 /** 将视频提取和写入步骤绑定到技术栈独立的资源合同与图像处理器。 */
 export function createVideoAtlasTools({ core, sharp, schema, contractMethod, contractKey, toolName, temporaryPrefix, includeRuntimeBinding } = {}) {
-  const { VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, sha256Bytes, writeAtlasOutputs } = core ?? {};
-  if ([VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, sha256Bytes, writeAtlasOutputs, sharp, core?.[contractMethod]].some((item) => typeof item !== "function")) throw new TypeError("视频图集缺少必要的栈合同或图像依赖");
+  const { VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, writeAtlasOutputs } = core ?? {};
+  if ([VideoAtlasError, composeHorizontalAtlas, isObject, normalizeCommonAtlasOptions, nonEmptyString, preflightAtlasOutputs, processAtlasFrame, relativeUrl, renderAtlasPreview, requireStableContentRect, samePath, writeAtlasOutputs, sharp, core?.[contractMethod]].some((item) => typeof item !== "function")) throw new TypeError("视频图集缺少必要的栈合同或图像依赖");
   if (![schema, contractMethod, contractKey, toolName, temporaryPrefix].every((value) => typeof value === "string" && value)) throw new TypeError("视频图集缺少技术栈配置");
   const VIDEO_ATLAS_SCHEMA = schema;
   const createAtlasContract = core[contractMethod];
-  async function sha256File(path) {
-    const hash = createHash("sha256");
-    for await (const chunk of createReadStream(path)) hash.update(chunk);
-    return `sha256:${hash.digest("hex")}`;
-  }
   
   /** 解析 API/CLI 参数，提前派生输出名并检查输出路径之间的冲突。 */
   function normalizeVideoAtlasOptions(input = {}) {
@@ -194,9 +187,9 @@ export function createVideoAtlasTools({ core, sharp, schema, contractMethod, con
   }
   
   /** 生成沿用共用播放器并带原视频对照栏的预览。 */
-  function renderVideoAtlasPreview({ sheetUrl, sheetSha256, videoUrl, frameCount, cell, fps, loop, videoName }) {
+  function renderVideoAtlasPreview({ sheetUrl, videoUrl, frameCount, cell, fps, loop, videoName }) {
     return renderAtlasPreview({
-      sheetUrl, sheetSha256, frameCount, cell, fps, loop,
+      sheetUrl, frameCount, cell, fps, loop,
       source: { kind: "video", url: videoUrl, name: videoName },
     });
   }
@@ -212,7 +205,6 @@ export function createVideoAtlasTools({ core, sharp, schema, contractMethod, con
     const options = normalizeVideoAtlasOptions(input);
     await preflightPaths(options);
   
-    const videoSha256 = await sha256File(options.inputVideo);
     const probeArgs = [
       "-v", "error", "-show_entries", "stream=codec_type,width,height,avg_frame_rate,r_frame_rate,duration:stream_tags=rotate:stream_side_data=rotation:format=duration",
       "-of", "json", options.inputVideo,
@@ -270,11 +262,10 @@ export function createVideoAtlasTools({ core, sharp, schema, contractMethod, con
         const frame = await processFrame(frameFiles[index], index, temporaryDirectory, options, cellWidth, cellHeight);
         if (contentRect === null) contentRect = frame.contentRect;
         else requireStableContentRect(contentRect, frame.contentRect);
-        frames.push({ index, source_timestamp: frame.sourceTimestamp, source_sha256: frame.sourceSha256, width: cellWidth, height: cellHeight });
+        frames.push({ index, source_timestamp: frame.sourceTimestamp, width: cellWidth, height: cellHeight });
         frameImages.push(frame.image);
       }
       const sheetBytes = await composeHorizontalAtlas(frameImages, cellWidth, cellHeight, options.maxAtlasWidth, options.maxAtlasHeight);
-      const sheetHash = sha256Bytes(sheetBytes);
       const targetAnchor = {
         x: contentRect.x + sourceAnchor.x * contentRect.width / regionWidth,
         y: contentRect.y + sourceAnchor.y * contentRect.height / regionHeight,
@@ -292,7 +283,6 @@ export function createVideoAtlasTools({ core, sharp, schema, contractMethod, con
       const stackContract = createVideoAtlasContract(options, cell, frames.length);
       const previewHtml = options.outputPreview === undefined ? undefined : renderVideoAtlasPreview({
         sheetUrl: relativeUrl(dirname(options.outputPreview), options.outputSheet),
-        sheetSha256: sheetHash,
         videoUrl: relativeUrl(dirname(options.outputPreview), options.inputVideo),
         frameCount: frames.length,
         cell,
@@ -306,7 +296,6 @@ export function createVideoAtlasTools({ core, sharp, schema, contractMethod, con
         tool: { name: toolName, version: "1" },
         input: {
           video_path: options.inputVideo,
-          video_sha256: videoSha256,
           fps: options.fps,
           remove_background: options.removeBackground,
           width: metadata.width,
@@ -334,7 +323,7 @@ export function createVideoAtlasTools({ core, sharp, schema, contractMethod, con
         [contractKey]: stackContract,
         ...(includeRuntimeBinding ? { runtime_binding: options.runtimeBinding, runtime_url: options.runtimeUrl } : {}),
         artifacts: {
-          sheet: { file: includeRuntimeBinding ? (options.runtimeBinding?.file ?? options.outputSheet) : options.outputSheet, width: sheetWidth, height: cellHeight, sha256: sheetHash },
+          sheet: { file: includeRuntimeBinding ? (options.runtimeBinding?.file ?? options.outputSheet) : options.outputSheet, width: sheetWidth, height: cellHeight },
           report: { file: options.outputReport },
           ...(options.outputPreview === undefined ? {} : { preview: { file: options.outputPreview } }),
         },

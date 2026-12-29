@@ -6,7 +6,6 @@ import { join } from "node:path";
 import test from "node:test";
 import sharp from "../../app-skill-runtime/sharp.mjs";
 import { atlasText, parseAtlas } from "../../app-domain-toolkit/scripts/spine/spine_atlas.mjs";
-import { candidateFingerprint } from "./spine_batch.mjs";
 import { discoverSpineAsset, prepareSpineAsset } from "../../app-domain-toolkit/scripts/spine/spine_assets.mjs";
 import { auditSkeleton } from "./spine_skeleton.mjs";
 import { ALPHA_CONTRACT_THRESHOLDS, isProcessAlive, main, shouldReclaimLock } from "./spine_reskin_progress.mjs";
@@ -21,7 +20,7 @@ async function controlManifest(root) {
   const evidence = join(root, "v2-approval.txt");
   await writeFile(evidence, "accepted spine visual direction");
   const control = join(root, "control.json");
-  await writeFile(control, JSON.stringify({ workItemId: "spine-work-item", production_contract: { contract_version: "spine-production/1.0", status: "PASS", scope: ["spine-reskin"] }, visual_human_approval: { review_id: "v2-spine", reviewed_at: "2026-08-23T00:00:00Z", status: "PASS", target_sha256: "a".repeat(64), candidate_sha256: "b".repeat(64), diff_fingerprint: "spine-diff", baseline_sha256: "c".repeat(64), evidence: { path: "v2-approval.txt", sha256: await sha(evidence) }, evidence_sha256: await sha(evidence) } }));
+  await writeFile(control, JSON.stringify({ workItemId: "spine-work-item", production_contract: { contract_version: "spine-production/1.0", status: "PASS", scope: ["spine-reskin"] }, visual_human_approval: { review_id: "v2-spine", reviewed_at: "2026-08-23T00:00:00Z", status: "PASS", evidence: { path: "v2-approval.txt" } } }));
   return control;
 }
 
@@ -141,7 +140,7 @@ test("Skeleton 审计输出统计、Atlas 映射和 Mesh 顶点/三角形/UV 哈
   assert.equal(audit.stats.mesh_count, 1);
   assert.deepEqual(audit.stats.animation_names, ["Attack", "Idle"]);
   assert.equal(audit.missing_atlas_regions.length, 0);
-  assert.match(audit.mesh_signatures[0].mesh_sha256, /^[0-9a-f]{64}$/);
+  assert.ok(audit.mesh_signatures[0].data);
   const arraySkeleton = join(value.root, "array-skins.json");
   const arrayValue = JSON.parse(await readFile(value.skeleton, "utf8"));
   arrayValue.skins = [{ name: "default", attachments: arrayValue.skins.default }];
@@ -175,7 +174,7 @@ test("低版本 Skeleton 需要外部升级候选，升级结构漂移被阻断"
   const runtimeEvidence = join(value.root, "runtime-parse-evidence.json");
   const runtimeLog = join(value.candidate, "runtime-parse.log");
   await writeFile(runtimeLog, "Cocos Creator 3.8 runtime parsed candidate SkeletonData");
-  await writeFile(runtimeEvidence, JSON.stringify({ report_version: "cocos-spine-runtime-parse/2.0", producer: "cocos-mcp-server-runtime-check", runtime_owner: "Cocos Creator", creator_version: "3.8.6", creator_version_source: "project_get_project_info.cocosVersion", runtime_version_source: "sp.SPINE_VERSION", runtime_version: "3.8", command: "project-runtime-spine-parse", target_runtime: "3.8", parsed: true, candidate_skeleton_sha256: await sha(candidate), log_path: "runtime-parse.log", log_sha256: await sha(runtimeLog) }));
+  await writeFile(runtimeEvidence, JSON.stringify({ report_version: "cocos-spine-runtime-parse/2.0", producer: "cocos-mcp-server-runtime-check", runtime_owner: "Cocos Creator", creator_version: "3.8.6", creator_version_source: "project_get_project_info.cocosVersion", runtime_version_source: "sp.SPINE_VERSION", runtime_version: "3.8", command: "project-runtime-spine-parse", target_runtime: "3.8", parsed: true, log_path: "runtime-parse.log" }));
   assert.equal(await main(["upgrade-check", "--manifest", value.manifest, "--candidate-skeleton", candidate, "--runtime-evidence", runtimeEvidence]), 0);
   assert.equal(await plan(value, [{ id: "b1", regions: ["p0:body"] }]), 0);
   const drift = JSON.parse(JSON.stringify(original));
@@ -186,7 +185,7 @@ test("低版本 Skeleton 需要外部升级候选，升级结构漂移被阻断"
   const driftEvidence = join(value.root, "drift-runtime-evidence.json");
   const driftLog = join(second.candidate, "runtime-parse.log");
   await writeFile(driftLog, "Creator runtime rejected structural drift");
-  await writeFile(driftEvidence, JSON.stringify({ report_version: "cocos-spine-runtime-parse/2.0", producer: "cocos-mcp-server-runtime-check", runtime_owner: "Cocos Creator", creator_version: "3.8.6", creator_version_source: "project_get_project_info.cocosVersion", runtime_version_source: "sp.SPINE_VERSION", runtime_version: "3.8", command: "project-runtime-spine-parse", target_runtime: "3.8", parsed: true, candidate_skeleton_sha256: await sha(driftPath), log_path: "runtime-parse.log", log_sha256: await sha(driftLog) }));
+  await writeFile(driftEvidence, JSON.stringify({ report_version: "cocos-spine-runtime-parse/2.0", producer: "cocos-mcp-server-runtime-check", runtime_owner: "Cocos Creator", creator_version: "3.8.6", creator_version_source: "project_get_project_info.cocosVersion", runtime_version_source: "sp.SPINE_VERSION", runtime_version: "3.8", command: "project-runtime-spine-parse", target_runtime: "3.8", parsed: true, log_path: "runtime-parse.log" }));
   assert.equal(await main(["upgrade-check", "--manifest", second.manifest, "--candidate-skeleton", driftPath, "--runtime-evidence", driftEvidence]), 2);
 });
 
@@ -208,14 +207,14 @@ test("完整或简短人工确认无需提供审阅图 SHA，alpha lock 仍约�
   await prepare(value, "b1");
   await generate(value, "p0:body");
   let document = await review(value, "b1");
-  const reviewSha = document.batches[0].review_board.sha256;
-  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--review-sha", reviewSha, "--user-text", " "]), 2);
-  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--review-sha", reviewSha, "--user-text", "同意第1批"]), 2);
-  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--review-sha", "bad", "--fingerprint", "stale", "--user-text", "确认第1批"]), 0);
+  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--user-text", " "]), 2);
+  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--user-text", "同意第1批"]), 2);
+  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--user-text", "确认第1批"]), 0);
   document = JSON.parse(await readFile(value.manifest, "utf8"));
   assert.equal(document.batches[0].status, "ACCEPTED");
   assert.equal(document.batches[0].locked, true);
-  assert.equal(document.batches[0].acceptance.review_board_sha256, reviewSha);
+  assert.equal(document.batches[0].acceptance.review_board, document.batches[0].review_board.path);
+  assert.equal(document.batches[0].acceptance.revision, document.batches[0].revision);
 
   await prepare(value, "b2");
   await generate(value, "p0:head", [20, 220, 30, 255]);
@@ -235,10 +234,10 @@ test("连续特效批次缺失颜色/亮度/轮廓/发光指标时不能导入",
   const document = JSON.parse(await readFile(value.manifest, "utf8"));
   const reportPath = join(value.candidate, "evidence", "effect-report.json");
   await mkdir(join(value.candidate, "evidence"), { recursive: true });
-  await writeFile(reportPath, JSON.stringify({ report_version: "spine-effect-sequence/1.0", batch_id: "fx", revision: 0, candidate_fingerprint: candidateFingerprint(document.batches[0], [document.cells[0]]), color_consistency: { result: "PASS", metric: 1 }, brightness_continuity: { result: "PASS", metric: 1 }, contour_smoothness: { result: "PASS", metric: 1 }, glow_direction: { result: "PASS", metric: 1 } }));
+  await writeFile(reportPath, JSON.stringify({ report_version: "spine-effect-sequence/1.0", batch_id: "fx", revision: 0, color_consistency: { result: "PASS", metric: 1 }, brightness_continuity: { result: "PASS", metric: 1 }, contour_smoothness: { result: "PASS", metric: 1 }, glow_direction: { result: "PASS", metric: 1 } }));
   assert.equal(await main(["batch", "review", "--manifest", value.manifest, "--batch", "fx", "--effect-report", reportPath]), 0);
   const reviewed = JSON.parse(await readFile(value.manifest, "utf8"));
-  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "fx", "--review-sha", reviewed.batches[0].review_board.sha256, "--user-text", "确认第1批"]), 0);
+  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "fx", "--user-text", "确认第1批"]), 0);
 });
 
 test("PNG、正向 Region 尺寸和 alpha lock 合同拒绝错误 Cell", async () => {
@@ -249,7 +248,7 @@ test("PNG、正向 Region 尺寸和 alpha lock 合同拒绝错误 Cell", async (
   await generate(value, "p0:body", [220, 30, 20, 255], [1, 1]);
   await review(value, "b1");
   const document = JSON.parse(await readFile(value.manifest, "utf8"));
-  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--review-sha", document.batches[0].review_board.sha256, "--user-text", "确认第1批"]), 2);
+  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--user-text", "确认第1批"]), 2);
 });
 
 test("Atlas 序列化不在同 Page Header/Region 之间插入空行，仅分隔 Page", async () => {
@@ -270,7 +269,7 @@ test("无摘要的人工回执和实际运行证据可完成验收，缺失报�
   await generate(value, "p0:body");
   assert.equal(await main(["pack", "--manifest", value.manifest, "--output-dir", join(value.candidate, "atlas")]), 2);
   const document = await review(value, "b1");
-  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--review-sha", document.batches[0].review_board.sha256, "--user-text", "确认第1批"]), 0);
+  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--user-text", "确认第1批"]), 0);
   assert.equal(await main(["pack", "--manifest", value.manifest, "--output-dir", join(value.candidate, "atlas")]), 0);
   assert.equal(await main(["finalize", "--manifest", value.manifest]), 2);
   const evidenceDir = join(value.candidate, "evidence");
@@ -284,7 +283,7 @@ test("无摘要的人工回执和实际运行证据可完成验收，缺失报�
   const report = join(value.candidate, "runtime-validation.json");
   const packedDocument = JSON.parse(await readFile(value.manifest, "utf8"));
   const validationRunId = "run-1";
-  await writeFile(report, JSON.stringify({ report_version: "cocos-spine-runtime-validation/2.0", validation_run_id: validationRunId, build_binding: packedDocument.build.runtime_binding, sp_skeleton_instance: { component_type: "sp.Skeleton", node_uuid: "node-uuid-from-mcp", skeleton_data_uuid: "skeleton-data-uuid-from-mcp", enabled: true }, animation_source: "sp.Skeleton.skeletonData", target_runtime: "3.8", target_runtime_parse: { passed: true, parsed: true, report_version: "cocos-spine-runtime-parse/2.0", producer: "cocos-mcp-server-runtime-check", runtime_owner: "Cocos Creator", creator_version: "3.8.6", creator_version_source: "project_get_project_info.cocosVersion", runtime_version_source: "sp.SPINE_VERSION", runtime_version: "3.8", target_runtime: "3.8", command: "Creator runtime diagnostic", log_path: "evidence/browser.log", log_sha256: await sha(log), validation_run_id: validationRunId }, default_animation: "Idle", animations: [{ name: "Idle", found: true, switch_passed: true, loop: true }, { name: "Attack", found: true, switch_passed: true, loop: false }], summary: { bone: 1, slot: 1, animation: 2, atlas_page: 1, atlas_region: 1 }, checks: { texture_missing: false, anchor_drift: false, mesh_stretch: false, flicker: false, bad_crop: false }, url: "/spine-validation.html", viewports: { desktop: { width: 1280, height: 720 }, mobile_390: { width: 390, height: 844 } }, screenshots: { desktop: { path: "evidence/desktop.png", sha256: await sha(desktop), validation_run_id: validationRunId }, mobile_390: { path: "evidence/mobile-390.png", sha256: await sha(mobile), validation_run_id: validationRunId } }, browser_log: { path: "evidence/browser.log", sha256: await sha(log), validation_run_id: validationRunId } }));
+  await writeFile(report, JSON.stringify({ report_version: "cocos-spine-runtime-validation/2.0", validation_run_id: validationRunId, build_binding: packedDocument.build.runtime_binding, sp_skeleton_instance: { component_type: "sp.Skeleton", node_uuid: "node-uuid-from-mcp", skeleton_data_uuid: "skeleton-data-uuid-from-mcp", enabled: true }, animation_source: "sp.Skeleton.skeletonData", target_runtime: "3.8", target_runtime_parse: { passed: true, parsed: true, report_version: "cocos-spine-runtime-parse/2.0", producer: "cocos-mcp-server-runtime-check", runtime_owner: "Cocos Creator", creator_version: "3.8.6", creator_version_source: "project_get_project_info.cocosVersion", runtime_version_source: "sp.SPINE_VERSION", runtime_version: "3.8", target_runtime: "3.8", command: "Creator runtime diagnostic", log_path: "evidence/browser.log", validation_run_id: validationRunId }, default_animation: "Idle", animations: [{ name: "Idle", found: true, switch_passed: true, loop: true }, { name: "Attack", found: true, switch_passed: true, loop: false }], summary: { bone: 1, slot: 1, animation: 2, atlas_page: 1, atlas_region: 1 }, checks: { texture_missing: false, anchor_drift: false, mesh_stretch: false, flicker: false, bad_crop: false }, url: "/spine-validation.html", viewports: { desktop: { width: 1280, height: 720 }, mobile_390: { width: 390, height: 844 } }, screenshots: { desktop: { path: "evidence/desktop.png", validation_run_id: validationRunId }, mobile_390: { path: "evidence/mobile-390.png", validation_run_id: validationRunId } }, browser_log: { path: "evidence/browser.log", validation_run_id: validationRunId } }));
   const baseRuntimeReport = JSON.parse(await readFile(report, "utf8"));
   const obsoleteGameObjectEvidence = structuredClone(baseRuntimeReport);
   delete obsoleteGameObjectEvidence.sp_skeleton_instance;
@@ -360,11 +359,11 @@ test("多 Page 重建保持 Page 顺序、PNG 和空白透明区域", async () =
   await prepare(value, "b1");
   await generate(value, "p0:a", [220, 30, 20, 255]);
   let document = await review(value, "b1");
-  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--review-sha", document.batches[0].review_board.sha256, "--user-text", "确认第1批"]), 0);
+  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--user-text", "确认第1批"]), 0);
   await prepare(value, "b2");
   await generate(value, "p1:b", [20, 220, 30, 255]);
   document = await review(value, "b2");
-  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b2", "--review-sha", document.batches[1].review_board.sha256, "--user-text", "确认第2批"]), 0);
+  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b2", "--user-text", "确认第2批"]), 0);
   const output = join(value.candidate, "atlas");
   assert.equal(await main(["pack", "--manifest", value.manifest, "--output-dir", output]), 0);
   const outputAtlas = await readFile(join(output, "multi.atlas"), "utf8");
@@ -380,7 +379,7 @@ test("输出目录祖先保护、源漂移和非零 padding/extrusion 都阻断 
   await prepare(value, "b1");
   await generate(value, "p0:body");
   let document = await review(value, "b1");
-  await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--review-sha", document.batches[0].review_board.sha256, "--user-text", "确认第1批"]);
+  await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--user-text", "确认第1批"]);
   assert.equal(await main(["pack", "--manifest", value.manifest, "--output-dir", value.candidate, "--force"]), 2);
   assert.equal(await main(["pack", "--manifest", value.manifest, "--output-dir", join(value.candidate, "bad-padding"), "--padding", "1", "--extrusion", "0"]), 2);
   assert.equal(await main(["pack", "--manifest", value.manifest, "--output-dir", join(value.candidate, "bad-extrusion") , "--padding", "1", "--extrusion", "2"]), 2);
@@ -407,7 +406,7 @@ test("实际生成图损坏仍使 verify 失败", async () => {
   await prepare(value, "b1");
   const generated = await generate(value, "p0:body");
   const document = await review(value, "b1");
-  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--review-sha", document.batches[0].review_board.sha256, "--user-text", "确认第1批"]), 0);
+  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--user-text", "确认第1批"]), 0);
   assert.equal(await main(["pack", "--manifest", value.manifest, "--output-dir", join(value.candidate, "atlas")]), 0);
   await writeFile(generated.path, "tampered");
   assert.equal(await main(["verify", "--manifest", value.manifest]), 1);
@@ -420,7 +419,7 @@ test("确认后的 validating Cell 在 recover 后保持 ACCEPTED+locked 并可�
   await prepare(value, "b1");
   await generate(value, "p0:body");
   let document = await review(value, "b1");
-  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--review-sha", document.batches[0].review_board.sha256, "--user-text", "确认第1批"]), 0);
+  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--user-text", "确认第1批"]), 0);
   assert.equal(await main(["recover", "--manifest", value.manifest]), 0);
   document = JSON.parse(await readFile(value.manifest, "utf8"));
   assert.equal(document.cells[0].status, "validating");
@@ -449,7 +448,7 @@ test("返工只重开当前批，必须重新 prepare 并可使用简短确认�
   assert.equal(await main(["mark", "--manifest", value.manifest, "--cell", "p0:body", "--status", "generating"]), 0);
   assert.equal(await main(["mark", "--manifest", value.manifest, "--cell", "p0:body", "--status", "generated", "--image", imagePath]), 0);
   document = await review(value, "b1");
-  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--review-sha", document.batches[0].review_board.sha256, "--user-text", "确认"]), 0);
+  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--user-text", "确认"]), 0);
 });
 
 test("pack 阶段 I/O 失败会恢复为 validating 且保留批次锁，可重试", async () => {
@@ -459,7 +458,7 @@ test("pack 阶段 I/O 失败会恢复为 validating 且保留批次锁，可重�
   await prepare(value, "b1");
   await generate(value, "p0:body");
   let document = await review(value, "b1");
-  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--review-sha", document.batches[0].review_board.sha256, "--user-text", "确认第1批"]), 0);
+  assert.equal(await main(["batch", "accept", "--manifest", value.manifest, "--batch", "b1", "--user-text", "确认第1批"]), 0);
   assert.equal(await main(["pack", "--manifest", value.manifest, "--output-dir", join(value.candidate, "atlas-failed"), "--atlas-name", "page.png"]), 2);
   document = JSON.parse(await readFile(value.manifest, "utf8"));
   assert.equal(document.cells[0].status, "validating");
@@ -471,7 +470,7 @@ test("pack 阶段 I/O 失败会恢复为 validating 且保留批次锁，可重�
 test("控制面 manifest 漂移会阻断后续批次命令", async () => {
   const value = await fixture();
   await freezeContract(value);
-  await writeFile(value.control, JSON.stringify({ workItemId: "changed-work-item", production_contract: { contract_version: "spine-production/1.0", status: "PASS" }, visual_human_approval: { status: "PASS", evidence: { path: "v2-approval.txt", sha256: await sha(join(value.root, "v2-approval.txt")) }, evidence_sha256: await sha(join(value.root, "v2-approval.txt")) } }));
+  await writeFile(value.control, JSON.stringify({ workItemId: "changed-work-item", production_contract: { contract_version: "spine-production/1.0", status: "PASS" }, visual_human_approval: { status: "PASS", evidence: { path: "v2-approval.txt" } } }));
   const planPath = join(value.root, "drifted-control-plan.json");
   await writeFile(planPath, JSON.stringify({ batches: [{ id: "b1", regions: ["p0:body"] }] }));
   assert.equal(await main(["plan-batches", "--manifest", value.manifest, "--plan", planPath]), 2);
@@ -507,6 +506,6 @@ test("资源目录发现支持独立资产和 Cocos sp.SkeletonData 确定性导
   assert.equal(await main(["init", "--asset-dir", cocosRoot, "--normalized-dir", join(cocosRoot, "candidate", "normalized-source"), "--output", manifest, "--control-manifest", control, "--character", "虎"]), 0);
   const normalizedManifest = JSON.parse(await readFile(manifest, "utf8"));
   assert.equal(normalizedManifest.asset_input.format, "cocos-skeleton-data");
-  assert.equal(normalizedManifest.asset_input.source_container_sha256, before);
+  assert.equal(normalizedManifest.asset_input.container_path, cocosContainer);
   assert.equal(await main(["inspect", "--asset-dir", cocosRoot, "--normalized-dir", join(cocosRoot, "inspect-normalized")]), 0);
 });

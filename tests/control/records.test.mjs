@@ -170,7 +170,7 @@ test('依赖路径别名不阻断计划、记录和执行单元迁移', async (t
   await putJson(fixture.repo, 'deps/source.json', { workItemId: 'source' });
   await putJson(fixture.repo, 'deps/case.json', { caseId: 'case' });
   const work = await loadWork(fixture.repo, fixture.workPath);
-  work.visual.functionDependencies = [{ caseId: 'case', workItemRef: { path: './deps//source.json' }, evidenceRef: { path: 'deps/unused/../case.json', sha256: 'a'.repeat(64) } }];
+  work.visual.functionDependencies = [{ caseId: 'case', workItemRef: { path: './deps//source.json' }, evidenceRef: { path: 'deps/unused/../case.json' } }];
   await putJson(fixture.repo, fixture.workPath, work);
   const started = await start(fixture, [unit('screen', { type: 'PAGE' })]);
   const input = await writeReport(fixture, started.work, 'screen');

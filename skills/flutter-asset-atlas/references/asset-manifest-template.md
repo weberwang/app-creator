@@ -14,9 +14,9 @@
 
 - Page:
 - Frozen page image path:
-- Frozen page image SHA-256:
-- Design reconstruction path and SHA-256 (`designReconstructionRef`):
-- 已选 Figma fileKey、nodeId、状态和视口，以及冻结预览的路径与 SHA-256：
+- Frozen page image path:
+- Design reconstruction path (`designReconstructionRef`):
+- 已选 Figma fileKey、nodeId、状态和视口，以及冻结预览的路径：
 - 编号图、版本和编号（仅实际有此材料时记录，不是额外审批要求）：
 - User decision:
 - 确认用途与 scope：用户选稿、代表样本、正式资源与 V3 完整组合分别记录真实消息；设计已表达清楚的拆解与布局不强制重复批准。样本和单项替换不提升为整页通过。
@@ -34,7 +34,7 @@ Rules:
 - Use the same number for repeated placements of one shared asset; list every placement and state.
 - Use different numbers for distinct states or visually different outputs.
 - V2 从已确定目标制定拆解和生产规格，V2 才取得、制作及导入。原生项的结构、尺寸、间距、字体、颜色、边框、形状和状态引用合同，不以默认控件、仅换色或一律切图替代。
-- Record only the selected source, required prompt hash, failure reason, license, output, fallback, and fidelity result.
+- Record only the selected source, actual prompt, failure reason, license, output, fallback, and fidelity result.
 - 按受影响资产在现有映射或说明中补齐源帧、有效内容边界、透明留白、资源 scale、切片及目标逻辑显示尺寸；区分确认目标、测量、估计与适配规则，不新建重复素材清单。这些是交接要求，编号图脚本不验证真实 Flutter 导入或运行显示。
 - 当前验证必须关联源码身份和可核验原始属性观测；任意非空说明或手写 PASS 不足。实质改变已确认拆解或布局时 RETURN 至最早受影响阶段，保留历史并作废受影响下游引用，不增加逐素材审批。
 - Keep unselected candidates, repeated prompts, and intermediate exports transient.

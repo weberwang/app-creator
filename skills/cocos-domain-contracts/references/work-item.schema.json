@@ -98,7 +98,7 @@
     },
     "globalVisualBaselineSelectionRef": {
       "$ref": "#/$defs/globalVisualBaselineSelectionReference",
-      "description": "不可变全局基线选择证据引用；通过 path+sha256 跨 Work Item 复用，根证据内部绑定生产者及其 generated 候选图、唯一 SINGLE_HUMAN/CONFIRMED 选择、冻结正文和真实 SHA。"
+      "description": "不可变全局基线选择证据引用；通过 path 跨 Work Item 复用，根证据内部绑定生产者及其 generated 候选图、唯一 SINGLE_HUMAN/CONFIRMED 选择、冻结正文路径和版本。"
     },
     "visualStageEvidenceRefs": {
       "type": "object",
@@ -350,9 +350,6 @@
       "type": "string",
       "minLength": 1
     },
-    "baselineHash": {
-      "description": "仅作为可选摘要记录，不参与验收或放行。"
-    },
     "objective": {
       "type": "string",
       "minLength": 1
@@ -365,9 +362,6 @@
     "visualConfirmationPrerequisiteFiles": {
       "$ref": "#/$defs/strings",
       "description": "LAYOUT 人工确认文件的工作项前置引用；仅用于复核文件身份，不代表额外授权。"
-    },
-    "visualConfirmationPrerequisiteFilesSha256": {
-      "description": "仅作为可选摘要记录，不参与验收或放行。"
     },
     "inScope": {
       "$ref": "#/$defs/strings"
@@ -616,14 +610,8 @@
     "moduleApprovalId": {
       "type": "string"
     },
-    "moduleApprovalBaselineHash": {
-      "description": "仅作为可选摘要记录，不参与验收或放行。"
-    },
     "grillingDecisionId": {
       "type": "string"
-    },
-    "grillingBaselineHash": {
-      "description": "仅作为可选摘要记录，不参与验收或放行。"
     },
     "releaseWorkItem": {
       "type": "boolean"
@@ -975,21 +963,6 @@
         "evidence": {
           "type": "string",
           "minLength": 1
-        },
-        "candidate_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "target_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "evidence_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "baseline_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "diff_fingerprint": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         }
       },
       "additionalProperties": false
@@ -1004,9 +977,6 @@
         "path": {
           "type": "string",
           "minLength": 1
-        },
-        "sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "workItemId": {
           "type": "string",
@@ -1026,9 +996,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "workItemId": {
           "type": "string",
           "minLength": 1
@@ -1042,9 +1009,6 @@
           "minLength": 1
         }
       }
-    },
-    "sha256": {
-      "description": "仅作为可选摘要记录，不参与验收或放行。"
     },
     "workflowDpr": {
       "type": "number",
@@ -1089,9 +1053,6 @@
           "type": "string",
           "pattern": "\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"
         },
-        "source_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "source_width": {
           "type": "integer",
           "minimum": 1
@@ -1111,9 +1072,6 @@
         "output_file": {
           "type": "string",
           "pattern": "\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"
-        },
-        "output_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "output_width": {
           "type": "integer",
@@ -1233,9 +1191,6 @@
                 "minLength": 1,
                 "pattern": "\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"
               },
-              "sha256": {
-                "description": "仅作为可选摘要记录，不参与验收或放行。"
-              },
               "width": {
                 "type": "integer",
                 "minimum": 1
@@ -1326,9 +1281,6 @@
           "type": "string",
           "minLength": 1
         },
-        "target_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "frozen_at": {
           "type": "string",
           "format": "date-time"
@@ -1399,21 +1351,6 @@
     "artifactIdentity": {
       "type": "object",
       "properties": {
-        "sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "code_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "build_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "candidate_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "diff_fingerprint": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "diff_identity": {
           "type": "string",
           "minLength": 1
@@ -1469,9 +1406,6 @@
           "type": "string",
           "minLength": 1
         },
-        "style_fingerprint": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "baseline_document": {
           "const": "docs/visual-baseline.md"
         },
@@ -1495,12 +1429,6 @@
         },
         "prompt_sent": {
           "const": true
-        },
-        "target_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "output_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "consistency_status": {
           "const": "passed"
@@ -1699,18 +1627,12 @@
           "type": "string",
           "pattern": "\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"
         },
-        "raw_source_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "raw_source_has_alpha": {
           "type": "boolean"
         },
         "source_file": {
           "type": "string",
           "pattern": "\\.[Pp][Nn][Gg]$"
-        },
-        "source_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "source_has_alpha": {
           "const": true
@@ -1914,9 +1836,6 @@
         "path": {
           "type": "string",
           "minLength": 1
-        },
-        "sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         }
       }
     },
@@ -1930,9 +1849,6 @@
         "path": {
           "type": "string",
           "minLength": 1
-        },
-        "sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         }
       }
     },
@@ -1961,9 +1877,6 @@
         "decomposition_confirmation_id": {
           "type": "string",
           "minLength": 1
-        },
-        "decomposition_confirmation_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         }
       },
       "allOf": [
@@ -2139,31 +2052,13 @@
           "type": "string",
           "minLength": 1
         },
-        "annotation_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "proposal_file": {
           "type": "string",
           "minLength": 1
         },
-        "proposal_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "decision_record_file": {
           "type": "string",
           "minLength": 1
-        },
-        "decision_record_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "target_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "candidate_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "diff_fingerprint": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         }
       },
       "not": {
@@ -2339,9 +2234,6 @@
           "type": "string",
           "minLength": 1
         },
-        "layout_decision_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "layout_decision_id": {
           "type": "string",
           "minLength": 1
@@ -2349,9 +2241,6 @@
         "layout_annotation_file": {
           "type": "string",
           "minLength": 1
-        },
-        "layout_annotation_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "layout_annotation_width": {
           "type": "integer",
@@ -2367,41 +2256,17 @@
         "layout_annotation_layout": {
           "const": "image-plus-right-panel"
         },
-        "layout_annotation_metadata_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "layout_annotation_identity_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "layout_review_file": {
           "type": "string",
           "minLength": 1
-        },
-        "layout_review_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "layout_review_identity_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "layout_nodes_file": {
           "type": "string",
           "minLength": 1
         },
-        "layout_nodes_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "decomposition_confirmation_id": {
           "type": "string",
           "minLength": 1
-        },
-        "decomposition_confirmation_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "proposal_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "target_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "scene_id": {
           "type": "string",
@@ -2454,9 +2319,6 @@
           "type": "string",
           "minLength": 1
         },
-        "confirmation_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "status": {
           "const": "accepted"
         },
@@ -2466,9 +2328,6 @@
         "layout_annotation_file": {
           "type": "string",
           "minLength": 1
-        },
-        "layout_annotation_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "layout_annotation_width": {
           "type": "integer",
@@ -2485,41 +2344,17 @@
           "type": "string",
           "minLength": 1
         },
-        "layout_annotation_metadata_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "layout_annotation_identity_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "layout_review_file": {
           "type": "string",
           "minLength": 1
-        },
-        "layout_review_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "layout_review_identity_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "layout_nodes_file": {
           "type": "string",
           "minLength": 1
         },
-        "layout_nodes_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "decomposition_confirmation_id": {
           "type": "string",
           "minLength": 1
-        },
-        "decomposition_confirmation_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "proposal_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "target_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "scene_id": {
           "type": "string",
@@ -2533,22 +2368,13 @@
           "type": "string",
           "minLength": 1
         },
-        "user_message_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "decision_record_file": {
           "type": "string",
           "minLength": 1
         },
-        "decision_record_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "user_decision_receipt_file": {
           "type": "string",
           "minLength": 1
-        },
-        "user_decision_receipt_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "accepted_at": {
           "type": "string",
@@ -3243,9 +3069,6 @@
         "path": {
           "type": "string",
           "minLength": 1
-        },
-        "sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         }
       },
       "additionalProperties": true
@@ -3643,15 +3466,9 @@
         "producer_role": {
           "const": "independent-visual-reviewer"
         },
-        "target_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "analysis_artifact_file": {
           "type": "string",
           "minLength": 1
-        },
-        "analysis_artifact_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "reviewed_region_ids": {
           "type": "array",
@@ -3847,8 +3664,8 @@
           },
           "if": {"properties": {"eligible": {"const": true}}},
           "then": {"properties": {
-            "exact_asset_identity": {"type": "object", "required": ["asset_id", "source_sha256"], "properties": {"asset_id": {"type": "string", "minLength": 1}, "source_sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}}},
-            "evidence": {"type": "object", "required": ["path", "sha256"], "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}}}
+            "exact_asset_identity": {"type": "object", "required": ["asset_id"], "properties": {"asset_id": {"type": "string", "minLength": 1}}},
+            "evidence": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string", "minLength": 1}}}
           }},
           "additionalProperties": true
         },
@@ -4069,15 +3886,6 @@
         },
         "evidence": {
           "$ref": "#/$defs/evidenceValue"
-        },
-        "target_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "candidate_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "diff_fingerprint": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         }
       }
     },
@@ -4122,9 +3930,6 @@
         "state_id": {
           "type": "string",
           "minLength": 1
-        },
-        "target_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "origin": {
           "enum": [
@@ -4221,9 +4026,6 @@
           "type": "string",
           "minLength": 1
         },
-        "target_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "persistence": {
           "enum": [
             "persistent",
@@ -4315,9 +4117,6 @@
           "type": "string",
           "minLength": 1
         },
-        "sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "origin": {
           "enum": [
             "provided",
@@ -4330,12 +4129,6 @@
         "host_scene_id": {
           "type": "string",
           "minLength": 1
-        },
-        "host_target_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
-        "layer_target_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "viewport": {
           "type": "object",
@@ -5050,9 +4843,6 @@
         "receipt_id": {
           "type": "string",
           "minLength": 1
-        },
-        "receipt_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         }
       }
     },
@@ -5145,22 +4935,13 @@
           "type": "string",
           "pattern": "\\.(?:[Pp][Nn][Gg]|[Jj][Pp](?:[Ee])?[Gg])$"
         },
-        "source_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "mask_file": {
           "type": "string",
           "pattern": "\\.[Pp][Nn][Gg]$"
         },
-        "mask_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "output_file": {
           "type": "string",
           "pattern": "\\.[Pp][Nn][Gg]$"
-        },
-        "output_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "tool": {
           "type": "string",
@@ -5189,15 +4970,9 @@
         "inspection"
       ],
       "properties": {
-        "candidate_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
-        },
         "source_file": {
           "type": "string",
           "pattern": "\\.[Pp][Nn][Gg]$"
-        },
-        "source_sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "light": {
           "$ref": "#/$defs/transparencyPreviewImage"
@@ -5245,9 +5020,6 @@
         "file": {
           "type": "string",
           "pattern": "\\.[Pp][Nn][Gg]$"
-        },
-        "sha256": {
-          "description": "仅作为可选摘要记录，不参与验收或放行。"
         },
         "background_color": {
           "type": "string",

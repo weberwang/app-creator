@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -34,14 +33,14 @@ export function isVisualComponentPath(path) {
     && path.split('/').every((part) => part.trim() && part !== '.' && part !== '..');
 }
 
-/** 读取仍有效的冻结证据并从同一组字节计算摘要。 */
+/** 读取仍有效的冻结证据。 */
 export function readVisualAcceptanceFile(repo, work, ref, label) {
-  if (typeof ref?.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '')) throw new WorkflowError(`${label}缺少冻结文件身份`);
+  if (typeof ref?.path !== 'string') throw new WorkflowError(`${label}缺少冻结文件身份`);
   const path = requireFile(repo, ref.path, label);
   const key = fileIdentityKey(repo, path);
   if (work.invalidatedRefs?.some((entry) => entry.path && fileIdentityKey(repo, entry.path) === key)) throw new WorkflowError(`${label}已作废`);
   const bytes = readFileSync(repoPath(repo, path, label).absolute);
-  if (!bytes.length || createHash('sha256').update(bytes).digest('hex') !== ref.sha256) throw new WorkflowError(`${label}与已确认摘要不符`);
+  if (!bytes.length) throw new WorkflowError(`${label}为空`);
   return bytes;
 }
 
@@ -74,7 +73,7 @@ export function readAssetAcceptanceDecision(repo, work, target, assetReview, ref
   const reviewRef = target.reviews?.ASSETS;
   readVisualAcceptanceFile(repo, work, reviewRef, 'ASSETS 人工确认');
   const review = validateSceneReviewRecord(repo, work, target, 'ASSETS');
-  const screenshot = { path: review.targetRef, sha256: review.targetSha256 };
+  const screenshot = { path: review.targetRef };
   readVisualAcceptanceFile(repo, work, screenshot, 'ASSETS 已确认试装截图');
   readVisualAcceptanceFile(repo, work, target.referenceTarget, 'ASSETS 冻结参考');
   const decision = readVisualAcceptanceJson(repo, work, ref, 'ASSETS 验收决议');

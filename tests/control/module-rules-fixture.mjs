@@ -1,4 +1,4 @@
-import { entityReviewScopeSha256, moduleReviewEntities } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review.mjs';
+import { moduleReviewEntities } from '../../skills/app-workflow-control/scripts/runtime/module-entity-review.mjs';
 
 /** 同批功能共用一条生产分析，覆盖范围由各方案的实际功能标识决定。 */
 export function productionAnalysisFixture(...functionIds) {
@@ -28,9 +28,8 @@ export function withModuleEntityReview(plan) {
     entityReview: {
       schemaVersion: '1.0', workItemId, objectId, requests: [],
       finalizedAt: '2026-01-01T00:00:00.000Z', finalizationDecisionRef: 'codex-elicitation:synthetic-test',
-      finalizationDataSha256: entityReviewScopeSha256(plan),
-      confirmations: [...moduleReviewEntities(plan).values()].map(({ key, sha256 }) => ({
-        key, sha256, decisionRef: `test-only://entity-review/${encodeURIComponent(key)}`,
+      confirmations: [...moduleReviewEntities(plan).values()].map(({ key }) => ({
+        key, decisionRef: `test-only://entity-review/${encodeURIComponent(key)}`,
       })),
     },
   };

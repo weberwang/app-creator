@@ -1,12 +1,9 @@
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { inspectImageFile } from './flutter-image-inspection.mjs';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { checkGenerationSize, checkObservedText, needsUiTask, validateGenerationPromptProjection } from '../../../app-domain-toolkit/scripts/visual/generation-prompt.mjs';
 
-/** 同一张原图可被不同任务引用，只缓存解码信息，每次都按当前任务核对尺寸。 */
-const decodedImages = new Map();
 let validateSource;
 
 /** 模板占位不能充当真实生成事实；未提供版本的明确记法可保留。 */
@@ -17,18 +14,12 @@ function actualText(value) {
 /** 检查实际图片可完整解码；这只确认文件与尺寸，不判断图片内容或视觉质量。 */
 function inspectImage(repo, ref) {
   const path = repoPath(repo, ref.path).absolute;
-  const key = `${path}:${ref.sha256}`;
-  if (decodedImages.has(key)) return decodedImages.get(key);
-  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./flutter-image-inspection.mjs', import.meta.url)), path], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
-  if (result.status !== 0 || result.error) throw new WorkflowError(`App 视觉目标图片解码失败：${result.error?.message ?? result.stderr}`);
-  let info;
-  try { info = JSON.parse(result.stdout); } catch { throw new WorkflowError('App 视觉目标图片解码结果无效'); }
+  const info = inspectImageFile(path, 'App 视觉目标图片');
   if (!['png', 'jpeg', 'webp'].includes(info.format) || !Number.isFinite(info.width) || info.width <= 0 || !Number.isFinite(info.height) || info.height <= 0) throw new WorkflowError('App 视觉目标必须是可解码的 PNG、JPEG 或 WebP 图片');
-  decodedImages.set(key, info);
   return info;
 }
 
-/** 核验来源、完整生成输入与修订链；引用始终绑定真实文件及其摘要。 */
+/** 核验来源、完整生成输入与修订链；引用始终绑定真实文件。 */
 export function readAppVisualSource(repo, ref, work, { file, validateBrief }, visited = new Set()) {
   const path = file(repo, ref, 'App 视觉目标来源', work);
   if (visited.has(path) || visited.size >= 64) throw new WorkflowError('App 视觉目标修订链成环或过深');
@@ -60,7 +51,7 @@ export function readAppVisualSource(repo, ref, work, { file, validateBrief }, vi
   if (source.revisionOf) {
     if (typeof source.feedbackMessageRef !== 'string' || !source.feedbackMessageRef.trim()) throw new WorkflowError('效果图修订缺少真实反馈消息');
     const previous = readAppVisualSource(repo, source.revisionOf, work, { file, validateBrief }, visited);
-    if (previous.imageRef.path === source.imageRef.path || previous.imageRef.sha256 === source.imageRef.sha256) throw new WorkflowError('效果图修订必须保留不同的历史产物及内容');
+    if (previous.imageRef.path === source.imageRef.path) throw new WorkflowError('效果图修订必须保留不同的历史产物');
   } else if (source.feedbackMessageRef !== undefined) throw new WorkflowError('效果图反馈必须绑定修订前的来源');
   return source;
 }

@@ -44,7 +44,7 @@ flowchart LR
 
 ## 控制器命令
 
-从当前插件的 `app-workflow-control` 目录执行。每条命令传相同的 `--repo <项目根>` 和 `--work-item <工作项相对路径>`，下表省略这两个参数。输入、输出均用项目相对路径，所有 `*Ref` 采用 `{path,sha256}`，摘要为实际字节的小写 SHA-256。
+从本插件的 `app-workflow-control` 目录执行，每条命令传 `--repo <项目根>` 和 `--work-item <工作项相对路径>`。下表省略这两个参数。文件引用使用 `{path}`，按项目根解析。
 
 | 节点 | 控制器命令 | 返回的正式引用 |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ flowchart LR
 | V2.5 | `visual-target --step freeze` | `productionGroupsRef`，包含完整的 `visualTarget` |
 | 交接 | `visual-stage --to V3 --groups <productionGroupsRef.path>` | V2 快照和 V3 执行入口 |
 
-表内 CLI 命令均由 `node scripts/workflow-control.mjs` 执行。每步在 `evidenceRoot/target/` 下独立留档，以工作项的 `visual.targetProgressRef` 串联本轮次序、V1 决定、项目、对象、方向和输入摘要。以响应的 `metadata` 为准，不拼接目录。中断后用 `status` 读取 `metadata.visualTarget.next`。重做任一步会替换当前进度，原有下游只留档，须重新执行后续步骤。
+表内 CLI 命令均由 `node scripts/workflow-control.mjs` 执行。每步在 `evidenceRoot/target/` 下独立留档，以工作项的 `visual.targetProgressRef` 串联本轮次序、V1 决定、项目、对象、方向和输入路径。以响应的 `metadata` 为准，不拼接目录。中断后用 `status` 读取 `metadata.visualTarget.next`。重做任一步会替换当前进度，原有下游只留档，须重新执行后续步骤。
 
 ### V2.1 代表状态
 
@@ -71,17 +71,17 @@ flowchart LR
   "composition": "首关开局，顶部目标与设置、四列五行棋盘、角色及道具栏同时可见",
   "constraints": "棋盘保留实际占格比例，扣除上下栏和安全区后等比居中",
   "levelId": "L01",
-  "levelRef": { "path": "data/levels/first.json", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" }
+  "levelRef": { "path": "data/levels/first.json" }
 }
 ```
 
-把示例摘要换成真实值。有关卡装配时，`levelId` 和 `levelRef` 必填，沿用已有装配时也要交实际配置。独立制作的场景可用代表关卡的空间规格或实际场景依据。未涉及关卡时省略这两项。阶段 4 的全局画稿提供风格、配色和角色基线。按当前控件及状态读取已确认的[公共 UI 规范](global-ui-standards.md)与原图，在实际提示词或设计节点中落实对应特征。只将所用规范图作为样式参考，不附整屏选型图或复制全局构图。V1 流程图、工程截图与布局草图均不能充当生产前效果图。
+把示例路径换成实际项目路径。有关卡装配时，`levelId` 和 `levelRef` 必填，沿用已有装配时也要交实际配置。独立制作的场景可用代表关卡的空间规格或实际场景依据。未涉及关卡时省略这两项。阶段 4 的全局画稿提供风格、配色和角色基线。按当前控件及状态读取已确认的[公共 UI 规范](global-ui-standards.md)与原图，在实际提示词或设计节点中落实对应特征。只将所用规范图作为样式参考，不附整屏选型图或复制全局构图。V1 流程图、工程截图与布局草图均不能充当生产前效果图。
 
 按控制器签发的简报出一张完整高保真 PNG。`viewport` 与 `safeArea` 定义设计坐标，不随生图分辨率改变。简报 `sizePolicy` 默认为 `design`，生图任务的 `generationInputs.output` 写同一策略和目标视口宽高。用户指定交付像素、像素画网格等固定规格须在简报中选 `exact`，ESP32 与 Figma 直接设计自动严格匹配。
 
 主稿和视口须同方向。按原图宽高比相对目标比例的绝对偏差判断。至多 0.5% 正常送审，超过 0.5% 且不超过 2% 提醒核对边缘，超过 2% 只能作参考。等比放大超过 1.5 倍时提示人工检查清晰度。卡内切换原始稿与目标视口，只改变预览。视口采用等比居中完整显示，禁止拉伸或裁掉内容。一次整卡确认同时冻结原件和 `designMapping`（实际尺寸、视口、缩放和偏移等），不生成缩放副本，不另开确认。仅设备输出倍率或分辨率变化，设计坐标、构图与安全区不变时复用决定。实际构图或布局变化按影响范围处理。
 
-交稿前按[原稿独立测量](visual-fidelity.md)记录 `measurements`。控制器在 V2.1 保存 `measurementsRef`，禁止从下游布局反填。交稿记录包含 `kind: "visual-master"`、`briefRef`、简报中的 `requestId`、`workItemId`、`objectId`、`method`、`stateId` 和实际 `imageRef`。生图附实际 `prompt`。直接 Figma 设计使用 `figma-direct` 和实际节点来源 `figmaDesignRef`，无需填写提示词。使用工坊工具时，简报编号对应 `designRequestId`，回填请求编号单独使用。独立视觉差异才加 `variants: [{stateId,difference,imageRef}]`，互斥状态不拼入同一张主稿。单图上限 16 MiB。首次登记的新稿和新素材必须在各自简报和制作任务签发之后产出。冻结后按摘要核对，检出时间不影响复验。
+交稿前按[原稿独立测量](visual-fidelity.md)记录 `measurements`。控制器在 V2.1 保存 `measurementsRef`，禁止从下游布局反填。交稿记录包含 `kind: "visual-master"`、`briefRef`、简报中的 `requestId`、`workItemId`、`objectId`、`method`、`stateId` 和实际 `imageRef`。生图附实际 `prompt`。直接 Figma 设计使用 `figma-direct` 和实际节点来源 `figmaDesignRef`，无需填写提示词。使用工坊工具时，简报编号对应 `designRequestId`，回填请求编号单独使用。独立视觉差异才加 `variants: [{stateId,difference,imageRef}]`，互斥状态不拼入同一张主稿。单图上限 16 MiB。首次登记的新稿和新素材必须在各自简报和制作任务签发之后产出。冻结后按路径核对，检出时间不影响复验。
 
 简报有 `controlSpecs` 时，按[控件交稿示例](monetization-placements.md)分别核对主稿和差异状态。生图仅绘制当态 `presentation`，逐稿保留 `generationInputs`、`prompt` 和按清单位置顺序独立记录的成稿全部文字 `observedVisibleText`（含额外文字，无字传 `[]`），多字、缺字或错字须修复后再送审，直接设计用 `figmaDesignRef` 回读实际可见节点，仅与已有画面显示完全相同的状态可在 `stateControls` 说明。V2.2 拆解的文字组件按状态绑定同一控件。倍率、权益类型或读屏不符时修正原项再送审。
 
@@ -267,7 +267,7 @@ V2.2 给直接生图项派生 `production.referenceEdit`、`editPrompt` 和有�
 | 来源 | 其他字段 |
 | --- | --- |
 | `kind: "asset-production"` | 按任务原样带入 `masterRef` 和 `region`，填写与拆解一致的 `method`。`direct-image-generation` 必须绑定实际 `prompt`、`referenceRefs` 及制作原件 `sourceRef`，无需处理时原件可与正式输出相同。`svg-to-png`、`artist-export`、`animation-frame` 使用真实美术源 `sourceRef` |
-| `kind: "asset-reuse"` | 填写 `reason` 和 `sourceRef`，原始导入报告需有 `workItemId`、`stack`、`groupIds`、本栈正式导入 `category` 和含该摘要的 `outputs`，有 `status` 或 `verdict` 时须为 `PASS`。也可指向原 V2.3 素材清单，复核 `tasksRef`、`groupsRef` 及对应的原始记录、消费组和资产摘要 |
+| `kind: "asset-reuse"` | 填写 `reason` 和 `sourceRef`，原始导入报告需有 `workItemId`、`stack`、`groupIds`、本栈正式导入 `category` 和含该路径的 `outputs`，有 `status` 或 `verdict` 时须为 `PASS`。也可指向原 V2.3 素材清单，复核 `tasksRef`、`groupsRef` 及对应的原始记录、消费组和资产路径 |
 
 复用原稿时，任务区域、约束、状态和素材均未变化的组件由控制器自动生成复用记录。复用时不接收额外素材行。逐件复用按旧清单追溯到实际制作记录或原始导入清单，不能将已选新制的任务改交历史素材。普通独立图片禁止非等比拉伸。程序只绘制纯色基础填充，可做布局、文字排版、裁切、进度控制、关卡装配及已有资源的动画或 Shader 形变。纹理、边框、图标、立体按钮、角色与插画必须使用正式资源。
 
@@ -275,7 +275,7 @@ V2.2 给直接生图项派生 `production.referenceEdit`、`editPrompt` 和有�
 
 `statePreviewsRef` 指向逐态索引。按状态先完成实际层序合成，再按差异稿落点取同尺寸局部。每项含 `stateId`、`bounds`、`sourceRef`、`materialRef`、`assembledRef` 和组件位置。没有文字的状态共用成图。单图上限 16 MiB，本批状态派生图合计上限 256 MiB。V4 用状态选择查看原稿、无字组合和叠字结果。代表状态另有正式运行三图，差异态不能借用主稿运行画面。
 
-控制器使用正式素材和推理布局生成组合预览及独立标注图。按[可见边界与偏差校验](visual-fidelity.md)冻结 `layerMetricsRef` 和 `fidelityRef`。检查摘要、原件与选帧尺寸、透明边缘、层级、越界、重叠、裁切和动态模板。标注层不进入正式画面。组合命令不接收外部预览图。冻结前复算布局并核对[生产组结构](../schemas/production-groups.schema.json)、导入和全链引用。文件换版、跳步、改名、使用失效引用均不能进入 V3。
+控制器使用正式素材和推理布局生成组合预览及独立标注图。按[可见边界与偏差校验](visual-fidelity.md)冻结 `layerMetricsRef` 和 `fidelityRef`。检查原件与选帧尺寸、透明边缘、层级、越界、重叠、裁切和动态模板。标注层不进入正式画面。组合命令不接收外部预览图。冻结前复算布局并核对[生产组结构](../schemas/production-groups.schema.json)、导入和全链引用。文件换版、跳步、改名、使用失效引用均不能进入 V3。
 
 ## 运行还原与终审
 

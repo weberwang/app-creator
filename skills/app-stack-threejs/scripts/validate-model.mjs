@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto";
 import { lstat, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -560,7 +559,6 @@ export async function validateModelManifest(manifest, { repoRoot }) {
   if (fileInfo.size > asset.budgets.maxBytes) throw new ModelValidationError([{ path: "asset.budgets.maxBytes", message: `模型大小 ${fileInfo.size} 超过预算 ${asset.budgets.maxBytes}` }]);
   const bytes = await readFile(modelPath);
   if (bytes.length > asset.budgets.maxBytes) fail("asset.budgets.maxBytes", `读取后的模型大小 ${bytes.length} 超过预算 ${asset.budgets.maxBytes}`);
-  const sha256 = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
   // 摘要只供追踪；验收依据实际读取的模型结构、引用和预算，不能由旧摘要阻断。
   if (issues.length) throw new ModelValidationError(issues);
 
@@ -578,7 +576,7 @@ export async function validateModelManifest(manifest, { repoRoot }) {
   if (issues.length) throw new ModelValidationError(issues);
   return {
     status: "passed",
-    asset: { assetId: asset.assetId, file: asset.file, sha256, source: asset.source, license: asset.license },
+    asset: { assetId: asset.assetId, file: asset.file, source: asset.source, license: asset.license },
     glb: { version: 2, byteLength: bytes.length, chunkCount, jsonAssetVersion: gltf.asset.version, sceneId: asset.sceneId, sceneIndex: sceneInfo.sceneIndex },
     metrics: { triangles: sceneInfo.triangles, instances: sceneInfo.instanceCount, materials: meshInfo.materials.length, texturePixels, animationCount: sceneInfo.animationCount, skinCount: sceneInfo.skinCount },
     verification: { container: "validated", gltfStructure: "validated", geometryCounts: "accessor-metadata-only", geometryDecoded: false, compressedGeometryPresent: uriInfo.compressed, texturePixels: "embedded-header-dimensions", texturePixelsDecoded: false, externalUris: "rejected" },

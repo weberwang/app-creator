@@ -164,7 +164,7 @@ export function pendingExploration(view) {
   if (waiting.length) return 'V0 ' + waiting.join('、') + '建议待确认。用 show_app_workshop（已有卡用 refresh_app_workshop）送审 review=v0_review，'
     + '传 projectPath、阶段 5 模块 workItemPath。等待用户勾选、修改并确认，暂停 V1 送审和冻结，也不得冻结轻量实施计划。'
     + (view.module?.proposals?.some(row => row.gameplayGroup && row.decision === 'pending') ? '核心玩法每组单选，停在 V0 等待用户选定，之后再制作灰盒。' : '')
-    + '自定义想法和附件只作讨论资料，重评后把新增取舍列为可勾选建议。卡内确认自动保存，不重复登记。仅聊天答复时核对范围、revision、basisSha256 和建议 ID，用 decide 登记选择。未答复不代选、不自动暂缓。';
+    + '自定义想法和附件只作讨论资料，重评后把新增取舍列为可勾选建议。卡内确认自动保存，不重复登记。仅聊天答复时核对范围、revision、basisVersion 和建议 ID，用 decide 登记选择。未答复不代选、不自动暂缓。';
 }
 
 /** 给执行者的下一步以真实用户选择为准，不能从建议优先级推断采纳。 */
@@ -226,8 +226,8 @@ export async function exploreRequirements({ repo, workItem, scope, spec, loadWor
     if (baseline && scope === 'project') throw new WorkflowError('已确认的正式需求只读，V0 只允许登记 --scope module 模块差异');
     const { data, view, assistantMessages } = readScope(repo, latest, scope, workItem);
     // 工坊只接受当前范围的整组选项。CLI 的部分答复仍可逐次登记，两个入口共用锁和过期检查。
-    const { basisSha256, ...round } = cardDecision ?? readJson(repo, spec, '需求拓展输入') ?? {};
-    if (basisSha256 !== view.basisSha256) throw new WorkflowError('需求拓展依据已变化，请重新读取当前讨论');
+    const { basisVersion, ...round } = cardDecision ?? readJson(repo, spec, '需求拓展输入') ?? {};
+    if (basisVersion !== view.basisVersion) throw new WorkflowError('需求拓展依据已变化，请重新读取当前讨论');
     // 新玩法需要可试玩的正式模块。只在登记时检查，后续阶段仍能回读原决定。
     if (round.action === 'propose' && Array.isArray(round.proposals) && round.proposals.some(row => row?.gameplayGroup)
       && (isLightModule(latest) || latest.visual?.designIntent === 'proposal' || latest.gameMount === 'hud' || !preparingModule(latest))) {

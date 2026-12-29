@@ -31,7 +31,7 @@ function dependsOnReview(row, selected) {
 /** 计划单个项目审阅的回退和活动表更新，写入和历史登记统一由确认流程负责。 */
 export function planProjectReviewReset(repo, workItemPath, work, rows, selected, reason) {
   const current = rows.find(({ id }) => id === selected?.id);
-  if (work.workItemType !== 'PROJECT' || !current || current.fingerprint !== selected.fingerprint
+  if (work.workItemType !== 'PROJECT' || !current || current.decisionKey !== selected.decisionKey
     || !STAGES.slice(0, 3).includes(current.phaseId) || !['APPROVED', 'REJECTED', 'ROUTES_SELECTED'].includes(current.decision)) {
     throw new WorkflowError('当前项目审阅没有可重置的决定，请刷新工坊');
   }

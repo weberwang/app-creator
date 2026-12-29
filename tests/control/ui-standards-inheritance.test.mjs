@@ -33,7 +33,7 @@ test('合成确认后，模块继承唯一已选 UI、公共控件原图和局�
   assert.deepEqual(controls.map(row => row.controlIds), spec.items.map(row => row.controlIds));
   assert.deepEqual(controls.map(row => row.imageRef), spec.items.map(row => row.image));
   assert.deepEqual(controls.map(row => row.generationRef), spec.items.map(row => row.generationRef));
-  assert.ok(visualStandards.every(row => row.decisionRef.sha256 === standards.decisionRef.sha256));
+  assert.ok(visualStandards.every(row => row.decisionRef.path === standards.decisionRef.path));
   verifyBriefVisualStandards(repo, work, { visualStandards });
   assert.throws(() => verifyBriefVisualStandards(repo, work, { visualStandards: [direction] }), /公共控件/);
   assert.throws(() => verifyVisualStandards(repo, [{ ...controls[0], controlIds: ['ticket'] }]), /确认版本/);
@@ -111,7 +111,7 @@ test('局部更换公共控件时只保留未受影响的合成页精调', async
   await assert.rejects(show({ ...next, items: [start, next.items[1]] }), /按顺序实际引用/);
   const reviewed = await show(next);
   assert.equal(reviewed.items[1].tuned, true);
-  assert.equal(reviewed.items[1].imageSha256, saved.imageRef.sha256);
+  assert.equal(reviewed.items[1].imagePath, saved.imageRef.path);
   assert.equal((await submit(reviewed)).decision, 'APPROVED');
 });
 

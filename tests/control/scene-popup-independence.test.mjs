@@ -1,7 +1,7 @@
 import { approvePlan, prepareImplementation } from './module-phase-fixture.mjs';
 /** 使用合成资料验证同一宿主下场景和弹窗的独立阶段推进。 */
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -47,7 +47,7 @@ test('独立弹窗从简报进入设计稿审阅，补入错误路线仍会被�
   assert.throws(() => readTargetSteps(repo, changed), /与本轮冻结依据不一致/);
   const master = await targetStep(binding, 'master', source);
   assert.equal(master.nextStep, 'review');
-  assert.equal(master.masterRef.sha256, source.imageRef.sha256);
+  assert.deepEqual(await readFile(resolve(repo, master.masterRef.path)), await readFile(resolve(repo, source.imageRef.path)));
 });
 
 for (const [advancing, blocked, name, blockedName] of [

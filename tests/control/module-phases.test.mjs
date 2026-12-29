@@ -23,7 +23,7 @@ function groupData(sourceRef) {
 
 test('多步流程按组分批，局部变化只影响单步，共享变化覆盖全部消费者', () => {
   const plan = { entries: ['a', 'b'].map(id => ({ id, kind: 'state' })) };
-  const data = groupData({ path: 'main.ts', sha256: 'a'.repeat(64) });
+  const data = groupData({ path: 'main.ts' });
   assert.deepEqual(checkGroupCoverage(plan, data), [['base'], ['a', 'b']]);
   assert.deepEqual(revisionImpact(data, ['a']), { groupIds: ['a'], stateIds: ['a'] });
   assert.deepEqual(revisionImpact(data, ['base']).stateIds, ['a', 'b']);
@@ -84,15 +84,15 @@ for (const type of ['PAGE', 'MODULE']) {
     const change = { scope: 'implementation', groupIds: ['main'], reason: '请修改主体' };
     const spec = await putJson(repo, 'revise.json', change);
     await assert.rejects(reviseModule({ ...binding, spec }), /assess-change/);
-    const { basisSha256 } = assessChange({ ...binding, spec }).metadata.impact;
-    change.assessment = { basisSha256, ...(type === 'PAGE' ? {
+    const { basisVersion } = assessChange({ ...binding, spec }).metadata.impact;
+    change.assessment = { basisVersion, ...(type === 'PAGE' ? {
       display: { adjust: [], verify: ['layout', 'size', 'position', 'input', 'adaptation', 'appearance'], reason: '修正已有交互，保留原布局约束' },
     } : { noDisplayReason: '内部逻辑调整，保持业务输出不变' }) };
     await putJson(repo, spec, change);
     assertPersistentStep(await reviseModule({ ...binding, spec }), 'V3');
     const revised = await readWork(repo, workPath);
     assert.equal(revised.visual?.stage ?? revised.moduleStage, 'V3');
-    assert.equal(revised.modulePlanDecisionRef.sha256, work.modulePlanDecisionRef.sha256);
+    assert.equal(revised.modulePlanDecisionRef.path, work.modulePlanDecisionRef.path);
     await runEngineeringStage(context, 'V3');
     await advanceVisual({ ...binding, to: 'V4' });
     await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: { decision: rejected.path } }));
@@ -170,7 +170,7 @@ test('多步业务只返修指定组，保留共用组和 V1 决定，并重验�
   const preview = assessChange({ ...binding, spec }).metadata.impact;
   assert.deepEqual(preview.groupIds, ['base', 'a', 'b']);
   // 三组共用文件，但只改第二步，其他两组仅需复验，禁止改动其分组记录。
-  change.assessment = { basisSha256: preview.basisSha256, noDisplayReason: '校验逻辑保留返回值和界面状态',
+  change.assessment = { basisVersion: preview.basisVersion, noDisplayReason: '校验逻辑保留返回值和界面状态',
     decisions: [{ groupIds: ['base', 'a'], action: 'verify', reason: '共用实现文件，复验路由和第一步' }] };
   await putJson(repo, spec, change);
   const result = await reviseModule({ ...binding, spec });

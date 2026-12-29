@@ -9,8 +9,8 @@
     "itemId":{"$ref":"#/$defs/text"}, "imageRef":{"$ref":"#/$defs/ref"},
     "referenceImages":{"type":"array","uniqueItems":true,"minItems":2,"items":{"$ref":"#/$defs/ref"}},
     "standardInputs":{"type":"array","minItems":1,"uniqueItems":true,"items":{
-      "type":"object","additionalProperties":false,"required":["id","inputHash"],
-      "properties":{"id":{"$ref":"#/$defs/text"},"inputHash":{"type":"string","pattern":"^[a-f0-9]{64}$"}}
+      "type":"object","additionalProperties":false,"required":["id","image","generationRef"],
+      "properties":{"id":{"$ref":"#/$defs/text"},"image":{"$ref":"#/$defs/ref"},"generationRef":{"$ref":"#/$defs/ref"}}
     }},
     "prompt":{"type":"string","pattern":"\\S","maxLength":65536},
     "controls":{"type":"array","items":{"$ref":"#/$defs/control"}},
@@ -25,8 +25,8 @@
   },
   "$defs":{
     "text":{"type":"string","pattern":"^(?!\\s*(?:待定|TODO|TBD|无|不适用|通过|PASS)\\s*$)(?=[\\s\\S]*\\S)","maxLength":1200},
-    "ref":{"type":"object","required":["path","sha256"],"additionalProperties":false,
-      "properties":{"path":{"$ref":"#/$defs/text"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}},
+    "ref":{"type":"object","required":["path"],"additionalProperties":false,
+      "properties":{"path":{"$ref":"#/$defs/text"}}},
     "features":{
       "type":"object","additionalProperties":false,
       "required":["colors","shape","material","edges","lighting","icons","typography","decoration","depth"],

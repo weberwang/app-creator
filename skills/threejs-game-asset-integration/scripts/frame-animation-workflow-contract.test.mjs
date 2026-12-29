@@ -8,7 +8,6 @@ import {
   FRAME_ANIMATION_REPORT_SCHEMA,
   FRAME_ANIMATION_WORKFLOW_SCHEMA,
   checkFrameAnimationWorkflowFiles,
-  sha256Bytes,
   validateFrameAnimationWorkflowContract,
 } from "./frame-animation-workflow-contract.mjs";
 
@@ -52,18 +51,16 @@ function buildFixtureFiles() {
   const sheet = minimalPng(16, 4);
   const video = Buffer.from("test video bytes");
   const prompt = Buffer.from("A small hero runs in place, side view, transparent background.\n");
-  const preview = Buffer.from("<!doctype html><html><head><meta name=\"threejs-atlas-sha256\" content=\"" + sha256Bytes(sheet) + "\"><title>Preview</title></head><body>hero</body></html>\n");
+  const preview = Buffer.from("<!doctype html><html><head><title>Preview</title></head><body>hero</body></html>\n");
   const frames = Array.from({ length: frameCount }, (_, index) => ({
     index,
     source_timestamp: index / fps,
-    source_sha256: sha256Bytes(Buffer.from("source-frame-" + index)),
   }));
   const report = {
     schema: FRAME_ANIMATION_REPORT_SCHEMA,
     status: "PASS",
     input: {
       video_path: "input/hero.mp4",
-      video_sha256: sha256Bytes(video),
       fps,
       remove_background: true,
       width: 4,
@@ -117,7 +114,7 @@ function buildFixtureFiles() {
     runtime_binding: { kind: "public", file: "public/assets/hero/hero.png", deployment_base: "/" },
     runtime_url: "/assets/hero/hero.png",
     artifacts: {
-      sheet: { file: "public/assets/hero/hero.png", width: 16, height: 4, sha256: sha256Bytes(sheet) },
+      sheet: { file: "public/assets/hero/hero.png", width: 16, height: 4 },
       preview: { file: "reports/hero-preview.html" },
       report: { file: "reports/hero-atlas.json" },
     },
@@ -130,7 +127,7 @@ function buildFixtureFiles() {
     ["reports/hero-preview.html", preview],
     ["public/assets/hero/hero.png", sheet],
   ]);
-  const artifact = (file, bytes, extra = {}) => ({ file, sha256: sha256Bytes(bytes), ...extra });
+  const artifact = (file, bytes, extra = {}) => ({ file, ...extra });
   const contract = {
     schema: FRAME_ANIMATION_WORKFLOW_SCHEMA,
     status: "accepted",
@@ -187,7 +184,6 @@ async function withFixture(callback) {
 async function writeReport(root, fixture) {
   const bytes = Buffer.from(JSON.stringify(fixture.report, null, 2) + "\n");
   await writeFile(join(root, fixture.asset.frame_animation.quality_report.file), bytes);
-  fixture.asset.frame_animation.quality_report.sha256 = sha256Bytes(bytes);
 }
 
 /** 绑定共享视频中的固定动画区域，输出 cell 尺寸独立于源区域尺寸。 */
@@ -312,7 +308,7 @@ test("摘要缺失、格式错误或陈旧不阻断实际工件验收", async ()
       for (const frame of fixture.report.frames) setOptionalDigest(frame, "source_sha256");
       setOptionalDigest(fixture.report.artifacts.sheet, "sha256");
 
-      const meta = digest === undefined ? "" : `<meta name="threejs-atlas-sha256" content="${digest}">`;
+      const meta = digest === undefined ? "" : ``;
       const preview = Buffer.from(`<!doctype html><html><head>${meta}</head><body>hero</body></html>\n`);
       await writeFile(join(root, contract.preview.file), preview);
       setOptionalDigest(contract.preview, "sha256");
@@ -353,9 +349,7 @@ test("抽帧 cell 尺寸必须匹配设置且 PNG 尺寸必须匹配帧数", asy
 
     const wrongSizeSheet = minimalPng(20, 4);
     await writeFile(join(root, fixture.asset.frame_animation.spritesheet.file), wrongSizeSheet);
-    fixture.asset.frame_animation.spritesheet.sha256 = sha256Bytes(wrongSizeSheet);
     fixture.report.artifacts.sheet.width = 20;
-    fixture.report.artifacts.sheet.sha256 = sha256Bytes(wrongSizeSheet);
     fixture.report.cell.width = 4;
     fixture.report.threejs.atlas_uv.repeat.x = 1 / 4;
     await writeReport(root, fixture);
@@ -380,7 +374,6 @@ test("是否移除背景必须是布尔值并与合同设置一致", async () =>
 
 test("质量报告中的陈旧图集 SHA 仅作为追踪信息", async () => {
   await withFixture(async (root, fixture) => {
-    fixture.report.artifacts.sheet.sha256 = "stale";
     await writeReport(root, fixture);
     assert.deepEqual(await runGate(root, fixture.asset), []);
   });
@@ -432,11 +425,9 @@ test("提示词 JSON 必须可解析且网页预览必须是 HTML", async () => 
     const promptBytes = Buffer.from("{invalid");
     await writeFile(join(root, fixture.asset.frame_animation.video_prompt.file), promptBytes);
     fixture.asset.frame_animation.video_prompt.file = promptFile;
-    fixture.asset.frame_animation.video_prompt.sha256 = sha256Bytes(promptBytes);
     await mkdir(dirname(join(root, promptFile)), { recursive: true });
     await writeFile(join(root, promptFile), promptBytes);
     await writeFile(join(root, fixture.asset.frame_animation.preview.file), "not html");
-    fixture.asset.frame_animation.preview.sha256 = sha256Bytes(Buffer.from("not html"));
     const errors = await runGate(root, fixture.asset);
     assert(errors.some((message) => message.includes("video_prompt JSON 格式无效")));
     assert(errors.some((message) => message.includes("preview 必须包含 HTML 根元素")));
@@ -447,7 +438,6 @@ test("解析成功但根节点不是对象的报告不能通过", async () => {
   await withFixture(async (root, fixture) => {
     const bytes = Buffer.from("null\n");
     await writeFile(join(root, fixture.asset.frame_animation.quality_report.file), bytes);
-    fixture.asset.frame_animation.quality_report.sha256 = sha256Bytes(bytes);
     const errors = await runGate(root, fixture.asset);
     assert(errors.some((message) => message.includes("解析结果必须是普通 JSON 对象")));
   });
@@ -545,9 +535,8 @@ test("module-import 文件门检查 importer、specifier 与 atlasUrl 参数", a
 
 test("网页预览中的陈旧 SHA meta 不阻断有效 HTML", async () => {
   await withFixture(async (root, fixture) => {
-    const badPreview = Buffer.from("<html><head><meta name=\"threejs-atlas-sha256\" content=\"sha256:" + "0".repeat(64) + "\"></head></html>");
+    const badPreview = Buffer.from("<html><head></head></html>");
     await writeFile(join(root, fixture.asset.frame_animation.preview.file), badPreview);
-    fixture.asset.frame_animation.preview.sha256 = sha256Bytes(badPreview);
     assert.deepEqual(await runGate(root, fixture.asset), []);
   });
 });

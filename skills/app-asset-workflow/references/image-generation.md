@@ -20,7 +20,7 @@
 
 V2.1 按[视觉生产合同](../../app-workflow-control/references/visual-target.md)选取 V1 代表状态，从 `target.styleBaselineRef` 提取全局风格、配色与角色规范。使用实际关卡配置、空间比例、目标视口和安全区，呈现全部可见元素。全局场景图或代表页不得作为模块构图输入。已有草图可补充约束，不能代替完整高保真主稿。V2.2 从本轮已确认的完整稿推理布局。
 
-每轮把新图片保存到包含请求 ID 的文件，核对实际产物后用 `record_workshop_image` 回填。若 `target.controlSpecs` 非空，在同一任务 JSON 登记原图 `imageRef.path`、`imageRef.sha256`、实际 `prompt` 和 `observedVisibleText`，用 `generationTaskPath` 传任务的项目相对路径。回填核对简报中的当态控件，不能替代正式交稿或人工验收。失败时登记真实原因。卡片自动更新，用户可在同一项重新生成，上一版在新图通过文件校验前继续可见。未绑定项目聊天的独立面板可以从卡片复制请求到项目聊天。
+每轮把新图片保存到包含请求 ID 的文件，核对实际产物后用 `record_workshop_image` 回填。若 `target.controlSpecs` 非空，在同一任务 JSON 登记原图 `imageRef.path`、实际 `prompt` 和 `observedVisibleText`，用 `generationTaskPath` 传任务的项目相对路径。回填核对简报中的当态控件，不能替代正式交稿或人工验收。失败时登记真实原因。卡片自动更新，用户可在同一项重新生成，上一版在新图通过文件校验前继续可见。未绑定项目聊天的独立面板可以从卡片复制请求到项目聊天。
 
 第 4 阶段回填后按原有流程登记人工选择。正式二维模块在 V2.1 将主稿和必要差异稿放入同一张 `formal-design` 卡，暂停并等待用户确认。未确认过的旧稿须补审。收到反馈先评估影响，更新受影响的稿件后重新整卡送审。原样复用已确认稿免重审。确认后连续完成拆解、生产和 V3 实现验证，V4 由用户对照三图验收。正式导入、截图和帧序列沿用各自工作流。[阶段 8 发布图片](../../app-workflow-control/references/platform-release-review.md)在所选平台的材料项中发起和回填。
 
@@ -28,7 +28,7 @@ V2.1 按[视觉生产合同](../../app-workflow-control/references/visual-target
 
 V2 出稿前[核对四个问题](../../app-creator-workflow/references/workflow.md#v2-design-brief)。V2.3 按[逐件参考编辑](../../app-workflow-control/references/visual-target.md#v23-独立素材)读取同一份已确认主稿和各自目标，逐项传入任务 `references` 的真实附件，完整保留 `editPrompt` 中的保留、移除和补全指令。另附全局规范、正式尺寸、透明要求、材质、光照和状态。直接生图回填使用 `generationTaskPath`，保留有序 `referenceRefs` 和原件。多个制图任务可并行，禁止仅凭文字重新设计。复用时核对原始来源与当前规格。
 
-图片路线以项目和技术栈为作用域，在首次适用的 `app-workflow init` 时冻结。视觉项目的 PROJECT、首次创建的独立图片工作项，或明确携带路线选项的 FOUNDATION 可建立记录。选择保存在 `.workflow-control/image-routes/<项目和技术栈标识>.json`，相关工作项通过 `imageRoutesRef: {path, sha256}` 绑定，其中 `designImageMethod` 是设计稿生成方式，`formalImageMethod` 是正式 2D 单图的生产策略，默认在 V2 [按素材选型](../../app-domain-toolkit/references/svg-single-image-reconstruction.md)，已冻结统一路线的项目继续沿用。后续工作项继承该记录，不再接受路线选项或重复预检。纯 3D、直接设计和非视觉工作项没有图片任务时可不触发图片路线初始化。
+图片路线以项目和技术栈为作用域，在首次适用的 `app-workflow init` 时冻结。视觉项目的 PROJECT、首次创建的独立图片工作项，或明确携带路线选项的 FOUNDATION 可建立记录。选择保存在 `.workflow-control/image-routes/<项目和技术栈标识>.json`，相关工作项通过 `imageRoutesRef: {path}` 绑定，其中 `designImageMethod` 是设计稿生成方式，`formalImageMethod` 是正式 2D 单图的生产策略，默认在 V2 [按素材选型](../../app-domain-toolkit/references/svg-single-image-reconstruction.md)，已冻结统一路线的项目继续沿用。后续工作项继承该记录，不再接受路线选项或重复预检。纯 3D、直接设计和非视觉工作项没有图片任务时可不触发图片路线初始化。
 
 设计稿默认使用 `codex`，控制器在初始化时调用下方脚本的 `-CheckOnly` 预检。显式使用 `--design-image-method codex` 也执行预检。预检未通过时返回 `DESIGN_IMAGE_METHOD_REQUIRED`，不创建工作项；说明原因并由用户选择 `host-tool` 或 `prompt-handoff`，通过 `--design-image-method` 登记后重新初始化。冻结后第 4 阶段、V2 和局部改稿沿工作项记录执行。
 
@@ -66,10 +66,10 @@ $arguments = @{
 & $imagegenScript @arguments
 ```
 
-脚本显式使用当前 Windows 用户的 Codex 登录，仅在子进程移除 API Key 和替代端点环境变量。提示词按 UTF-8 发送，随后关闭输入。每次使用用户配置目录之外的独立任务工作区和临时目录，统一设置子进程的 `TEMP`、`TMP`、`TMPDIR`，在 Windows 工作区沙箱下运行。脚本回收本次生成的 PNG，验证格式和像素尺寸，再由调用端将原图复制到 `-OutputPath`。图片和同目录的 `<PNG 文件名>.request.json` 请求记录均拒绝覆盖。记录包含实际发送给 Codex 的完整请求、按顺序提交的参考附件原路径及摘要、图像身份、会话和生成器版本。最终一行 JSON 只提供图像身份、会话、请求记录路径及其 SHA-256。请求记录仅证明提交给 Codex 的内容。
+脚本显式使用当前 Windows 用户的 Codex 登录，仅在子进程移除 API Key 和替代端点环境变量。提示词按 UTF-8 发送，随后关闭输入。每次使用用户配置目录之外的独立任务工作区和临时目录，统一设置子进程的 `TEMP`、`TMP`、`TMPDIR`，在 Windows 工作区沙箱下运行。脚本回收本次生成的 PNG，验证格式和像素尺寸，再由调用端将原图复制到 `-OutputPath`。图片和同目录的 `<PNG 文件名>.request.json` 请求记录均拒绝覆盖。记录包含实际发送给 Codex 的完整请求、按顺序提交的参考附件原路径、图像身份、会话和生成器版本。最终一行 JSON 只提供图像身份、会话、请求记录路径。请求记录仅证明提交给 Codex 的内容。
 
 CLI 返回的提交记录用于追踪请求。合同需要核对生图工具实际收到的提示词或参考附件时，使用能读出这两项的宿主工具结果，或 Codex App Server 的生图完成事件，再按对应合同登记。此命令按当前会话 ID 在 Codex 内置工具的缓存目录定位原图。候选无图、图数异常或超时都应报告失败，按合同提供真实原图后再推进。 [Codex 非交互模式](https://learn.chatgpt.com/docs/non-interactive-mode) · [App Server 生图事件](https://github.com/openai/codex/blob/rust-v0.169.0/codex-rs/app-server-protocol/schema/typescript/ImageGenerationItem.ts)
 
 ## 任务结束与资源释放
 
-每张图使用一次非持久会话，无常驻服务。子进程完成后释放进程和 I/O 句柄，超时或中止时结束本次进程树。完成或失败都清理本次任务目录。请求记录与正式原图均写入后，按当前会话身份清理本次已交付的 Codex 缓存副本。请求记录写入后若原图交付失败，脚本报告记录路径和会话 ID 并保留缓存原图，可据此恢复原图并核对记录中的 SHA-256。其他尚未成功归档的共享缓存原图也可按会话 ID 恢复。当前宿主执行也应在交付后关闭本次独占的工具会话或句柄，保留正式图稿和工作流要求的来源证据。已经发起的生图按订阅规则计入使用量。 [Codex 生图用量](https://learn.chatgpt.com/docs/image-generation#generate-or-edit-an-image)
+每张图使用一次非持久会话，无常驻服务。子进程完成后释放进程和 I/O 句柄，超时或中止时结束本次进程树。完成或失败都清理本次任务目录。请求记录与正式原图均写入后，按当前会话身份清理本次已交付的 Codex 缓存副本。请求记录写入后若原图交付失败，脚本报告记录路径和会话 ID 并保留缓存原图，可据此恢复原图并核对记录中的原图路径。其他尚未成功归档的共享缓存原图也可按会话 ID 恢复。当前宿主执行也应在交付后关闭本次独占的工具会话或句柄，保留正式图稿和工作流要求的来源证据。已经发起的生图按订阅规则计入使用量。 [Codex 生图用量](https://learn.chatgpt.com/docs/image-generation#generate-or-edit-an-image)

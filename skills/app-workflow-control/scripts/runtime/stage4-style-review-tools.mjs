@@ -1,5 +1,5 @@
 import { workshopResourceUri } from './workshop-ui.mjs';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { APP_STYLE_STACKS, GAME_STACKS, VERSION } from './constants.mjs';
 import { assertGameStyle } from './module-art.mjs';
@@ -27,7 +27,7 @@ function readReferenceAtlas(path) {
   return bytes;
 }
 
-/** 预设顺序对应本地图集格子，目录或图片变化时重新确认。 */
+/** 预设顺序对应本地图集格子，读取当前目录并核对图片格式。 */
 function readCatalog({ catalog, atlas, columns, rows }) {
   const source = readFileSync(catalog);
   const data = JSON.parse(source);
@@ -41,11 +41,11 @@ function readCatalog({ catalog, atlas, columns, rows }) {
     id, label, description, column: index % columns, row: Math.floor(index / columns),
     ...(useCases ? { useCases, visual } : {}),
   }));
-  const sha256 = createHash('sha256').update(source).update(readReferenceAtlas(atlas)).digest('hex');
-  return { presets, sha256 };
+  readReferenceAtlas(atlas);
+  return presets;
 }
 
-/** 承载方式目录参与审阅依据绑定，目录变更后必须重新确认。 */
+/** 读取各类界面当前可用的承载方式。 */
 function readPresentations(kind) {
   const source = readFileSync(new URL('../../assets/stage4-presentation-presets.json', import.meta.url));
   const data = JSON.parse(source);
@@ -57,7 +57,7 @@ function readPresentations(kind) {
     || new Set(presentations.map(({ id }) => id)).size !== presentations.length) {
     throw new WorkflowError('阶段 4 承载方式预设无效');
   }
-  return { presentations, sha256: createHash('sha256').update(source).digest('hex') };
+  return presentations;
 }
 
 /** 将联网参考限定在游戏方案中，并保留用户可核对的来源与借鉴用途。 */
@@ -124,7 +124,7 @@ function prepareProposal({ root, work, text }, config) {
   const referenceResearch = previewVisualResearch(root, proposal);
   // 草稿完整时直接校验本次绑定的方案，避免读取另一版本的调研依据。
   if (!referenceResearch.missing.length) validateVisualResearch(root, proposal);
-  const { presets, sha256 } = readCatalog(config);
+  const presets = readCatalog(config);
   const onlineStyles = prepareOnlineStyles(config.kind, proposal.onlineStyles);
   const { recommendedId, reason, recommendedPresentationId, presentationReason, customDirection } = proposal;
   if (recommendedId !== 'custom' && ![...presets, ...onlineStyles].some(({ id }) => id === recommendedId)) {
@@ -139,7 +139,9 @@ function prepareProposal({ root, work, text }, config) {
   }
   const shared = { recommendedId, reason, presets, onlineStyles, referenceResearch,
     ...(customDirection === undefined ? {} : { customDirectionDraft: customDirection.trim() }) };
-  const basis = { catalogSha256: sha256, gameProjectSha256: work.gameProjectRef?.sha256 ?? null };
+  // 同路径说明可原地修订，换选画法、界面策略或调研来源则属于另一组审阅依据。
+  const basis = { gameProjectRef: work.gameProjectRef ?? null, recommendedId,
+    visualResearchRef: proposal.visualResearchRef ?? null, ...(recommendedPresentationId && { recommendedPresentationId }) };
   const styles = [...presets, ...onlineStyles, { id: 'custom', label: '自定义方向' }];
   // 游戏先锁定画法。避免把未审阅的色板或界面方案通过原始 JSON 带进草图生成依据。
   if (config.kind === 'game') {
@@ -160,7 +162,7 @@ function prepareProposal({ root, work, text }, config) {
   if (recommendedId !== 'custom' && customDirection !== undefined) {
     throw new WorkflowError('仅自定义推荐可附带自定义方向说明');
   }
-  const { presentations, sha256: presentationCatalogSha256 } = readPresentations(config.kind);
+  const presentations = readPresentations(config.kind);
   const strategy = presentations.find(({ id }) => id === recommendedPresentationId);
   if (!strategy) {
     throw new WorkflowError('推荐的承载方式必须选自当前类型预设');
@@ -168,12 +170,12 @@ function prepareProposal({ root, work, text }, config) {
   if (typeof presentationReason !== 'string' || !presentationReason.trim() || presentationReason.length > 4000) {
     throw new WorkflowError('须提供本次承载方式的项目理由，最多 4000 字');
   }
-  // 保留预设在原图集中的行列。策略由同一稿件摘要绑定，提交者不能另外指定。
+  // 保留预设在原图集中的行列，界面策略只能取自当前预设。
   const style = styles.find(({ id }) => id === recommendedId);
   return { ...shared, presets: presets.filter(({ id }) => id === recommendedId),
     presentations: [strategy], recommendedPresentationId, presentationReason, presentationLabel: '界面策略',
     options: [{ id: recommendedId, label: `${style.label} / ${strategy.label}` }], optionLabel: '推荐视觉方向',
-    basis: { ...basis, presentationCatalogSha256 } };
+    basis };
 }
 
 /** 两类首卡均只接受原推荐，修改方向须先反馈再送审。 */

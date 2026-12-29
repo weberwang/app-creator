@@ -9,6 +9,7 @@ import test from 'node:test';
 import sharp from 'sharp';
 import YAML from 'yaml';
 import { installSkills, STACKS } from '../packages/installer/install-project-skills.mjs';
+import { parseCliArgs } from '../skills/app-image-optimization/scripts/compress.mjs';
 
 /** 创建独立临时目录，并仅清理当前用例创建的目录。 */
 function temporaryDirectory(t) {
@@ -214,6 +215,121 @@ test('安装副本递归单次量化三种格式并保留原格式、源文件�
     assert.ok(colors.size <= attempt.paletteColors);
     assert.ok(alpha.has(0));
     assert.ok([...alpha].some((value) => value > 0 && value < 255));
+  }
+});
+
+test('WebP 模式按校正后的原图直接编码三种格式，保留透明度和相对目录', async (t) => {
+  const { root, cli } = installedProject(t);
+  const input = join(root, 'input');
+  const output = join(root, 'output');
+  const reportPath = join(root, 'report.json');
+  mkdirSync(join(input, 'nested'), { recursive: true });
+  const raw = pixels(128, 96);
+  const options = { raw: { width: 128, height: 96, channels: 4 } };
+  const xmp = `<x:xmpmeta xmlns:x="adobe:ns:meta/">${' '.repeat(8192)}</x:xmpmeta>`;
+  const fixtures = [
+    ['nested/alpha.png', 'png', await sharp(raw, options).png({ compressionLevel: 0 }).toBuffer()],
+    ['photo.jpeg', 'jpeg', await sharp(raw, options).removeAlpha().withMetadata({ orientation: 6 })
+      .withXmp(xmp).jpeg().toBuffer()],
+    ['image.webp', 'webp', await sharp(raw, options).withXmp(xmp).webp({ lossless: true }).toBuffer()],
+  ];
+  for (const [name, , original] of fixtures) writeFileSync(join(input, name), original);
+
+  const result = run(cli, root, [input, '--recursive', '--format', 'webp', '--output', output, '--report', reportPath]);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+  assert.equal(report.summary.compressed, fixtures.length);
+  for (const [name, format, original] of fixtures) {
+    const source = join(input, name);
+    const item = report.files.find((entry) => entry.inputPath === source);
+    assert.deepEqual(readFileSync(source), original);
+    assert.equal(item.inputFormat, format);
+    assert.equal(item.format, 'webp');
+    assert.equal(item.outputPath, join(output, name.replace(/\.[^.]+$/, '.webp')));
+    assert.equal(item.attempts.length, 1);
+    const [attempt] = item.attempts;
+    assert.equal(attempt.format, 'webp');
+    assert.equal(attempt.lossless, false);
+    assert.equal(attempt.quality, 82);
+    assert.equal(attempt.paletteColors, undefined);
+    // 有损解码会产生新颜色，直接与原始像素编码的结果对照，才能识别误用调色板的情况。
+    const { data, info } = await sharp(original).autoOrient().toColourspace('srgb').ensureAlpha()
+      .raw().toBuffer({ resolveWithObject: true });
+    const expected = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } })
+      .webp({ quality: 82, alphaQuality: 100, effort: 5 }).toBuffer();
+    const candidate = readFileSync(item.outputPath);
+    assert.deepEqual(candidate, expected);
+    assert.ok(candidate.length < original.length);
+    if (format !== 'jpeg') {
+      assert.deepEqual(await sharp(candidate).extractChannel('alpha').raw().toBuffer(),
+        await sharp(original).extractChannel('alpha').raw().toBuffer());
+    }
+  }
+});
+
+test('无损 WebP 逐像素保留渐变，拒绝同名候选覆盖和输入格式伪装', async (t) => {
+  const { root, cli } = installedProject(t);
+  const raw = pixels(128, 96);
+  const options = { raw: { width: 128, height: 96, channels: 4 } };
+  const png = await sharp(raw, options).png({ compressionLevel: 0 }).toBuffer();
+  // 让 JPEG 去除元数据后也能缩小，否则它会回退到 .jpg，无法覆盖同名冲突分支。
+  const xmp = `<x:xmpmeta xmlns:x="adobe:ns:meta/">${' '.repeat(32768)}</x:xmpmeta>`;
+  writeFileSync(join(root, 'same.png'), png);
+  writeFileSync(join(root, 'same.jpg'), await sharp(raw, options).withXmp(xmp).jpeg().toBuffer());
+  writeFileSync(join(root, 'wrong.webp'), png);
+  // 用显式文件列表固定顺序，避免目录枚举顺序影响首项归属。
+  const result = run(cli, root, ['same.png', 'same.jpg', 'wrong.webp', '--format', 'webp', '--lossless',
+    '--output', 'output', '--report', 'report.json']);
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  const [first, conflict, mismatch] = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8')).files;
+  assert.equal(first.status, 'compressed');
+  assert.equal(first.attempts[0].lossless, true);
+  assert.equal(first.attempts[0].paletteColors, undefined);
+  const candidate = readFileSync(join(root, 'output', 'same.webp'));
+  assert.equal((await sharp(candidate).metadata()).format, 'webp');
+  assert.deepEqual(await sharp(candidate).raw().toBuffer(), raw);
+  assert.equal(conflict.status, 'failed');
+  assert.equal(mismatch.status, 'failed');
+  assert.equal(existsSync(join(root, 'output', 'wrong.webp')), false);
+});
+
+test('指定质量的 WebP 未缩小时回退原格式、原文件名和原字节，报告不能占用任一输出路径', async (t) => {
+  const { root, cli } = installedProject(t);
+  // 线性渐变经 PNG 行滤波后极小，高质量有损 WebP 反而更大。
+  const raw = pixels(256, 256);
+  const options = { raw: { width: 256, height: 256, channels: 4 } };
+  const original = await sharp(raw, options).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
+  writeFileSync(join(root, 'compact.png'), original);
+  const args = ['compact.png', '--format', 'webp', '--quality', '100', '--output', 'output'];
+  for (const name of ['compact.png', 'compact.webp']) {
+    const rejected = run(cli, root, [...args, '--report', join('output', name)]);
+    assert.equal(rejected.status, 1, rejected.stderr || rejected.stdout);
+    assert.equal(existsSync(join(root, 'output', name)), false);
+  }
+  const result = run(cli, root, [...args, '--report', 'report.json']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const [item] = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8')).files;
+  assert.equal(item.status, 'kept');
+  assert.equal(item.inputFormat, 'png');
+  assert.equal(item.format, 'png');
+  assert.equal(item.attempts[0].format, 'webp');
+  assert.equal(item.attempts[0].quality, 100);
+  assert.equal(item.attempts[0].status, 'rejected-size');
+  const expected = await sharp(raw, options).webp({ quality: 100, alphaQuality: 100, effort: 5 }).toBuffer();
+  assert.equal(item.attempts[0].outputBytes, expected.length);
+  assert.ok(expected.length >= original.length);
+  assert.deepEqual(readFileSync(join(root, 'output', 'compact.png')), original);
+  assert.equal(existsSync(join(root, 'output', 'compact.webp')), false);
+});
+
+test('WebP 质量须为 1 至 100 的整数，仅限显式 WebP 模式且与无损选项互斥', () => {
+  const webp = ['--format', 'webp'];
+  assert.doesNotThrow(() => parseCliArgs(['image.png', ...webp, '--quality', '1']));
+  for (const args of [
+    ['--format', 'jpeg'], ['--quality', '82'], ['--lossless'], [...webp, '--quality', '82', '--lossless'],
+    [...webp, '--quality', '0'], [...webp, '--quality', '101'], [...webp, '--quality', '82.5'],
+  ]) {
+    assert.throws(() => parseCliArgs(['image.png', ...args]), args.join(' '));
   }
 });
 

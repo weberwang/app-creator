@@ -4,7 +4,6 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { createHash } from 'node:crypto';
 import { commitStageFiles } from '../../skills/app-workflow-control/scripts/runtime/stage-git-index.mjs';
 import { commitVerifiedStage, gitDeliveryBasis } from '../../skills/app-workflow-control/scripts/runtime/stage-git-commit.mjs';
 
@@ -22,7 +21,7 @@ function fixture(t) {
     const bytes = typeof value === 'object' && !Buffer.isBuffer(value) ? JSON.stringify(value) : value;
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
   git('init', '-q');
   git('config', 'user.name', '阶段测试');
@@ -132,7 +131,7 @@ test('交付范围只认工程文件及正式组资源，排除控制记录、�
     ...ignored, path, 'lib/plan.json', 'lib/pack.json', 'lib/proof.json', 'lib/groups.json', resultPath,
   ] });
   const basis = gitDeliveryBasis(repo, workItem, work, pack);
-  assert.ok(basis.gitDeliveryHash, basis.gitDeliveryError);
+  assert.ok(basis.gitDeliveryState, basis.gitDeliveryError);
   work.transitionHistory = [{ from: 'IMPLEMENTING', to: 'VALIDATING', revision: 1, ...basis },
     { from: 'VALIDATING', to: 'PASSED', revision: 2 }];
   const result = commitVerifiedStage(repo, workItem, work, pack);
@@ -147,4 +146,44 @@ test('未初始化的项目不会借用父仓库，也不创建 Git 元数据', 
   mkdirSync(nested);
   assert.equal(commitVerifiedStage(nested, 'work.json', {}, {}).status, 'skipped');
   assert.equal(existsSync(join(nested, '.git')), false);
+});
+
+test('私有索引拒绝同长度换稿和改回基线，重新创建原文件后可重试，索引丢失时拒绝补签', t => {
+  const { repo, git, put } = fixture(t);
+  const workItem = '.workflow-control/work-items/shop.json';
+  const work = { projectId: 'project', workItemId: 'shop', stack: 'flutter', stageId: 'scene-production',
+    allowedPaths: ['**'], forbiddenPaths: [], implementationPackageRef: put('lib/pack.json', {}) };
+  const path = 'assets/sample.png';
+  const resultPath = 'lib/result.json';
+  const pack = { executionUnits: [{ unitId: 'unit', resultPath }] };
+  put(resultPath, { status: 'PASS', workItemId: 'shop', unitId: 'unit', files: [path] });
+  const original = Buffer.from([0, 255, 2, 3]);
+  const accepted = Buffer.from([0, 255, 4, 5]);
+  put(path, original);
+  git('add', '--', path);
+  git('commit', '-qm', '基线');
+  const head = git('rev-parse', 'HEAD');
+  put(path, accepted);
+  const basis = gitDeliveryBasis(repo, workItem, work, pack);
+  assert.ok(basis.gitDeliveryIndex, basis.gitDeliveryError);
+  assert.equal(git('diff', '--cached', '--name-only'), '');
+  work.transitionHistory = [{ from: 'IMPLEMENTING', to: 'VALIDATING', revision: 1, ...basis },
+    { from: 'VALIDATING', to: 'PASSED', revision: 2 }];
+  /** 每次都复用同一轮验收，不从工作区重新冻结。 */
+  const retry = () => commitVerifiedStage(repo, workItem, work, pack);
+  for (const changed of [Buffer.from([0, 255, 5, 4]), original]) {
+    put(path, changed);
+    assert.match(retry().reason, /交付内容与验证时不一致/);
+    assert.equal(git('rev-parse', 'HEAD'), head);
+  }
+  unlinkSync(join(repo, path));
+  put(path, accepted);
+  const result = retry();
+  assert.equal(result.status, 'committed', result.reason);
+  assert.equal(retry().status, 'unchanged');
+  assert.equal(git('rev-list', '--count', 'HEAD'), '2');
+  unlinkSync(join(repo, '.git', basis.gitDeliveryIndex, 'index'));
+  put(path, original);
+  assert.match(retry().reason, /交付索引缺失/);
+  assert.equal(git('rev-list', '--count', 'HEAD'), '2');
 });

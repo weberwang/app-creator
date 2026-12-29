@@ -22,13 +22,13 @@ async function fixture(t, stage) {
   return { repo, workItem, work, steps, layout: { components, decisions }, groups: steps.assets.result.groupsRef.path };
 }
 
-/** 先取实际影响摘要，补全显示评估，再经工作项锁重算，避免测试绕过变更确认。 */
+/** 先取实际影响版本，补全显示评估，再经工作项锁重算，避免测试绕过变更确认。 */
 async function assess({ repo, workItem }, repairCause, adjust = []) {
   const body = { repairCause, reason: '复核原稿并纠正 ' + repairCause, groupIds: ['main'] };
   const spec = await putJson(repo, 'repair.json', body);
   const { impact } = assessChange({ repo, workItem, spec }).metadata;
   const display = { adjust, verify: DISPLAY_CHECKS.filter(key => !adjust.includes(key)), reason: '核对原图和正式分组' };
-  body.assessment = { basisSha256: impact.basisSha256, display };
+  body.assessment = { basisVersion: impact.basisVersion, display };
   await putJson(repo, spec, body);
   return { repo, workItem, spec };
 }
@@ -76,7 +76,7 @@ test('V4 同稿重拆保留原批准，拒绝改变根因、跨组换稿、恢�
   const approval = steps.layout.result.designDecisionRef;
   const original = await readFile(join(repo, approval.path));
   await putJson(repo, approval.path, { decision: 'APPROVED' });
-  assert.throws(() => loadWork(repo, workItem), /摘要|用户决定|不一致/);
+  assert.throws(() => loadWork(repo, workItem), /用户决定|不一致/);
   await put(repo, approval.path, original);
   for (const step of ['brief', 'master', 'remeasure']) await assert.rejects(targetStep(binding, step, {}), /同稿返修/);
   const changed = structuredClone(layout);

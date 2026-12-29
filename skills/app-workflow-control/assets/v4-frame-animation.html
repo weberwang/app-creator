@@ -522,7 +522,7 @@ async function exportAtlas() {
     const result = await request('tools/call', { name: 'export_production_animation_atlas', arguments: { token: snapshot.token, edits: draft } });
     if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '导出失败，请重试。');
     const value = result?.structuredContent;
-    if (!value?.exportRef?.path || !value?.exportRef?.sha256 || !Array.isArray(value.files)) throw new Error('导出结果无法读取。');
+    if (!value?.exportRef?.path || !Array.isArray(value.files)) throw new Error('导出结果无法读取。');
     exported = value;
     exportKey = JSON.stringify(draft);
     showExport();

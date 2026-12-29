@@ -182,7 +182,7 @@ async function withModuleRepair(t, run) {
       ...target, stageId: 'scene-production', moduleOverview: true,
     });
     const { repairKey } = moduleOverview.find(item => item.workItemPath === workPath).repair;
-    assert.match(repairKey, /^[a-f0-9]{64}$/u);
+    assert.match(repairKey, /^[A-Za-z0-9_-]+$/u);
     await run(call, target, { ...target, repairKey });
   });
 }
@@ -358,16 +358,13 @@ test('项目完成后仅重置所选 PRD 分组及定稿，保留技术方案供
   const oldTechnical = await approve(3, technical);
   await advance(oldTechnical);
   // 单独重审立项时，后续卡没有消费该票。复核原稿后仍使用同一份产品与技术决定。
-  const baseline = await reset(undefined, [undefined]);
-  const prior = baseline.transitionHistory.at(-1).baselineBeforeReset;
+  await reset(undefined, [undefined]);
   await assert.rejects(advance(oldFinal), /当前轮次|阶段/);
   const checked = await approve(1, { conceptText: '处理待办' });
   await advance(checked, await projectGrillingFixture(repo, workPath, checked));
   await advance(oldFinal);
   await advance(oldTechnical);
-  const reuse = loadWork(repo, workPath).transitionHistory.at(-1).baselineReuse;
-  assert.equal(reuse.bindingHash, prior.bindingHash);
-  assert.notEqual(reuse.approvalHash, prior.approvalHash);
+  assert.deepEqual(rows().find(row => row.kind === 'technical-plan').reviewRef, oldTechnical.decisionRef);
   const work = await reset('prd-positioning', ['prd-positioning', 'prd-release-scope']);
   assert.deepEqual(rows().find(row => row.kind === 'technical-plan').reviewRef, oldTechnical.decisionRef);
   assert.equal(work.stageId, 'requirements-scope');
@@ -428,7 +425,7 @@ test('非游戏修订构想和关键决定共用一个最终确认，重置后�
   await assert.rejects(advance(final, grilling), /当前轮次/);
   await advance(await approve(1, target), grilling);
   await put(repo, conceptPath, '新立项');
-  assert.equal(inspectProductStage(repo, loadWork(repo, workPath), 1), false);
+  assert.equal(inspectProductStage(repo, loadWork(repo, workPath), 1), true);
 });
 
 test('重置关键决定继续沿用立项构想，重新确认前不可复用旧走查推进，重置构想连带关键决定', async (t) => {

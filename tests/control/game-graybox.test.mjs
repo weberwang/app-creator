@@ -40,13 +40,13 @@ test('V1 灰盒不按美术稿搭建，正式出稿要求留到 V2', () => {
   }
 });
 
-test('三维方向稿和外层合同换版不影响本轮决定，替换灰模或空间规格必须重审', t => {
+test('三维方向稿和外层合同换版不影响本轮决定，灰模或空间规格路径须与当前灰盒一致', t => {
   const { repo, work, write, contract } = createWorld3DFixture(t, { spatialRisk: 'high' });
   const { spatialSpecRef, blockoutRef } = contract;
   const manifest = { stage: 'V1', kind: 'module-plan', mode: 'all', items: [{ title: '关卡' }],
     graybox: { ...grayboxSkip, spatialSpecRef, blockoutRef } };
   const decision = { ...grayboxConsent, decision: 'APPROVED', grayboxMode: 'skip', userMessageRef: 'codex-panel:12345678-1234-4321-8123-123456789abc', userText: '跳过灰盒申请：我明确同意本批跳过灰盒验证' };
-  /** 复用同一份签署材料，只有当前场景合同发生改变。 */
+  /** 复用同一份用户决定，只有当前场景合同发生改变。 */
   const check = () => assertBatchGraybox(repo, work, manifest, decision);
   assert.doesNotThrow(check);
   const directionRef = write('spec/direction.json', { style: '新配色' });
@@ -107,17 +107,22 @@ test('V1 缺少判断、普通批准、退修和过期凭据均不能进入 V2�
   await assert.rejects(call('submit_stage5_review', { token: skip.token, decision: 'APPROVED', ...grayboxConsent }), /变化|版本/);
   const result = await call('submit_stage5_review', { token: play.token, decision: 'APPROVED', ...grayboxConsent });
   await put(repo, sampleRef.path, '换版');
-  await assert.rejects(advance(result.decisionRef), /样本.*变化/);
+  await assert.rejects(advance(result.decisionRef), /实际入口与可玩样本内容不一致/);
   assert.equal((await readWork(repo, workPath)).visual.stage, 'V1');
   assert.equal(result.graybox.scores.at(-1).value, '用户试玩通过');
-  await put(repo, sampleRef.path, entry);
+  // 入口和样本同步原地修改后，仍沿用原确认和实测范围。
+  const revised = entry + '\n';
+  await put(repo, sampleRef.path, revised);
+  await put(repo, 'src/index.html', revised);
   await advance(result.decisionRef);
   const archive = loadWork(repo, workPath);
   assert.equal(archive.visual.stage, 'V2');
-  // 正式表现可替换工程入口。历史复用必须重新检查冻结的可玩物和原始运行记录。
+  // 正式表现可替换工程入口。回放只检查独立样本和原始运行记录，不能接受空文件。
   await put(repo, 'src/index.html', '正式表现替换');
   const replay = () => assertModuleDecision(repo, archive, 'V1', 'module-plan', archive.modulePlanDecisionRef);
   assert.doesNotThrow(replay);
-  await put(repo, sampleRef.path, '旧样本被覆盖');
-  assert.throws(replay, /样本.*变化/);
+  await put(repo, sampleRef.path, entry);
+  assert.doesNotThrow(replay);
+  await put(repo, sampleRef.path, '');
+  assert.throws(replay, /灰盒可玩样本为空/);
 });

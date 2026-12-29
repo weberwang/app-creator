@@ -90,7 +90,7 @@ export function sample(overrides = {}) {
   return {
     token: 'a'.repeat(32), title: '首页设计审阅', stage: 'V2', kind: 'formal-design', mode: 'select-one',
     decision: 'PENDING', items: [
-      { id: 'one', title: '方案一', description: '主要显示报名表单', hasImage: true, artifacts: [{ path: 'design/a.png', sha256: 'b'.repeat(64) }] },
+      { id: 'one', title: '方案一', description: '主要显示报名表单', hasImage: true, artifacts: [{ path: 'design/a.png' }] },
       { id: 'two', title: '方案二', description: '主要显示活动信息', hasImage: true },
     ],
     ...overrides,

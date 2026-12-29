@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { repoPath, WorkflowError } from './io.mjs';
 import { releaseFileCurrent } from './platform-release-files.mjs';
@@ -16,7 +15,6 @@ export function signedRelease(spec, item, extension) {
 function report(repo, evidence, spec, requestId) {
   if (!evidence || evidence.bytes > 4 * 1024 * 1024) throw new WorkflowError('需要不超过 4 MiB 的 SDK 隐私检查证据');
   const bytes = readFileSync(repoPath(repo, evidence.path).absolute);
-  if (createHash('sha256').update(bytes).digest('hex') !== evidence.sha256) throw new WorkflowError('SDK 隐私检查证据已变化');
   let data;
   try { data = JSON.parse(bytes.toString('utf8'))?.sdkPrivacy; }
   catch { throw new WorkflowError('请在 JSON 证据中提供 sdkPrivacy 检查结果'); }
@@ -27,7 +25,7 @@ function report(repo, evidence, spec, requestId) {
 
 /** 检查与当前签名配置和 SDK 开关绑定，修改构建配置后不能沿用旧结论。 */
 function configuration(item) {
-  return createHash('sha256').update(JSON.stringify([item.modes.release, item.sdks])).digest('hex');
+  return JSON.stringify([item.modes.release, item.sdks]);
 }
 
 /** 授权后的初始化与功能调用分开判定，拒绝时按用途限制属于预期行为。 */
@@ -59,13 +57,13 @@ export function sdkPrivacyCurrent(repo, item, strict) {
   return Boolean(check && check.config === configuration(item) && releaseFileCurrent(repo, check.evidence, strict));
 }
 
-/** 最终包必须与导出摘要、预检查 SDK 清单一致，防止合并清单或裁剪改变启动行为。 */
+/** 最终包必须与导出记录、预检查 SDK 清单一致，防止合并清单或裁剪改变启动行为。 */
 export function verifySignedPackage(repo, spec, item, request) {
   if (!sdkPrivacyCurrent(repo, item, true)) throw new WorkflowError('正式上传包须先完成 Release SDK 隐私检查');
   const data = report(repo, request.evidence, spec, request.id);
-  if (data.packageSha256 !== request.output.sha256 || data.signatureChecked !== true || data.autoStartChecked !== true
+  if (data.packagePath !== request.output.path || data.signatureChecked !== true || data.autoStartChecked !== true
     || !Array.isArray(data.sdkIds) || !data.sdkIds.every((id) => typeof id === 'string')
     || JSON.stringify([...data.sdkIds].sort()) !== JSON.stringify(item.sdkPrivacy.ids)) {
-    throw new WorkflowError('正式上传包摘要、签名、SDK 清单或自动启动配置未核验通过');
+    throw new WorkflowError('正式上传包路径、签名、SDK 清单或自动启动配置未核验通过');
   }
 }

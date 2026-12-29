@@ -53,8 +53,8 @@ test('正式基础工程实施前必须走查全局数据，空清单冻结后�
   assert.deepEqual(frozen.globalDataRef, await frozenReview(repo, dataPath));
   assert.doesNotThrow(() => assertFrozenFoundationData(repo, frozen));
   await putFoundationDataFixture(repo, frozen, [sharedRecord()]);
-  assert.throws(() => assertFrozenFoundationData(repo, frozen), /已变化/);
-  await assert.rejects(transitionWork({ repo, workItem: workPath, to: 'VALIDATING', args: {} }), /已变化/);
+  assert.throws(() => assertFrozenFoundationData(repo, frozen), /尚未统一/);
+  await assert.rejects(transitionWork({ repo, workItem: workPath, to: 'VALIDATING', args: {} }), /尚未统一确认/);
 });
 
 /** 无共享实体只免去首次逐项审阅，仍需能追溯走查过程与当前工作项。 */
@@ -146,19 +146,18 @@ test('全局实体必须通过阶段 4 卡片统一确认，冻结后旧卡不�
   assert.equal(card.reviewScope, 'global');
   assert.equal(card.entities[0].name, '玩家进度');
   const confirmed = await callEntityPanelTool(repo, 'submit_v1_entity_panel', {
-    token: card.token, planSha256: card.planSha256, action: 'finalize',
+    token: card.token, reviewVersion: card.reviewVersion, action: 'finalize',
   });
   assert.ok(confirmed.finalizedAt);
   await transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} });
   const frozen = await readWork(repo, workPath);
   assert.equal(readFoundationData(repo, frozen, { requireApproved: true }).plan.entityReview.finalizedAt, confirmed.finalizedAt);
   await assert.rejects(callEntityPanelTool(repo, 'submit_v1_entity_panel', {
-    token: card.token, planSha256: confirmed.planSha256, sha256: card.entities[0].sha256,
-    key: card.entities[0].key, action: 'edit_field', fieldId: 'level', description: '更新等级含义',
+    token: card.token, reviewVersion: confirmed.reviewVersion, key: card.entities[0].key, action: 'edit_field', fieldId: 'level', description: '更新等级含义',
   }), /冻结|实施|阶段/);
 });
 
-test('阶段 4 清单允许 UTF-8 BOM，确认后仍按真实文件摘要冻结', async (t) => {
+test('阶段 4 清单允许 UTF-8 BOM，确认后按原路径读取更新的走查说明', async (t) => {
   const { repo, workPath, work, dataPath } = await setup(t);
   await putFoundationDataFixture(repo, work, [sharedRecord()]);
   const filePath = join(repo, dataPath);
@@ -167,10 +166,15 @@ test('阶段 4 清单允许 UTF-8 BOM，确认后仍按真实文件摘要冻结'
   const card = await callEntityPanelTool(repo, 'show_stage4_global_entities', { projectPath: repo, workItemPath: workPath });
   assert.equal(card.entities[0].name, '玩家进度');
   await callEntityPanelTool(repo, 'submit_v1_entity_panel', {
-    token: card.token, planSha256: card.planSha256, action: 'finalize',
+    token: card.token, reviewVersion: card.reviewVersion, action: 'finalize',
   });
   await transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} });
-  assert.deepEqual((await readWork(repo, workPath)).globalDataRef, await frozenReview(repo, dataPath));
+  const frozen = await readWork(repo, workPath);
+  assert.deepEqual(frozen.globalDataRef, { path: dataPath });
+  const { plan } = assertFrozenFoundationData(repo, frozen);
+  plan.checkedFlows[0].description = '核对重启后关卡进度的读取和恢复';
+  await putJson(repo, dataPath, plan);
+  assert.equal(assertFrozenFoundationData(repo, frozen).plan.checkedFlows[0].description, plan.checkedFlows[0].description);
 });
 
 test('全局实体可新增、修改或删除属性，最后一个实体移除后仍可统一确认', async (t) => {
@@ -181,14 +185,13 @@ test('全局实体可新增、修改或删除属性，最后一个实体移除�
   const binding = readEntityPanelLink(token);
   const submit = (args) => callEntityPanelTool(repo, 'submit_v1_entity_panel', { token, ...args });
   const waiting = await submit({
-    planSha256: card.planSha256, key: entity.key, sha256: entity.sha256,
-    action: 'edit_field', fieldId: 'level', description: '明确重启可以恢复关卡',
+    reviewVersion: card.reviewVersion, key: entity.key, action: 'edit_field', fieldId: 'level', description: '明确重启可以恢复关卡',
   });
   assert.equal(waiting.pendingCount, 1);
   assert.equal(waiting.canFinalize, false);
-  await assert.rejects(submit({ planSha256: waiting.planSha256, action: 'finalize' }), /待回写/);
+  await assert.rejects(submit({ reviewVersion: waiting.reviewVersion, action: 'finalize' }), /待回写/);
 
-  // 管理端更新真实定义后结清请求，卡片刷新时使用更新后的摘要。
+  // 管理端更新真实定义后结清请求，卡片刷新时使用当前审阅轮次。
   const { target } = binding;
   const [request] = inspectEntityReview(repo, target).pendingRequests;
   const { plan } = readFoundationData(repo, work);
@@ -200,15 +203,14 @@ test('全局实体可新增、修改或删除属性，最后一个实体移除�
   assert.equal(refreshed.pendingCount, 0);
   assert.equal(refreshed.canFinalize, true);
   const addition = await submit({
-    planSha256: refreshed.planSha256, key: entity.key, sha256: refreshed.entities[0].sha256,
-    action: 'add_field', description: '记录首次通关时间，用于计算通关排名。',
+    reviewVersion: refreshed.reviewVersion, key: entity.key, action: 'add_field', description: '记录首次通关时间，用于计算通关排名。',
   });
   const [addRequest] = addition.entities[0].pendingFieldChanges;
   assert.equal(addRequest.action, 'add');
   assert.equal(addition.canFinalize, false);
   await assert.rejects(resolveEntityDecision(repo, target, {
     requestId: addRequest.requestId, keys: [entity.key], fieldIds: ['firstClearAt'],
-  }, { binding }), /尚未写回/);
+  }, { binding }), /实际写回/);
   plan.dataLayer.records[0].fields.push({ id: 'firstClearAt', type: '时间', meaning: '首次通关时间，用于计算排名' });
   await putJson(repo, target.planPath, plan);
   await assert.rejects(resolveEntityDecision(repo, target, {
@@ -221,18 +223,16 @@ test('全局实体可新增、修改或删除属性，最后一个实体移除�
   assert.equal(refreshed.entities[0].fields[1].id, 'firstClearAt');
   assert.equal(refreshed.canFinalize, true);
   const deletion = await submit({
-    planSha256: refreshed.planSha256, key: entity.key, sha256: refreshed.entities[0].sha256,
-    action: 'delete_entity',
+    reviewVersion: refreshed.reviewVersion, key: entity.key, action: 'delete_entity',
   });
   assert.equal(deletion.entities[0].pendingEntityChange.operation, 'delete');
   assert.equal(deletion.canFinalize, false);
   const [deleteRequest] = inspectEntityReview(repo, target).pendingRequests;
-  const planned = await prepareEntityDeletion(repo, target, { requestId: deleteRequest.id, planSha256: deletion.planSha256,
+  const planned = await prepareEntityDeletion(repo, target, { requestId: deleteRequest.id, reviewVersion: deletion.reviewVersion,
     impacts: [{ id: 'progress', function: '恢复关卡进度', design: '读写玩家进度', acceptance: '重启可恢复关卡',
       takeover: '由关卡模块保存和恢复存档', entries: [{ kind: 'flow', id: plan.dataLayer.records[0].verification }] }],
   }, { binding });
-  await submit({ planSha256: deletion.planSha256, key: entity.key, sha256: refreshed.entities[0].sha256,
-    action: 'approve_entity_deletion', requestId: deleteRequest.id,
+  await submit({ reviewVersion: deletion.reviewVersion, key: entity.key, action: 'approve_entity_deletion', requestId: deleteRequest.id,
     planVersion: planned.pendingRequests[0].deletionPlan.version, cancelImpactIds: [],
   });
   // 删除末个实体后登记空清单理由，再按原实体标识结清已回写请求。
@@ -244,7 +244,7 @@ test('全局实体可新增、修改或删除属性，最后一个实体移除�
   assert.equal(empty.canFinalize, true);
   // 删除最后一个实体后仍有历史回执，不得套用首次空清单的免审条件。
   assert.throws(() => readFoundationData(repo, work, { requireApproved: true }), /尚未统一确认/);
-  const confirmed = await submit({ planSha256: empty.planSha256, action: 'finalize' });
+  const confirmed = await submit({ reviewVersion: empty.reviewVersion, action: 'finalize' });
   assert.equal(readFoundationData(repo, work, { requireApproved: true }).plan.entityReview.finalizedAt, confirmed.finalizedAt);
 });
 
@@ -252,7 +252,7 @@ test('阶段 4 单卡重置只撤销全局实体决定，重新确认后才能�
   const { repo, workPath, work } = await setup(t);
   await putFoundationDataFixture(repo, work, [sharedRecord()]);
   const card = await callEntityPanelTool(repo, 'show_stage4_global_entities', { projectPath: repo, workItemPath: workPath });
-  const confirmed = await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: card.token, planSha256: card.planSha256, action: 'finalize' });
+  const confirmed = await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: card.token, reviewVersion: card.reviewVersion, action: 'finalize' });
   const call = (name, args) => callAppWorkshopTool(name, { projectPath: repo, ...args });
   const list = () => call('read_app_workshop_stage', { workItemPath: workPath, stageId: 'foundation-engineering' }).reviews;
   const row = list().find(({ title }) => title === '全局数据实体审阅');
@@ -262,11 +262,11 @@ test('阶段 4 单卡重置只撤销全局实体决定，重新确认后才能�
   await call('apply_app_workshop_review_reset', { token: preview.token });
   assert.equal(list().find(({ id }) => id === row.id).decision, 'PENDING');
   await assert.rejects(callEntityPanelTool(repo, 'submit_v1_entity_panel', {
-    token: card.token, planSha256: confirmed.planSha256, action: 'finalize',
+    token: card.token, reviewVersion: confirmed.reviewVersion, action: 'finalize',
   }), /更新|变更/);
   await assert.rejects(transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} }), /尚未统一确认/);
   const current = await callEntityPanelTool(repo, 'read_v1_entity_panel', { token: card.token });
-  await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: card.token, planSha256: current.planSha256, action: 'finalize' });
+  await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: card.token, reviewVersion: current.reviewVersion, action: 'finalize' });
   await transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} });
   // 冻结后改走影响预览和阶段返工，原合同不覆盖，新草案须再次确认。
   const frozen = await readWork(repo, workPath);
@@ -288,7 +288,7 @@ test('已审阅的全局清单可先存于证据目录，再通过正式 plan �
   await putFoundationDataFixture(repo, work, [sharedRecord()]);
   const card = await callEntityPanelTool(repo, 'show_stage4_global_entities', { projectPath: repo, workItemPath: workPath });
   await callEntityPanelTool(repo, 'submit_v1_entity_panel', {
-    token: card.token, planSha256: card.planSha256, action: 'finalize',
+    token: card.token, reviewVersion: card.reviewVersion, action: 'finalize',
   });
   const auditPath = `${work.evidenceRoot}/global-data-review.json`;
   const originalData = await readFile(join(repo, dataPath));
@@ -360,15 +360,15 @@ async function freezeSharedFixture(repo, workPath, records) {
   await bindImplementation({ repo, work, workPath, stage: work.returnRecord ? 'foundation-refreeze' : 'foundation' });
   await putFoundationDataFixture(repo, work, records);
   const card = await callEntityPanelTool(repo, 'show_stage4_global_entities', { projectPath: repo, workItemPath: workPath });
-  await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: card.token, planSha256: card.planSha256, action: 'finalize' });
+  await callEntityPanelTool(repo, 'submit_v1_entity_panel', { token: card.token, reviewVersion: card.reviewVersion, action: 'finalize' });
   await transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} });
   const foundation = await readWork(repo, workPath);
   foundation.globalState = 'COMPLETE';
   await putJson(repo, workPath, foundation);
-  return { foundation, records: card.entities.map(({ key, sha256 }) => ({ id: key.slice('record:'.length), sha256 })) };
+  return { foundation, records: card.entities.map(({ key }) => ({ id: key.slice('record:'.length) })) };
 }
 
-/** 在独立模块中保留真实计划的冻结摘要，不需创建视觉卡或消耗新审阅令牌。 */
+/** 在独立模块中登记实际计划路径，不需创建视觉卡或消耗新审阅令牌。 */
 async function registerReader(repo, id, foundationWorkItemPath, ref) {
   const { metadata: { workItemPath } } = await initializeWork({ repo, args: { id, type: 'MODULE', stack: 'flutter', objective: '只读数据' } });
   const work = await readWork(repo, workItemPath);
@@ -395,7 +395,7 @@ test('阶段 4 取消、等价保存与字段修改只读分流，同名异源�
   const snapshot = () => Promise.all(paths.map(path => readFile(join(repo, path))));
   const original = await snapshot();
   const { plan } = assertFrozenFoundationData(repo, foundation);
-  /** 每次只传入独立编辑稿，原清单仍按审阅摘要读取。 */
+  /** 每次只传入独立编辑稿，原清单仍按工作项记录的路径读取。 */
   const assess = draft => assessFoundationDataEdit(repo, workPath, foundation, draft);
   assert.deepEqual(assess(null), { action: 'retain', changes: [], relatedWorkItems: [] });
   const draft = structuredClone(plan);
@@ -444,7 +444,7 @@ test('阶段 5 共享演进投影原地更新当前实体，禁止漏报变更�
   const current = currentFoundationEntities(repo, workPath, frozen, [input]);
   assert.equal(current.length, 1);
   assert.equal(current[0].record.fields.length, 2);
-  assert.notEqual(current[0].sha256, ref.sha256);
+  assert.equal(current[0].id, ref.id);
   assert.equal(frozen.dataLayer.records[0].fields.length, 1);
   assert.throws(() => currentFoundationEntities(repo, workPath, frozen, [input, input]), /多处当前定义/);
   change.fields = ['level'];
@@ -458,7 +458,7 @@ test('阶段 5 共享演进投影原地更新当前实体，禁止漏报变更�
   assert.deepEqual((await frozenReview(repo, original.path)), original);
 });
 
-test('V1 仅引用实际消费的已冻结实体，拒绝错误版本、重复 ID 和重复定义', async (t) => {
+test('V1 按 ID 读取实际消费的全局实体，拒绝未登记、重复 ID 和重复定义', async (t) => {
   const { repo, workPath } = await setup(t);
   const { foundation, records } = await freezeSharedFixture(repo, workPath, [sharedRecord()]);
   const created = await initializeWork({ repo, args: { id: 'page', stack: 'flutter', type: 'PAGE',
@@ -474,9 +474,10 @@ test('V1 仅引用实际消费的已冻结实体，拒绝错误版本、重复 I
   assert.throws(() => assertModuleGlobalData(repo, module, {
     dataLayer: { records: [], globalData: { ...reference, records: [{ ...records[0], id: 'missing' }] } },
   }), /未登记的全局实体 missing/);
-  assert.throws(() => assertModuleGlobalData(repo, module, {
-    dataLayer: { records: [], globalData: { ...reference, records: [{ ...records[0], sha256: '0'.repeat(64) }] } },
-  }), /冻结版本不一致/);
+  const { plan: updated } = assertFrozenFoundationData(repo, foundation);
+  updated.dataLayer.records[0].meaning = '持久化当前关卡进度和玩家存档';
+  await putJson(repo, foundation.globalDataRef.path, updated);
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, module, plan));
   assert.throws(() => assertModuleGlobalData(repo, module, {
     dataLayer: { records: [], globalData: { ...reference, records: [...records, ...records] } },
   }), /ID 重复/);
@@ -486,7 +487,7 @@ test('V1 仅引用实际消费的已冻结实体，拒绝错误版本、重复 I
   assert.throws(() => assertModuleGlobalData(repo, { ...module, projectId: 'other-project' }, plan), /同项目/);
 });
 
-/** 即使实体摘要正确，也必须来自当前模块所绑定的已完成基础工程。 */
+/** 即使实体编号正确，也必须来自当前模块所绑定的已完成基础工程。 */
 test('D12 拒绝跨栈、架构引用不一致、未完成或未冻结的来源', async (t) => {
   const { repo, workPath } = await setup(t);
   const { foundation, records } = await freezeSharedFixture(repo, workPath, [sharedRecord()]);
@@ -494,10 +495,10 @@ test('D12 拒绝跨栈、架构引用不一致、未完成或未冻结的来源'
   const plan = { dataLayer: { records: [], globalData: { foundationWorkItemPath: workPath, records } } };
   assert.doesNotThrow(() => assertModuleGlobalData(repo, module, plan));
   assert.throws(() => assertModuleGlobalData(repo, { ...module, stack: 'expo' }, plan), /同架构/);
-  const gameProjectRef = { path: 'other-project.json', sha256: 'a'.repeat(64) };
+  const gameProjectRef = { path: 'other-project.json' };
   assert.throws(() => assertModuleGlobalData(repo, { ...module, gameProjectRef }, plan), /同架构/);
 
-  // 每次只改变一项来源条件，模块始终持有同一份有效的实体摘要。
+  // 每次只改变一项来源条件，模块始终引用同一实体编号。
   for (const [patch, expected] of [
     [{ globalState: 'IMPLEMENTING' }, /已完成的基础工程/],
     [{ workflowMode: 'light' }, /基础工程/],
@@ -509,7 +510,7 @@ test('D12 拒绝跨栈、架构引用不一致、未完成或未冻结的来源'
 });
 
 /** 模块仅引用消费的子集，但本地命名须避开整个来源清单。 */
-test('D12 区分清单与实体摘要，未引用的全局 ID 也不能在模块重定义', async (t) => {
+test('D12 按实体标识读取当前定义，未引用的全局 ID 也不能在模块重定义', async (t) => {
   const { repo, workPath } = await setup(t);
   const settings = { ...sharedRecord(), id: 'settings', meaning: '音量设置' };
   const { foundation, records } = await freezeSharedFixture(repo, workPath, [sharedRecord(), settings]);
@@ -518,18 +519,14 @@ test('D12 区分清单与实体摘要，未引用的全局 ID 也不能在模块
   const globalData = { foundationWorkItemPath: workPath, records: [player] };
   const dataLayer = { records: [], noDataReason: '大厅只读取全局玩家进度', globalData };
   assert.doesNotThrow(() => assertModuleGlobalData(repo, module, { dataLayer }));
-  for (const sha256 of [undefined, foundation.globalDataRef.sha256, records.find(({ id }) => id === 'settings').sha256]) {
-    const invalid = { ...globalData, records: [{ ...player, sha256 }] };
-    assert.throws(() => assertModuleGlobalData(repo, module, {
-      dataLayer: { ...dataLayer, globalData: invalid },
-    }), /冻结版本不一致/);
-  }
+  const invalid = { ...globalData, records: [{ ...player, id: 'unknown' }] };
+  assert.throws(() => assertModuleGlobalData(repo, module, { dataLayer: { ...dataLayer, globalData: invalid } }), /未登记/);
   assert.throws(() => assertModuleGlobalData(repo, module, {
     dataLayer: { records: [settings], globalData },
   }), /settings 已由阶段 4 定义/);
 });
 
-test('共享清单重新冻结后，只失效发生变化的实体引用', async (t) => {
+test('共享清单重新冻结后，按原实体编号读取更新后的定义', async (t) => {
   const { repo, workPath } = await setup(t);
   const player = sharedRecord();
   const settings = { ...sharedRecord(), id: 'settings', name: '设置', meaning: '记录音量' };
@@ -545,11 +542,10 @@ test('共享清单重新冻结后，只失效发生变化的实体引用', async
   assert.throws(() => assertModuleGlobalData(repo, module, plan), /已完成的基础工程/);
   const updated = await freezeSharedFixture(repo, workPath, [player, { ...settings, meaning: '记录音量和字幕' }]);
   assert.notEqual(updated.foundation.globalDataRef.path, initial.foundation.globalDataRef.path);
-  assert.notEqual(updated.foundation.globalDataRef.sha256, initial.foundation.globalDataRef.sha256);
   assert.doesNotThrow(() => assertModuleGlobalData(repo, module, plan));
-  assert.throws(() => assertModuleGlobalData(repo, module, {
+  assert.doesNotThrow(() => assertModuleGlobalData(repo, module, {
     dataLayer: { records: [], globalData: { foundationWorkItemPath: workPath, records: [initial.records[1]] } },
-  }), /全局实体 settings 与阶段 4 冻结版本不一致/);
+  }));
 });
 
 test('V1 使用共享数据时核对基础视觉来源，无共享依赖时可省略引用', async (t) => {

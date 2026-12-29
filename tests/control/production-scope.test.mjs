@@ -1,6 +1,5 @@
 /** 覆盖多状态生产范围的冻结、批次依赖与当前版本整体验证。 */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import fs, { linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -25,12 +24,12 @@ function fixture(t, { app = false, levels = false } = {}) {
     assert.ok(basename(actual).startsWith('production-scope-'));
     rmSync(actual, { recursive: true, force: true });
   });
-  /** 写入合成文件并绑定真实摘要；所有用户确认和运行材料均为测试数据。 */
+  /** 写入合成文件并返回项目路径，所有用户确认和运行材料均为测试数据。 */
   function write(path, value) {
     const bytes = Buffer.from(typeof value === 'string' ? value : JSON.stringify(value));
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), bytes);
-    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { path };
   }
   const objectId = app ? 'home' : 'world';
   const stack = app ? 'expo' : 'cocos';
@@ -87,7 +86,7 @@ test('静态集合按批次绑定真实用例，最终集成核对总量，重�
   const row = { category: '滤镜', minimum: 3, mode: 'expandable', source: '设计资源', itemIds: ['warm'], caseId: 'case-start' };
   a.collections = [row];
   b.collections = [{ ...row, itemIds: ['cool'] }];
-  /** 每次替换范围都重新绑定摘要，确保只验证范围规则。 */
+  /** 使用同一路径逐项验证范围规则。 */
   function bind() { f.work.productionScopeRef = f.write('collection.json', f.scope); }
   bind();
   assert.equal(validateProductionScope(f.repo, f.work).collections[0].count, 2);
@@ -119,21 +118,19 @@ test('SCENE 与 App 页面可冻结总范围，首批只完成自己的步骤', 
     f.write('first.json', { ...f.work, globalState: 'IMPLEMENTING' });
     assert.throws(() => freezeProductionDependencies(f.repo, second, inspect), /已完成的前置批次/);
     f.write('first.json', { ...f.work, globalState: 'COMPLETE', visual: { ...f.work.visual, stage: 'V2', designIntent: 'proposal' } });
-    delete second.productionDependencies[0].workItemRef.sha256;
     assert.throws(() => freezeProductionDependencies(f.repo, second, inspect), /不能采用仅设计提案/);
     // 真正完成的视觉生产前置必须到 V4，V2 设计提案的 COMPLETE 不足以放行。
     f.write('first.json', { ...f.work, globalState: 'COMPLETE', visual: { ...f.work.visual, stage: 'V4' } });
-    delete second.productionDependencies[0].workItemRef.sha256;
     freezeProductionDependencies(f.repo, second, inspect);
     assert.doesNotThrow(() => assertProductionDependencies(f.repo, second, inspect));
     assert.throws(() => assertProductionDependencies(f.repo, second, () => ({ status: 'BLOCKED' })), /历史完成材料未通过/);
     assert.throws(() => assertProductionDependencies(f.repo, second), /必须提供实际完成材料检查器/);
     f.write('first.json', { ...f.work, globalState: 'RETURN' });
-    assert.throws(() => assertProductionDependencies(f.repo, second, inspect), /内容已变化/);
+    assert.throws(() => assertProductionDependencies(f.repo, second, inspect), /已完成的前置批次/);
   }
 });
 
-test('同批用例只扫描一次实施包，后续用例仍须独立核对原始摘要', (t) => {
+test('同批用例只扫描一次实施包，后续用例仍须独立核对来源路径', (t) => {
   const f = fixture(t);
   f.scope.batches[0].stepIds.push('fail');
   f.scope.batches[0].transitionIds.push('failure');
@@ -158,9 +155,9 @@ test('同批用例只扫描一次实施包，后续用例仍须独立核对原�
   try { validateProductionBatchEvidence(f.repo, f.work, f.manifest); }
   finally { fs.readFileSync = original; syncBuiltinESMExports(); }
   assert.equal(reads, 1);
-  second.evidenceRef.sha256 = '0'.repeat(64);
+  second.evidenceRef.path = 'missing-file.json';
   f.saveCoverage();
-  assert.throws(() => validateProductionBatchEvidence(f.repo, f.work, f.manifest), /内容已变化/);
+  assert.throws(() => validateProductionBatchEvidence(f.repo, f.work, f.manifest), /不存在|未列入|清单|证据/);
 });
 
 test('跨页面前置批次不能由单个页面冒充，须使用完整功能汇总来源', (t) => {
@@ -175,7 +172,6 @@ test('跨页面前置批次不能由单个页面冒充，须使用完整功能�
   const next = { ...f.work, workItemId: 'next', productionScopeRef: ref, productionBatchId: 'second', productionDependencies: [{ batchId: 'first', workItemRef: { path: 'first.json' } }] };
   const inspect = () => ({ status: 'PASS', blocking: [] });
   assert.throws(() => freezeProductionDependencies(f.repo, next, inspect), /单个视觉对象不能代表整个批次/);
-  delete next.productionDependencies[0].workItemRef.sha256;
   delete source.visual; source.workItemType = 'MODULE';
   f.write('first.json', source);
   assert.doesNotThrow(() => freezeProductionDependencies(f.repo, next, inspect));
@@ -235,7 +231,7 @@ test('证据目录内的自定义工作项及其硬链接不能冒充运行输�
   f.manifest.items.push({ category: 'tests', status: 'PASS', path: source.path });
   assert.throws(() => validateProductionBatchEvidence(f.repo, f.work, f.manifest), /独立于控制记录/);
   linkSync(join(f.repo, source.path), join(f.repo, 'evidence/first/custom-alias.log'));
-  f.coverage.cases[0].evidenceRef = { path: 'evidence/first/custom-alias.log', sha256: source.sha256 }; f.saveCoverage();
+  f.coverage.cases[0].evidenceRef = { path: 'evidence/first/custom-alias.log' }; f.saveCoverage();
   f.manifest.items.push({ category: 'tests', status: 'PASS', path: 'evidence/first/custom-alias.log' });
   assert.throws(() => validateProductionBatchEvidence(f.repo, f.work, f.manifest), /独立于控制记录/);
 });
@@ -269,8 +265,10 @@ test('批次证据拒绝漏步骤、错状态转移、冒用旧实施包或缺�
   f.coverage.cases[0].transitions[0].toStateId = 'progress'; f.coverage.implementationPackageRef = 'packages/old.json'; f.saveCoverage();
   assert.throws(() => validateProductionBatchEvidence(f.repo, f.work, f.manifest), /当前实施包/);
   f.coverage.implementationPackageRef = f.work.implementationPackageRef.path; f.saveCoverage();
-  f.write('evidence/first/run.log', '已替换');
-  assert.throws(() => validateProductionBatchEvidence(f.repo, f.work, f.manifest), /内容已变化/);
+  f.write('evidence/first/run.log', '补充本次运行输出');
+  assert.doesNotThrow(() => validateProductionBatchEvidence(f.repo, f.work, f.manifest));
+  fs.unlinkSync(join(f.repo, 'evidence/first/run.log'));
+  assert.throws(() => validateProductionBatchEvidence(f.repo, f.work, f.manifest), /不存在.*run\.log/);
 });
 
 test('二维与三维审批记录即使改用 record 后缀也不能冒充运行输出', (t) => {
@@ -280,7 +278,7 @@ test('二维与三维审批记录即使改用 record 后缀也不能冒充运行
       schemaVersion: '1.0', workItemId: f.work.workItemId, projectId: f.work.projectId,
       stack: f.work.stack, objectId: f.work.visual.objectId,
       stage: 'V2', purpose: 'space-baseline', decision: 'APPROVED', userMessageRef: 'test-only://human',
-      subjectRef: { path: 'spec/space.json', sha256: 'a'.repeat(64) }, basisRefs: [],
+      subjectRef: { path: 'spec/space.json' }, basisRefs: [],
     });
     f.coverage.cases[0].evidenceRef = approval;
     f.saveCoverage();
@@ -302,7 +300,7 @@ test('生产证据不能通过硬链接别名冒充独立运行输出', (t) => {
   const control = f.write('evidence/first/manifest.json', { status: 'PASS' });
   const alias = 'evidence/first/alias.log';
   linkSync(join(f.repo, control.path), join(f.repo, alias));
-  f.coverage.cases[0].evidenceRef = { path: alias, sha256: control.sha256 }; f.saveCoverage();
+  f.coverage.cases[0].evidenceRef = { path: alias }; f.saveCoverage();
   f.manifest.items.push({ category: 'tests', status: 'PASS', path: alias });
   assert.throws(() => validateProductionBatchEvidence(f.repo, f.work, f.manifest), /独立于控制记录/);
 });
@@ -435,16 +433,21 @@ test('新增独立场景表现可经内容批次间接依赖首批，后续扩�
   assert.throws(() => validateProductionScope(f.repo, { ...work, workItemType: 'MODULE', visual: undefined }), /关卡/);
 });
 
-test('范围与批次冻结后不得改写，普通工作项不引入生产范围', (t) => {
+test('核对范围路径、当前项目与批次，普通工作项不引入生产范围', (t) => {
   const f = fixture(t);
   assert.equal(validateProductionScope(f.repo, { stack: 'nodejs' }), null);
   assert.doesNotThrow(() => validateProductionPackage(f.repo, {}, {}));
   assert.throws(() => validateProductionPackage(f.repo, f.work, { ...f.pack, productionBatchId: 'second' }), /范围或批次/);
-  f.scope.scopeId = 'changed'; f.write('spec/scope.json', f.scope);
-  assert.throws(() => validateProductionScope(f.repo, f.work), /内容已变化/);
+  const alternate = f.write('spec/alternate.json', f.scope);
+  assert.throws(() => validateProductionPackage(f.repo, f.work, { ...f.pack, productionScopeRef: alternate }), /范围或批次/);
+  f.write(f.ref.path, { ...f.scope, projectId: 'other' });
+  assert.throws(() => validateProductionScope(f.repo, f.work), /项目或技术栈不匹配/);
+  f.scope.steps[0].expectedResult = '进入当前关卡';
+  f.write(f.ref.path, f.scope);
+  assert.doesNotThrow(() => validateProductionScope(f.repo, f.work));
   const newWork = { projectId: f.scope.projectId, stack: f.scope.stack, workItemType: f.work.workItemType, visual: f.work.visual };
   bindProductionScope(f.repo, newWork, { scopePath: 'spec/scope.json', batchId: 'first' });
-  assert.equal(newWork.productionScopeRef.sha256, createHash('sha256').update(readFileSync(join(f.repo, 'spec/scope.json'))).digest('hex'));
+  assert.equal(newWork.productionScopeRef.path, 'spec/scope.json');
 });
 
 /** 构造绑定总范围及当前累计对象的合成最终集成，原始输出不冒充实际运行。 */
@@ -541,7 +544,7 @@ test('无视觉扩关只交付本批关卡，阶段 7 对同一用例合并各�
 
   const entry = f.evidence.cases.find((item) => item.caseId === 'case-start');
   const actual = JSON.parse(readFileSync(join(f.repo, entry.evidenceRef.path), 'utf8'));
-  // 每次改写后重新绑定真实摘要，确认失败来自关卡遗漏，而非文件版本失效。
+  // 逐次改写同路径运行记录，确认仍会发现漏验的关卡。
   for (const ids of [undefined, ['01'], ['02', '03', '04'], ['04', '03', '01', '02'], null]) {
     // 未填摘要也必须实际回归旧关。末轮删除摘要，同时提供全部真实运行记录。
     actual.production.evidenceRef = writeLevelRun(f, f.work, actual.production.evidenceRef.path,

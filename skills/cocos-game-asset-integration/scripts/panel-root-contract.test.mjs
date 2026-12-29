@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildDecompositionElements, validateDecompositionElements } from "./decomposition-elements.mjs";
-import { computeRegionDefinitionSha256 } from "./effect_image_annotation_core.mjs";
+import { normalizeVisualRegionDefinition } from "./effect_image_annotation_core.mjs";
 import { deriveAutomaticLayoutFacts, deriveLayoutNodesFromDecompositionElements } from "./layout_annotation_contract.mjs";
 import { buildLayoutNodesDocument } from "./layout_review_bundle.mjs";
 import { validateReviewNodesDocument } from "./layout_review_page.mjs";
@@ -118,7 +118,7 @@ test("资产清单中的Sprite底板容器不合成重复外壳，也不丢失�
   assert.equal(normalized.components[0].render_kind, "sprite");
   assert.equal(normalized.components[0].element_type, "container");
   const changed = structuredClone(source[0]); delete changed.component_inventory.components[0].render_kind;
-  assert.notEqual(computeRegionDefinitionSha256(source[0]), computeRegionDefinitionSha256(changed));
+  assert.notDeepEqual(normalizeVisualRegionDefinition(source[0]), normalizeVisualRegionDefinition(changed));
 });
 
 test("额外空根包裹可用底板时须说明独立职责，不能只为分组加层", () => {

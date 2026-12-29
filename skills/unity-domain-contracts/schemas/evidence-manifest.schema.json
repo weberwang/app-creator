@@ -4,7 +4,7 @@
   "title": "Unity Evidence Manifest",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "evidenceId", "workItemId", "packageId", "workItemType", "visualStage", "baselineHash", "recordedAt", "verdict", "gateResults"],
+  "required": ["schemaVersion", "evidenceId", "workItemId", "packageId", "workItemType", "visualStage", "baselineId", "recordedAt", "verdict", "gateResults"],
   "properties": {
     "schemaVersion": {"const": "1.0"},
     "evidenceId": {"type": "string", "minLength": 1},
@@ -14,7 +14,7 @@
     "visualStageModel": {"const": "module-four-phase-v1"},
     "visualStage": {"enum": ["V1", "V2", "V3", "V4"]},
     "contractVersions": {"$ref": "#/$defs/contractVersions"},
-    "baselineHash": {"type": "string", "minLength": 1},
+    "baselineId": {"type": "string", "minLength": 1},
     "recordedAt": {"type": "string", "minLength": 1},
     "verdict": {"enum": ["PASS", "FAIL", "NOT_RUN"]},
     "gateResults": {
@@ -266,11 +266,11 @@
     "approval": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["approvalId", "workItemId", "baselineHash", "stageId", "actionType", "actionLevel", "gate", "object", "impact", "target", "approvedAt", "approvedBy"],
+      "required": ["approvalId", "workItemId", "baselineId", "stageId", "actionType", "actionLevel", "gate", "object", "impact", "target", "approvedAt", "approvedBy"],
       "properties": {
         "approvalId": {"type": "string", "minLength": 1},
         "workItemId": {"type": "string", "minLength": 1},
-        "baselineHash": {"type": "string", "minLength": 1},
+        "baselineId": {"type": "string", "minLength": 1},
         "stageId": {"type": "string", "minLength": 1},
         "actionLevel": {"enum": ["A4", "A5", "A6"]},
         "gate": {"const": "F4"},

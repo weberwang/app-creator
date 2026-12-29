@@ -57,7 +57,7 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
   if (work.workItemType === 'FOUNDATION') assertFoundationVisual(repo, work, { loadWork, validateGlobalBaseline });
   const workSourcePath = repoPath(repo, workItem, 'Work Item 路径').relative;
   const sourcePath = repoPath(repo, planPath, 'Work Plan 路径').relative;
-  const { plan, sha256: planSha256 } = readCoveragePlan(repo, sourcePath);
+  const { plan } = readCoveragePlan(repo, sourcePath);
   validatePlanShape(plan, work);
   // 先检查需求、设计与任务闭环，缺项时不创建实施包或证据目录。
   const systemCoverage = validateSystemCoverage(repo, work, plan);
@@ -144,7 +144,7 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
     implementationPackageRef: { path: packagePath },
     evidenceRef: { path: manifestPath },
     // 在规划提交时就固定来源，不能在 REVIEW 期间同时改计划和包来缩减范围。
-    planningRef: { path: sourcePath, sha256: planSha256 },
+    planningRef: { path: sourcePath },
     revision: work.revision + 1,
     gateStatus: { ...work.gateStatus },
   };
@@ -198,7 +198,7 @@ async function recordWorkResultLocked({ repo, workItem, unitId, reportPath }) {
   if (!work.planningRef?.path) throw new WorkflowError('Work Item 缺少冻结计划来源 planningRef');
 
   const pack = loadPackage(repo, work);
-  // 记录新回归时旧源码摘要可能已失效；最终阶段门仍会要求先刷新基线。
+  // 记录新回归时旧源码记录可能已失效；最终阶段门仍会要求先刷新基线。
   const inspection = work.visual?.stage === 'V3' ? inspectPendingRegressionExecution(repo, work) : inspectWork(repo, work);
   if (inspection.blocking.length) throw new WorkflowError(`Execution State 无效：${inspection.blocking[0]}`);
   const activeBatch = inspection.activeBatch;
@@ -487,11 +487,10 @@ function resolveReportCommands(repo, work, unit, outputs) {
   return resolved;
 }
 
-/** 用户记录的样本引用只允许规范路径与实际内容摘要。 */
+/** 用户记录的样本引用只允许规范路径与实际内容。 */
 function validateFrozenRefShape(value, label) {
-  assertObjectFields(value, new Set(['path', 'sha256']), label);
+  assertObjectFields(value, new Set(['path']), label);
   requireSafeText(value.path, `${label}.path`);
-  if (!/^[a-f0-9]{64}$/.test(value.sha256 ?? '')) throw new WorkflowError(`${label}.sha256 必须为小写 SHA-256`);
 }
 
 /** 确认既有 Evidence Manifest 仍绑定本次冻结计划。 */

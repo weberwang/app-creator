@@ -37,5 +37,5 @@ licensesPath: docs/asset-register.yaml
 privacyReviewPath: docs/privacy-review.md
 releaseNotesPath: Artifacts/Delivery/release-notes.md
 knownIssues: []
-rollback: 保留上一稳定候选包及哈希，失败时恢复该版本并重新执行启动检查。
+rollback: 保留上一稳定候选包及其路径，失败时恢复该版本并重新执行启动检查。
 evidence: []

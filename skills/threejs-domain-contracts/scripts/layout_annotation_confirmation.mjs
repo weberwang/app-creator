@@ -1,13 +1,5 @@
 #!/usr/bin/env node
 
-/**
- * LAYOUT 阶段 B 独立布局确认合同。
- *
- * 拆解确认、布局候选和人工布局确认是三个串行身份。确认门会把实际
- * review.html、layout-nodes.json、布局决策副本、PNG、参考图和 proposal
- * 的实际结构和内容后放行；摘要仅作为可选追踪信息。
- */
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { decodePngRgba } from "../../threejs-game-asset-integration/scripts/effect_image_raster.mjs";
@@ -43,14 +35,8 @@ function canonicalJson(value) {
   return encoded === undefined ? "null" : encoded;
 }
 
-/** 计算 SHA-256。 */
-function sha256(value) { return `sha256:${createHash("sha256").update(value).digest("hex")}`; }
 
-/** 计算不含自引用字段的布局确认身份。 */
-export function computeLayoutAnnotationConfirmationSha256(record = {}) { const payload = { ...record }; delete payload.confirmation_sha256; return sha256(canonicalJson(payload)); }
 
-/** 保留历史摘要生成接口供记录端输出；确认验收不依赖该摘要。 */
-export function computeLayoutUserMessageSha256(text) { return sha256(String(text ?? "")); }
 
 /** 限制确认文件路径落在项目内，并允许尚未创建的直接子路径。 */
 function safeProjectPath(projectRoot, value) {
@@ -82,7 +68,6 @@ function validateLayoutDecisionDocument(document, record, label, errors, receipt
   for (const [field, expected] of DECISION_BINDING_FIELDS.map((field) => [field, field === "user_statement" ? record.user_original_text : record[field]])) if (expected !== undefined && document[field] !== expected) errors.push(`${label}.${field} 未绑定布局确认记录`);
   // 决定与回执必须同时省略网页或绑定同一网页，不能只在一端声明。
   if (Object.hasOwn(document, "layout_review_file") !== Object.hasOwn(record, "layout_review_file") || document.layout_review_file !== record.layout_review_file) errors.push(`${label}.layout_review_file 未绑定布局确认记录`);
-  if (["layout_review_sha256", "layout_review_identity_sha256"].some((field) => Object.hasOwn(document, field)) && !Object.hasOwn(document, "layout_review_file")) errors.push(`${label} 网页身份字段必须绑定审阅页文件`);
   if (!receipt && document.confirmation_id !== record.confirmation_id) errors.push(`${label}.confirmation_id 未绑定当前布局确认`);
   if (nonEmptyString(document.user_statement) && document.user_statement !== record.user_original_text) errors.push(`${label}.user_statement 与 user_original_text 不一致`);
   if (nonEmptyString(document.accepted_at) && Number.isNaN(Date.parse(document.accepted_at))) errors.push(`${label}.accepted_at 必须是合法时间`);
@@ -222,7 +207,6 @@ export function validateLayoutAnnotationConfirmation(record, context = {}, error
   // 只允许完整省略网页，部分声明或空路径均视为错误。
   const hasReview = Object.hasOwn(record, "layout_review_file");
   if (hasReview && (!nonEmptyString(record.layout_review_file) || !/\.html?$/i.test(record.layout_review_file))) errors.push(`${label}.layout_review_file 必须是有效 HTML 路径`);
-  if (!hasReview && ["layout_review_sha256", "layout_review_identity_sha256"].some((field) => Object.hasOwn(record, field))) errors.push(`${label} 网页身份字段必须绑定审阅页文件`);
   if (record.confirmation_schema !== LAYOUT_ANNOTATION_CONFIRMATION_SCHEMA) errors.push(`${label}.confirmation_schema 必须为 ${LAYOUT_ANNOTATION_CONFIRMATION_SCHEMA}`);
   if (record.layout_annotation_schema !== "layout-annotation/png/1") errors.push(`${label}.layout_annotation_schema 必须为 layout-annotation/png/1`);
   if (record.layout_annotation_layout !== "image-plus-right-panel") errors.push(`${label}.layout_annotation_layout 必须为 image-plus-right-panel`);

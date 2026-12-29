@@ -24,18 +24,18 @@ const selection = {
 /** 在紧凑目录下只读查询并入 read_workshop，确认工具独立保留，不能通过查询分发写操作。 */
 export const chatReviewTools = [{
   name: 'read_workshop_chat', title: '核对聊天涉及的审阅',
-  description: '只读列出工作项、有效轮次、待审与续作。聊天要求修改已确认内容时，写入前传 purpose=revise 定位原决定。多目标先澄清。',
+  description: '只读列出工作项、有效轮次、待审与续作。明确撤回或重审原卡时先传 purpose=revise 定位原决定。日常规则按原路径同步，无需撤回。',
   annotations: { readOnlyHint: true },
   inputSchema: { type: 'object', required: ['projectPath'], additionalProperties: false,
     properties: { ...destination, purpose: { type: 'string', enum: ['inspect', 'revise', 'continue', 'pause', 'skip'],
-      description: '改变已确认决定用 revise，按原工作项定位。模块内补充先用 inspect 核对本模块，不默认撤回阶段 1–4。' } } },
+      description: '撤回原决定用 revise。日常增改用 inspect 核对本模块，沿用已有确认与绑定。' } } },
 }, {
   name: 'request_workshop_chat_review', title: '在聊天中请求用户审阅',
-  description: '用户明确要求确认、修改、撤回或核对换稿时先查 read_workshop_chat。修改已确认内容须在动笔前用已决定的 targetId 请求 revise 并传 feedback，改完重新送审。' +
+  description: '确认、退稿、撤回或重审前先查 read_workshop_chat。撤回原确认再改稿时用已决定的 targetId 请求 revise 并传 feedback。明确的日常规则同步不调用此工具。' +
     '由用户在宿主表单确认，取消不写入。撤回或修改已批准的内容会先预览受影响范围。不得用作实际验收、删除、导出或发布授权。',
   annotations: { readOnlyHint: false, destructiveHint: true },
   inputSchema: { type: 'object', required: ['projectPath', 'workItemPath', 'targetId', 'intent'], additionalProperties: false,
-    properties: { ...destination, targetId: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+    properties: { ...destination, targetId: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' },
       intent: { type: 'string', enum: ['approve', 'revise', 'undo', 'recheck'] },
       feedback: { type: 'string', maxLength: 4000, description: '修改或撤回已确认内容时必填，原因限 1000 字。退回待审稿时可预填修改意见。' },
       selectedId: { type: 'string', description: '用户提议的候选，实际选择以本人表单为准。' },
@@ -130,7 +130,7 @@ function revalidate(initial, input, host) {
   }
   const { item } = initial.context;
   const now = latest.context.item;
-  if (latest.target.row.fingerprint !== initial.target.row.fingerprint
+  if (latest.target.row.decisionKey !== initial.target.row.decisionKey
     || !isDeepStrictEqual(latest.target.summary.pendingFeedback, initial.target.summary.pendingFeedback)
     || item.stageId !== now.stageId || item.visualStage !== now.visualStage || item.state !== now.state) {
     return unchanged('stale', '等待确认期间审阅状态发生了变化，请核对最新内容。');

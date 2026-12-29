@@ -80,18 +80,18 @@ test('显式 V1 送审和原卡换稿各至多取一次项目版本，开子卡�
     const open = { ...target, editorId: card.editorSession, reviewId: card.focusReviewId };
     const first = (await invoke('open_workshop_inline_review', open)).snapshot;
     assert.equal(first.title, manifest.title);
-    // 送审槽可复用，换稿尚未登记时必须拒绝旧入口，登记后按新代次打开。
+    // 原路径只改文案，现有入口可直接读取当前稿件。
     await save({ title: '修订后的模块方案' });
-    await invoke('open_workshop_inline_review', open, true);
+    assert.equal((await invoke('open_workshop_inline_review', open)).snapshot.title, '修订后的模块方案');
     const notice = await invoke('refresh_app_workshop', request);
     assert.equal(notice.reused, true);
     assert.equal(notice.refreshEditorId, card.editorSession);
     assert.ok(notice.focusReviewId);
-    assert.notEqual(notice.focusReviewId, card.focusReviewId);
-    await invoke('open_workshop_inline_review', open, true);
+    assert.equal(notice.focusReviewId, card.focusReviewId);
+    assert.equal((await invoke('open_workshop_inline_review', open)).snapshot.title, '修订后的模块方案');
     const next = (await invoke('open_workshop_inline_review', { ...open, reviewId: notice.focusReviewId })).snapshot;
     assert.equal(next.title, '修订后的模块方案');
-    assert.notEqual(next.reviewVersion, first.reviewVersion);
+    assert.equal(next.reviewVersion, first.reviewVersion);
   }, { compact: true, env });
 });
 
@@ -100,7 +100,7 @@ test('显式 V0 建议送审只读取指定工作项', async t => {
   const args = { repo, workItem: workPath, scope: 'module', loadWork };
   const { metadata } = await exploreRequirements(args);
   const spec = await putJson(repo, 'approval/proposal.json', {
-    basisSha256: metadata.requirementExploration.module.basisSha256, action: 'propose', analysis: '提交失败后保留输入',
+    basisVersion: metadata.requirementExploration.module.basisVersion, action: 'propose', analysis: '提交失败后保留输入',
     flow: ['填写表单', '提交', '失败重试'], recommendation: '建议保留表单内容', assistantMessageRef: '已展示重试流程',
     monetization: { recommendation: '保留现有权益', reason: '不新增付费入口' },
     proposals: [{ id: 'retry', title: '失败重试', priority: 'essential', decisionType: 'suggestion',
@@ -136,7 +136,7 @@ async function measureReads(run) {
   }
 }
 
-test('审阅列表与历史各自只读一次共享附件、清单及决定，等长换稿后立即失效', async (t) => {
+test('审阅列表与历史按需读取共享附件，等长编辑后保留原决定', async (t) => {
   const { repo, workPath } = await createFixture();
   const previous = process.env.STAGE5_REVIEW_TOKENS_DIR;
   process.env.STAGE5_REVIEW_TOKENS_DIR = join(repo, 'tokens');
@@ -148,7 +148,7 @@ test('审阅列表与历史各自只读一次共享附件、清单及决定，�
   const work = { ...await readWork(repo, workPath), globalState: 'VALIDATING' };
   await putJson(repo, workPath, work);
   const common = await frozenReview(repo, await put(repo, 'review/common.bin', '1234'));
-  const files = [common.path];
+  const files = [];
   for (const reviewId of ['one', 'two']) {
     const manifestPath = await putJson(repo, 'review/' + reviewId + '.json', {
       schemaVersion: '1.0', workItemId: work.workItemId, stage: '4', kind: 'foundation-review',
@@ -168,6 +168,7 @@ test('审阅列表与历史各自只读一次共享附件、清单及决定，�
   for (const run of [cards, history]) {
     const { counts, rows } = await measureReads(run);
     assert.equal(rows.filter((row) => row.kind === 'foundation-review').length, 2);
+    assert.ok((counts.get(join(repo, common.path)) ?? 0) <= 1);
     for (const path of files) assert.equal(counts.get(join(repo, path)), 1, path);
     const indexes = [...counts].filter(([path]) => String(path).includes('indexes'));
     assert.equal(indexes.length, 1);
@@ -176,12 +177,11 @@ test('审阅列表与历史各自只读一次共享附件、清单及决定，�
   const read = createReviewReader();
   assert.equal(read(repo, common, '附件', 4).bytes.length, 4);
   assert.throws(() => read(repo, common, '附件', 3), /超出允许大小/);
-  assert.throws(() => read(repo, { ...common, sha256: '0'.repeat(64) }, '附件', 4), /内容已变化/);
   const file = join(repo, common.path);
   const before = await stat(file);
   await put(repo, common.path, '4321');
   await utimes(file, before.atime, before.mtime);
-  assert.equal(cards().some((row) => row.kind === 'foundation-review'), false);
+  assert.equal(cards().some((row) => row.kind === 'foundation-review'), true);
   const changed = (await history()).filter((row) => row.kind === 'foundation-review');
-  assert.deepEqual(changed.map((row) => row.status), ['STALE', 'STALE']);
+  assert.deepEqual(changed.map((row) => row.status).sort(), ['APPROVED', 'PENDING']);
 });

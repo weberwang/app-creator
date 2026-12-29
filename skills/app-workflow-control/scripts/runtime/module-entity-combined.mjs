@@ -1,17 +1,17 @@
+import { recordKey } from './reference-keys.mjs';
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { withWorkLock } from './work-lock.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
-import { bindingFor, currentDecision, currentSlot, digest, readReferenced } from './stage5-review-records.mjs';
-import { assertEntityReviewIdentity, assertFinalizedModuleEntityReview, entityReviewDesignSha256,
-  entityReviewScopeSha256, moduleReviewEntities } from './module-entity-review.mjs';
+import { bindingFor, currentDecision, currentSlot, readReferenced } from './stage5-review-records.mjs';
+import { assertEntityReviewIdentity, assertFinalizedModuleEntityReview, moduleReviewEntities } from './module-entity-review.mjs';
 import { readEntityReviewReset } from './entity-review-reset.mjs';
 import { assertEntityDeletionApplied } from './module-entity-deletion.mjs';
 
 /** 同一模块的专用实体卡和整卡共享锁，改用另一份草案也不能越过未回写请求。 */
 function entityIndex(workItemId) {
-  return `.workflow-control/module-entity-reviews/${digest(workItemId)}`;
+  return `.workflow-control/module-entity-reviews/${recordKey(workItemId)}`;
 }
 
 /** 用户批准模块的同时，禁止专用面板插入新的删除或修改请求。 */
@@ -59,18 +59,18 @@ function assertRequestsClosed(repo, plan, entities) {
   for (const original of previousEntities(repo, plan.workItemId)) {
     if (current.has(original.key)) continue;
     const request = requests.findLast(row => row.operation === 'delete' && row.key === original.key
-      && row.sha256 === original.sha256 && row.submittedAt >= original.since);
+      && row.submittedAt >= original.since);
     assertEntityDeletionApplied({ plan }, request);
   }
 }
 
-/** 全局清单和模块方案共用解析入口。只移除文本开头的 BOM，验签始终使用原始字节。 */
+/** 全局清单和模块方案共用解析入口。只移除文本开头的 BOM。 */
 export function parseEntityPlanBytes(bytes) {
   try { return JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/u, '')); }
   catch { throw new WorkflowError('V1 模块方案不是有效 JSON'); }
 }
 
-/** 只解析已验签的方案，避免把同组的批次、素材清单当作实体来源。 */
+/** 只解析已绑定的方案，避免把同组的批次、素材清单当作实体来源。 */
 function readPlan(repo, ref) {
   const { bytes } = readReferenced(repo, ref, 'V1 模块方案', Number.MAX_SAFE_INTEGER);
   return parseEntityPlanBytes(bytes);
@@ -137,24 +137,23 @@ export function appendCombinedEntityItems(items, { entities, plan }) {
   }
 }
 
-/** 实体决定与模块决定一起原子落盘，不回写已被设计图与清单签名的方案文件。 */
+/** 实体决定与模块决定一起原子落盘，不回写设计图与清单引用的方案文件。 */
 export function combinedEntityReceipt(repo, data, decision) {
   if (!data) return;
-  const { plan, ref, entities } = data;
+  const { plan, entities } = data;
   assertRequestsClosed(repo, plan, entities);
   if (plan.entityReview) return;
   const { userMessageRef, submittedAt } = decision;
   const review = {
     schemaVersion: '1.0', workItemId: plan.workItemId, objectId: plan.objectId,
-    finalizationDecisionRef: userMessageRef, finalizedAt: submittedAt, finalizationPlanSha256: ref.sha256,
-    finalizationDataSha256: entityReviewScopeSha256(plan), finalizationDesignSha256: entityReviewDesignSha256(plan),
-    requests: [], confirmations: entities.map(({ key, sha256 }) => ({ key, sha256, decisionRef: userMessageRef, confirmedAt: submittedAt })),
+    finalizationDecisionRef: userMessageRef, finalizedAt: submittedAt, finalizationPlanVersion: decision.generation ?? userMessageRef,
+    requests: [], confirmations: entities.map(({ key }) => ({ key, decisionRef: userMessageRef, confirmedAt: submittedAt })),
   };
   assertFinalizedModuleEntityReview({ ...plan, entityReview: review });
   return review;
 }
 
-/** 推进时复验逐项决定、方案摘要和原始用户提交，旧批准不得替代当前实体的决定。 */
+/** 推进时复验逐项决定、实体归属和原始用户提交，旧批准不得替代当前实体的决定。 */
 export function assertCombinedEntityReceipt(repo, data, decision) {
   const expected = combinedEntityReceipt(repo, data, decision);
   if (!isDeepStrictEqual(decision.entityReview, expected)) {
@@ -168,9 +167,9 @@ export function combinedReviewWrite(binding, data, decision) {
   const previous = new Map(previousEntities(repo, workItemId).map(row => [row.key, row]));
   // 拒绝不授权移除，保留未完成迁移的旧键。重新引入同名实体时禁止复用上次删除的批准。
   const baseline = decision.decision === 'APPROVED' ? new Map() : new Map(previous);
-  for (const { key, sha256 } of data.entities) {
+  for (const { key } of data.entities) {
     const prior = previous.get(key);
-    baseline.set(key, prior?.sha256 === sha256 ? prior : { key, sha256, since: decision.submittedAt });
+    baseline.set(key, prior ?? { key, since: decision.submittedAt });
   }
   return { path: entityIndex(workItemId) + '.module.json', value: { workItemPath, manifestRef, entities: [...baseline.values()] } };
 }
@@ -181,8 +180,8 @@ export async function rememberCombinedReview(binding, data, decision) {
   await atomicWriteJson(binding.repo, path, value);
 }
 
-/** 重开专用工具时沿工作项、清单和当前审阅槽回读，重置、返工或修改原方案后不再沿用。 */
-export function currentCombinedReview(repo, plan, planPath, planSha256) {
+/** 重开专用工具时沿工作项、清单和当前审阅槽回读，重置或返工换路径后不再沿用。 */
+export function currentCombinedReview(repo, plan, planPath) {
   if (plan.scope === 'global' || plan.entityReview) return;
   const index = entityIndex(plan.workItemId) + '.module.json';
   if (!existsSync(repoPath(repo, index).absolute)) return;
@@ -190,7 +189,7 @@ export function currentCombinedReview(repo, plan, planPath, planSha256) {
     const { workItemPath, manifestRef } = readJson(repo, index, 'V1 合并审阅入口');
     const work = readJson(repo, workItemPath, 'V1 工作项');
     const ref = work.visual?.modulePlanRef ?? work.modulePlanRef;
-    if (work.workItemId !== plan.workItemId || ref?.sha256 !== planSha256
+    if (work.workItemId !== plan.workItemId || !ref?.path
       || fileIdentityKey(repo, ref.path) !== fileIdentityKey(repo, planPath)) return;
     const manifest = JSON.parse(readReferenced(repo, manifestRef, 'V1 审阅清单', 1024 * 1024).bytes);
     if (manifest.stage !== 'V1' || manifest.kind !== 'module-plan' || manifest.workItemId !== work.workItemId) return;

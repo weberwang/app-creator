@@ -22,16 +22,16 @@ function artTargets(entries, label) {
       && Object.keys(row).length === 3) {
       targets.set(target, row.color.toUpperCase());
     } else if (row.kind === 'asset' && Object.keys(row).length === 3 && typeof row.assetRef?.path === 'string'
-      && row.assetRef.path.trim() && /^[a-f0-9]{64}$/u.test(row.assetRef.sha256) && Object.keys(row.assetRef).length === 2) {
+    && row.assetRef.path.trim() && Object.keys(row.assetRef).length === 1) {
       targets.set(target, assetKey(row.assetRef));
     } else throw new WorkflowError(label + ' ' + target + ' 只能登记纯色 solid + color 或素材 asset + assetRef。' + ART_SOURCE_RULE);
   }
   return targets;
 }
 
-/** 保留路径和摘要两项身份，不能拿另一组件碰巧相同的内容替代本组文件。 */
+/** 保留路径两项身份，不能拿另一组件碰巧相同的内容替代本组文件。 */
 export function assetKey(ref) {
-  return JSON.stringify([ref.path, ref.sha256]);
+  return ref.path;
 }
 
 /** V2 按消费组核对实际导入输出。允许多个组依赖同一素材组，不重复制作或导入。 */
@@ -100,7 +100,7 @@ export function moduleArtGuidance(work, phase) {
   const step = {
     V1: '区分纯色底、原生文字与需交付的美术素材。替换时先核对布局、尺寸、位置和热区。',
     V2: '按 skills/app-workflow-control/references/version-visual-gate.md#module-art 在每个 ui、hud、world 组登记 art 和导入依据。' + (game ? '分组文件顶层填 gameStyle。' : ''),
-    V3: '从实际消费者回读纯色色值及素材路径和摘要，在 observations[].art 覆盖已登记的目标，视觉结果交用户验收。',
+    V3: '从实际消费者回读纯色色值及素材路径，在 observations[].art 覆盖已登记的目标，视觉结果交用户验收。',
   }[phase];
   if (!game && !app) return ART_SOURCE_RULE + step;
   const art = game ? {

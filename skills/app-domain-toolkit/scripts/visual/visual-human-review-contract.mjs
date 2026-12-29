@@ -58,7 +58,7 @@ const VISUAL_APPROVAL_REVIEWER_FIELDS = Object.freeze([
  *
  * 这些字段曾被 ASSETS/F2 当成第二套人工/AI 审阅入口；现在它们会掩盖
  * 已冻结的 LAYOUT 拆解方案并造成重复确认，因此由共享门统一 fail closed。机器
- * 验证只能写入明确的确定性事实，例如文件 SHA、运行消费和 fidelity case。
+ * 验证只能写入明确的确定性事实，例如文件路径、运行消费和 fidelity case。
  */
 export const VISUAL_POST_APPROVAL_REVIEW_FIELDS = Object.freeze([
   "reviewer",

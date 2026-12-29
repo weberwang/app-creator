@@ -4,7 +4,8 @@ import { workshopScoreNotice } from './runtime/workshop-quality-overview.mjs';
 import { takeWorkshopQuality, bindReviewQuality, reassessReviewQuality } from './runtime/workshop-review-quality.mjs';
 import { saveOutputQuality, rateOutputQuality } from './runtime/workshop-output-quality.mjs';
 import { markReviewPhase, withReviewSubmission } from './runtime/review-submission.mjs';
-import { createHash, randomUUID } from 'node:crypto';
+import { recordKey } from './runtime/reference-keys.mjs';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { repoPath, withInspectionPaths } from './runtime/io.mjs';
@@ -107,6 +108,14 @@ async function openInlineReview({ editorId, workItemPath, reviewId, recheckKey, 
   const balance = !registered && workItemPath === '@project' && modelPath
     ? { uri: GAME_BALANCE_UI.resourceUri, snapshot: openGameBalance(selection.projectPath, { modelPath, gddPath }) } : null;
   const { uri, snapshot } = registered ?? balance ?? await pendingReviewSnapshot(owner, { ...selection, workItemPath, reviewId, recheckKey }, signal, dispatchTool);
+  // 同一路径允许直接编辑。重开时用原始令牌回读当前材料，保留会话、草稿与交接信息。
+  const read = projectSubmissionReaders.get(uri) ?? (registered?.scope.view === 'stage5-review.html'
+    && !['asset-review', 'frame-animation', 'decomposition'].includes(snapshot.kind) && readStage5Submission);
+  if (registered && read && snapshot.decision === 'PENDING' && snapshot.token && !snapshot.delivery) {
+    const current = read(snapshot.token, uri);
+    if (current.decision !== 'PENDING' || current.reviewVersion !== snapshot.reviewVersion) throw new Error('当前审阅已变化，请刷新工坊');
+    Object.assign(snapshot, current);
+  }
   await bindReviewQuality(snapshot);
   const scope = workshopEditorScope(uri, snapshot);
   if (!scope) throw new Error('当前审阅无法打开，请刷新工坊');
@@ -123,8 +132,7 @@ async function openInlineReview({ editorId, workItemPath, reviewId, recheckKey, 
   // 仅在同项目、同代次开卡成功后绑定窗口身份。占用上报不能自行指定项目或工作项。
   Object.assign(workshopEditor.getSession(childId), { projectPath: dashboard.project.path,
     workItemPath: snapshot.workItemPath ?? dashboard.current?.path ?? workItemPath, reviewId: resumeReviewId });
-  const identity = [selection.projectPath, uri, workItemPath, resumeReviewId, version, snapshot.kind, snapshot.reviewId];
-  const reconnectKey = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+  const reconnectKey = recordKey(selection.projectPath, uri, workItemPath, resumeReviewId, version, snapshot.kind, snapshot.reviewId);
   let previousReview;
   try {
     if (workItemPath !== '@project') previousReview = withInspectionPaths(() => previousWorkshopReview(selection.projectPath, dashboard.current, reviewId, snapshot));
@@ -163,7 +171,7 @@ async function readInlineSubmission(session, name, args, signal) {
   }
   const continuation = scope.continuations?.get(snapshot.workshopContinuation?.requestId);
   if (!continuation || !panel.decisionRef || panel.decisionRef.path !== snapshot.decisionRef?.path
-    || panel.decisionRef.sha256 !== snapshot.decisionRef.sha256 || (project && panel.decisionSource !== 'panel')) {
+    || (project && panel.decisionSource !== 'panel')) {
     throw new Error('尚未核实本次审阅的保存结果，请刷新工坊核对。');
   }
   return result({ ...panel, workshopContinuation: continuation }, '已核实本次审阅决定');
@@ -253,20 +261,19 @@ const toolDefinitions = [
     description: '打开包含新增、逐项修改、删除和确认的 Codex 原生表单。常规审阅使用 review 动作。',
     inputSchema: schema({
       action: { type: 'string', enum: Object.values(ACTION) },
-      planSha256: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+      reviewVersion: { type: 'string', minLength: 1 },
       key: { type: 'string', description: '当前实体的稳定标识。' },
-      sha256: { type: 'string', pattern: '^[a-f0-9]{64}$', description: '用户看到的实体版本摘要。' },
       fieldId: { type: 'string', description: '修改或删除时的属性标识。' },
-    }, ['action', 'planSha256']),
+    }, ['action', 'reviewVersion']),
   },
   {
     name: TOOL.prepareDeletion,
     title: '登记删除实体的影响方案',
     description: '只登记待删除实体的影响范围及功能接手方案，等待用户在原卡确认。处理前保留原实体和功能。',
     inputSchema: schema({
-      projectPath: { type: 'string' }, requestId: { type: 'string' }, planSha256: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+      projectPath: { type: 'string' }, requestId: { type: 'string' }, reviewVersion: { type: 'string', minLength: 1 },
       ...entityDeletionImpactInput,
-    }, ['requestId', 'planSha256', 'impacts'], { supportsLink: true }),
+    }, ['requestId', 'reviewVersion', 'impacts'], { supportsLink: true }),
   },
   {
     name: TOOL.resolve,
@@ -432,14 +439,14 @@ function askClient(method, params, signal) {
 
 /** 根据决策类型检查实体和字段，避免同名对象或过期目标被误操作。 */
 function decisionContext(state, args) {
-  if (state.planSha256 !== args.planSha256) throw new Error('模块方案已变化，请重新查看实体');
+  if (state.reviewVersion !== args.reviewVersion) throw new Error('模块方案已变化，请重新查看实体');
   if (args.action === ACTION.addEntity) {
-    if (args.key || args.sha256 || args.fieldId) throw new Error('新增实体不能指定已有实体或属性');
+    if (args.key || args.fieldId) throw new Error('新增实体不能指定已有实体或属性');
     return {};
   }
-  if (!args.key || !args.sha256) throw new Error('该操作需要实体标识及其版本摘要');
+  if (!args.key) throw new Error('该操作需要实体标识');
   const entity = state.entities.find((item) => item.key === args.key);
-  if (!entity || entity.sha256 !== args.sha256) throw new Error('数据实体已变化，请重新查看实体');
+  if (!entity) throw new Error('数据实体已变化，请重新查看实体');
   if ([ACTION.editField, ACTION.deleteField].includes(args.action)) {
     if (!args.fieldId) throw new Error('该操作需要属性标识');
     const field = entity.fields.find((item) => item.id === args.fieldId);
@@ -543,9 +550,8 @@ function decisionInput(args, response, context) {
     && content.description.replace(/\r\n?/g, '\n') === context.entity.description.replace(/\r\n?/g, '\n')) {
     throw new Error('实体说明尚未修改');
   }
-  const common = { planSha256: args.planSha256 };
-  if (args.action === ACTION.addEntity) return { ...common, description: content.description };
-  const base = { ...common, key: args.key, sha256: args.sha256 };
+  if (args.action === ACTION.addEntity) return { reviewVersion: args.reviewVersion, description: content.description };
+  const base = { reviewVersion: args.reviewVersion, key: args.key };
   if (args.action === ACTION.confirm) return { ...base, description: context.entity.description };
   if (args.action === ACTION.editEntity) return { ...base, description: content.description };
   if (args.action === ACTION.editField) return { ...base, fieldChange: { action: 'edit', fieldId: args.fieldId, description: content.description } };
@@ -611,7 +617,7 @@ async function requestFinalization(workspace, target, signal) {
   if (!content) return result({ decision: response.action, recorded: false }, '当前方案保持待最终确认。');
   if (content.confirm !== true) throw new Error('请勾选最终确认后提交');
   const reference = `codex-elicitation:${randomUUID()}`;
-  const sealed = await finalizeEntityReview(workspace, target, { planSha256: state.planSha256, decisionRef: reference }, { signal });
+  const sealed = await finalizeEntityReview(workspace, target, { reviewVersion: state.reviewVersion, decisionRef: reference }, { signal });
   await recordEntityHistory(workspace, target, sealed, 'finalize', {}, reference);
   return result(sealed);
 }
@@ -758,10 +764,9 @@ async function dispatchTool(name, args, signal, grading) {
 
 /** 标签草稿绑定实际工作区、审阅入口与源稿快照。 */
 async function reviewTabResult(name, args, value, ui) {
-  const target = Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'reopenGeneration').sort(([left], [right]) => left.localeCompare(right)));
-  // 项目审阅可由内联原文或已登记的槽恢复。使用已核验的项目和工作项，避免同一令牌因重开参数不同丢失草稿。
-  const identity = value.projectPath && value.workItemPath && value.reviewVersion
-    ? [value.projectPath, name, value.workItemPath] : [repo, name, target];
+  // 仅以真实项目、卡片入口和已核验路径定位，不把原文或凭据用于存储路径。
+  const identity = [value.projectPath ?? value.researchContext?.projectPath ?? repo, name,
+    value.workItemPath ?? value.researchContext?.workItemPath ?? args.workItemPath, args.manifestPath ?? args.planPath];
   const snapshot = await attachWorkshopReviewTabs(value, identity);
   // 先关联当前源稿和已有草稿，再向拆解卡发送原图这一项材料。
   const card = name === 'show_production_decomposition_review'

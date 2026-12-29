@@ -151,7 +151,7 @@ test('同名批次按实际确认时间回退，重连和重置后重新核对�
     reviewId = dashboard.focusReviewId;
     const opened = await call('open_workshop_inline_review', { editorId: dashboard.editorSession, workItemPath, reviewId });
     target = opened.previousReview;
-    assert.match(target?.id ?? '', /^[a-f0-9]{64}$/);
+    assert.match(target?.id ?? '', /^[A-Za-z0-9_-]+$/);
     assert.deepEqual(target, { id: target.id, workItemPath, title: '显示需求', stageId: 'scene-production',
       visualStage: 'V1', batchId: 'first', historyId: first.historyId });
   });
@@ -173,13 +173,13 @@ test('同名批次按实际确认时间回退，重连和重置后重新核对�
     assert.equal((await previous()).historyId, again.historyId);
     assert.equal((await call('preview_app_workshop_review_reset', request)).review.historyId, again.historyId);
     await put(repo, first.path, '已修改');
-    assert.equal((await previous()).historyId, second.historyId);
+    assert.equal((await previous()).historyId, again.historyId);
     await put(repo, second.path, '已修改');
-    assert.equal(await previous(), undefined);
+    assert.equal((await previous()).historyId, again.historyId);
   });
 });
 
-test('同一工坊内重新审阅当前材料，旧入口失效，新卡可直接提交意见', async (t) => {
+test('同一路径的编辑沿用卡片入口，打开时读取最新材料并可提交意见', async (t) => {
   const repo = await mkdtemp(join(tmpdir(), 'recheck-inline-'));
   const call = await connect(t, repo);
   const { metadata: { workItemPath } } = await initializeWork({ repo, args: {
@@ -192,28 +192,15 @@ test('同一工坊内重新审阅当前材料，旧入口失效，新卡可直�
   const old = { editorId, workItemPath, reviewId: dashboard.focusReviewId };
   const prior = await call('open_workshop_inline_review', old);
   await put(repo, briefPath, '本版不收费。');
-  // 旧会话从总览退出，阶段内仍可针对新材料发起重审。
-  assert.deepEqual((await call('read_app_workshop', target)).reviewEntries, []);
   const { reviews } = await call('read_app_workshop_stage', { ...target, stageId: stage });
   const row = reviews.find((item) => item.kind === 'monetization');
-  assert.ok(row.recheck.key);
-  assert.equal(row.openable, false);
-  await call('open_workshop_inline_review', old, /已变化/);
-  const request = { editorId, workItemPath, reviewId: row.id, recheckKey: row.recheck.key };
-  const { snapshot, resumeReviewId } = await call('open_workshop_inline_review', request);
-  assert.notEqual(snapshot.token, prior.snapshot.token);
-  assert.equal(snapshot.reviewText, '本版不收费。');
-  await call('open_workshop_inline_review', request, /已变化/);
-  // 从阶段返回再打开和连接中断后自动回读都只能恢复本次稿件，不能沿用旧稿或再次产生重审。
+  assert.equal(row.recheck, undefined);
   const [entry] = (await call('read_app_workshop', target)).reviewEntries;
-  assert.equal(entry.id, row.id);
-  assert.notEqual(prior.snapshot.reconnectKey, snapshot.reconnectKey);
-  assert.match(resumeReviewId, /^round:/u);
-  for (const reviewId of [entry.id, resumeReviewId]) {
-    const resumed = await call('open_workshop_inline_review', { editorId, workItemPath, reviewId });
-    assert.equal(resumed.snapshot.reconnectKey, snapshot.reconnectKey);
-    assert.equal(resumed.snapshot.reviewVersion, snapshot.reviewVersion);
-  }
+  assert.equal(entry.id, old.reviewId);
+  const { snapshot } = await call('open_workshop_inline_review', old);
+  assert.equal(snapshot.reviewText, '本版不收费。');
+  assert.equal(snapshot.reviewVersion, prior.snapshot.reviewVersion);
+  assert.equal(snapshot.reconnectKey, prior.snapshot.reconnectKey);
   await call('call_workshop_inline_review', { editorId: snapshot.editorSession, name: 'submit_stage2_review',
     arguments: { token: snapshot.token, decision: 'REJECTED', feedback: '请补充后续成本说明。' } });
   const updated = await call('read_app_workshop_stage', { ...target, stageId: stage });

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { withinEvidenceRoot, rawEvidence, runRecord, validateSceneReview, validateSceneApproval } from './scene-design-contract.mjs';
@@ -47,9 +46,9 @@ function identifiers(value, label) {
   insist(new Set(value).size === value.length, `${label} 不能重复`);
 }
 
-/** 比较两个冻结引用的规范路径及摘要。 */
+/** 比较两个冻结引用的规范路径。 */
 function sameRef(repo, left, right) {
-  return Boolean(left?.path && right?.path && left.sha256 === right.sha256 && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
+  return Boolean(left?.path && right?.path && fileIdentityKey(repo, left.path) === fileIdentityKey(repo, right.path));
 }
 
 /** 没有首件或复用声明时，两份归档中的省略也是相同决定。 */
@@ -68,22 +67,21 @@ export function assertWorld3DShape(work) {
   for (const name of ['coverageRef', 'integrationEvidenceRef', 'reuse']) insist(visual[name] == null, `不能混入 ${name}`);
   if (['LAYOUT', 'ASSETS', 'V3'].includes(visual.stage) || (visual.stage === 'V2' && !visual.modulePlanRef)) {
     text(visual.candidateId, 'visual.candidateId');
-    insist(visual.domainEvidenceRef?.path && /^[a-f0-9]{64}$/.test(visual.domainEvidenceRef.sha256 ?? ''), '缺少冻结的领域合同引用');
+    insist(visual.domainEvidenceRef?.path, '缺少冻结的领域合同引用');
   }
   return true;
 }
 
-/** 核对项目内真实文件、摘要和失效记录，不接受越界或重绑旧版本。 */
+/** 核对项目内真实文件和失效记录，不接受越界或重绑旧版本。 */
 export function world3dFile(repo, ref, label, work) {
-  insist(ref && typeof ref === 'object' && !Array.isArray(ref) && typeof ref.path === 'string' && /^[a-f0-9]{64}$/.test(ref.sha256 ?? ''), `${label} 必须绑定路径和 SHA-256`);
+  insist(ref && typeof ref === 'object' && !Array.isArray(ref) && typeof ref.path === 'string', `${label} 必须绑定路径`);
   const normalized = repoPath(repo, ref.path, label).relative;
   insist(normalized === ref.path, `${label} 路径不规范`);
   const key = fileIdentityKey(repo, normalized);
   insist(!work?.invalidatedRefs?.some((item) => item?.path && fileIdentityKey(repo, item.path) === key), `${label} 使用了已作废引用`);
   if (!hasWorld3DFileSnapshot(repo, ref, label, work)) {
     requireFile(repo, normalized, label);
-    const bytes = readFileSync(repoPath(repo, normalized, label).absolute);
-    insist(bytes.length > 0 && createHash('sha256').update(bytes).digest('hex') === ref.sha256, `${label} 为空或内容已变化`);
+    insist(lstatSync(repoPath(repo, normalized, label).absolute).size > 0, `${label} 为空`);
   }
   return normalized;
 }
@@ -307,12 +305,12 @@ function assertModelingRouteEvidence(repo, work, route, asset) {
   };
   insist(matches[route].includes(sourceKind), `${assetId} 实际来源 ${sourceKind} 与已确认的建模路线 ${route} 不一致`);
   if (route === 'meshy') {
-    const ref = { path: asset.generationRecord, sha256: asset.generationRecordSha256 };
+    const ref = { path: asset.generationRecord };
     const record = frozenJson(repo, ref, `${assetId} Meshy 生成记录`, work);
     insist(record?.provider === 'meshy', `${assetId} Meshy 生成记录须标明 provider: meshy`);
     insist(record.assetId === assetId, `${assetId} Meshy 生成记录未绑定当前资产`);
     world3dFile(repo, record.originalOutputRef, `${assetId} Meshy 原始网格`, work);
-    const source = { path: asset.sourceRef, sha256: asset.sourceSha256 };
+    const source = { path: asset.sourceRef };
     insist(sameRef(repo, record.originalOutputRef, source), `${assetId} Meshy 原始网格与资源评审来源不一致`);
   }
 }
@@ -362,8 +360,8 @@ function validateWorld3DModelInContext(repo, work, asset) {
   insist(asset?.assetType === 'model', '模型必须声明 model 类型');
   const id = text(asset.assetId, '模型 assetId');
   insist(['ai-generated', 'hand-authored', 'licensed', 'existing'].includes(asset.sourceKind), `${id} 来源类型无效`);
-  const source = { path: asset.sourceRef, sha256: asset.sourceSha256 };
-  const output = { path: asset.output, sha256: asset.outputSha256 };
+  const source = { path: asset.sourceRef };
+  const output = { path: asset.output };
   const { root } = modelEvidenceRoot(repo, work);
   withLiveWorld3DFiles(() => {
     world3dFile(repo, source, `${id} 模型来源`, work);
@@ -372,7 +370,7 @@ function validateWorld3DModelInContext(repo, work, asset) {
   const reused = reusedWorld3DAsset(repo, work, asset);
   if (reused) return { source, output, consumer: reused.consumer };
   if (asset.sourceKind === 'ai-generated') {
-    world3dFile(repo, { path: asset.generationRecord, sha256: asset.generationRecordSha256 }, `${id} 生成记录`, work);
+    world3dFile(repo, { path: asset.generationRecord }, `${id} 生成记录`, work);
   }
   const imported = frozenJson(repo, asset.importEvidenceRef, `${id} 导入证据`, work);
   withinEvidenceRoot(repo, asset.importEvidenceRef.path, root, `${id} 导入证据`);
@@ -414,8 +412,8 @@ function sampleRecord(repo, work, contract, models, assets, root) {
   insist(Array.isArray(sample.sourceRefs) && sample.sourceRefs.length > 0 && Array.isArray(sample.outputs) && sample.outputs.length > 0, '代表模块缺少来源或输出');
   sample.sourceRefs.forEach((ref) => world3dFile(repo, ref, '代表模块来源', work));
   sample.outputs.forEach((ref) => world3dFile(repo, ref, '代表模块输出', work));
-  insist(sample.sourceRefs.some((ref) => sameRef(repo, ref, { path: asset.sourceRef, sha256: asset.sourceSha256 })), '代表模块未绑定已验收模型来源');
-  insist(sample.outputs.some((ref) => sameRef(repo, ref, { path: asset.output, sha256: asset.outputSha256 })), '代表模块未绑定已验收模型产物');
+  insist(sample.sourceRefs.some((ref) => sameRef(repo, ref, { path: asset.sourceRef })), '代表模块未绑定已验收模型来源');
+  insist(sample.outputs.some((ref) => sameRef(repo, ref, { path: asset.output })), '代表模块未绑定已验收模型产物');
   const consumer = validateWorld3DModel(repo, work, asset).consumer;
   insist(sameRef(repo, consumer.sceneRef, sample.sceneRef), '代表模块消费者未绑定试接场景');
   const bindings = Array.isArray(runtime.modelBindings) ? runtime.modelBindings.filter((item) => item?.assetId === sample.assetId) : [];
@@ -541,7 +539,7 @@ function validateFormalWorld3D(repo, work, contract, models, assets, goal, plan)
     text(matches[0].nodeId, `${model.assetId} 正式场景节点`);
     world3dFile(repo, matches[0].outputRef, `${model.assetId} 正式消费模型`, work);
     const asset = assets.find((item) => item.assetType === 'model' && item.assetId === model.assetId);
-    insist(sameRef(repo, matches[0].outputRef, { path: asset.output, sha256: asset.outputSha256 }), `${model.assetId} 正式场景模型版本错绑`);
+    insist(sameRef(repo, matches[0].outputRef, { path: asset.output }), `${model.assetId} 正式场景模型版本错绑`);
   }
   approval(repo, work, contract.displayApprovalRef, {
     stage: 'V3', purpose: 'runtime-acceptance', subjectRef: contract.formalSceneRef,

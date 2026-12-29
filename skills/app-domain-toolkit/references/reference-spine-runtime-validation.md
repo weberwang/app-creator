@@ -8,4 +8,4 @@
 
 > 适用技术栈：cocos、phaser。
 
-截图、浏览器日志、Runtime 原始日志和结构化报告都绑定同一个 `validation_run_id`，并检查实际文件、动画与运行结果；`build_binding` 和各 SHA/fingerprint 仅作可选追踪，不比较或阻断验收。
+截图、浏览器日志、Runtime 原始日志和结构化报告都绑定同一个 `validation_run_id`，并检查实际文件、动画与运行结果；`build_binding` 记录实际文件路径、批次编号和轮次。

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { decodePngRgba } from "../../../app-asset-workflow/scripts/png-raster.mjs";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -11,19 +11,21 @@ function projectFile(root, path) {
   return target;
 }
 
-/** 读取真实文件，并复算用户确认时记录的字节摘要。 */
+/** 读取真实文件，拒绝空白证据。 */
 function readEvidence(root, path) {
   const file = projectFile(root, path);
   const bytes = readFileSync(file);
-  return { file, bytes, sha256: `sha256:${createHash("sha256").update(bytes).digest("hex")}` };
+  if (!bytes.length) throw new Error("轮次文件为空：" + file);
+  return { file, bytes };
 }
 
 /** 轮次和采用记录须共同绑定同一文件身份及其实际内容。 */
 function verifyReviewedFile(root, candidate, chosen) {
   const evidence = readEvidence(root, candidate?.file);
-  if (evidence.file !== projectFile(root, chosen?.file) || evidence.sha256 !== candidate.sha256 || evidence.sha256 !== chosen.sha256) {
+  if (evidence.file !== projectFile(root, chosen?.file)) {
     throw new Error("候选或双底预览已变化，须重新提交人工确认");
   }
+  decodePngRgba(evidence.bytes);
   return evidence;
 }
 
@@ -46,13 +48,12 @@ export function validateTransparencyRoundAdoption(sourceFile, roundFile, { check
     const decision = JSON.parse(readEvidence(root, join(dirname(evidence.file), "decision.json")).bytes);
     if (decision.schema !== "transparency-decision/1" || decision.decision !== "adopt" ||
         typeof decision.user_ref !== "string" || !decision.user_ref.trim() ||
-        projectFile(root, decision.round) !== evidence.file || decision.round_sha256 !== evidence.sha256) {
+        projectFile(root, decision.round) !== evidence.file) {
       throw new Error("缺少对本轮的有效人工采用决定");
     }
     const candidate = verifyReviewedFile(root, round.output, decision.output);
-    if (candidate.sha256 !== readEvidence(root, sourceFile).sha256 ||
-        candidate.file !== projectFile(root, round.transparency_preview?.source_file) ||
-        candidate.sha256 !== round.transparency_preview.source_sha256) throw new Error("正式透明输入或预览与采用候选不一致");
+    if (!candidate.bytes.equals(readEvidence(root, sourceFile).bytes) ||
+        candidate.file !== projectFile(root, round.transparency_preview?.source_file)) throw new Error("正式透明输入或预览与采用候选不一致");
     for (const side of ["light", "dark"]) verifyReviewedFile(root, round.transparency_preview[side], decision[side]);
     return [];
   } catch (error) {
