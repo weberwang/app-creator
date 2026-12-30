@@ -161,7 +161,7 @@ test('游戏仅展示和确认画法，不依赖界面或配色字段', async ()
   const state = sample();
   await open(instance, state);
   assert.equal(instance.getNode('recommendation-title').textContent, '推荐画法');
-  assert.match(instance.getNode('next-step').textContent, /同一场景和镜头.*造型、空间层次/);
+  assert.match(instance.getNode('next-step').textContent, /相同的场景、物件和布局.*形体、边缘、明暗和配色/);
   assert.equal(instance.getNode('presentation-group').hidden, true);
   assert.equal(instance.getNode('style-map').hidden, true);
   const progress = instance.getNode('stage4-art-progress');

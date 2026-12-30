@@ -197,7 +197,8 @@ function continuationAction(entry, work, record) {
     // 草图只确定整体方向，后续专项与合成稿继续沿用项目的核心视觉特征。
     const game = GAME_STACKS.includes(work.stack);
     const artBaseline = game
-      ? '将已有依据的标志轮廓、功能色、材质光源和图标字形写入风格规格，区分跨页不变特征与随镜头简化的细节，草图占位不定稿。'
+      ? '将可跨场景复用的标志轮廓、功能色、材质光影和图标字形写入风格规格，区分跨页不变特征与随镜头简化的细节，草图占位不定稿。'
+        + '各关卡的场景、物件和布局由游戏内容决定，不把比稿时的场景限制写入全局规范。'
       : '从选中稿提取字体层级、间距、图标、功能色、控件形态和状态反馈，写入全局视觉规范。跨页复用组件，信息密度随任务调整。';
     if (kind === 'technical-plan' && record?.selectionDetails?.technicalRoutes) {
       if (record.decision === 'ROUTES_SELECTED') {
@@ -294,7 +295,7 @@ function continuationAction(entry, work, record) {
       if (kind === 'global-style') {
         // 应用比较同一任务的完整页面，游戏以低细节草图比较同一玩法场景的美术方向。
         const direction = game
-          ? '核对 source 引用的画法确认，直接沿用已选画法，不再送审画法。' + sketchComparison + '分别生成三张低细节草图。在各稿 description 中说明造型与层次如何突出玩法焦点。'
+          ? '核对 source 引用的画法确认，直接沿用已选画法，不再送审画法。' + sketchComparison + '分别生成三张低细节草图。在各稿 description 中说明可跨场景复用的美术规则。'
           : '核对 source 的 selectedId、selectionDetails 和原方案，沿用已确认的视觉风格与界面策略，不重复送审。' + appSketchComparison;
         return '先通过 check-global-visual-draft。' + direction
           + '逐张说明配色、光影和氛围的差异，有角色时对照角色第一印象。以 styleDecisionRef 引用 source，使用 mode: select-one。hasCharacters 标明项目是否涉及角色。使用 show_app_workshop（review 为 art_review）提交 global-style-sketches，等待整体画风三选一或修改意见。';
@@ -329,7 +330,7 @@ function continuationAction(entry, work, record) {
     }
     if (entry.intent === 'revise' && kind === 'global-style-sketches') {
       return '读取 source 的 feedback、selectedId 和原清单，按逐图意见或所选草图修改对应原图，保留未涉及的草图。'
-        + (game ? '若反馈指出方向雷同，按以下要求重新构思受影响的草图。' + gameSketchRule : '')
+        + (game ? '若反馈指出方向雷同或场景内容不一致，先恢复共用场景描述，再调整受影响稿的表现手法。' + gameSketchRule : '')
         + artRepairGuidance(work.stack) + '沿用原 reviewId 和各图 ID，用 show_app_workshop（review 为 art_review） 在原草图卡展示更新后的三张图，等待确认。';
     }
     if (entry.intent === 'revise' && kind === 'global-art-boards') {

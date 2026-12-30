@@ -363,7 +363,7 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
   assert.match(style.instruction, game ? /三张低细节草图.*角色第一印象.*show_app_workshop.*art_review/u : /三张完整代表页草图.*show_app_workshop.*art_review/u);
   assert.equal(style.instruction.includes('玩法焦点、关键轮廓和低干扰区域'), game);
   assert.equal(style.instruction.includes('同一时段和天气'), game);
-  if (game) assert.match(style.instruction, /至少有两项.*两两比较.*description.*造型与层次/u);
+  if (game) assert.match(style.instruction, /共用同一份场景描述.*至少有两项.*两两比较.*description.*跨场景复用/u);
   assert.equal(style.instruction.includes('同屏信息'), !game);
   if (!game) {
     assert.doesNotMatch(style.instruction, /游戏|剪影|低细节|初始配色|已选配色/);
@@ -378,7 +378,7 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
     assert.match(revision.instruction, /reviewId.*show_app_workshop.*art_review.*原(草图|专项|角色|公共规范)卡/u);
     if (kind === 'global-style-sketches') {
       assert.equal(revision.instruction.includes('若反馈指出方向雷同'), game);
-      if (game) assert.match(revision.instruction, /保留未涉及的草图.*只换时段.*不算新方向/u);
+      if (game) assert.match(revision.instruction, /保留未涉及的草图.*恢复共用场景描述.*只换时段.*不算新方向/u);
     }
     if (kind === 'global-art-boards') assert.match(revision.instruction, /混搭.*原专项卡.*三选一/);
     assert.equal(revision.instruction.includes('先查构图、比例'), game);
@@ -393,6 +393,7 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
     assert.match(selection.instruction, /uiContext.*ui-a.*ui-b.*ui-c.*三选一.*uiOmittedReason.*V2.0.*earlyCharacterReason.*global-art-boards/);
     assert.doesNotMatch(selection.instruction, /所有角色的全身设定|confirmVisualBaseline|controls-icons/);
     assert.equal(selection.instruction.includes('跨页不变特征'), game);
+    assert.equal(selection.instruction.includes('各关卡的场景、物件和布局由游戏内容决定'), game);
     assert.equal(selection.instruction.includes('信息密度随任务调整'), !game);
     assert.equal(allowedTarget(selection.previous, 'global-art-boards'), true);
     for (const skipped of ['global-character-design', 'global-visual-baseline', 'loading-design', 'foundation-review']) {

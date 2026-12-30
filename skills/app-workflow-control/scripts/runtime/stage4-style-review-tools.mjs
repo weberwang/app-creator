@@ -232,7 +232,7 @@ const common = {
 function styleConfig({ kind, stacks, columns, show, read, submit, ui, tokenDirectory, tokenEnv, stageError }) {
   const config = { ...common, kind, show, read, submit, ui, tokenDirectory, tokenEnv, stageError, columns, rows: 3,
     ...(kind === 'game' && {
-      description: '已有参考时直接传 proposalPath。需用户明确来源时才省略 proposalPath，让用户选择关键词搜索或按文档推理。收到选择后再传 proposalPath 只审阅游戏画法。确认后在同一场景比较三种造型、空间层次和光色设计，避免只换时段。',
+      description: '已有参考时直接传 proposalPath。需用户明确来源时才省略 proposalPath，让用户选择关键词搜索或按文档推理。收到选择后再传 proposalPath 只审阅游戏画法。确认后用相同的物件和布局比较三套可跨场景复用的美术规则。',
       /** 前置选择只用于卡片交接，不签发可提交风格确认的审阅凭据。 */
       beforeProposal: (projectPath, workItemPath) => ({
         projectPath, workItemPath, title: '确认画法 · 参考来源', reviewKind: 'global-style', styleSourceChoice: true,

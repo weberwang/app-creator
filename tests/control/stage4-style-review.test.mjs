@@ -212,8 +212,10 @@ test('三张全局风格草图独立生成和回填，重做失败仍保留各�
     }
     assert.ok(text.includes(`只生成草图 ${'ABC'[index]}`));
     assert.match(text, /已确认视觉风格 pixel-art/);
-    assert.match(text, /同一时段和天气.*任意两稿.*轮廓造型.*空间分层.*至少有两项/u);
-    assert.match(text, /分发前去掉.*光色描述.*两两比较.*改写相似稿/u);
+    assert.match(text, /共用同一份场景描述.*地形、物件种类、数量、位置和构图一致.*同一时段和天气/u);
+    assert.match(text, /任意两稿.*形体概括.*边缘处理.*明暗分组.*至少有两项/u);
+    assert.match(text, /每份单图提示词都带上这段原文.*两两比较.*其他关卡.*改写相似稿/u);
+    assert.doesNotMatch(text, /环境母题|空间分层、装饰疏密/u);
     assert.match(text, /(?:复用|沿用|读取|使用|记录).{0,25}视觉 brief/u);
     assert.match(text, /三(?:个|种|组).{0,12}(?:方向|方案|组合)/u);
     assert.doesNotMatch(text, /题材本色|反差用光|特色光源|柔和漫射光|方向明确的硬光/u);

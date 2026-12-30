@@ -282,7 +282,7 @@ V1 按[送审前去重与增量确认](../../app-creator-workflow/references/wor
 
 阶段 4 全局视觉出稿通过 `check-global-visual-draft` 后，用 `kind: "global-style-sketches"` 和 `mode: "select-one"` 提交三张独立草图。清单顶层的 `styleDecisionRef: {path}` 引用同一工作项对应首卡的当前决定，`hasCharacters` 根据项目是否涉及角色填写 `true` 或 `false`。每项绑定原图及实际制作来源。生图保留生成记录，直接 Figma 设计保留实际节点和独立导出记录。
 
-- 游戏引用 `read_stage4_style_review` 返回的画法决定。按[三稿构思与比选](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)提交三张低细节草图。各稿用 `description` 说明造型与层次如何突出玩法焦点，再比较配色、光影、氛围和适用的角色第一印象。
+- 游戏引用 `read_stage4_style_review` 返回的画法决定。按[三稿构思与比选](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)提交三张低细节草图。各稿用 `description` 说明同一批对象的表现手法及可跨场景沿用的规则，再比较配色、光影、氛围和适用的角色第一印象。
 - 有界面的非游戏 App 引用 `read_stage4_app_style_review` 返回的首卡确认记录。按[App 代表页草图与角色设定](stage4-style-review.md#app-style-sketches)提交同一核心任务的三张完整代表页，比较构图、配色、光影、氛围与控件形态。
 
 用户在草图卡选中一张后确认。填写修改意见时，提交 `REJECTED`、`feedback` 和适用的草图 `selectedId`。修订沿用原 `reviewId` 和各图 ID，在原卡展示整批当前稿件。所有图稿均在没有待修改意见时才提交 `APPROVED`。
