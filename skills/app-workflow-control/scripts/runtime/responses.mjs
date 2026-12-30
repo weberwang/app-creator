@@ -12,7 +12,7 @@ import { explorationInstruction, pendingExploration, requirementExploration } fr
 import { moduleArtStatus } from './module-art-direction.mjs';
 import { getWorkChannels, getWorkGameCamera, getWechatOperations, getWorkMonetization, getWorkSource } from './work-source.mjs';
 import { hasModulePlanReview } from './stage5-review-records.mjs';
-import { loadingIdeation, loadingComponents, toastMotion } from './stage4-sketch-directions.mjs';
+import { gameSketchRule, loadingIdeation, loadingComponents, toastMotion } from './stage4-sketch-directions.mjs';
 import { levelGuidance } from './level-production.mjs';
 import { contentGuidance } from './game-content-review.mjs';
 import { gameLiveOpsStep } from './game-live-ops.mjs';
@@ -198,7 +198,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const artSteps = '送审 global-style-sketches 三选一。按需将环境原画、造型色彩材质、角色风格示范、独立 UI 三选一和特效放入 global-art-boards 专项设定卡，禁止提前制作公共控件。'
     + '选定 UI 后实际读取所选原图与画风原稿，按 global-ui-standards.md 单独制作和确认 global-ui-standards。无 UI 须在专项说明 uiOmittedReason。按有效决定制作完整画面合成稿，单独送审 global-visual-baseline。正式角色默认在阶段 5 V2.0 制作，仅核心 IP、加载等确需提前使用时在专项确认后送审 global-character-design。';
   const styleGuide = isGame
-    ? GAME_STYLE_RULE + '首次确定画法默认使用已有资料推理。需要用户提供搜索词时才用 show_app_workshop（review 为 stage4_style_review）省略 proposalPath 选择来源，再按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合，' + artSteps
+    ? GAME_STYLE_RULE + '首次确定画法默认使用已有资料推理。需要用户提供搜索词时才用 show_app_workshop（review 为 stage4_style_review）省略 proposalPath 选择来源，再按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合。' + gameSketchRule + artSteps
     : isApp && direct ? '在 Figma 直接设计代表页。' + APP_TASK_RULE + '将取舍落实到可编辑节点和组件变体。用 stage4_app_style_review 确认风格与策略，导出真实节点原图参与相同审阅。' + artSteps
     : isApp
     ? '有界面的应用首次定调或实质改版采用图片路线时，根据 PRD、目标用户、竞品调研和核心任务推导界面策略。' + APP_TASK_RULE

@@ -34,9 +34,9 @@
 node "<技能根目录>/app-workflow-control/scripts/workflow-control.mjs" check-global-visual-draft --repo "<项目目录>" --work-item "<工作项路径>" --proposal "<风格方案路径>"
 ```
 
-命令通过后，游戏以 `metadata.style` 为出稿依据，分别探索三张草图的配色、光影和氛围。App 按 `metadata.style`、`metadata.presentation` 和 `metadata.presentationReason` 组织出稿，保留用户明确锁定的品牌色、功能色和可读性约束。自定义风格的 `metadata.style.description` 包含实际确认文字。出稿前结合调研与用户选择，在现有 brief 中记录[项目美术方向](../../app-asset-workflow/references/style-and-production.md#project-art-direction)，按[生成前约束](../../app-asset-workflow/references/style-and-production.md#生成前约束)取用本轮需要的视觉要求，给未确认的具体表现留出探索空间。方案、预设或参考图文件变化后重新确认。
+命令通过后，游戏以 `metadata.style` 为出稿依据，先构思三种造型与空间层次不同的方案，再分别设计配色、光影和氛围。App 按 `metadata.style`、`metadata.presentation` 和 `metadata.presentationReason` 组织出稿，保留用户明确锁定的品牌色、功能色和可读性约束。自定义风格的 `metadata.style.description` 包含实际确认文字。出稿前结合调研与用户选择，在现有 brief 中记录[项目美术方向](../../app-asset-workflow/references/style-and-production.md#project-art-direction)，按[生成前约束](../../app-asset-workflow/references/style-and-production.md#生成前约束)取用本轮需要的视觉要求，给未确认的具体表现留出探索空间。方案、预设或参考图文件变化后重新确认。
 
-首次建立或实质调整全局方向时，先用首卡确认出稿依据，再逐项审阅[美术设定集](art-direction.md)。画法确认后，按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)结合项目自主构思三组明显不同的配色、光影与氛围，分别生成三张草图。纯 3D 项目需要从工坊发起概念草图时，可在基础工程初始化时指定设计稿生图方式。
+首次建立或实质调整全局方向时，先用首卡确认出稿依据，再逐项审阅[美术设定集](art-direction.md)。画法确认后，按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)在同一玩法场景中构思三稿，默认保持同一时段和天气。分发前两两核对构思，去掉光色与天气描述后，轮廓造型、环境母题、空间分层和装饰疏密仍应至少有两项明显不同。纯 3D 项目需要从工坊发起概念草图时，可在基础工程初始化时指定设计稿生图方式。
 
 <a id="app-style-sketches"></a>
 

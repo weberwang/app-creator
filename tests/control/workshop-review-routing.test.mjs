@@ -362,6 +362,8 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
   assert.doesNotMatch(style.instruction, /题材本色|反差用光|特色光源|柔和漫射光|方向明确的硬光/u);
   assert.match(style.instruction, game ? /三张低细节草图.*角色第一印象.*show_app_workshop.*art_review/u : /三张完整代表页草图.*show_app_workshop.*art_review/u);
   assert.equal(style.instruction.includes('玩法焦点、关键轮廓和低干扰区域'), game);
+  assert.equal(style.instruction.includes('同一时段和天气'), game);
+  if (game) assert.match(style.instruction, /至少有两项.*两两比较.*description.*造型与层次/u);
   assert.equal(style.instruction.includes('同屏信息'), !game);
   if (!game) {
     assert.doesNotMatch(style.instruction, /游戏|剪影|低细节|初始配色|已选配色/);
@@ -374,6 +376,10 @@ for (const stack of ['phaser', 'flutter', 'expo', 'taro', 'esp32']) test(`${stac
   for (const kind of ['global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design']) {
     const revision = await route(kind, kind + '-revision', { decision: 'REJECTED', feedback: '调整颜色' });
     assert.match(revision.instruction, /reviewId.*show_app_workshop.*art_review.*原(草图|专项|角色|公共规范)卡/u);
+    if (kind === 'global-style-sketches') {
+      assert.equal(revision.instruction.includes('若反馈指出方向雷同'), game);
+      if (game) assert.match(revision.instruction, /保留未涉及的草图.*只换时段.*不算新方向/u);
+    }
     if (kind === 'global-art-boards') assert.match(revision.instruction, /混搭.*原专项卡.*三选一/);
     assert.equal(revision.instruction.includes('先查构图、比例'), game);
     assert.equal(revision.instruction.includes('定位受阻步骤'), !game && kind !== 'global-character-design');

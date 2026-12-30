@@ -383,6 +383,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     '--design-image-method', 'prompt-handoff'));
   assert.deepEqual(created.metadata.gameCamera, technicalStage.metadata.gameCamera);
   assert.ok(created.next.some((step) => step.includes('只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合')));
+  assert.ok(created.next.some((step) => step.includes('只换时段、天气、光源或滤镜不算新方向')));
   const foundation = loadWork(repo, created.metadata.workItemPath);
   assert.equal(foundation.gameProjectRef.path, projectPath);
   assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));

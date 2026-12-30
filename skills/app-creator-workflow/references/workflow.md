@@ -53,7 +53,7 @@
 
 从零游戏按[核心循环验证](#optional-core-gameplay-check)在第 2 阶段取得人工确认。第 3 阶段以该循环和已确认的需求为依据制作[游戏技术方案](game-architecture.md#stage-3-technical-plan)，第 4 阶段据此落地公共能力并核对结构、配置和接口。玩法、编译和打包验证由后续需要相应证据的工作项安排。非游戏项目按其产品与技术栈实际范围推进。
 
-游戏阶段 4 按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)先确认画法，生成三张分别探索配色、光影和氛围的草图，由用户在草图卡直接反馈或选稿确认。按[美术设定集与本地精调](../../app-workflow-control/references/art-direction.md)在专项卡审阅场景、材质与通用造型。有 UI 时同卡三选一，再独立确认[公共 UI 规范](../../app-workflow-control/references/global-ui-standards.md)。以完整画面合成稿确认基线。正式角色在阶段 5 的 V2.0 按实际职责设计，明确要提前使用的核心形象除外。将实际代表稿、适用的角色设定图、五项人工判断、三层风格规格与两套提示词示例一并交接 V2。
+游戏阶段 4 按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)先确认画法，在同一场景中比较三稿的造型、空间层次与光色设计，由用户在草图卡直接反馈或选稿确认。按[美术设定集与本地精调](../../app-workflow-control/references/art-direction.md)在专项卡审阅场景、材质与通用造型。有 UI 时同卡三选一，再独立确认[公共 UI 规范](../../app-workflow-control/references/global-ui-standards.md)。以完整画面合成稿确认基线。正式角色在阶段 5 的 V2.0 按实际职责设计，明确要提前使用的核心形象除外。将实际代表稿、适用的角色设定图、五项人工判断、三层风格规格与两套提示词示例一并交接 V2。
 
 2D 游戏阶段 4 结合代表稿说明背景的远近层次、视觉重心与玩法区域的对比关系。V1 再按[背景分层与适配](../../app-domain-toolkit/references/reference-asset-full-bleed-background.md#game-background-layers)确定适配与复用方案，阶段 4 不预定素材张数。
 
@@ -82,7 +82,7 @@ Roblox 根据已确认目标设备、Roblox 客户端支持及实际配置记录
 | 阶段 1 | 一份玩法与题材构想，写清目标玩家、核心动作、题材、首要吸引力和本作的差异。通过立项构想卡送审。 |
 | 阶段 2 | 按[玩法推导](../../app-product-planning/references/task-details.md#gameplay-design)在定位卡比较核心玩法，按实选写一套 GDD 方案，覆盖完整循环、关键规则、反馈和[完整体验曲线](../../app-domain-toolkit/references/complete-game-experience.md#experience-curve)，说明推进至收尾或继续游玩的理由。定位后先确认创意或跳过，再按[游戏视角选择](../../app-workflow-control/references/game-camera.md)比较和确认适用的 2D 或 3D 视角，再送核心玩法与流程、版本范围和实际 HTML 试玩。 |
 | 阶段 3 | 按已确认 GDD、试玩结论、技术栈和目标平台给一套可实施的技术方案。写清模块边界、关键接口、数据归属、性能预算及验证方式。按[方案取舍与依赖](../../app-architecture/references/task-details.md#方案取舍与依赖)逐目标检查制作方式和运行方式。对尚需选择的多条可行路线生成 `technicalRoutes`，随正文和适用的设计图直接送审。用户在「技术路线」页选择。改选影响正文时按原选择自动同步相关章节，校验一致后直接推进。仅新增选项、待决问题或超范围改动回原卡询问。 |
-| 阶段 4 | 在首次出稿或全局方向实质变化时，确认画法并生成三张配色、光影和氛围各异的草图，由用户反馈和确认。将适用的专项设定合并审阅。有 UI 时同卡三选一，再单独确认公共 UI 规范。最后确认完整合成稿。全局视觉确定后按实际流程分析两类加载显示，适用加载稿与一份 Toast 代表稿同卡确认。 |
+| 阶段 4 | 在首次出稿或全局方向实质变化时，确认画法并生成三张造型、层次与光色各异的草图，由用户反馈和确认。将适用的专项设定合并审阅。有 UI 时同卡三选一，再单独确认公共 UI 规范。最后确认完整合成稿。全局视觉确定后按实际流程分析两类加载显示，适用加载稿与一份 Toast 代表稿同卡确认。 |
 | 阶段 5 V1 | 依据已确认 GDD、试玩结论和本批范围，给出可直接实施的正式游戏模块方案。明确玩法循环、适用的场景与关卡、内容生成、可达状态、失败重试和验收。适用的模块设计图及显示需求随原卡送审。 |
 | 阶段 5 V2 | 正式二维显示按阶段 4 风格和 V1 方案制作完整效果图。用户确认后推理布局、分组生产、组合预览并冻结 |
 
@@ -124,7 +124,7 @@ Roblox 根据已确认目标设备、Roblox 客户端支持及实际配置记录
 
 ### 调研后汇报全局视觉方案
 
-游戏在本地资料核对后默认直接形成方案。仅在需要用户选择参考来源时，用 `show_app_workshop`（`review: "stage4_style_review"`） 省略 `proposalPath`，让用户选择关键词搜索或按文档推理。收到选择后，使用[阶段 4 全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)展示已有调研和推荐画法。没有参考图时，根据已确认的 GDD、技术方案和视觉 brief 推导方案。用户可确认画法或提出修改意见。确认后写回视觉 brief，执行出稿检查并按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)制作三张分别探索配色、光影和氛围的草图。根据修改意见更新相应方案或图稿，并重新送审。
+游戏在本地资料核对后默认直接形成方案。仅在需要用户选择参考来源时，用 `show_app_workshop`（`review: "stage4_style_review"`） 省略 `proposalPath`，让用户选择关键词搜索或按文档推理。收到选择后，使用[阶段 4 全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)展示已有调研和推荐画法。没有参考图时，根据已确认的 GDD、技术方案和视觉 brief 推导方案。用户可确认画法或提出修改意见。确认后写回视觉 brief，执行出稿检查并按[全局美术设定流程](../../app-asset-workflow/references/game-art-direction.md#stage-4-art-flow)制作三张草图。默认固定时段与天气，去掉光色描述后仍能两两分辨各稿的设计。根据修改意见更新相应方案或图稿，并重新送审。
 
 有显示界面的非游戏项目由 AI 结合 PRD、目标用户、竞品调研和核心任务推荐一套视觉风格与界面策略。用[阶段 4 App 全局视觉审阅卡片](../../app-workflow-control/references/stage4-style-review.md)展示调研、缺口和推荐依据，说明用户如何识别信息、执行操作和获得反馈。用户可直接确认或填写修改意见。收到意见后更新方案并在原卡重新送审，确认后写入视觉 brief。
 

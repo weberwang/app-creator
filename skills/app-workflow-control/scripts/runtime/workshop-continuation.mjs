@@ -11,7 +11,7 @@ import { artRepairGuidance } from './module-art.mjs';
 import { moduleFontInstruction, persistentModuleInstruction } from './task-policy.mjs';
 import { monetizationDesignInstruction } from './product-spec-review.mjs';
 import { foundationContinuation, isStandardFoundation } from './foundation-handoff.mjs';
-import { appSketchComparison, loadingIdeation, loadingComponents, silentAdPreparation, sketchComparison, toastDesign, toastMotion } from './stage4-sketch-directions.mjs';
+import { appSketchComparison, gameSketchRule, loadingIdeation, loadingComponents, silentAdPreparation, sketchComparison, toastDesign, toastMotion } from './stage4-sketch-directions.mjs';
 import { assertContinuationDecision, assertPendingContinuationTarget } from './workshop-continuation-review.mjs';
 import { isContentDesign, isTargetReview } from './target-review.mjs';
 import { needsVisualTarget } from './target-records.mjs';
@@ -292,9 +292,9 @@ function continuationAction(entry, work, record) {
     }
     if (entry.intent === 'advance') {
       if (kind === 'global-style') {
-        // 两种首卡都只决定出稿依据。应用要保留任务和交互信息，游戏用低细节场景比较用光。
+        // 应用比较同一任务的完整页面，游戏以低细节草图比较同一玩法场景的美术方向。
         const direction = game
-          ? '核对 source 引用的画法确认，直接沿用已选画法，不再送审画法。' + sketchComparison + '分别生成三张低细节草图。'
+          ? '核对 source 引用的画法确认，直接沿用已选画法，不再送审画法。' + sketchComparison + '分别生成三张低细节草图。在各稿 description 中说明造型与层次如何突出玩法焦点。'
           : '核对 source 的 selectedId、selectionDetails 和原方案，沿用已确认的视觉风格与界面策略，不重复送审。' + appSketchComparison;
         return '先通过 check-global-visual-draft。' + direction
           + '逐张说明配色、光影和氛围的差异，有角色时对照角色第一印象。以 styleDecisionRef 引用 source，使用 mode: select-one。hasCharacters 标明项目是否涉及角色。使用 show_app_workshop（review 为 art_review）提交 global-style-sketches，等待整体画风三选一或修改意见。';
@@ -329,6 +329,7 @@ function continuationAction(entry, work, record) {
     }
     if (entry.intent === 'revise' && kind === 'global-style-sketches') {
       return '读取 source 的 feedback、selectedId 和原清单，按逐图意见或所选草图修改对应原图，保留未涉及的草图。'
+        + (game ? '若反馈指出方向雷同，按以下要求重新构思受影响的草图。' + gameSketchRule : '')
         + artRepairGuidance(work.stack) + '沿用原 reviewId 和各图 ID，用 show_app_workshop（review 为 art_review） 在原草图卡展示更新后的三张图，等待确认。';
     }
     if (entry.intent === 'revise' && kind === 'global-art-boards') {
