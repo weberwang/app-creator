@@ -36,9 +36,9 @@ test('工作范围、实际交付和原始结果缺一不可，补齐后手动�
   await putJson(repo, groups, { ...data, groups: data.groups.map(row => ({ ...row, kind: 'service' })) });
   await block(/V2.*main/);
   await putJson(repo, groups, data);
-  // 在另一个工程根下创建未登记文件，防止只对照本次声明目录。
+  // 已验证后才出现的新输入必须重新核验，与是否提前登记路径无关。
   const extra = await put(repo, 'assets/unreported.txt', '独立文件');
-  await block(/未登记交付.*unreported/);
+  await block(/验证后工程内容已变化.*unreported/);
   await rm(join(repo, extra));
   const report = await readWork(repo, runtime);
   const failed = { ...report, observations: report.observations.map(row => ({ ...row, status: 'FAIL' })) };

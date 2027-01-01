@@ -90,9 +90,8 @@ export function assertRevisionGroups(repo, revision, data) {
   }
 }
 
-/** 冻结实施单元之前检查可写路径，不允许仅复验的独立源通过目录通配符被一并修改。 */
-export function assertRevisionOwnership(repo, work, pack) {
-  if (!work.moduleRevision) return;
+/** 按修订前后的分组保护仅复验的独立源，共用源仍由获准修改的组负责。 */
+function protectedGroupFiles(repo, work) {
   const editable = revisionEditIds(work.moduleRevision);
   const previous = originalGroups(repo, work.moduleRevision);
   const current = readJson(repo, productionIdentity(repo, work.productionGroupsRef, '本轮生产分组'));
@@ -103,10 +102,27 @@ export function assertRevisionOwnership(repo, work, pack) {
     const source = fileIdentityKey(repo, path);
     if (!writable.has(source)) protectedFiles.set(source, group.id);
   }
-  for (const unit of pack.executionUnits) for (const owned of unit.paths) {
+  return protectedFiles;
+}
+
+/** 提前检查显式提示的范围，避免目录通配符误覆盖未授权组。 */
+export function assertRevisionOwnership(repo, work, pack) {
+  if (!work.moduleRevision) return;
+  const protectedFiles = protectedGroupFiles(repo, work);
+  for (const unit of pack.executionUnits) for (const owned of unit.paths ?? []) {
     const pattern = fileIdentityKey(repo, owned);
     for (const [source, id] of protectedFiles) if (pathMatch(source, pattern)) {
       throw new WorkflowError('实施单元 ' + unit.unitId + ' 不可修改未授权生产组 ' + id + '，请缩小路径或重新评估');
     }
+  }
+}
+
+/** 无论是否提示过路径，都要检查实际改动和删除，防止跳过生产组授权。 */
+export function assertRevisionDelivery(repo, work, unit, result) {
+  if (!work.moduleRevision) return;
+  const protectedFiles = protectedGroupFiles(repo, work);
+  for (const path of [...result.files, ...(result.deletedFiles ?? [])]) {
+    const id = protectedFiles.get(fileIdentityKey(repo, path));
+    if (id) throw new WorkflowError('实施单元 ' + unit.unitId + ' 不可修改未授权生产组 ' + id + ' 的文件 ' + path);
   }
 }

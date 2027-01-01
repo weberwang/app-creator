@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, readJson, repoPath, WorkflowError } from '../../../app-workflow-control/scripts/runtime/io.mjs';
 import { formalLevelPath } from '../../../app-workflow-control/scripts/runtime/level-assembly.mjs';
 import { productionIdentity } from '../../../app-workflow-control/scripts/runtime/production-scope.mjs';
-import { pathMatch, requireText } from '../../../app-workflow-control/scripts/runtime/validation.mjs';
+import { requireText } from '../../../app-workflow-control/scripts/runtime/validation.mjs';
 
 /** 状态和组的标识可能含分隔符，按二元组建立唯一索引。 */
 function sampleKey(groupId, stateId) {
@@ -149,17 +149,19 @@ function observedCoverage(repo, row, raw, group, keys) {
   return { groupId, ...(stateId !== undefined && { stateId }), consumer, action, result, sourceRef, entryKeys, durationMs, budgetMs };
 }
 
-/** 入口必须落到本轮真正交付的工程文件，不能用验收附件或一句操作说明代替。 */
-function assertEntrySource(repo, work, raw, historical) {
+/** 允许从未改动的正式生产组入口进入，文档、测试和采集日志不能充当用户实际入口。 */
+function assertEntrySource(repo, work, plan, raw, historical) {
   const path = raw.entryRef?.path;
   if (!path || typeof path !== 'string' || Object.keys(raw.entryRef).length !== 1) throw new WorkflowError('V3 缺少入口交付文件 entryRef');
   const pack = readJson(repo, work.implementationPackageRef.path, '实施包');
-  const found = pack.executionUnits.some(unit => {
-    if (!unit.paths.some(owned => pathMatch(path, owned))) return false;
+  if (/(?:^|\/)(?:docs?|tests?|__tests__|\.workflow-control)(?:\/|$)|\.(?:md|log|meta)$|\.(?:test|spec)\.[^/]+$/i.test(path)
+      || path.startsWith(work.evidenceRoot + '/')) throw new WorkflowError('V3 entryRef 必须指向真实工程入口，不能使用文档、测试或证据');
+  const found = plan.groups.some(group => group.sourceRef?.path === path) || pack.executionUnits.some(unit => {
+    // 正常运行入口以实测记录和实际交付交叉核对，允许在开发中调整目录。
     const result = readJson(repo, unit.resultPath, '入口实施结果');
     return result.unitId === unit.unitId && result.files.includes(path);
   });
-  if (!found) throw new WorkflowError('V3 entryRef 不属于本轮实际交付');
+  if (!found) throw new WorkflowError('V3 entryRef 不属于本轮实际交付或正式生产组');
   if (!historical) productionIdentity(repo, raw.entryRef, 'V3 实际体验入口');
 }
 
@@ -176,7 +178,7 @@ export function assertModuleObservations(repo, work, plan, manifest, modulePlan,
   for (const field of ['objectId', 'hostId', 'entryPoint', 'entryRef', 'unverified']) {
     if (Object.hasOwn(report, field) && !isDeepStrictEqual(report[field], raw[field])) throw new WorkflowError('V3 运行报告与原始记录不一致 ' + field);
   }
-  assertEntrySource(repo, work, raw, historical);
+  assertEntrySource(repo, work, plan, raw, historical);
   concrete(raw.sessionId, 'V3 sessionId');
   concrete(raw.entryPoint, 'V3 entryPoint');
   if (raw.sessionId !== report.sessionId || (report.engineSessionId !== undefined && raw.sessionId !== report.engineSessionId)) {

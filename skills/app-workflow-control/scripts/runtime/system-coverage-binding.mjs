@@ -4,7 +4,7 @@ import { requireFile, repoPath, fileIdentityKey, WorkflowError } from './io.mjs'
 import { pathMatch } from './validation.mjs';
 import { assertRevisionOwnership } from './change-boundary.mjs';
 import { getWorkSource } from './work-source.mjs';
-import { validateSystemCoverage, resolvedSystemCoverage, collectSystemCoverageReferences } from './system-coverage.mjs';
+import { validateSystemCoverage, resolvedSystemCoverage, collectSystemCoverageReferences, unitResultPath } from './system-coverage.mjs';
 import { collectIntegrationScopeReferences } from './integration-system-sources.mjs';
 
 /** 从同一份实际字节解析计划，避免编辑器保存时校验与内容错位。 */
@@ -26,13 +26,13 @@ export function assertSystemCoverageBindings(repo, work, pack) {
     if (!isDeepStrictEqual(resolvedSystemCoverage(work, plan.systemCoverage), coverage)) throw new WorkflowError('系统覆盖与冻结计划来源不一致，须 RETURN 后重新规划');
   }
   const controls = [getWorkSource(work), work.implementationPackageRef?.path, work.planningRef?.path,
-    work.evidenceRef?.path, `${work.evidenceRoot}/execution-state.json`, ...pack.executionUnits.map((unit) => unit.resultPath)].filter(Boolean);
+    work.evidenceRef?.path, `${work.evidenceRoot}/execution-state.json`, ...pack.executionUnits.map(unit => unitResultPath(work, unit))].filter(Boolean);
   const controlKeys = new Set(controls.map((path) => fileIdentityKey(repo, path)));
   for (const path of [...collectSystemCoverageReferences(pack), ...collectIntegrationScopeReferences(repo, work)]) {
     const key = fileIdentityKey(repo, path);
     if (controlKeys.has(key)) throw new WorkflowError(`系统需求、设计或复用证据不能引用当前控制记录：${path}`);
     for (const unit of pack.executionUnits) {
-      if (unit.paths.some((owned) => pathMatch(key, fileIdentityKey(repo, owned)))) {
+      if (unit.paths?.some((owned) => pathMatch(key, fileIdentityKey(repo, owned)))) {
         throw new WorkflowError(`实施单元不能修改冻结的系统需求、设计或复用证据：${unit.unitId} / ${path}`);
       }
     }

@@ -19,7 +19,9 @@ export function assertFunctionSnapshotFiles(repo, source, identities, { historic
       records.add(key(unit.resultPath));
       const result = readJson(repo, unit.resultPath, `${label}执行结果`);
       if (!Array.isArray(result.files)) throw new WorkflowError(`${label}执行结果缺少交付清单`);
-      result.files.forEach((path) => deliveries.add(key(path)));
+      // 无法归属的差异只参与验证，不能借历史交付的身份免除文件检查。
+      const uncertain = new Set((result.unattributedFiles ?? []).map(key));
+      for (const path of result.files) if (!uncertain.has(key(path))) deliveries.add(key(path));
       for (const output of result.commandOutputs ?? []) records.add(key(output.outputFile));
     }
     for (const item of engineeringEvidence(repo, source).items) records.add(key(item.path));

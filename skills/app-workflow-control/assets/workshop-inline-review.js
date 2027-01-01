@@ -422,9 +422,10 @@
       if (previous.editorSession !== next.editorSession) void setEditing(current, false);
       current.snapshot = next;
       if (protectedDraft(current)) void setEditing(current, true);
-      // 保留子窗口及其表单，只通知它切换至服务端刚核对的凭据。
+      // 同一稿件的工程状态可变化，只同步新凭据和验收警示，保留子窗口中的意见与附件。
       current.frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/workshop-reconnected',
-        params: { editorSession: next.editorSession, token: next.token, reviewVersion: next.reviewVersion } }, '*');
+        params: { editorSession: next.editorSession, token: next.token, reviewVersion: next.reviewVersion,
+          ...(next.stage === 'V4' && { deliveryWarning: next.deliveryWarning }) } }, '*');
       updateScore(current, previous, next);
       return true;
     }
@@ -443,7 +444,8 @@
       if (!window.workshopReviewShell?.editable(snapshot) || (protectedDraft(draft) && !snapshot.reconnectKey)
         || draft.snapshot.reviewVersion !== snapshot.reviewVersion
         || draft.snapshot.reconnectKey !== snapshot.reconnectKey) return false;
-      if (draft.snapshot.editorSession === snapshot.editorSession && draft.snapshot.token === snapshot.token) {
+      if (draft.snapshot.editorSession === snapshot.editorSession && draft.snapshot.token === snapshot.token
+        && (snapshot.stage !== 'V4' || draft.snapshot.deliveryWarning === snapshot.deliveryWarning)) {
         updateScore(draft, draft.snapshot, snapshot);
         return true;
       }

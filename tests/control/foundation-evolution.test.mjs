@@ -25,7 +25,7 @@ async function fixture(t) {
   await transitionWork({ repo, workItem, to: 'REVIEW', args: {} });
   const { foundationWorkItemPath } = await readWork(repo, work.foundationVisualRef.path);
   const source = loadWork(repo, foundationWorkItemPath);
-  const unit = { unitId: 'main', type: 'PAGE', owner: 'fixture', paths: ['lib'], acceptanceCommands: ['node --version'] };
+  const unit = { unitId: 'main', type: 'PAGE', owner: 'fixture', acceptanceCommands: ['node --version'] };
   const systemCoverage = createSystemCoverage(repo, work, [unit]);
   /** 让实施包由计划正式生成，在首次启动时采集删除前基线。 */
   async function start(changes) {
@@ -60,10 +60,12 @@ test('仅当前活动批次可先采集、登记再核验更名，完成后持�
     '--repo', repo, '--work-item', workItem, '--unit', 'main', '--index', '1', '--output', outputFile],
   { encoding: 'utf8', windowsHide: true });
   assert.equal(capture.status, 0, capture.stderr);
-  await assert.rejects(record([replacement], [], outputFile), /deletedFiles/);
-  await assert.rejects(record([], [original], outputFile), /替代交付/);
-  const result = await record([replacement], [original], outputFile);
+  const result = await record(undefined, undefined, outputFile);
   const resultPath = result.metadata.resultPath;
+  const actual = await readWork(repo, resultPath);
+  assert.ok(actual.files.includes(replacement));
+  assert.ok(actual.deletedFiles.includes(original));
+  assert.ok(!actual.unattributedFiles?.some(path => [original, replacement].includes(path)));
   assert.throws(() => verifyFoundation(repo, source), /交付文件不存在/);
   await completeUnit({ repo, workItem, resultPath });
   assert.doesNotThrow(() => verifyFoundation(repo, source));
@@ -96,7 +98,7 @@ test('仅当前活动批次可先采集、登记再核验更名，完成后持�
   assert.throws(() => verifyFoundation(repo, source), /验收命令真实输出/);
 });
 
-test('仅有目录所有权不能删除基础文件，启动后补写实施包也无效', async (t) => {
+test('工作项有目录权限仍不能擅自删除基础文件，启动后补写实施包也无效', async (t) => {
   const { repo, source, start, record } = await fixture(t);
   const work = await start();
   await rename(join(repo, original), join(repo, replacement));
@@ -108,13 +110,13 @@ test('仅有目录所有权不能删除基础文件，启动后补写实施包�
   assert.throws(() => verifyFoundation(repo, source), /冻结计划/);
 });
 
-test('明确移除须引用本单元冻结依据，路径精确且双方均有所有权', async (t) => {
+test('明确移除须引用本单元冻结依据，路径精确且不能借用控制记录', async (t) => {
   const { repo, workItem, source, systemCoverage, start, record, unit } = await fixture(t);
   const change = { path: original, replacement: null, reason: '已确认需求删除临时示例页' };
   await assert.rejects(start([change]), /removalRef/);
   await assert.rejects(start([{ ...change, path: 'lib/*' }]), /精确/);
   unit.paths = [original];
-  await assert.rejects(start([{ ...change, replacement }]), /allowedPaths|精确/);
+  await assert.rejects(start([{ ...change, replacement: '.workflow-control/replacement.json' }]), /allowedPaths|精确|forbiddenPaths|控制记录/);
   const work = await start([{ ...change, removalRef: systemCoverage.requirementsRef }]);
   await rm(join(repo, original));
   const output = await put(repo, `${work.evidenceRoot}/remove.txt`);

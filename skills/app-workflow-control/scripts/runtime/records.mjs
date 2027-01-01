@@ -21,7 +21,7 @@ import { freezeProductionDependencies } from './production-scope.mjs';
 import { inspectProductionDependencySource } from './production-dependency-inspector.mjs';
 import { assertNoSampleControlAliases, collectSampleControlReferences } from './production-samples.mjs';
 import { assertRunnableCommand } from './runnable-command.mjs';
-import { readCommandCapture } from './command-capture.mjs';
+import { capturedReport, readCommandCapture } from './command-capture.mjs';
 import { validateSystemCoverage, collectSystemCoverageReferences } from './system-coverage.mjs';
 import { readCoveragePlan } from './system-coverage-binding.mjs';
 import { collectWorld3DMutableSourcePaths } from './world3d-file-snapshots.mjs';
@@ -33,6 +33,9 @@ import { assertPlanningArtFiles, assertPlanningReviewFiles } from './planning-re
 import { withFoundationSubmission } from './foundation-evolution.mjs';
 import { isLightModule } from './task-policy.mjs';
 import { assertLightAnalysis } from './production-analysis.mjs';
+import { changeDigest, collectDelivery, engineeringChanges } from './deletion-baseline.mjs';
+import { plannedUnits } from './execution-batches.mjs';
+import { deliveryVerification } from './change-peers.mjs';
 
 const PLAN_FIELDS = new Set(['executionUnits', 'gateAssessments', 'systemCoverage']);
 const PLAN_UNIT_FIELDS = new Set(['unitId', 'owner', 'paths', 'acceptanceCommands', 'type', 'parallelGroup', 'dependsOn', 'foundationChanges', 'sampleRole', 'sampleScopeIds', 'sampleBasisRef', 'sampleDecisionRequired']);
@@ -99,10 +102,8 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
   assertUnitPathsAvoidRecords(plan.executionUnits, protectedPaths);
 
   const profile = loadProfile(repo, work.stack);
-  const narrowedPaths = [];
   const executionUnits = plan.executionUnits.map((entry, index) => {
     const paths = entry.paths.map((path) => assertOwnedPath(repo, work, profile, path));
-    narrowedPaths.push(...paths);
     const unit = {
       unitId: entry.unitId,
       sequence: index + 1,
@@ -142,7 +143,6 @@ async function prepareWorkRecordsLocked({ repo, workItem, planPath }) {
   };
   const plannedWork = {
     ...work,
-    allowedPaths: [...new Set(narrowedPaths)],
     implementationPackageRef: { path: packagePath },
     evidenceRef: { path: manifestPath },
     // 在规划提交时就固定来源，不能在 REVIEW 期间同时改计划和包来缩减范围。
@@ -196,7 +196,6 @@ export async function recordWorkResult({ repo, workItem, unitId, reportPath }) {
 async function recordWorkResultLocked({ repo, workItem, unitId, reportPath }) {
   const work = loadWorkItem(repo, workItem);
   if (work.globalState !== 'IMPLEMENTING') throw new WorkflowError('record 只允许用于 IMPLEMENTING 状态');
-  if (typeof unitId !== 'string' || !unitId.trim()) throw new WorkflowError('--unit 必须为非空单元 ID');
   if (!work.planningRef?.path) throw new WorkflowError('Work Item 缺少冻结计划来源 planningRef');
 
   const pack = loadPackage(repo, work);
@@ -205,17 +204,19 @@ async function recordWorkResultLocked({ repo, workItem, unitId, reportPath }) {
   if (inspection.blocking.length) throw new WorkflowError(`Execution State 无效：${inspection.blocking[0]}`);
   const activeBatch = inspection.activeBatch;
   if (!Array.isArray(activeBatch) || !activeBatch.length) throw new WorkflowError('当前没有可登记结果的活动执行批次');
+  if (unitId === undefined && activeBatch.length === 1) unitId = activeBatch[0];
+  if (typeof unitId !== 'string' || !unitId.trim()) throw new WorkflowError('多个活动单元请用 --unit 指定当前任务');
   const unit = pack.executionUnits.find((entry) => entry.unitId === unitId);
   if (!unit) throw new WorkflowError(`unitId 不在冻结计划中：${unitId}`);
   if (!activeBatch.includes(unit.unitId)) throw new WorkflowError(`执行单元不属于当前活动批次：${unit.unitId}`);
 
-  const sourcePath = repoPath(repo, reportPath, 'Execution Report 路径').relative;
+  const sourcePath = reportPath === undefined ? undefined : repoPath(repo, reportPath, 'Execution Report 路径').relative;
   const resultPath = repoPath(repo, unit.resultPath, 'Execution Result 路径').relative;
   const manifestPath = `${repoPath(repo, work.evidenceRoot, 'Work Item.evidenceRoot').relative}/manifest.json`;
   const workSourcePath = repoPath(repo, workItem, 'Work Item 路径').relative;
   if (work.evidenceRef?.path !== manifestPath) throw new WorkflowError('Work Item.evidenceRef 未绑定当前计划生成的 Evidence Manifest');
   assertDistinctPaths([
-    sourcePath,
+    ...(sourcePath ? [sourcePath] : []),
     resultPath,
     manifestPath,
     workSourcePath,
@@ -224,7 +225,9 @@ async function recordWorkResultLocked({ repo, workItem, unitId, reportPath }) {
   ], 'Execution Report、结果和清单路径');
   assertPathAbsent(repo, resultPath, `拒绝覆盖已有单元结果：${unit.unitId}`);
 
-  const report = readJson(repo, sourcePath, 'Execution Report');
+  const state = readJson(repo, `${work.evidenceRoot}/execution-state.json`, '执行状态');
+  const changes = engineeringChanges(repo, work, pack, state);
+  const report = sourcePath ? readJson(repo, sourcePath, 'Execution Report') : capturedReport(repo, work, unit, changeDigest(changes));
   validateReportShape(report);
   if (work.workItemType === 'DISPLAY_LAYER' && (report.hostId !== work.visual.hostId || report.layerType !== work.visual.layerType)) throw new WorkflowError('显示层执行报告未绑定当前宿主及类型');
   if (work.workItemType !== 'DISPLAY_LAYER' && (report.hostId !== undefined || report.layerType !== undefined)) throw new WorkflowError('仅显示层执行报告可指定宿主及类型');
@@ -248,8 +251,13 @@ async function recordWorkResultLocked({ repo, workItem, unitId, reportPath }) {
     ...collectReservedWorkPaths(work, repo).map((path) => repoPath(repo, path, '工作项保留引用').relative),
     ...pack.executionUnits.map((entry) => entry.resultPath),
   ].map(pathKey));
-  if (forbiddenRecords.has(pathKey(sourcePath))) throw new WorkflowError('Execution Report 不能复用 Work Item、计划、实施包、执行状态、结果或 manifest 路径');
-  forbiddenRecords.add(pathKey(sourcePath));
+  if (sourcePath) {
+    if (forbiddenRecords.has(pathKey(sourcePath))) throw new WorkflowError('Execution Report 不能复用 Work Item、计划、实施包、执行状态、结果或 manifest 路径');
+    forbiddenRecords.add(pathKey(sourcePath));
+  }
+  // 报告只需真实命令与证据。自动发现的文件与明确归属分开记录，避免把工作区变化全部认领。
+  const delivery = collectDelivery(repo, work, pack, state, unit, report, forbiddenRecords, changes);
+  Object.assign(report, delivery);
   // 尚未生成结果时也保护样本封套及其确认，不能将其登记为交付、命令输出或原始证据。
   if (report.sampleEvidenceRef?.path) {
     const projected = { ...pack, executionUnits: [{ ...unit, resultPath: sourcePath }] };
@@ -286,8 +294,10 @@ async function recordWorkResultLocked({ repo, workItem, unitId, reportPath }) {
     sequence: unit.sequence,
     exitCode: 0,
     ...(work.workItemType === 'DISPLAY_LAYER' ? { hostId: report.hostId, layerType: report.layerType } : {}),
-    files: [...report.files],
-    ...(report.deletedFiles === undefined ? {} : { deletedFiles: [...report.deletedFiles] }),
+    ...delivery,
+    // 项目内另存的原始报告也可能位于工程扫描根，核验时须继续排除它。
+    ...(sourcePath && !pathMatch(sourcePath, work.evidenceRoot) && { reportPath: sourcePath }),
+    inputDigest: changeDigest(changes),
     ...(report.sampleEvidenceRef === undefined ? {} : { sampleEvidenceRef: { ...report.sampleEvidenceRef } }),
     commandOutputs: resolveReportCommands(repo, work, unit, report.commandOutputs),
   };
@@ -339,6 +349,9 @@ async function recordWorkResultLocked({ repo, workItem, unitId, reportPath }) {
     repo, status: 'PASS', work: plannedWork, changed: true,
     metadata: {
       recordedUnit: unit.unitId,
+      verification: deliveryVerification(pack, unit, delivery),
+      deliverySummary: { files: delivery.files.length, deleted: delivery.deletedFiles?.length ?? 0,
+        unattributed: delivery.unattributedFiles?.length ?? 0 },
       sequence: unit.sequence,
       resultPath,
       evidenceManifestPath: manifestPath,
@@ -356,13 +369,15 @@ function loadWorkItem(repo, workItem) {
 function validatePlanShape(plan, work) {
   // 标准模块的分析只认模块方案，不允许实施计划另外提交一套结论。
   assertObjectFields(plan, isLightModule(work) ? new Set([...PLAN_FIELDS, 'productionAnalysis']) : PLAN_FIELDS, 'Work Plan');
+  plan.executionUnits = plannedUnits(plan);
   if (!Array.isArray(plan.executionUnits) || !plan.executionUnits.length) throw new WorkflowError('Work Plan.executionUnits 不能为空');
   for (const [index, unit] of plan.executionUnits.entries()) {
     assertObjectFields(unit, PLAN_UNIT_FIELDS, `executionUnits[${index}]`);
     requireSafeText(unit.unitId, `executionUnits[${index}].unitId`);
     if (!SAFE_ID.test(unit.unitId)) throw new WorkflowError(`executionUnits[${index}].unitId 不能安全用于结果文件名：${unit.unitId}`);
     requireSafeText(unit.owner, `executionUnits[${index}].owner`);
-    requireStringArray(unit.paths, `executionUnits[${index}].paths`, { nonEmpty: true });
+    if (unit.paths === undefined) unit.paths = [];
+    requireStringArray(unit.paths, `executionUnits[${index}].paths`);
     requireStringArray(unit.acceptanceCommands, `executionUnits[${index}].acceptanceCommands`, { nonEmpty: true });
     for (const command of unit.acceptanceCommands) assertRunnableCommand(command, `executionUnits[${index}].acceptanceCommands`);
     if (unit.type !== undefined && !UNIT_TYPES.includes(unit.type)) throw new WorkflowError(`executionUnits[${index}].type 无效：${unit.type}`);
@@ -447,9 +462,8 @@ function validateReportShape(report) {
   if (report.hostId !== undefined) requireSafeText(report.hostId, 'Execution Report.hostId');
   if (report.layerType !== undefined) requireSafeText(report.layerType, 'Execution Report.layerType');
   if (report.sampleEvidenceRef !== undefined) validateFrozenRefShape(report.sampleEvidenceRef, 'Execution Report.sampleEvidenceRef');
-  requireStringArray(report.files, 'Execution Report.files');
+  if (report.files !== undefined) requireStringArray(report.files, 'Execution Report.files');
   if (report.deletedFiles !== undefined) requireStringArray(report.deletedFiles, 'Execution Report.deletedFiles');
-  if (!report.files.length && !report.deletedFiles?.length) throw new WorkflowError('Execution Report 必须包含变更或删除文件');
   if (!Array.isArray(report.commandOutputs)) throw new WorkflowError('Execution Report.commandOutputs 必须为数组');
   for (const [index, entry] of report.commandOutputs.entries()) {
     assertObjectFields(entry, REPORT_COMMAND_FIELDS, `commandOutputs[${index}]`);

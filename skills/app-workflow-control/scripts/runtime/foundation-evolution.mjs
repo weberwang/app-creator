@@ -8,6 +8,7 @@ import { samePlanRef } from './module-plan.mjs';
 import { productionIdentity } from './production-scope.mjs';
 import { sameFoundationProject } from './project-baseline-reuse.mjs';
 import { projectWorkItems } from './project-presence.mjs';
+import { readUnitDelivery } from './system-coverage.mjs';
 import { assertOwnedPath, loadProfile, pathMatch, requireText, validateWork } from './validation.mjs';
 import { bindWorkSource } from './work-source.mjs';
 
@@ -39,11 +40,12 @@ function foundationFiles(repo, work) {
     if (!sameArchitecture(repo, source, work)) continue;
     const pack = readJson(repo, source.implementationPackageRef?.path, '基础工程实施包');
     for (const unit of pack.executionUnits) {
-      const result = readJson(repo, unit.resultPath, '基础工程单元结果');
-      if (result.status !== 'PASS' || result.workItemId !== source.workItemId || result.unitId !== unit.unitId
-        || result.implementationPackageRef !== source.implementationPackageRef.path) throw new WorkflowError('基础工程交付来源与执行记录不一致');
+      const result = readUnitDelivery(repo, source, unit);
+      const uncertain = new Set((result.unattributedFiles ?? []).map(path => fileIdentityKey(repo, path)));
       for (const path of result.files) {
         const key = fileIdentityKey(repo, path);
+        // 核查过的旁支改动不自动成为本工程可移交的业务文件。
+        if (uncertain.has(key)) continue;
         if (!files.has(key) || unit.type === 'SHARED') files.set(key, unit.type);
       }
     }
@@ -51,13 +53,13 @@ function foundationFiles(repo, work) {
   return files;
 }
 
-/** 只接受明确的项目相对文件名，同时沿用工作项与单元两层所有权。 */
-function changePath(repo, work, unit, profile, value) {
+/** 接管依据须精确到业务文件，授权来自工作项，单元路径提示不构成许可。 */
+function changePath(repo, work, profile, value) {
   const normalized = assertOwnedPath(repo, work, profile, value);
   const key = fileIdentityKey(repo, normalized);
-  if (normalized !== value || value.includes('*') || !unit.paths.some((owned) => pathMatch(normalized, owned))
+  if (normalized !== value || value.includes('*')
     || ['.workflow-control', '.agents', fileIdentityKey(repo, work.evidenceRoot)].some((root) => pathMatch(key, root))) {
-    throw new WorkflowError(`foundationChanges 必须精确指定本单元拥有的业务文件：${value}`);
+    throw new WorkflowError(`foundationChanges 必须精确指定获准修改的业务文件：${value}`);
   }
   return key;
 }
@@ -81,12 +83,12 @@ export function assertFoundationChangePlan(repo, work, pack) {
         throw new WorkflowError('foundationChanges 条目包含无效字段');
       }
       requireText(change.reason, 'foundationChanges.reason');
-      const key = changePath(repo, work, unit, profile, change.path);
+      const key = changePath(repo, work, profile, change.path);
       if (!files.has(key)) throw new WorkflowError(`未找到同一方案的已完成基础工程交付：${change.path}`);
       if (seen.has(key)) throw new WorkflowError(`foundationChanges 重复声明：${change.path}`);
       seen.add(key);
       if (change.replacement !== null) {
-        const next = changePath(repo, work, unit, profile, change.replacement);
+        const next = changePath(repo, work, profile, change.replacement);
         if (key === next || change.removalRef !== undefined) throw new WorkflowError('基础文件更名须指定不同的替代文件且不填写移除依据');
         continue;
       }
@@ -116,7 +118,12 @@ export function assertFoundationChangeResult(repo, work, unit, result, protected
   const changes = unit.foundationChanges ?? [];
   const deleted = new Set((result.deletedFiles ?? []).map((path) => fileIdentityKey(repo, path)));
   const delivered = new Set(result.files.map((path) => fileIdentityKey(repo, path)));
+  const uncertain = new Set((result.unattributedFiles ?? []).map(path => fileIdentityKey(repo, path)));
   for (const change of changes) {
+    // 发现差异只足以启动核查，不能把其他人的删除或替代文件记为本单元接管。
+    if (uncertain.has(fileIdentityKey(repo, change.path)) || (change.replacement && uncertain.has(fileIdentityKey(repo, change.replacement)))) {
+      throw new WorkflowError(`基础文件接管的变更归属尚未确认：${change.path}`);
+    }
     if (!deleted.has(fileIdentityKey(repo, change.path))) throw new WorkflowError(`deletedFiles 未登记基础文件：${change.path}`);
     if (change.replacement !== null && !delivered.has(fileIdentityKey(repo, change.replacement))) {
       throw new WorkflowError(`files 未登记基础文件替代交付：${change.replacement}`);

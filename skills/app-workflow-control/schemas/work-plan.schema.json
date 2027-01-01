@@ -5,7 +5,7 @@
   "description": "由 Work Item 身份和阶段上下文生成冻结实施包；计划提供执行单元、系统覆盖、修改影响和可选 F0–F2 自评。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["executionUnits", "systemCoverage"],
+  "required": ["systemCoverage"],
   "properties": {
     "systemCoverage": {"$ref": "https://app-creator-skills.local/app-workflow-control/system-coverage.schema.json"},
     "productionAnalysis": {
@@ -33,11 +33,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["unitId", "owner", "paths", "acceptanceCommands"],
+        "required": ["unitId", "owner", "acceptanceCommands"],
         "properties": {
           "unitId": {"type": "string", "minLength": 1, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$"},
           "owner": {"type": "string", "minLength": 1},
-          "paths": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+          "paths": {"description": "可选的协作路径提示，普通任务可省略。", "type": "array", "items": {"type": "string", "minLength": 1}},
           "acceptanceCommands": {"type": "array", "minItems": 1, "items": {"type":"string","minLength":1,"pattern":"^(?!\\s*(?:<[^>\\r\\n]+>|[Tt][Oo][Dd][Oo]|[Tt][Bb][Dd]|待填写|待执行|待运行|待补充|占位命令)\\s*$)(?![\\s\\S]*<(?:执行|运行|填写|替换|实际|真实|必须|检查|命令|command|cmd|check|test|path|file)[^>\\r\\n]*>)[\\s\\S]*\\S[\\s\\S]*$"}},
           "type": {"enum": ["SHARED", "MODULE", "SCENE", "PAGE", "DISPLAY_LAYER", "INTEGRATION", "RELEASE"]},
           "parallelGroup": {"type": "string", "minLength": 1},

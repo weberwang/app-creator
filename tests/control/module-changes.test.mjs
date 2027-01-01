@@ -123,7 +123,7 @@ test('L1 私有字段和 L0 修复共用一批，未验收不生效，拒绝过�
   assert.throws(current, /归档/);
 });
 
-test('V3 活动单元内的实现纠偏保留执行进度，未计划的路径须重新规划', async t => {
+test('V3 活动批次内的实现纠偏保留执行进度，新增辅助文件不必重新规划', async t => {
   const { repo, workItem, binding, preview, current } = await setup(t);
   const work = await prepareImplementation(repo, workItem);
   work.gateStatus.F2 = 'PASS';
@@ -138,7 +138,7 @@ test('V3 活动单元内的实现纠偏保留执行进度，未计划的路径�
   assert.equal(current().globalState, 'IMPLEMENTING');
   assert.deepEqual(current().implementationPackageRef, before.implementationPackageRef);
   const outside = await preview([change('fix', 'other')]);
-  assert.equal(outside.impact.route.action, 'return');
+  assert.equal(outside.impact.route.action, 'merge');
 });
 
 test('V4 已有组的布局调整只退 V2，修复只退 V3，未改的批准和工程边界保持有效', async t => {

@@ -8,7 +8,7 @@ import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { putFoundationDataFixture } from './controller-fixture.mjs';
 import { completeUnit, initializeWork, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { prepareWorkRecords, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
-import { freezeDeletionBaseline, validateDeletedFiles } from '../../skills/app-workflow-control/scripts/runtime/deletion-baseline.mjs';
+import { assertReportedChanges, engineeringInventory, freezeDeletionBaseline, validateDeletedFiles } from '../../skills/app-workflow-control/scripts/runtime/deletion-baseline.mjs';
 
 /** 写入测试工作区的文件。 */
 async function put(repo, path, content) {
@@ -16,6 +16,54 @@ async function put(repo, path, content) {
   await mkdir(dirname(absolute), { recursive: true });
   await writeFile(absolute, content);
 }
+
+test('Creator 重开原审阅允许本机视图和空配置回写，仍核对服务、声明范围与业务文件', async t => {
+  const root = await realpath(tmpdir());
+  const repo = await mkdtemp(resolve(root, 'workflow-creator-refresh-'));
+  t.after(async () => {
+    const actual = await realpath(repo);
+    assert.equal(dirname(actual), root);
+    assert.match(basename(actual), /^workflow-creator-refresh-/);
+    await rm(actual, { recursive: true, force: true });
+  });
+  const work = { stack: 'cocos', visual: { stage: 'V4' }, globalState: 'VALIDATING', evidenceRoot: '.workflow-control/evidence' };
+  const pack = { executionUnits: [{ paths: ['assets'] }] };
+  const scene = 'profiles/v2/packages/scene.json', reference = 'profiles/v2/packages/reference-image.json';
+  const packages = 'profiles/v2/editor/packages.json', service = 'settings/v2/packages/cocos-service.json';
+  const defaults = JSON.stringify({
+    __version__: '3.0.9', game: { name: '未知游戏', app_id: 'UNKNOW', c_id: '0' },
+    appConfigMaps: [{ app_id: 'UNKNOW', config_id: '123abc' }],
+    configs: [{ app_id: 'UNKNOW', config_id: '123abc', config_name: 'Default', config_remarks: '', services: [] }],
+  });
+  for (const [file, contents] of [[scene, '{}'], [reference, '{}'], [packages, '{"disable-packages":{}}'], [service, defaults]]) {
+    await put(repo, file, contents);
+  }
+  const inventory = engineeringInventory(repo, work, pack);
+  // 让时间戳差异可复现，不依赖系统时间分辨率。
+  for (const row of Object.values(inventory)) row[3] -= 1;
+  const original = structuredClone(inventory);
+  for (const row of Object.values(original)) row.length = 5;
+  /** 从未完成交付的同一清单复核，不能把声明配置当成编辑器噪声。 */
+  const check = (before = inventory, subject = work, scope = pack) =>
+    assertReportedChanges(repo, subject, scope, { engineeringInventory: before }, []);
+  await put(repo, scene, '{"camera":{"position":[1,2,3]}}');
+  await put(repo, reference, '{"config":{"images":[]}}');
+  check();
+  check(original);
+  assert.throws(() => check(original, { ...work, visual: { stage: 'V3' } }), /cocos-service/);
+  assert.throws(() => check(inventory, work, { executionUnits: [{ paths: ['profiles'] }] }), /scene.json/);
+  await put(repo, service, defaults.replaceAll('123abc', '123abd'));
+  assert.throws(() => check(), /cocos-service/);
+  await put(repo, service, defaults.replaceAll('UNKNOW', 'LIVE01'));
+  assert.throws(() => check(original), /cocos-service/);
+  await put(repo, service, defaults);
+  await put(repo, packages, '{"disable-packages":{"x":true}}');
+  assert.throws(() => check(), /editor\/packages/);
+  await put(repo, 'assets/scenes/Other.scene', '{}');
+  assert.throws(() => check(), /Other.scene/);
+  await unlink(resolve(repo, scene));
+  assert.throws(() => check(), /删除 profiles\/v2\/packages\/scene.json/);
+});
 
 test('删除基线剪枝根技能目录并保留业务路径，旧基线不能申报技能删除', async (t) => {
   const root = await realpath(tmpdir());
@@ -86,7 +134,7 @@ test('真实静默命令可采集，失败退出码及伪造采集被拒绝', as
   await assert.rejects(recordWorkResult({ repo, workItem: workPath, unitId: 'one', reportPath: 'docs/report.json' }), /采集记录/);
 });
 
-test('真实静默成功采集可登记并通过单元检查', async (t) => {
+test('静默成功命令不填文件清单或报告即可登记，采集后修改工程须先复验', async (t) => {
   const repo = await mkdtemp(resolve(tmpdir(), 'workflow-silent-'));
   t.after(() => rm(repo, { recursive: true, force: true }));
   const initialized = await initializeWork({ repo, args: { id: 'silent-pass', stack: 'flutter', type: 'FOUNDATION', objective: '验证静默成功' } });
@@ -102,13 +150,28 @@ test('真实静默成功采集可登记并通过单元检查', async (t) => {
   await prepareWorkRecords({ repo, workItem: workPath, planPath: 'docs/plan.json' });
   await transitionWork({ repo, workItem: workPath, to: 'IMPLEMENTING', args: {} });
   const active = await loadWork(repo, workPath);
-  const output = `${active.evidenceRoot}/silent.json`;
-  const cli = spawnSync(process.execPath, [resolve('skills/app-workflow-control/scripts/capture-command.mjs'), '--repo', repo, '--work-item', workPath, '--unit', 'one', '--index', '1', '--output', output], { encoding: 'utf8', windowsHide: true });
-  assert.equal(cli.status, 0, cli.stderr);
   await put(repo, 'lib/one.dart', '变更');
-  await put(repo, 'docs/report.json', JSON.stringify({ files: ['lib/one.dart'], commandOutputs: [{ commandIndex: 1, outputFile: output }], evidence: [] }));
-  const result = await recordWorkResult({ repo, workItem: workPath, unitId: 'one', reportPath: 'docs/report.json' });
-  assert.equal((await completeUnit({ repo, workItem: workPath, resultPath: result.metadata.resultPath })).status, 'PASS');
+  /** 使用相同命令序号重跑，检查原始日志保留和自动选择最近一次采集。 */
+  const capture = () => spawnSync(process.execPath, [resolve('skills/app-workflow-control/scripts/capture-command.mjs'), '--repo', repo, '--work-item', workPath, '--unit', 'one', '--index', '1', '--category', 'tests'], { encoding: 'utf8', windowsHide: true });
+  await assert.rejects(recordWorkResult({ repo, workItem: workPath }), /请先用 capture-command/);
+  const cli = capture();
+  assert.equal(cli.status, 0, cli.stderr);
+  const original = `${active.evidenceRoot}/commands/one/1.json`;
+  const first = await readFile(resolve(repo, original), 'utf8');
+  await put(repo, 'lib/one.dart', '改动');
+  await assert.rejects(recordWorkResult({ repo, workItem: workPath }), /采集后工程内容已变化/);
+  const reportPath = `${active.evidenceRoot}/manual.json`;
+  await put(repo, reportPath, JSON.stringify({ commandOutputs: [{ commandIndex: 1, outputFile: original }], evidence: [] }));
+  await assert.rejects(recordWorkResult({ repo, workItem: workPath, reportPath }), /采集后工程内容已变化/);
+  const retry = capture();
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.equal(await readFile(resolve(repo, original), 'utf8'), first);
+  const result = await recordWorkResult({ repo, workItem: workPath });
+  assert.equal(result.metadata.deliverySummary.files, 1);
+  const evidence = JSON.parse(await readFile(resolve(repo, active.evidenceRef.path), 'utf8'));
+  assert.equal(evidence.items[0].category, 'tests');
+  assert.equal(evidence.items[0].path, `${active.evidenceRoot}/commands/one/1-2.json`);
+  assert.equal((await completeUnit({ repo, workItem: workPath })).status, 'PASS');
 });
 
 test('后续批次在激活时冻结前一批新增的文件', async (t) => {
@@ -169,8 +232,9 @@ async function deletionFixture(t, paths = ['lib']) {
 
 /** 写入报告并尝试记录当前执行单元。 */
 async function recordDeletion(fixture) {
-  await put(fixture.repo, 'docs/report.json', JSON.stringify(fixture.report));
-  return recordWorkResult({ repo: fixture.repo, workItem: fixture.workPath, unitId: 'one', reportPath: 'docs/report.json' });
+  const reportPath = `${fixture.active.evidenceRoot}/report.json`;
+  await put(fixture.repo, reportPath, JSON.stringify(fixture.report));
+  return recordWorkResult({ repo: fixture.repo, workItem: fixture.workPath, unitId: 'one', reportPath });
 }
 
 test('纯删除使用冻结基线闭环，文件重建后检查失败', async (t) => {
@@ -190,7 +254,7 @@ test('删除记录拒绝不存在基线、越权和现存硬链接别名', async
   fixture.report.deletedFiles = ['lib/never.dart'];
   await assert.rejects(recordDeletion(fixture), /实施前存在性/);
   fixture.report.deletedFiles = ['outside/not-owned.dart'];
-  await assert.rejects(recordDeletion(fixture), /allowedPaths/);
+  await assert.rejects(recordDeletion(fixture), /实施前存在性/);
   await link(resolve(fixture.repo, 'lib/old.dart'), resolve(fixture.repo, 'lib/alias.dart'));
   // 基线记录原文件只有一个链接，后来创建的链接仍需防止借名删除。
   await unlink(resolve(fixture.repo, 'lib/old.dart'));

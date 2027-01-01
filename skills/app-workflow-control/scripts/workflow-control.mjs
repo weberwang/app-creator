@@ -112,8 +112,6 @@ export async function main(argv = process.argv.slice(2)) {
       dependenciesPath: args['production-dependencies'] }), true);
   }
   if (command === 'record') {
-    requireText(args.unit, '--unit');
-    requireText(args.report, '--report');
     return output(await recordWorkResult({ repo, workItem: args['work-item'], unitId: args.unit, reportPath: args.report }), true);
   }
   if (command === 'reuse-visual') {
@@ -214,7 +212,6 @@ export async function main(argv = process.argv.slice(2)) {
     return output(await advanceVisual({ repo, workItem: args['work-item'], to: args.to, decision: args.decision, groups: args.groups }));
   }
   if (command === 'unit-check') {
-    requireText(args.result, '--result');
     return output(await completeUnit({ repo, workItem: args['work-item'], resultPath: args.result }));
   }
   throw new WorkflowError(`未实现的命令：${command}`);

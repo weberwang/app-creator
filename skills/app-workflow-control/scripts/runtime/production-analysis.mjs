@@ -7,6 +7,7 @@ import { qualitySummary } from './workshop-quality-overview.mjs';
 import { projectAnalysis } from './production-analysis-delta.mjs';
 import { validateModuleChanges } from './module-change-history.mjs';
 import { isLightModule } from './task-policy.mjs';
+import { plannedUnits } from './execution-batches.mjs';
 import { assertRequirementExploration, requirementExploration, requirementsPending } from './requirement-exploration.mjs';
 
 /** V0 只投影分析表，避免把方案中的其他技术字段或审阅材料带入卡片。 */
@@ -136,7 +137,7 @@ export async function rateProductionAnalysis(repo, work, spec) {
 
 /** 轻量任务只有一个执行单元，用其真实编号覆盖本次工作，不另造 V1 功能清单。 */
 function lightAnalysisPlan(plan) {
-  return { entries: plan.executionUnits?.map(unit => ({ kind: 'function', id: unit.unitId })),
+  return { entries: plannedUnits(plan)?.map(unit => ({ kind: 'function', id: unit.unitId })),
     productionAnalysis: plan.productionAnalysis };
 }
 

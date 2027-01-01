@@ -24,7 +24,7 @@ description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项�
 
 - `planningRef` 冻结计划文件和有依据的 F0/F1/F2 自评；`implementationPackageRef` 绑定单元所有权、冻结验收命令和顺序。[实施批次与结果状态](references/implementation-execution.md)规定 `parallelGroup`、`dependsOn` 与活跃批次；`status` 的 `metadata.activeBatch` 指示可提交的单元。
 - 正式计划填[系统与模块覆盖](../app-creator-workflow/references/system-module-coverage.md)。最终集成按 `integrationScopeRef.systemCoverageMappings` 核对来源系统、前批次和本轮用例。分批按[生产范围](../app-domain-toolkit/references/incremental-production.md#按需绑定机器范围)填[范围模板](templates/production-scope.json)。首关全场景 V4 人工验收归档后[按工作量分批扩关](references/level-batches.md)。
-- `evidenceRef` 绑定当前工作项、实施包、技术栈及适用的视觉阶段。命令输出、结果和公开清单条目位于 `evidenceRoot`；结果文件及删除记录按单元所有权检查。项目路径相对 `--repo`，使用 `/`；以 `allowedPaths/forbiddenPaths` 为范围。
+- 按已确认需求和设计实施，文件变化由控制器采集。沿实际入口、调用链和资源引用验证行为。普通新增或拆分文件无需改计划，遵守项目权限与保护规则。命令输出、结果与证据放入 `evidenceRoot`，路径相对 `--repo`。
 - 实质取舍才记录 `grillingRef`，待决时只阻断依赖项。同一工作项写入加锁，遇到 `BUSY` 先读状态再重试。写入前遵循[工坊落盘规则](references/persistence.md)，命名、引用及交付见[输出文件规范](../app-creator-workflow/references/output-files.md)。
 - [阶段 1](references/game-project-stages.md#stage-1-concept-review) 用 `stage1_concept_review` 确认构想，再做 Grilling。修订稿与关键决定同卡确认。
 - [阶段 2](references/game-project-stages.md#stage-2-product-review) `stage2_review` 确认盈利模式。客户端同卡选语言、回退语种和切换开关，`approval.selectionDetails` 写入配置。GDD/PRD 分三组，定位后[勾选确认创意或跳过](references/product-expansion.md)，末组核对渠道与机会，游戏试玩 HTML。V1 定点位。

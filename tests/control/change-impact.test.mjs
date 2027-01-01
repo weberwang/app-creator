@@ -13,7 +13,7 @@ import { buildChangeScope } from '../../skills/app-workflow-control/scripts/runt
 import { recordReferenceLocations } from '../../skills/app-workflow-control/scripts/runtime/change-peers.mjs';
 import { groupChangeScope } from '../../skills/app-workflow-control/scripts/runtime/change-groups.mjs';
 import { assertDisplayAssessment, DISPLAY_CHECKS } from '../../skills/app-workflow-control/scripts/runtime/change-display.mjs';
-import { assertRetainedSources, assertRevisionGroups, assertRevisionOwnership } from '../../skills/app-workflow-control/scripts/runtime/change-boundary.mjs';
+import { assertRetainedSources, assertRevisionDelivery, assertRevisionGroups, assertRevisionOwnership } from '../../skills/app-workflow-control/scripts/runtime/change-boundary.mjs';
 import { confirmRevisionImpact, readRevisionImpact, revisionEditIds } from '../../skills/app-workflow-control/scripts/runtime/change-assessment.mjs';
 import { checkGroupCoverage } from '../../skills/app-workflow-control/scripts/runtime/module-production.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
@@ -216,6 +216,19 @@ test('普通模块可按工程路径预览执行单元和跨模块消费关系�
   assert.deepEqual(impact.modules.map(row => row.relation), ['consumer', 'direct']);
   assert.equal(impact.displayRequired, true);
   assert.deepEqual(impact.groupIds, []);
+  const pack = await readWork(repo, work.implementationPackageRef.path);
+  delete pack.executionUnits[0].paths;
+  pack.executionUnits[0].sequence = 1;
+  pack.executionUnits[0].resultPath = await putJson(repo, 'result.json', { schemaVersion: '1.0', status: 'PASS', exitCode: 0,
+    unitId: 'data', sequence: 1, workItemId: work.workItemId, stack: work.stack, implementationPackageRef: work.implementationPackageRef.path,
+    files: ['lib/shared/session.dart'], deletedFiles: ['lib/data/model.dart'] });
+  await putJson(repo, work.implementationPackageRef.path, pack);
+  for (const path of ['lib/shared/session.dart', 'lib/data/model.dart']) {
+    await putJson(repo, spec, { reason: '核对共享状态调用方', paths: [path] });
+    const actual = assessChange({ ...binding, spec }).metadata.impact;
+    assert.deepEqual(actual.unitIds, ['data']);
+    assert.deepEqual(actual.modules.map(row => row.relation), ['consumer', 'direct']);
+  }
   for (const paths of [[], ['../outside'], ['lib//test.dart', 'lib/test.dart']]) {
     await putJson(repo, spec, { reason: '核对路径', paths });
     assert.throws(() => assessChange({ ...binding, spec }), /groupIds|项目根|不能包含|不重复/);
@@ -458,6 +471,10 @@ test('共享文件原地修改不要求重做其他组件，复验组的独立�
   const check = path => assertRevisionOwnership(repo, work, { executionUnits: [{ unitId: 'u', paths: [path] }] });
   assert.doesNotThrow(() => check(shared.sourceRef.path));
   assert.throws(() => check('lib/**'), /不可修改未授权生产组 three/);
+  const unit = { unitId: 'u' };
+  assert.doesNotThrow(() => assertRevisionDelivery(repo, work, unit, { files: [shared.sourceRef.path] }));
+  assert.throws(() => assertRevisionDelivery(repo, work, unit, { files: ['lib/three.dart'] }), /不可修改未授权生产组 three/);
+  assert.throws(() => assertRevisionDelivery(repo, work, unit, { files: [], deletedFiles: ['lib/three.dart'] }), /不可修改未授权生产组 three/);
 });
 
 test('V4 修改意见先评估再落盘，按原 V1 返修、复验和确认，过期决定与归档不能串轮', async t => {

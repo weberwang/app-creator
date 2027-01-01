@@ -27,8 +27,10 @@ function fixture(t, stack) {
   const requirements = profile.evidenceRequirements;
   const identity = { workItemId: 'checkout', stack };
   mkdirSync(join(repo, 'evidence'));
-  store('evidence/unit.json', { unitId: 'toolbar', files: ['component'] });
-  const pack = { ...identity, executionUnits: [{ unitId: 'toolbar', resultPath: 'evidence/unit.json', paths: ['component'] }] };
+  // 所有栈从已核验的实际交付定位组件，不从计划里的预填路径推断影响。
+  store('evidence/unit.json', { ...identity, schemaVersion: '1.0', status: 'PASS', exitCode: 0, sequence: 1,
+    implementationPackageRef: 'package.json', unitId: 'toolbar', files: ['component'] });
+  const pack = { ...identity, executionUnits: [{ unitId: 'toolbar', sequence: 1, resultPath: 'evidence/unit.json', paths: [] }] };
   const work = { ...identity, evidenceRoot: 'evidence', implementationPackageRef: store('package.json', pack),
     ...(stack !== 'nodejs' && { visual: { stage: 'V2' } }) };
   const groups = [{ id: 'toolbar', sourceRef: store('component', 'component tree'),

@@ -1,6 +1,7 @@
 import { isDesignProposal } from './figma-app-contract.mjs';
 import { assertDisplayResponsibilities } from './display-responsibility.mjs';
-import { assertExperienceReady } from './artifacts.mjs';
+import { assertExperienceReady, previewExperience } from './artifacts.mjs';
+import { workshopDeliverySummary } from './workshop-delivery-summary.mjs';
 import { assertProductionIntegrity } from './production-integrity.mjs';
 import { CONTENT_REVIEW, GAME_STACKS, VERSION_REVIEW } from './constants.mjs';
 import { assertIncrementPlan, assertIncrementVerification } from './module-increment.mjs';
@@ -140,17 +141,6 @@ function assertRuntimeInputs(repo, work, manifest, read, first) {
   }
 }
 
-/** 展示机器可复核的实际入口与覆盖；人工体验、视觉验收独立保留。 */
-function appendExperience(first, { entryPoint, entryRef, sessionId, coverage, unverified }) {
-  const labels = { 'manual-visual': '人工视觉', 'manual-experience': '人工体验', 'physical-device': '真机', 'external-system': '外部系统' };
-  const pending = new Set(['人工体验', ...unverified.map(item => labels[item])]);
-  const lines = coverage.map(row => '- ' + [row.groupId, row.stateId, row.consumer, row.action, row.result,
-    row.durationMs + ' ms / ' + row.budgetMs + ' ms'].filter(Boolean).join(' · '));
-  first.description = [first.description, '### 本轮运行记录', '体验入口 · ' + entryPoint, '交付文件 · ' + entryRef.path, '运行会话 · ' + sessionId,
-    lines.join('\n'), '待核验 · ' + [...pending].join('、')].filter(Boolean).join('\n\n');
-  first.descriptionHtml = renderWorkshopMarkdown(first.description);
-}
-
 /** 修改和试玩提示只出现在原卡说明中，不改变原清单、选择项或用户决定。 */
 function appendReviewNotes(repo, work, first, bytes, guide) {
   const impact = workshopRevisionImpact(repo, work);
@@ -216,14 +206,21 @@ export function loadManifest(repo, work, manifestPath, kind, verifyFiles = true,
 }
 
 /** 解析清单只负责生成投影。工坊开卡、继续和提交必须另外回读本轮实际生产依据。 */
-export function loadReviewForWorkshop(repo, work, path, kind, verifyFiles = true) {
+export function loadReviewForWorkshop(repo, work, path, kind, verifyFiles = true, preview = false) {
   const content = loadManifest(repo, work, path, kind, verifyFiles);
   if (['V2', 'V3', 'V4'].includes(content.manifest.stage)) {
     assertProductionIntegrity(repo, work);
     if (!isDesignProposal(work)) assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
   }
   if (content.manifest.kind === 'runtime-acceptance' && verifyFiles) {
-    appendExperience(content.items[0], assertExperienceReady(repo, work));
+    // 预览标记只由服务端读路径提供，审批与新送审不接受客户端降级校验。
+    const { experience, deliveryWarning } = preview === true
+      ? previewExperience(repo, work) : { experience: assertExperienceReady(repo, work) };
+    if (deliveryWarning) content.deliveryWarning = deliveryWarning;
+    content.items[0].deliverySummary = workshopDeliverySummary(repo, work, experience);
+  } else if (verifyFiles && EVIDENCE_KINDS.includes(content.manifest.kind) && !EVIDENCE_SELECTIONS.has(content.manifest.kind)) {
+    // 只投影到审阅副本，清单不能借自填的摘要替代本轮工程证据。
+    content.items[0].deliverySummary = workshopDeliverySummary(repo, work);
   }
   return content;
 }

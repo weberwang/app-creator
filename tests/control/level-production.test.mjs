@@ -268,7 +268,9 @@ test('首关数据与同场景的 UI 或 HUD 集合分开核对，显式共用�
   const { repo, work, groups, verify, run, write } = fixture(t, { first: true });
   const catalog = { id: 'tasks', kind: 'data', sourceRef: write('data/tasks.json', [{ id: 'a' }]) };
   const list = { id: 'task-list', kind: 'hud', assembly: 'dynamic-container', dynamic: { dataSource: catalog.id } };
-  const data = { workItemId: work.workItemId, groups: [catalog, list] };
+  // 首关两个场景目标均已覆盖，此处只测试界面数据能否作为关卡的实际装配来源。
+  const world = { id: 'port', kind: 'world', targetIds: ['dock', 'boat'] };
+  const data = { workItemId: work.workItemId, groups: [catalog, list, world] };
   for (const kind of ['ui', 'hud']) {
     list.kind = kind;
     assert.throws(() => validateScopedGroups(repo, work, data), /正式关卡 data 组/);

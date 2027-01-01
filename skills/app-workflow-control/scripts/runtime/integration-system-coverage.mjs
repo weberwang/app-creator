@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
-import { validateSystemCoverage } from './system-coverage.mjs';
+import { unitResultPath, validateSystemCoverage } from './system-coverage.mjs';
 import { WORK_ITEM_TYPES } from './constants.mjs';
 
 /** 检查明确的字段集合，避免未识别的拼写产生虚假映射。 */
@@ -147,7 +147,7 @@ export function validateIntegrationSystemCase(repo, work, pack, expectedVerifica
   if (!unit || !unit.acceptanceCommands?.includes(expectedVerification.command)) throw new WorkflowError('最终用例的验收单元或命令不存在');
   const path = verifyIdentity(repo, actual.outputRef, '最终用例命令输出');
   const outputKey = fileIdentityKey(repo, path);
-  const result = readJson(repo, unit.resultPath, '最终验收单元结果');
+  const result = readJson(repo, unitResultPath(work, unit), '最终验收单元结果');
   if (result.schemaVersion !== '1.0' || result.workItemId !== work.workItemId || result.stack !== work.stack || result.unitId !== unit.unitId || result.status !== 'PASS' || result.exitCode !== 0 ||
       typeof result.implementationPackageRef !== 'string' || fileIdentityKey(repo, result.implementationPackageRef) !== fileIdentityKey(repo, work.implementationPackageRef.path)) {
     throw new WorkflowError('最终验收单元结果身份或状态不匹配');

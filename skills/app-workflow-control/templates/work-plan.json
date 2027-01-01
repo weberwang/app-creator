@@ -1,17 +1,4 @@
 {
-  "executionUnits": [
-    {
-      "unitId": "unit-feature",
-      "owner": "main-agent",
-      "paths": [
-        "lib/feature/example.dart"
-      ],
-      "acceptanceCommands": [
-        "fvm flutter analyze",
-        "fvm flutter test"
-      ]
-    }
-  ],
   "gateAssessments": {
     "F0": {
       "status": "NOT_RUN",
@@ -56,6 +43,10 @@
           "unit-feature"
         ],
         "verifications": [
+          {
+            "unitId": "unit-feature",
+            "command": "fvm flutter analyze"
+          },
           {
             "unitId": "unit-feature",
             "command": "fvm flutter test"

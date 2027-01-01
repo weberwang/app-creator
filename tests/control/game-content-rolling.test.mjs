@@ -111,13 +111,16 @@ async function game(t, scale = '至少2') {
     const ref = await save(work.evidenceRoot + '/' + kind + '.json', manifest);
     const binding = bindingFor(repo, path, work, ref, manifest);
     const slot = reviewSlotWrite(binding, { manifest });
+    // 后续批次回查前置 V4 时同时核对决定与卡片回执，测试样本需保留同一次提交的完整身份。
+    const submission = { decision: 'APPROVED', userMessageRef: 'codex-panel:' + randomUUID(),
+      decisionSource: 'panel', submittedAt: new Date().toISOString() };
     const record = { schemaVersion: '1.0', workItemId, stage, kind, reviewId: kind, slotKey: slot.value.slotKey, generation: slot.value.generation,
       ...(kind === 'module-plan' && { ...grayboxConsent, grayboxMode: 'skip', userText: '跳过灰盒申请：我明确同意本批跳过灰盒验证' }),
       manifestRef: ref, obligations: binding.obligations, closeVersion: binding.closeVersion,
-      decision: 'APPROVED', userMessageRef: 'codex-panel:' + randomUUID(), moduleRunRef: binding.moduleRunRef,
+      ...submission, moduleRunRef: binding.moduleRunRef,
       versionAcceptanceRef: binding.versionAcceptanceRef, ...(options.choice && { selectedId: options.choice }) };
     const signed = await save(work.evidenceRoot + '/' + kind + '-decision.json', record);
-    await putJson(repo, slot.path, { ...slot.value, decisionRef: signed });
+    await putJson(repo, slot.path, { ...slot.value, decisionRef: signed, submission });
     if (kind === 'module-plan') work.modulePlanDecisionRef = signed;
     if (kind === 'runtime-acceptance') Object.assign(work, { moduleAcceptanceRef: signed, globalState: 'COMPLETE', moduleStage: 'V4' });
     await putJson(repo, path, work);

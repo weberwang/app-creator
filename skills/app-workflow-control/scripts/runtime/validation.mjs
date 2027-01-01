@@ -388,15 +388,24 @@ export function validatePathList(paths, label) {
   for (const path of paths) requireText(path, label);
 }
 
-/** 检查路径声明同时符合工作范围、排除规则和技术栈允许目录。 */
+/** 工作项权限独立于实施计划。禁止用项目级通配符接管控制目录和凭据。 */
 export function assertOwnedPath(repo, work, profile, value) {
   const normalized = repoPath(repo, value, '实施路径').relative;
-  const allowed = work.allowedPaths.some((pattern) => pathMatch(normalized, pattern));
-  const forbidden = work.forbiddenPaths.some((pattern) => pathMatch(normalized, pattern));
+  const key = process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+  /** 只对大小写不敏感的平台折叠路径，禁止项先于默认授权生效。 */
+  const matches = pattern => pathMatch(key, process.platform === 'win32' ? pattern.toLowerCase() : pattern);
+  const allowed = work.allowedPaths.some(matches);
+  const forbidden = work.forbiddenPaths.some(matches) || protectedDeliveryPath(key);
   if (!allowed) throw new WorkflowError(`实施路径不在 allowedPaths：${normalized}`, 'PATH_OUT_OF_SCOPE');
   if (forbidden) throw new WorkflowError(`实施路径命中 forbiddenPaths：${normalized}`, 'FORBIDDEN_PATH');
-  // profile.runtimeRoots 仅作为初始化默认范围；明确授权的其他路径由 Work Item 控制。
   return normalized;
+}
+
+/** 即使报告显式点名，也不允许把本地工具、凭据和内部记录登记成产品交付。 */
+export function protectedDeliveryPath(path) {
+  return /^(?:\.agents|\.codex|\.workflow-control)(?:\/|$)|(?:^|\/)(?:\.git|node_modules)(?:\/|$)/i.test(path)
+    || /(?:^|\/)(?:\.env(?:\..+)?|\.npmrc|\.netrc|id_rsa|id_ed25519|[^/]+\.(?:key|pem|p12|pfx|keystore|jks))$/i.test(path)
+      && !/\.env\.(?:example|sample|template)$/i.test(path);
 }
 
 /** 判断类型是否需要视觉目标和阶段确认。 */

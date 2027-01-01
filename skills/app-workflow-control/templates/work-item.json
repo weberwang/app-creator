@@ -7,11 +7,7 @@
   "stageId": "foundation-engineering",
   "globalState": "INTAKE",
   "objective": "describe one verifiable deliverable",
-  "allowedPaths": [
-    "lib",
-    "test",
-    "docs"
-  ],
+  "allowedPaths": ["**"],
   "forbiddenPaths": [
     "build",
     ".dart_tool",

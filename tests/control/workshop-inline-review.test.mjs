@@ -731,8 +731,10 @@ test('编辑后同稿重连只转移占用，正式决定或换稿保留旧窗�
 test('已编辑的隐藏窗口不受三张预览上限影响，普通刷新后仍可按原稿身份继续', async () => {
   const ui = await createInlineView(() => assert.fail('不得提交'));
   const frames = [];
+  const first = sketch('same');
+  Object.assign(first.snapshot, { stage: 'V4', kind: 'runtime-acceptance' });
   for (let index = 0; index < 6; index++) {
-    ui.view.open(sketch('same'), String(index));
+    ui.view.open(index === 0 ? first : sketch('same'), String(index));
     await ui.send({ method: 'ui/notifications/initialized' });
     await ui.send({ method: 'ui/notifications/workshop-editing' });
     frames.push(ui.frame);
@@ -746,8 +748,15 @@ test('已编辑的隐藏窗口不受三张预览上限影响，普通刷新后�
   shelf.children[1].dispatch('click');
   assert.equal(ui.frame, frames[0]);
   ui.view.leave();
-  ui.view.open(sketch('same'), '0');
+  ui.view.open(first, '0');
   assert.equal(ui.frame, frames[0]);
+  // 同一会话复用草稿时，新增和解除工程警示都要传给原窗口。
+  for (const deliveryWarning of ['工程已变更', undefined]) {
+    ui.view.open({ ...first, snapshot: { ...first.snapshot, deliveryWarning } }, '0');
+    assert.equal(ui.frame, frames[0]);
+    assert.equal(ui.messages.at(-1).method, 'ui/notifications/workshop-reconnected');
+    assert.equal(ui.messages.at(-1).params.deliveryWarning, deliveryWarning);
+  }
   ui.find('workshop-reset-draft').dispatch('click');
   await ui.find('workshop-confirm-draft').dispatch('click');
   assert.equal(frames[0].removed, true);

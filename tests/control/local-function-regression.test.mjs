@@ -142,9 +142,9 @@ test('V3 按冻结方案拒绝遗漏验收命令，单元记录仍须绑定本�
   await submitPassingUnits({ repo, work, workPath, packPath, units });
   const path = units[0].resultPath;
   const result = await readWork(repo, path);
-  await put(repo, 'lib/outside.dart', '不属于该单元的源码');
-  await putJson(repo, path, { ...result, files: ['lib/outside.dart'] });
-  await assert.rejects(completeUnit({ repo, workItem: workPath, resultPath: path }), /越过单元/);
+  await put(repo, 'lib/outside.dart', '同一需求下拆出的辅助源码');
+  await putJson(repo, path, { ...result, files: [workPath] });
+  await assert.rejects(completeUnit({ repo, workItem: workPath, resultPath: path }), /禁止路径|控制记录|forbiddenPaths/);
   await putJson(repo, path, { ...result, commandOutputs: [] });
   await assert.rejects(completeUnit({ repo, workItem: workPath, resultPath: path }), /输出必须与声明命令一一对应/);
   await putJson(repo, path, result);

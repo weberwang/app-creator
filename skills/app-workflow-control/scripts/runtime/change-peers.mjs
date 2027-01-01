@@ -6,7 +6,7 @@ import { fileIdentityKey, pathMatch, readJson, repoPath, WorkflowError } from '.
 import { productionIdentity } from './production-scope.mjs';
 import { projectWorkItems } from './project-presence.mjs';
 import { sameSharedBaseline } from './module-shared-data.mjs';
-import { collectSystemCoverageReferences, currentDocumentSources, isDocumentPath, readCoverageSource } from './system-coverage.mjs';
+import { collectSystemCoverageReferences, currentDocumentSources, isDocumentPath, readCoverageSource, readUnitDelivery } from './system-coverage.mjs';
 
 /** 按已读取的工作流记录反查引用链。只给出定位线索，不能据此改写历史或扩大实施范围。 */
 export function recordReferenceLocations(repo, paths, records) {
@@ -25,7 +25,7 @@ export function recordReferenceLocations(repo, paths, records) {
           const token = name.replaceAll('~', '~0').replaceAll('/', '~1');
           queue.push({ value: child, field: field + '/' + token, key: Array.isArray(value) ? key : name });
         }
-      } else if (typeof value === 'string' && /^(?:paths?|files|outputFile|.*(?:Paths?|Refs?))$/.test(key)) {
+      } else if (typeof value === 'string' && /^(?:paths?|files|deletedFiles|outputFile|.*(?:Paths?|Refs?))$/.test(key)) {
         // 待改路径与记录路径已通过项目边界检查。这里只在内存中比较相对路径，路径别名不重复展开。
         const normalized = value.replace(/\/{2,}/g, '/');
         const source = process.platform === 'win32' ? normalized.toLowerCase() : normalized;
@@ -71,13 +71,20 @@ function dependencies(repo, work, records) {
   return refs.filter(Boolean);
 }
 
+/** 已交付时只按实际变更追踪影响；尚未实施时可参考路径提示，但不能据此取得文件权限。 */
+function unitSources(repo, work, unit, records) {
+  const result = readUnitDelivery(repo, work, unit, { optional: true, records });
+  return result ? [...result.files, ...(result.deletedFiles ?? [])] : unit.paths ?? [];
+}
+
 /** 工程计划冻结后可按文件回查实际执行单元和模块，纯预览不预设每个项目都有生产组。 */
 export function engineeringScope(repo, work, keys, records) {
   if (!work.implementationPackageRef?.path) return {};
   const pack = readJson(repo, work.implementationPackageRef.path, '影响评估的实施包');
   if (pack.workItemId !== work.workItemId || !Array.isArray(pack.executionUnits)) throw new WorkflowError('影响评估的实施包不属于当前工作项');
   records?.set(work.implementationPackageRef.path, pack);
-  const units = pack.executionUnits.filter(unit => unit.paths.some(path => {
+  const pathsByUnit = new Map(pack.executionUnits.map(unit => [unit.unitId, unitSources(repo, work, unit, records)]));
+  const units = pack.executionUnits.filter(unit => pathsByUnit.get(unit.unitId).some(path => {
     const pattern = fileIdentityKey(repo, path);
     return [...keys].some(key => pathMatch(key, pattern));
   }));
@@ -91,21 +98,38 @@ export function engineeringScope(repo, work, keys, records) {
   if (documents.length) for (const row of modules) {
     if (direct.has(row.moduleId)) for (const id of row.implementationUnitIds) unitIds.add(id);
   }
-  const affected = new Set(direct);
-  // 系统模块声明顺序不等于依赖顺序。只有依赖到已变化模块的消费者才继续向下传播。
-  for (const id of affected) for (const row of modules) if (row.dependsOn.includes(id)) affected.add(row.moduleId);
-  const suppliers = new Set(modules.filter(row => affected.has(row.moduleId)).flatMap(row => row.dependsOn));
+  const { affected, suppliers } = affectedModules(modules, direct);
   return {
     ...(documents.length && { documents }),
     unitIds: [...unitIds],
     modules: modules.filter(row => affected.has(row.moduleId) || suppliers.has(row.moduleId)).map(row => ({
       moduleId: row.moduleId, relation: direct.has(row.moduleId) ? 'direct' : affected.has(row.moduleId) ? 'consumer' : 'dependency',
-      ...(documents.length && { paths: pack.executionUnits.filter(unit => row.implementationUnitIds.includes(unit.unitId)).flatMap(unit => unit.paths) }),
+      ...(documents.length && { paths: pack.executionUnits.filter(unit => row.implementationUnitIds.includes(unit.unitId)).flatMap(unit => pathsByUnit.get(unit.unitId)) }),
       verifications: row.verifications,
     })),
     displayUnit: pack.executionUnits.some(unit => ['PAGE', 'DISPLAY_LAYER', 'SCENE'].includes(unit.type)
       && (unitIds.has(unit.unitId) || modules.some(row => affected.has(row.moduleId) && row.implementationUnitIds.includes(unit.unitId)))),
   };
+}
+
+/** 工程影响预览与实际交付共用模块依赖闭包，不能只验证修改代码所在的单元。 */
+function affectedModules(modules, direct) {
+  const affected = new Set(direct);
+  // Set 迭代会访问新加入的消费者，不依赖模块声明顺序，也不重复访问环上的节点。
+  for (const id of affected) for (const row of modules) if (row.dependsOn.includes(id)) affected.add(row.moduleId);
+  const suppliers = new Set(modules.filter(row => affected.has(row.moduleId)).flatMap(row => row.dependsOn));
+  return { affected, suppliers };
+}
+
+/** 归属不确定时扩大到本轮全部实施与复用模块，不代替执行命令。 */
+export function deliveryVerification(pack, unit, delivery) {
+  const modules = pack.systemCoverage.modules.filter(row => ['implement', 'reuse'].includes(row.status));
+  const direct = modules.filter(row => row.implementationUnitIds.includes(unit.unitId)).map(row => row.moduleId);
+  const { affected, suppliers } = affectedModules(modules, direct);
+  const expanded = Boolean(delivery.unattributedFiles?.length);
+  const targets = modules.filter(row => expanded || affected.has(row.moduleId) || suppliers.has(row.moduleId));
+  return { expanded, moduleIds: targets.map(row => row.moduleId),
+    commands: [...new Set(targets.flatMap(row => row.verifications.map(check => check.command)))] };
 }
 
 /** 查找锚定、嵌套和共享宿主关系，不把未挂载的其他页面算入本轮。 */
@@ -118,13 +142,14 @@ function objectLinks(a, b) {
   return links;
 }
 
-/** 纳入既有路径和冻结生产清单，不把栈的默认根目录当作已消费的每个文件。 */
-function bindSharedSources(repo, node, keys, expansion, records) {
+/** 交付记录和生产清单才能说明文件关系，项目默认允许目录不能推导出共享消费。 */
+function bindSharedSources(repo, node, keys, expansion, records, pack) {
   const { work, links } = node;
-  const shared = (work.allowedPaths ?? []).some(file => {
-    const pattern = fileIdentityKey(repo, file);
-    return keys.has(pattern) || (!expansion && work.planningRef && [...keys].some(source => pathMatch(source, pattern)));
-  });
+  const shared = (work.allowedPaths ?? []).some(path => keys.has(fileIdentityKey(repo, path)))
+    || (pack?.executionUnits ?? []).some(unit => unitSources(repo, work, unit, records).some(file => {
+      const pattern = fileIdentityKey(repo, file);
+      return keys.has(pattern) || (!expansion && [...keys].some(source => pathMatch(source, pattern)));
+    }));
   if (shared) links.add('shared-source');
   if (!work.productionGroupsRef?.path || !keys.size) return;
   const groups = readJson(repo, productionIdentity(repo, work.productionGroupsRef, '关联生产分组'));
@@ -136,11 +161,8 @@ function bindSharedSources(repo, node, keys, expansion, records) {
 }
 
 /** 共享文档可能在另一工作项被当作签署依据，须先指出冲突，不能建议覆盖该文件。 */
-function bindSharedDocuments(repo, node, keys, records) {
-  if (!node.work.implementationPackageRef?.path || (!keys.size && !records)) return;
-  const pack = readJson(repo, node.work.implementationPackageRef.path, '关联工作项的实施包');
-  if (pack.workItemId === node.work.workItemId) records?.set(node.work.implementationPackageRef.path, pack);
-  if (!keys.size) return;
+function bindSharedDocuments(repo, node, keys, pack) {
+  if (!pack || !keys.size) return;
   const matched = new Set(collectSystemCoverageReferences(pack).map(path => fileIdentityKey(repo, path)).filter(key => keys.has(key)));
   if (!matched.size) return;
   const documents = currentDocumentSources(repo, pack.systemCoverage).filter(row => matched.delete(fileIdentityKey(repo, row.path)));
@@ -184,8 +206,11 @@ function indexPeers(repo, work, catalog, keys, sources, explicit, route, records
         if (!consumers.has(source)) consumers.set(source, new Set());
         consumers.get(source).add(key);
       }
-      bindSharedSources(repo, node, keys, route?.newModule, records);
-      bindSharedDocuments(repo, node, documentKeys, records);
+      const path = node.work.implementationPackageRef?.path;
+      const pack = path && (keys.size || records) ? readJson(repo, path, '关联工作项的实施包') : undefined;
+      if (pack && pack.workItemId === node.work.workItemId) records?.set(path, pack);
+      bindSharedSources(repo, node, keys, route?.newModule, records, pack);
+      bindSharedDocuments(repo, node, documentKeys, pack);
     } catch (error) {
       node.inputError = error;
     }

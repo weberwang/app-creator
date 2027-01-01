@@ -11,7 +11,7 @@ import { recordReferenceLocations } from './change-peers.mjs';
 import { rateProductionAnalysis } from './production-analysis.mjs';
 import { assertRequirementExploration } from './requirement-exploration.mjs';
 import { assertBoundAnalysis } from './production-analysis.mjs';
-import { commitVerifiedStage, gitDeliveryBasis } from './stage-git-commit.mjs';
+import { captureGitStart, commitVerifiedStage, gitDeliveryBasis } from './stage-git-commit.mjs';
 import { confirmRevisionImpact } from './change-assessment.mjs';
 import { acceptChanges, registerChanges } from './module-change-history.mjs';
 import { incrementSource, prepareIncrementVerification, withdrawnBaseline } from './module-increment.mjs';
@@ -30,7 +30,7 @@ export { initializeWork };
 export { inspectProductionDependencySource } from './production-dependency-inspector.mjs';
 import { existsSync, unlinkSync } from 'node:fs';
 import { PROTECTED_ACTIONS, TRANSITIONS, VERSION, VISUAL_STAGES } from './constants.mjs';
-import { assertFinalCompletion, assertExperienceReady, assertGates, assertNoOpenGrilling, assertReadyToPass, assertTransitionInputs, bindWorkSource, hasPreciseApproval, loadPackage, requiresProtectedActionApproval, validateEvidence, validateGlobalBaseline, validateUnitResult, verifyFoundation } from './artifacts.mjs';
+import { assertFinalCompletion, assertExperienceReady, assertGates, assertNoOpenGrilling, assertReadyToPass, assertTransitionInputs, bindWorkSource, collectReservedWorkPaths, hasPreciseApproval, loadPackage, requiresProtectedActionApproval, validateEvidence, validateGlobalBaseline, validateUnitResult, verifyFoundation } from './artifacts.mjs';
 import { validateFinalIntegration, validateIntegrationScope } from './final-integration.mjs';
 import { atomicWriteJson, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
 import { captureWorld3DFileSnapshots, withWorld3DFileSnapshots } from './world3d-file-snapshots.mjs';
@@ -45,9 +45,9 @@ import { assertStageReviews } from './engineering-review-gate.mjs';
 import { assertPlanningReviews } from './planning-review-files.mjs';
 import { validateFeatureDependencies } from './feature-dependencies.mjs';
 import { engineeringEvidence } from './function-evidence.mjs';
-import { assertReportedChanges, engineeringInventory, freezeDeletionBaseline } from './deletion-baseline.mjs';
+import { changeDigest, collectDelivery, engineeringChanges, engineeringInventory, freezeDeletionBaseline } from './deletion-baseline.mjs';
 import { withFoundationSubmission } from './foundation-evolution.mjs';
-import { inspectExecution, validateExecutionState } from './execution-state.mjs';
+import { deliveryFields, inspectExecution, validateExecutionState } from './execution-state.mjs';
 import { isFigmaApp, isDesignProposal } from './figma-app-contract.mjs';
 import { isWorld3D } from './world3d-contract.mjs';
 import { assertFunctionDesignRoute } from './world3d-lifecycle.mjs';
@@ -336,6 +336,8 @@ async function completeUnitLocked({ repo, workItem, resultPath }) {
   const state = readJson(repo, statePath, 'Execution State');
   const activeBatch = validateExecutionState(repo, work, pack, state);
   if (!activeBatch.length) throw new WorkflowError('所有执行单元都已经通过');
+  // 只有一个活动单元时使用控制器生成的路径，避免调用者重复抄写。
+  if (resultPath === undefined && activeBatch.length === 1) resultPath = pack.executionUnits.find(entry => entry.unitId === activeBatch[0]).resultPath;
   const normalizedResultPath = repoPath(repo, resultPath, 'Execution Unit Result 路径').relative;
   const result = readJson(repo, normalizedResultPath, 'Execution Unit Result');
   const resultUnitId = result && typeof result === 'object' && !Array.isArray(result) ? result.unitId : null;
@@ -344,18 +346,29 @@ async function completeUnitLocked({ repo, workItem, resultPath }) {
   if (!activeBatch.includes(unit.unitId)) throw new WorkflowError(`执行单元不属于当前批次：${unit.unitId}`);
   if (state.units.find((entry) => entry.unitId === unit.unitId)?.status === 'PASS') throw new WorkflowError(`执行单元已通过：${unit.unitId}`);
   if (normalizedResultPath !== unit.resultPath) throw new WorkflowError(`仅接受该计划单元预设结果路径：${unit.resultPath}`);
-  validateUnitResult(repo, work, pack, unit, result);
+  // 直接提交的结果和 record 生成的结果共用差异检查，只有单元核验通过后才落盘。
+  const changes = engineeringChanges(repo, work, pack, state);
+  if (result.inputDigest && changeDigest(changes) !== result.inputDigest) {
+    throw new WorkflowError('采集后工程内容已变化，请复验本轮任务', 'VERIFICATION_STALE');
+  }
+  const reserved = new Set([workItem, ...collectReservedWorkPaths(work, repo), ...pack.executionUnits.map(item => item.resultPath),
+    ...(result.reportPath ? [repoPath(repo, result.reportPath, '执行报告').relative] : [])]
+    .map(path => process.platform === 'win32' ? path.toLowerCase() : path));
+  const enriched = { ...result, ...collectDelivery(repo, work, pack, state, unit, result, reserved, changes) };
+  validateUnitResult(repo, work, pack, unit, enriched);
   const previousState = JSON.parse(JSON.stringify(state));
   const stateIndex = state.units.findIndex((entry) => entry.unitId === unit.unitId);
-  const sampleSnapshot = freezeSampleResult(repo, work, unit, result);
+  const sampleSnapshot = freezeSampleResult(repo, work, unit, enriched);
   state.units[stateIndex] = { ...state.units[stateIndex], status: 'PASS',
-    delivery: { files: result.files, deletedFiles: result.deletedFiles ?? [] }, ...(sampleSnapshot ? { sampleSnapshot } : {}) };
+    delivery: deliveryFields(enriched), ...(sampleSnapshot ? { sampleSnapshot } : {}) };
   state.activeBatch = expectedActiveBatch(state.executionPlan.batches, state.units);
-  if (!state.activeBatch.length) assertReportedChanges(repo, work, pack, state, state.units.map(row => row.delivery));
+  if (!state.activeBatch.length) state.verifiedChanges = changes;
   if (JSON.stringify(state.activeBatch) !== JSON.stringify(activeBatch)) freezeDeletionBaseline(repo, pack, state);
   work.revision += 1;
-  await atomicWriteJson(repo, statePath, state);
+  const updated = !isDeepStrictEqual(enriched, result);
+  if (updated) await atomicWriteJson(repo, normalizedResultPath, enriched);
   try {
+    await atomicWriteJson(repo, statePath, state);
     // 返工会轮换实施包，保留已完成接管的来源和原始结果，避免下一轮误判为基础工程文件丢失。
     if (unit.foundationChanges?.length) {
       const path = work.evidenceRoot + '/foundation-change-' + work.revision + '.json';
@@ -368,6 +381,7 @@ async function completeUnitLocked({ repo, workItem, resultPath }) {
   } catch (error) {
     try {
       await atomicWriteJson(repo, statePath, previousState);
+      if (updated) await atomicWriteJson(repo, normalizedResultPath, result);
     } catch (rollbackError) {
       throw new WorkflowError(`Work Item 写入失败且 Execution State 回滚失败：${error.message}; ${rollbackError.message}`, 'WRITE_FAILED');
     }
@@ -584,6 +598,7 @@ async function startImplementation(repo, work) {
     ...(work.workItemType === 'INTEGRATION' && work.integrationPurpose === 'final' ? { integrationScopeRef: structuredClone(work.integrationScopeRef) } : {}),
     executionPlan,
     engineeringInventory: engineeringInventory(repo, work, pack),
+    gitStart: captureGitStart(repo),
     units: pack.executionUnits.map(({ unitId, sequence }) => ({ unitId, sequence, status: 'PENDING' })),
     activeBatch: executionPlan.batches[0]?.unitIds ?? [],
   };

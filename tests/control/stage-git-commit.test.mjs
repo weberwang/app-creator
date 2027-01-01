@@ -4,8 +4,8 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { advanceVisual, inspect, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
-import { createFixture, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
+import { advanceVisual, completeUnit, inspect, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { bindEvidence, bindImplementation, createFixture, put, putJson, readWork, runEngineeringStage, submitPassingUnits } from './controller-fixture.mjs';
 import { moduleDecision, prepareImplementation } from './module-phase-fixture.mjs';
 
 /** 控制器使用绝对路径，子进程的工作目录始终限定在临时项目。 */
@@ -51,7 +51,8 @@ test('模块仅在 V4 整卡批准并通过工程迁移后提交交付文件，�
   const approved = await moduleDecision(repo, workPath, 'V4');
   assert.equal(git('rev-parse', 'HEAD'), base);
   await put(repo, 'lib/omitted.dart', '未纳入本次验收');
-  await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: { decision: approved.path } }), /未登记交付.*omitted/);
+  // 验证后才出现的工程文件必须触发复验，不能沿用变更前的通过证据。
+  await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: { decision: approved.path } }), /验证后工程内容已变化/);
   assert.equal(git('rev-parse', 'HEAD'), base);
   await rm(join(repo, 'lib/omitted.dart'));
   const passed = await transitionWork({ ...binding, to: 'PASSED', args: { decision: approved.path } });
@@ -72,6 +73,37 @@ test('V4 整卡退回后拒绝工程通过，仓库停留在基线', async t => 
   await assert.rejects(transitionWork({ ...binding, to: 'PASSED', args: { decision: rejected.path } }));
   assert.equal((await readWork(repo, workPath)).globalState, 'VALIDATING');
   assert.equal(git('rev-parse', 'HEAD'), base);
+});
+
+test('验证前新增的未声明文件纳入实际交付，但不能随明确交付自动提交', async t => {
+  const { repo, workPath, git, binding } = await gitFixture(t, 'FOUNDATION');
+  let work = await readWork(repo, workPath);
+  work.globalState = 'REVIEW';
+  Object.assign(work.gateStatus, { F0: 'PASS', F1: 'PASS', F2: 'PASS' });
+  const stage = 'foundation';
+  const { packPath, units } = await bindImplementation({ repo, work, workPath, stage });
+  await transitionWork({ ...binding, to: 'IMPLEMENTING', args: {} });
+  work = await readWork(repo, workPath);
+  const extra = 'lib/unplanned.dart';
+  await put(repo, extra, '并行新增');
+  await submitPassingUnits({ repo, work, workPath, packPath, units });
+  // 新业务目录中的已确认交付与栈默认目录内的未归属变化应分别处理。
+  const helper = 'shared/loading.dart';
+  await put(repo, helper, '新加载器');
+  const result = await readWork(repo, units[0].resultPath);
+  result.files.push(helper);
+  await putJson(repo, units[0].resultPath, result);
+  await completeUnit({ ...binding, resultPath: units[0].resultPath });
+  const state = await readWork(repo, work.evidenceRoot + '/execution-state.json');
+  assert.ok(state.units[0].delivery.files.includes(extra));
+  assert.ok(state.units[0].delivery.unattributedFiles.includes(extra));
+  work = await readWork(repo, workPath);
+  await bindEvidence({ repo, work, workPath, packPath, stage });
+  await transitionWork({ ...binding, to: 'VALIDATING', args: {} });
+  const passed = await transitionWork({ ...binding, to: 'PASSED', args: {} });
+  assert.equal(passed.metadata.gitCommit.status, 'committed', passed.metadata.gitCommit.reason);
+  assert.deepEqual(git('ls-tree', '-r', '--name-only', 'HEAD').split(/\r?\n/), ['lib/sample.dart', helper]);
+  assert.equal(git('status', '--porcelain', '--', extra), '?? ' + extra);
 });
 
 test('基础工程提交遇到同路径暂存仍保留验收，拒绝重试时夹带新内容，恢复后只提交一次', async t => {

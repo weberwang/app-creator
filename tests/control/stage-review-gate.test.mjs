@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { assertEngineeringReviews } from '../../skills/app-workflow-control/scripts/runtime/engineering-review-gate.mjs';
-import { callStage5ReviewTool, STAGE5_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { callStage5ReviewTool, readStage5Submission, reopenStage5Review, STAGE5_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { slotPath } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-records.mjs';
 import { advanceVisual, initializeWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
@@ -132,6 +132,37 @@ test('非视觉 V1 退回阻止生产，V4 退回或追加待审版本阻止通�
   assert.throws(() => assertEngineeringReviews(repo, loadWork(repo, workItem)), /main.*已退回/);
   const approved = await submit(await show('V4', 'runtime-acceptance', 'main', '已复验'));
   const extra = await show('V4', 'runtime-acceptance', 'extra');
+  // 复用同一轮已批准和待审的两张卡，确认只读查询不会轮换代次或覆盖原决定。
+  await t.test('V4 验证后发生新变化只允许查看原卡，禁止审批与新送审，撤除变更后恢复', async () => {
+    const path = await put(repo, 'lib/unreported.dart', 'const unreported = true;');
+    const args = { workItemPath: workItem, manifestPath: 'cards/extra.json' };
+    const reopened = await reopenStage5Review(repo, { ...args, generation: extra.reviewVersion }, 'runtime-acceptance');
+    for (const snapshot of [reopened, await callStage5ReviewTool(repo, 'read_stage5_review', args), readStage5Submission(extra.token)]) {
+      assert.equal(snapshot.reviewVersion, extra.reviewVersion);
+      assert.equal(snapshot.decision, 'PENDING');
+      assert.match(snapshot.deliveryWarning, /[\u4e00-\u9fff].*lib\/unreported\.dart/u);
+    }
+    const main = await callStage5ReviewTool(repo, 'read_stage5_review', { ...args, manifestPath: 'cards/main.json' });
+    assert.equal(main.decision, 'APPROVED');
+    assert.deepEqual(main.decisionRef, approved.decisionRef);
+    // 原始令牌和重开签发的令牌都必须在提交时重新核对工程。
+    for (const card of [extra, reopened]) await assert.rejects(submit(card), { code: 'VERIFICATION_STALE' });
+    await assert.rejects(submit(reopened, 'REJECTED'), { code: 'VERIFICATION_STALE' });
+    // 变更清单很长时，卡片保留可操作的原因，不能让文件列表覆盖整个编辑区。
+    const more = await put(repo, 'lib/' + 'long'.repeat(35) + '.dart', 'const pending = true;');
+    const warning = readStage5Submission(reopened.token).deliveryWarning;
+    assert.match(warning, /验证后工程内容已变化.*草稿.*重新验证/u);
+    assert.ok(warning.length < 100);
+    await rm(join(repo, more));
+    await assert.rejects(show('V4', 'runtime-acceptance', 'new'), { code: 'VERIFICATION_STALE' });
+    await rm(join(repo, path));
+    const restored = readStage5Submission(extra.token);
+    assert.equal(restored.reviewVersion, extra.reviewVersion);
+    assert.equal(restored.decision, 'PENDING');
+    assert.equal(restored.deliveryWarning, undefined);
+    // 已注册窗口按字段刷新，撤除变更后旧警示也必须解除。
+    assert.equal(Object.assign({}, reopened, restored).deliveryWarning, undefined);
+  });
   await assert.rejects(transitionWork({ repo, workItem, to: 'PASSED', args: { decision: approved.decisionRef.path } }), /extra.*待用户确认/);
   assert.equal(loadWork(repo, workItem).globalState, 'VALIDATING');
   await submit(extra);

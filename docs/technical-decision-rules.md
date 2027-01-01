@@ -278,7 +278,7 @@
 | L01 | 验 | [准备执行包](../skills/app-creator-workflow/references/decision-l.md#decision-l01) | 逐项关联本批需求、活跃模块、设计来源、实施或复用单元及验收命令，冻结对应来源路径。 | 当前需求和各级必要前置均须有真实覆盖，实施后不得通过删项或后置缩小冻结范围。 |
 | L02 | 验 | [安排执行顺序](../skills/app-creator-workflow/references/decision-l.md#decision-l02) | 按实际前置安排单元数组，序号从 1 连续递增，依赖只能指向已安排的更早批次。 | 控制器只按数组组织和校验批次，不自动拓扑排序或启动命令进程。 |
 | L03 | 验 | [尝试并行](../skills/app-creator-workflow/references/decision-l.md#decision-l03) | 只有依赖已满足且写入范围互斥时才安排并行组，同组单元连续出现并至少包含两项。 | 无并行组时各单元串行，共享、集成和发布单元保持串行。 |
-| L04 | 验 | [核定文件所有权](../skills/app-creator-workflow/references/decision-l.md#decision-l04) | 为并行单元指定互不重叠的具体路径，检查父子关系、大小写及文件系统链接别名。 | 并行所有权不接受通配符、符号链接祖先或硬链接别名，不同串行批次可复用公共路径。 |
+| L04 | 验 | [核定文件所有权](../skills/app-creator-workflow/references/decision-l.md#decision-l04) | 并行先按职责和依赖分工。提供路径提示时核对父子关系、大小写及链接别名，普通实现不要求预列全部文件。 | 并行所有权不接受通配符、符号链接祖先或硬链接别名，不同串行批次可复用公共路径。 |
 | L05 | 验 | [变更冻结计划](../skills/app-creator-workflow/references/decision-l.md#decision-l05) | 执行后发现依赖、顺序、路径或验收命令需要变化时，走 RETURN 修订计划并建立新的证据目录和执行记录。 | 旧结果可留作历史，不能用它证明变更后的计划已通过。 |
 | L06 | 验 | [推进下一批](../skills/app-creator-workflow/references/decision-l.md#decision-l06) | 当前批每个单元均有有效 PASS 结果后，才推进下一批。 | 并行组内可以乱序登记，未提交或失败的单元不能跳过。 |
 | L07 | 验 | [提交命令证据](../skills/app-creator-workflow/references/decision-l.md#decision-l07) | 每条冻结命令对应真实输出、命令序号和退出结果，静默命令使用标准采集记录。 | 空文件或人工填写的成功文字不能证明命令执行，历史冻结证据需与可变业务文件分开保存。 |

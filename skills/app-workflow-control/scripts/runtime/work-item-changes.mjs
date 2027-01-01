@@ -1,8 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fchmodSync, fstatSync, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setImmediate as yieldToSignals } from 'node:timers/promises';
 import { atomicWriteJson, fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
+import { ambiguousDeliveryPaths, captureGitStart, hasRepository } from './stage-git-commit.mjs';
+import { gitRecoveryConflicts, initialGitConflict } from './stage-git-index.mjs';
 import { assertOwnedPath } from './validation.mjs';
 import { loadWork } from './workflow.mjs';
 import { withWorkLock } from './work-lock.mjs';
@@ -96,6 +98,60 @@ function equalSnapshot(left, right) {
   return left === null ? right === null : right !== null && left.base64 === right.base64 && left.size === right.size && left.mode === right.mode;
 }
 
+/** 与工程基线使用同一内容摘要，二进制快照按原始字节计算。 */
+function snapshotHash(snapshot) {
+  return createHash('sha256').update(Buffer.from(snapshot.base64, 'base64')).digest('hex');
+}
+
+/** 与文件系统使用相同的大小写语义，避免逐条解析不参与恢复的项目路径。 */
+function inventoryByKey(inventory) {
+  return new Map(Object.entries(inventory).map(([path, row]) =>
+    [process.platform === 'win32' ? path.toLowerCase() : path, row]));
+}
+
+/** 手动冻结只能证明指定版本。若实施起点不同或执行中发现混杂，就不能据此接管整份文件。 */
+function recoveryConflicts(repo, work, record) {
+  const paths = record.files.map(entry => entry.path);
+  const conflicts = new Set();
+  if (record.evidenceRoot !== work.evidenceRoot) throw new WorkflowError('变更记录不属于本轮实施');
+  const statePath = work.evidenceRoot + '/execution-state.json';
+  const state = lstatSync(repoPath(repo, statePath).absolute, { throwIfNoEntry: false })
+    ? readJson(repo, statePath, '执行状态') : null;
+  if (state) {
+    const inventory = state.engineeringInventory;
+    if (state.workItemId !== work.workItemId || state.stack !== work.stack
+      || state.implementationPackageRef !== work.implementationPackageRef?.path
+      || !inventory || typeof inventory !== 'object' || Array.isArray(inventory)) {
+      throw new WorkflowError('缺少本轮实施的可信工程基线，不能恢复文件');
+    }
+    const groups = new Map(state.executionPlan.units.map(unit => [unit.unitId, unit.parallelGroup]));
+    const ambiguous = ambiguousDeliveryPaths(repo, state.units.map(unit => ({
+      parallelGroup: groups.get(unit.unitId), delivery: unit.delivery,
+    })));
+    // 只核对待恢复文件的实际原文，不因时间戳重写误报冲突，也不重读无关工程文件。
+    const beforeByKey = inventoryByKey(inventory);
+    const verified = state.verifiedChanges && inventoryByKey(state.verifiedChanges);
+    for (const { path, before, after } of record.files) {
+      const key = fileIdentityKey(repo, path);
+      const row = beforeByKey.get(key);
+      const matches = before === null ? !beforeByKey.has(key)
+        : row?.[6] === 1 && row[5] === snapshotHash(before);
+      // 单元尚在实施时依赖显式操作记录，验证完毕后还须核对封存版本，不能撤回后续写者的内容。
+      const stale = verified && verified.get(key) !== (after === null ? null : snapshotHash(after) + ':1');
+      if (!matches || stale || ambiguous.has(key)) conflicts.add(path);
+    }
+  } else if (work.implementationPackageRef && !['PROPOSAL', 'REVIEW'].includes(work.globalState)) {
+    throw new WorkflowError('实施状态丢失，不能确认恢复范围');
+  }
+  if (hasRepository(repo) || record.gitStart || state?.gitStart) {
+    const atCapture = initialGitConflict(repo, record.gitStart);
+    for (const path of paths) if (atCapture(path)) conflicts.add(path);
+    const start = state ? state.gitStart : record.gitStart;
+    for (const path of gitRecoveryConflicts(repo, start, paths)) conflicts.add(path);
+  }
+  return conflicts;
+}
+
 /** 生成有界文本预览，二进制文件只显示路径和大小。 */
 function describe(snapshot) {
   if (!snapshot) return { exists: false };
@@ -122,7 +178,9 @@ export async function beginChanges(repo, { workItemPath, paths }, signal) {
       return { path, before: capture(repo, work, path) };
     });
     const id = randomUUID();
+    const gitStart = captureGitStart(repo, files.map(entry => entry.path));
     const record = { schemaVersion: '1.0', id, workItemPath: initial, workItemId: work.workItemId,
+      evidenceRoot: work.evidenceRoot, gitStart,
       projectId: work.projectId, status: 'capturing', files, pending: null };
     await atomicWriteJson(repo, recordPath(id), record);
     return { id, workItemPath: initial, files: files.map(({ path, before }) => ({ path, before: describe(before) })) };
@@ -147,11 +205,13 @@ export function previewChanges(repo, { workItemPath, id, direction }) {
   if (!['undo', 'reapply'].includes(direction)) throw new WorkflowError('方向必须为 undo 或 reapply');
   const { work, record } = readRecord(repo, workItemPath, id);
   if (record.status !== 'sealed') throw new WorkflowError('请先封存实施后的文件版本');
+  const conflicts = recoveryConflicts(repo, work, record);
   const files = record.files.map((entry) => {
     const current = capture(repo, work, entry.path);
     const from = direction === 'undo' ? entry.after : entry.before;
     const to = direction === 'undo' ? entry.before : entry.after;
-    const state = equalSnapshot(current, to) ? 'already' : equalSnapshot(current, from) ? 'ready' : 'conflict';
+    const state = equalSnapshot(current, to) ? 'already'
+      : !conflicts.has(entry.path) && equalSnapshot(current, from) ? 'ready' : 'conflict';
     return { path: entry.path, state, from: describe(from), to: describe(to), current: describe(current) };
   });
   const pending = record.pending ? { path: record.pending.path, direction: record.pending.direction } : null;
@@ -195,6 +255,7 @@ export async function recoverChanges(repo, { workItemPath, id }, signal) {
     const from = pending.direction === 'undo' ? entry.after : entry.before;
     const to = pending.direction === 'undo' ? entry.before : entry.after;
     if (!equalSnapshot(pending.from, from) || !equalSnapshot(pending.to, to)) throw new WorkflowError('中断记录与冻结版本不匹配');
+    if (recoveryConflicts(repo, work, record).has(entry.path)) throw new WorkflowError('文件归属存在冲突，保留中断记录');
     const target = capture(repo, work, pending.path);
     const stash = capture(repo, work, pending.stash, true);
     if (stash && !equalSnapshot(stash, from)) throw new WorkflowError('暂存文件发生变化，请人工核对');
@@ -222,7 +283,7 @@ export async function applyChanges(repo, { workItemPath, id, direction, paths },
       return match;
     });
     if (new Set(chosen.map((item) => fileIdentityKey(repo, item.path))).size !== chosen.length) throw new WorkflowError('文件清单存在重复路径');
-    if (chosen.some((item) => item.state === 'conflict')) throw new WorkflowError('选定文件包含后续修改，请先处理冲突');
+    if (chosen.some((item) => item.state === 'conflict')) throw new WorkflowError('选定文件包含后续修改或归属不明，请先处理冲突');
     const changed = [];
     for (const item of chosen.filter((value) => value.state === 'ready')) {
       // 交还事件循环以接收终止信号，此时尚未进入本文件的日志临界区。

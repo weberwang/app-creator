@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { rm } from 'node:fs/promises';
 import test from 'node:test';
+import { loadReviewForWorkshop } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
+import { workshopDeliverySummary } from '../../skills/app-workflow-control/scripts/runtime/workshop-delivery-summary.mjs';
+import { createFixture, putJson, readWork } from './controller-fixture.mjs';
 import { open, panel, sample } from './stage5-review-harness.mjs';
 
 /** 构造同组两个待审项和一个未就绪批次，附项只持有展示用键。 */
@@ -305,6 +309,39 @@ test('V2 同名附项展开才取图，解码失败时主项退修不能绕过�
   assert.deepEqual(structuredClone(ui.current().params.arguments.deliveryDecisions), [{ key, decision: 'APPROVED' }]);
 });
 
+test('V4 工程有未登记改动时阻止通过和退修，同稿解除警示后保留草稿', async () => {
+  const deliveryWarning = '当前工程有未登记的改动。';
+  const state = group({ stage: 'V4', kind: 'runtime-acceptance' });
+  const ui = await card({ ...state, deliveryWarning });
+  const button = ui.getNode('approve'), feedback = ui.getNode('feedback'), status = ui.getNode('status');
+  const banner = ui.getNode('connection');
+  const method = 'ui/notifications/workshop-reconnected';
+  const params = { reviewVersion: state.reviewVersion, editorSession: 'renewed', token: 'new' };
+  assert.equal(banner.hidden, false);
+  assert.equal(banner.textContent, deliveryWarning);
+  assert.match(status.textContent, /暂不能通过或退回/);
+  assert.match(status.previousElementSibling.textContent, /编辑草稿/);
+  assert.equal(button.disabled, true);
+  button.dispatch('click');
+  assert.equal(feedback.disabled, false);
+  feedback.value = '调整第二关';
+  feedback.dispatch('input');
+  await ui.deliver({ method, params: { ...params, reviewVersion: 'other' } });
+  assert.equal(banner.hidden, false);
+  assert.equal(button.disabled, true);
+  button.dispatch('click');
+  assert.equal(calls(ui, 'submit_stage5_review').length, 0);
+  await ui.deliver({ method, params });
+  assert.equal(banner.hidden, true);
+  assert.equal(button.disabled, false);
+  assert.equal(feedback.value, '调整第二关');
+  await ui.deliver({ method, params: { ...params, deliveryWarning } });
+  assert.equal(banner.hidden, false);
+  assert.equal(banner.textContent, deliveryWarning);
+  assert.equal(button.disabled, true);
+  assert.equal(feedback.value, '调整第二关');
+});
+
 test('V4 附项分别读取三张对照图和其他图片，仅允许有意见的附项带缺图退修', async () => {
   const state = group({ stage: 'V4', kind: 'runtime-acceptance' });
   const peer = state.delivery.peers[0];
@@ -348,4 +385,61 @@ test('单项仍可按关卡标记，调整批次范围无需选择且不产生�
   choice.getNode('approve').dispatch('click');
   assert.equal(choice.current().params.arguments.decision, 'REJECTED');
   assert.equal(choice.current().params.arguments.selectedId, undefined);
+});
+
+test('工程审阅缺证据时不采信清单自填的通过结论，保留目标、待验证状态与退修入口', async t => {
+  const { repo, workPath } = await createFixture();
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = await readWork(repo, workPath);
+  work.globalState = 'VALIDATING';
+  const manifestPath = await putJson(repo, 'review.json', {
+    schemaVersion: '1.0', workItemId: work.workItemId, mode: 'all', reviewId: 'foundation',
+    title: '基础工程', stage: '4', kind: 'foundation-review',
+    items: [{ id: 'startup', title: '启动', deliverySummary: { results: ['自报通过'] } }],
+  });
+  const { manifest, items } = loadReviewForWorkshop(repo, work, manifestPath, 'foundation-review');
+  const ui = await card(sample({ ...manifest, items }));
+  const text = nodes(ui.getNode('delivery-summary')).map(node => node.textContent);
+  assert.ok(text.includes(work.objective));
+  assert.match(text.join(' '), /待验证.*待人工审阅/u);
+  assert.doesNotMatch(text.join(' '), /通过/u);
+  ui.getNode('feedback').value = '请补充启动验证';
+  ui.getNode('feedback').dispatch('input');
+  ui.getNode('approve').dispatch('click');
+  assert.equal(ui.current().params.arguments.decision, 'REJECTED');
+});
+
+test('V4 主附项独立展示实测、风险和人工项，命令与差异只在折叠详情中出现', async t => {
+  const { repo, workPath } = await createFixture({ type: 'MODULE', stack: 'nodejs' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = await readWork(repo, workPath);
+  work.gateStatus.F3 = 'PASS';
+  work.implementationPackageRef = { path: 'plan.json' };
+  work.evidenceRef = { path: await putJson(repo, 'evidence.json', { items: [{ category: 'tests', path: 'run.log', status: 'PASS' }] }) };
+  // 这里模拟开卡前已校验的展示输入，仅验证摘要内容和交互，不据此认定模块实际通过。
+  const resultPath = await putJson(repo, 'result.json', {
+    commandOutputs: [{ command: 'node --test', exitCode: 0, outputFile: 'run.log' }],
+  });
+  const delivery = { files: ['src/load.ts', 'src/shared.ts'], deletedFiles: ['src/old.ts'], unattributedFiles: ['src/shared.ts'] };
+  await putJson(repo, work.evidenceRoot + '/execution-state.json', {
+    units: [{ unitId: 'load', delivery }], executionPlan: { units: [{ resultPath }] },
+  });
+  const data = workshopDeliverySummary(repo, work, {
+    entryPoint: '从关卡页进入', entryRef: { path: 'src/load.ts' }, sessionId: 'run-1',
+    coverage: [{ consumer: '第二关', action: '失败后重试', result: '只创建一次角色', durationMs: 10, budgetMs: 16 }],
+    unverified: ['manual-visual', 'physical-device'],
+  });
+  const state = group({ stage: 'V4', kind: 'runtime-acceptance' });
+  state.items = [{ id: 'load', title: '加载', deliverySummary: data }];
+  state.delivery.peers[0].items = [{ id: 'exit', title: '退出', deliverySummary: { ...data, objective: '核对退出流程' } }];
+  const ui = await card(state);
+  const root = ui.getNode('delivery-summary');
+  const details = root.children.find(node => node.className === 'delivery-details');
+  assert.ok(details && !details.open);
+  const visible = root.children.filter(node => node !== details).flatMap(nodes).map(node => node.textContent).join(' ');
+  assert.match(visible, /从关卡页进入.*本轮未验证 · 真机.*1 个文件归属不明.*第二关.*失败后重试.*只创建一次角色.*人工体验、人工视觉/u);
+  assert.doesNotMatch(visible, /src\/|run\.log|node --test|核对退出流程/u);
+  const hidden = nodes(details).map(node => node.textContent).join(' ');
+  assert.match(hidden, /run-1[\s\S]*node --test.*run\.log[\s\S]*归属不明 · src\/shared.ts[\s\S]*删除 · src\/old.ts/u);
+  assert.ok(nodes(ui.getNode('delivery-peers')).some(node => node.textContent === '核对退出流程'));
 });

@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer';
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { assertDisplayAssessment, changesDisplay } from './change-display.mjs';
 import { workCategory } from './constants.mjs';
 import { fileIdentityKey, readJson, repoPath, requireFile, WorkflowError } from './io.mjs';
@@ -17,6 +17,28 @@ const REQUIREMENT_SCOPES = new Set(['current', 'later', 'excluded']);
 /** 返回当前技术栈必须逐项检查的领域，不自动启用这些功能。 */
 export function systemCoverageAreas(stack) {
   return [...COMMON_AREAS, ...(GAME_STACKS.has(stack) ? GAME_AREAS : APP_AREAS)];
+}
+
+/** 直接回读原始实施包时与控制器生成规则保持一致，保留已绑定的真实结果路径。 */
+export function unitResultPath(work, unit) {
+  return unit.resultPath ?? `${work.evidenceRoot}/unit-${unit.unitId}.json`;
+}
+
+/** 只读取绑定当前单元的实际交付。影响预览可以早于实施，正式审计不能用计划路径补足缺失的结果。 */
+export function readUnitDelivery(repo, work, unit, { optional = false, records } = {}) {
+  if (optional && !unit.resultPath && !work.evidenceRoot) return;
+  const path = unitResultPath(work, unit);
+  if (optional && !existsSync(repoPath(repo, path).absolute)) return;
+  const result = readJson(repo, path, '执行单元交付结果');
+  if (result?.schemaVersion !== '1.0' || result.workItemId !== work.workItemId || result.stack !== work.stack
+    || result.unitId !== unit.unitId || result.sequence !== unit.sequence || result.status !== 'PASS' || result.exitCode !== 0
+    || typeof result.implementationPackageRef !== 'string'
+    || fileIdentityKey(repo, result.implementationPackageRef) !== fileIdentityKey(repo, work.implementationPackageRef.path)
+    || !Array.isArray(result.files) || !Array.isArray(result.deletedFiles ?? []) || !Array.isArray(result.unattributedFiles ?? [])) {
+    throw new WorkflowError('执行单元交付结果身份、状态或文件清单无效：' + unit.unitId);
+  }
+  records?.set(path, result);
+  return result;
 }
 
 /** 拒绝缺失字段和未声明字段，避免拼写错误被当作有效覆盖。 */

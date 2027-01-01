@@ -270,7 +270,7 @@ V2 的每个 `ui`、`hud`、`world` 组用 `art` 数组登记实际美术来源�
 | 文件 | 必填内容 |
 | --- | --- |
 | 两份 JSON | 同一 `workItemId`、`stack`、`productionGroupsRef`、`sessionId` 和 `observations`。有 `visualRestoration` 时两份实测一致，三维报告的 `engineSessionId` 与运行会话一致 |
-| `module-observations` | 另填 `schemaVersion: "1.0"`、`implementationPackageRef`、实际体验或调用入口 `entryPoint`、该入口对应的本轮实际交付文件 `entryRef: {path}` 和 `unverified`。按工作项原样带入适用的 `objectId`、`hostId`。报告若重复这些身份、入口或未验证项，值须一致 |
+| `module-observations` | 另填 `schemaVersion: "1.0"`、`implementationPackageRef`、实际体验或调用入口 `entryPoint`、对应的工程入口 `entryRef: {path}` 和 `unverified`。入口可来自本轮交付或已绑定的正式生产组，不能用文档、测试或日志替代。按工作项原样带入适用的 `objectId`、`hostId`。报告若重复这些身份、入口或未验证项，值须一致 |
 | 两份 `observations[]` | 按冻结的每个组与状态组合各记录一次，无状态组只录一次且省略 `stateId`。逐行对应 `groupId`、适用的 `stateId`、实际消费者 `consumer`、操作 `action`、具体结果 `result` 及本行全部专项实测 |
 | 仅原始行 | 加 `sourceRef: {path}` 指向该组 V2 正式源，`entryKeys` 列出该采样点全部应验条目，`startMs`、`endMs` 为实测起止时间，`budgetMs` 为适用预算。三者均为有限数，起点非负，耗时须大于零且不超过预算 |
 | 仅报告行 | 加 `outputRef: {path}` 指向上述同一份 `module-observations`。报告不替代各栈工程证据或独立专项附件 |

@@ -20,7 +20,7 @@
 - 纳入控制器的任务使用当前项目中的一个 Work Item，机器字段以 [Work Item Schema](../../app-workflow-control/schemas/work-item.schema.json) 和 [模板](../../app-workflow-control/templates/work-item.json) 为准。Work Item 绑定目标、技术栈、工作类型、阶段、允许/禁止路径、工程门状态、证据根和可选视觉/拷问引用。直接处理的任务按[任务编排](workflow.md#按任务选择编排)保存适用记录。
 - 控制器工作项实施前，以 [Implementation Package Schema](../../app-workflow-control/schemas/implementation-package.schema.json) 冻结实施单元顺序、并行组与依赖、所有者、写入路径、结果文件路径和实际验收命令。并行组与依赖组的激活规则以[控制器实施执行参考](../../app-workflow-control/references/implementation-execution.md)为准。实施单元路径必须在 Work Item 允许范围内，并避开禁止范围；不要从 profile 的建议目录扩大工作项授权。
 - 执行者实际运行单元中声明的命令，在报告中引用冻结命令的 1 起始序号及输出路径。结构化采集提供真实退出码，普通文本日志需在报告中填写退出码。控制器按计划补全命令并写入 [Execution Result](../../app-workflow-control/schemas/execution-result.schema.json)。正常非空原始日志可直接引用；静默命令使用标准采集 JSON 保存真实 `command`、`exitCode`、`stdout`、`stderr`，后两项允许为空，不能补写虚构成功文本。独立 [命令采集入口](../../app-workflow-control/scripts/capture-command.mjs) 会显式运行当前批次的冻结命令；`plan`、`record`、`unit-check` 均不代跑命令。`unit-check` 核对范围、命令绑定、结果和依赖，同一并行组结果齐备后才激活下一批。
-- 结果的 `files` 列仍存在的实际交付，删除通过可选 `deletedFiles` 单独申报，两者至少一类非空。删除必须属于单元所有权、具有实施前冻结的真实文件基线，且登记时确已不存在；有效结果后重新创建该路径将使结果失效。控制记录与证据保护规则不因清理而放宽。
+- 交付清单由控制器按实际工程变化生成。删除核对实施前的真实文件基线和当前缺失状态，保留控制记录、授权、并行冲突及证据保护。未确认归属的差异不自动提交或恢复。
 - [Evidence Manifest](../../app-workflow-control/schemas/evidence-manifest.schema.json) 逐项引用真实文件与 `PASS`/`FAIL`/`NOT_RUN`，须绑定当前 Work Item、技术栈、实施包和适用视觉阶段。机器控制器检查文件和业务关系，不证明它实际执行过命令，不自动判断运行画面、音质、手感或素材质量。
 
 领域参考中的 `baselineId`、原生 Work Item、Implementation Package 或 Evidence 等字段只属于独立领域输入；按对应 `app-stack-<stack>/references/domain-validation.md` 准备，不得塞回当前公共 Work Item、实施包或 Evidence Schema，也不得据此建立第二套状态权威。已明确覆盖同一目标和动作的真实用户批准应复用原消息引用，不重复索要相同批准。

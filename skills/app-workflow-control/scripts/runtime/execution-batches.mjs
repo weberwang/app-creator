@@ -5,6 +5,15 @@ import { WorkflowError } from './io.mjs';
 const PARALLEL_FORBIDDEN_TYPES = new Set(['SHARED', 'INTEGRATION', 'RELEASE']);
 const GLOB_MARKERS = /\*/;
 
+/** 单任务复用需求覆盖中已经列出的验收命令，多任务仍须显式指定依赖和批次。 */
+export function plannedUnits(plan) {
+  if (plan.executionUnits !== undefined || !Array.isArray(plan.systemCoverage?.modules)) return plan.executionUnits;
+  const checks = plan.systemCoverage.modules.flatMap(module => module?.verifications ?? []);
+  const ids = new Set(checks.map(check => check?.unitId));
+  if (ids.size !== 1) return;
+  return [{ unitId: checks[0]?.unitId, owner: 'main', acceptanceCommands: [...new Set(checks.map(check => check?.command))] }];
+}
+
 /** 将固定顺序的执行单元分组成连续批次，不重排计划者声明的顺序。 */
 export function buildExecutionBatches(units, { repo } = {}) {
   const batches = [];

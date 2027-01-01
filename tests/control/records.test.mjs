@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { loadProfile } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
-import { completeUnit, initializeWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { completeUnit, initializeWork, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { prepareWorkRecords, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { validateEvidence } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { prepareImplementation } from './module-phase-fixture.mjs';
@@ -100,6 +100,61 @@ async function writeReport(fixture, work, unitId, { exitCode = 0, evidence = [],
   return { reportPath, report, outputFile, unit: plannedUnit };
 }
 
+test('并行任务不填路径时共同核验未归属的差异，各自保留真实命令输出', async t => {
+  const fixture = await createFixture({ id: 'observed-parallel' });
+  const { repo, workPath: workItem } = fixture;
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const units = ['left', 'right'].map(id => unit(id, { type: 'MODULE', paths: undefined, parallelGroup: 'features' }));
+  const { work } = await start(fixture, units);
+  await put(repo, 'lib/entry.dart', 'entry');
+  await put(repo, 'shared/loading.dart', 'helper');
+  for (const { unitId } of units) {
+    const outputFile = await put(repo, work.evidenceRoot + '/' + unitId + '.log', 'node --version\nv22\n');
+    const reportPath = await putJson(repo, work.evidenceRoot + '/' + unitId + '.json',
+      { commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile }], evidence: [] });
+    const { metadata } = await recordWorkResult({ repo, workItem, unitId, reportPath });
+    const result = await readJson(repo, metadata.resultPath);
+    assert.deepEqual(result.unattributedFiles, ['lib/entry.dart', 'shared/loading.dart']);
+    assert.deepEqual(result.files, result.unattributedFiles);
+    await completeUnit({ repo, workItem, resultPath: metadata.resultPath });
+  }
+  assert.deepEqual(inspectWork(repo, loadWork(repo, workItem)).activeBatch, []);
+});
+
+test('单任务从需求验证映射生成计划，零路径填报并按真实差异核验后续变动', async t => {
+  const { repo, workPath: workItem } = await createFixture({ id: 'observed' });
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const work = loadWork(repo, workItem);
+  const planPath = await putJson(repo, 'docs/feature.json', { systemCoverage: createSystemCoverage(repo, work, [unit('feature')]) });
+  await put(repo, 'lib/remove.dart', 'old');
+  await put(repo, 'lib/same.dart', 'unchanged');
+  const plan = await prepareWorkRecords({ repo, workItem, planPath });
+  assert.deepEqual(plan.metadata.unitIds, ['feature']);
+  await transitionWork({ repo, workItem, to: 'IMPLEMENTING', args: {} });
+  await put(repo, 'lib/same.dart', 'unchanged');
+  await rm(resolve(repo, 'lib/remove.dart'));
+  await put(repo, 'shared/loading.dart', 'helper');
+  await put(repo, 'lib/entry.dart', 'entry');
+  await put(repo, 'lib/.env', 'private');
+  const outputFile = await put(repo, work.evidenceRoot + '/check.log', '测试日志');
+  const reportPath = await putJson(repo, 'docs/current-report.json', {
+    commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile }], evidence: [],
+  });
+  const recorded = await recordWorkResult({ repo, workItem, reportPath });
+  assert.deepEqual(recorded.metadata.verification, { expanded: true, moduleIds: ['fixture-module-1'], commands: ['node --version'] });
+  const result = await readJson(repo, recorded.metadata.resultPath);
+  assert.deepEqual(result.files.sort(), ['lib/entry.dart', 'shared/loading.dart']);
+  assert.deepEqual(result.deletedFiles, ['lib/remove.dart']);
+  assert.equal(result.unattributedFiles.length, 3);
+  await completeUnit({ repo, workItem });
+  assert.deepEqual((await readJson(repo, recorded.metadata.resultPath)).files, result.files);
+  const active = loadWork(repo, workItem);
+  await put(repo, 'lib/entry.dart', 'entry');
+  assert.equal(inspectWork(repo, active).status, 'PASS');
+  await put(repo, 'lib/entry.dart', 'other');
+  assert.match(inspectWork(repo, active).blocking.join(' '), /验证后工程内容已变化.*entry.dart/);
+});
+
 test('报告按命令序号绑定冻结计划，拒绝缺失、重复、越界及不符的采集记录', async (t) => {
   const fixture = await createFixture({ id: 'indexed-commands' });
   t.after(() => rm(fixture.repo, { recursive: true, force: true }));
@@ -135,7 +190,7 @@ test('报告按命令序号绑定冻结计划，拒绝缺失、重复、越界�
   ]);
 });
 
-test('从 Work Item 推导包身份、阶段、序号与结果路径，并收窄允许范围', async (t) => {
+test('从 Work Item 推导包身份、阶段、序号与结果路径，计划不改写项目权限', async (t) => {
   const fixture = await createFixture({ id: 'page-records', type: 'PAGE', state: 'PROPOSAL' });
   t.after(() => rm(fixture.repo, { recursive: true, force: true }));
   const workBefore = await loadWork(fixture.repo, fixture.workPath);
@@ -152,7 +207,7 @@ test('从 Work Item 推导包身份、阶段、序号与结果路径，并收窄
 
   assert.equal(result.status, 'PASS');
   assert.equal(work.planningRef.path, planPath);
-  assert.deepEqual(work.allowedPaths, ['lib/screen.dart']);
+  assert.deepEqual(work.allowedPaths, workBefore.allowedPaths);
   assert.deepEqual(work.gateStatus, { F0: 'PASS', F1: 'FAIL', F2: 'NOT_RUN', F3: 'NOT_RUN', F4: 'NOT_RUN' });
   assert.equal(pack.workItemId, 'page-records');
   assert.equal(pack.stack, 'flutter');
@@ -221,6 +276,9 @@ test('拒绝身份注入、未知字段、越界路径和覆盖控制记录的�
     /未知字段/,
   );
 
+  const restricted = loadWork(fixture.repo, fixture.workPath);
+  restricted.allowedPaths = ['lib'];
+  await putJson(fixture.repo, fixture.workPath, restricted);
   await putPlan(fixture, 'docs/outside-plan.json', [unit('one', { paths: ['outside/file.dart'] })]);
   await assert.rejects(
     prepareWorkRecords({ repo: fixture.repo, workItem: fixture.workPath, planPath: 'docs/outside-plan.json' }),

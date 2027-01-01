@@ -14,7 +14,7 @@ async function put(repo, path, content) {
 }
 
 /** 准备同一工作项的实施包、已交付文件、实施前基线与清理候选。 */
-async function setup(t) {
+async function setup(t, { unreported = false } = {}) {
   const fixture = await createFixture();
   const { repo } = fixture;
   t.after(() => rm(repo, { recursive: true, force: true }));
@@ -27,13 +27,18 @@ async function setup(t) {
     [`${evidenceRoot}/drafts/layout.txt`]: '临时草图' };
   await put(repo, 'lib/old.dart', files['lib/old.dart']);
   const { packPath, units } = await bindImplementation({ repo, work, workPath: workItemPath, stage: 'V4', unitPaths: ['lib/**'] });
+  // 不预报路径，验证清理只依据实施前快照、实际结果与清理登记。
+  const pack = await readWork(repo, packPath);
+  delete pack.executionUnits[0].paths;
+  await putJson(repo, packPath, pack);
   work = await readWork(repo, workItemPath);
   work.globalState = 'REVIEW';
   work.gateStatus = { F0: 'PASS', F1: 'PASS', F2: 'PASS', F3: 'NOT_RUN', F4: 'NOT_RUN' };
   await putJson(repo, workItemPath, work);
   await transitionWork({ repo, workItem: workItemPath, to: 'IMPLEMENTING', args: {} });
   work = await readWork(repo, workItemPath);
-  await submitPassingUnits({ repo, work, workPath: workItemPath, packPath, units, declaredPaths: [['lib/new.dart', 'lib/old.dart']] });
+  await submitPassingUnits({ repo, work, workPath: workItemPath, packPath, units,
+    declaredPaths: [unreported ? ['lib/old.dart'] : ['lib/new.dart', 'lib/old.dart']] });
   for (const [path, content] of Object.entries(files)) await put(repo, path, content);
   await completeUnit({ repo, workItem: workItemPath, resultPath: units[0].resultPath });
   work = await readWork(repo, workItemPath);
@@ -48,6 +53,14 @@ async function setup(t) {
     deleteWorkflowFiles: false, deleteEngineeringFiles: false };
   return { repo, args, entries, manifestPath, evidenceRoot, work, units, packPath };
 }
+
+test('自动发现的未归属文件即使被清理清单点名也须保留', async t => {
+  const { repo, args } = await setup(t, { unreported: true });
+  const result = collectResetFiles(repo, { ...args, deleteEngineeringFiles: true });
+  const row = result.files.find(item => item.path === 'lib/new.dart');
+  assert.equal(row.action, 'keep');
+  assert.match(row.reason, /归属尚未确认/);
+});
 
 test('预览独立组合两种清理选项，并保留实施前已有文件', async (t) => {
   const { repo, args, evidenceRoot } = await setup(t);

@@ -84,6 +84,18 @@ test('游戏与非游戏的来源需求可共同关联真实最终用例及验�
   }
 });
 
+test('省略结果路径时仍从当前工作项核验真实命令输出', t => {
+  const f = fixture(t);
+  f.work.evidenceRoot = 'evidence';
+  delete f.pack.executionUnits[0].resultPath;
+  const check = mappings(f).get('final-case');
+  /** 来源文件必须位于控制器为该单元生成的位置。 */
+  const verify = () => validateIntegrationSystemCase(f.repo, f.work, f.pack, check, f.actual, { verifyIdentity: f.verifyIdentity });
+  assert.throws(verify, /不存在/);
+  f.put('evidence/unit-final-unit.json', f.result);
+  assert.doesNotThrow(verify);
+});
+
 test('遗漏当前需求、引用非当前需求或重复映射都不能通过', (t) => {
   const f = fixture(t);
   f.scope.systemCoverageMappings.pop();

@@ -19,11 +19,11 @@
 | `current-requirements` | 指定阶段 5 模块，只读生成[四份当前版文档](current-requirements.md)，加 `--write` 保存一组 Markdown 文件 |
 | `check-global-visual-draft` | 在阶段 4 全局视觉出稿前用 `--proposal <方案路径>` 核对已确认的游戏画法或 App 视觉风格与界面策略。游戏首次用 `show_app_workshop`（`review: "stage4_style_review"`） 省略 `proposalPath`，收到 `stage4-style-source` 后按用户选择搜索关键词或依据文档推理，再带方案路径提交整套方案。有界面的非游戏 App 用 `show_app_workshop`（`review: "stage4_app_style_review"`） 提交[一套推荐方案及依据](stage4-style-review.md)，由用户确认或填写修改意见。收到 `stage4-online-reference` 时按[卡片按需联网](../references/visual-reference-research.md)处理。 |
 | 阶段 4 全局美术审阅 | 用 `show_app_workshop`（`review: "art_review"`）打开[当前审阅清单](stage5-review-cards.md#提交清单)。按[美术设定集](art-direction.md)先用 `global-style-sketches` 提交三张游戏风格草图或 [App 代表页草图](stage4-style-review.md#app-style-sketches)，再用 `global-art-boards` 整卡确认专项和适用的 UI 三选一。依据已签专项独立提交 [global-ui-standards](global-ui-standards.md)，确无 UI 时用 `uiOmittedReason` 说明并省略 UI 两步。适用决定齐全后用 `global-visual-baseline` 确认完整画面合成稿。正式角色默认在阶段 5 V2.0 制作，确需提前使用时在专项确认后用 `global-character-design` 单独送审。 |
-| `plan` | `--spec <计划路径>`，用 [计划模板](../templates/work-plan.json) 冻结实施包和空证据清单，收窄单元范围。阶段 5 的 `light` 模块须先登记需求分析，计划内 `productionAnalysis` 的 `functionIds` 填唯一执行单元的 `unitId`。 |
+| `plan` | `--spec <计划路径>`，用 [计划模板](../templates/work-plan.json) 冻结实施包和空证据清单，单任务可从需求覆盖推导执行单元，文件路径可省略。阶段 5 的 `light` 模块须先登记需求分析，计划内 `productionAnalysis` 的 `functionIds` 填唯一执行单元的 `unitId`。 |
 | `reassess` | `--spec <复核记录路径>`，在执行前补交有理由的 F0、F1 或 F2 结论。允许在返工的新轮次中提交，工作项仍需显式解除返工。 |
 | `rebind-upstream` | `--reason <原因>`，重验同一项目、同一技术栈已重审的产品或游戏方案。发布任务更换最终集成路径时附 `--final-integration <工作项路径>`。 |
-| `record` | `--unit <单元 ID> --report <报告路径>`。按 [执行报告模板](../templates/execution-report.json) 引用冻结命令序号和实际输出；结构化采集包含退出码，普通文本日志需提供退出码。结果保留完整冻结命令。 |
-| `unit-check` | `--result <结果路径>`，核对结果和证据绑定。失败命令、占位命令或缺少真实输出均无法通过。静默命令使用 [命令采集](../scripts/capture-command.mjs) 保存真实记录。 |
+| `record` | 默认归集[本轮命令采集](implementation-execution.md)与实际工程变化。多个活动单元加 `--unit <单元 ID>`。已有日志或专项证据用 `--report <报告路径>` 引用[执行报告](../templates/execution-report.json)，普通文本日志需提供退出码。 |
+| `unit-check` | 仅多个活动单元时指定 `--result <结果路径>`，核对结果和证据绑定。失败命令、占位命令或缺少真实输出均无法通过。静默命令使用 [命令采集](../scripts/capture-command.mjs) 保存真实记录。 |
 | `transition` | `--to <状态>`；`RETURN` 需 `--reason` 和 `--affected-scope`，恢复时按要求提供 `--return-resolution`。 |
 | `game-stage` | 从零游戏项目用 `--work-item <PROJECT路径> --spec <当前阶段JSON>` 提交阶段 1–3，或用 `--return-to <1\|2\|3> --reason <原因>` 回退；见[游戏项目阶段](../references/game-project-stages.md)。 |
 | `check-action` | `--action-id <动作 ID> --effect <受保护效果> --target <对象>`，逐效果核对精确批准；发布还须进入 `RELEASING`。 |

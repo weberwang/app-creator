@@ -15,6 +15,7 @@ __pycache__/
 !/docs/technical-decision-rules.md
 !/docs/technical-decision-review.md
 !/docs/workflow-reference-inventory.md
+!/docs/workflow-delivery-plan.md
 !/docs/stage5-image-text-restoration.md
 !/docs/graybox-upgrade.md
 

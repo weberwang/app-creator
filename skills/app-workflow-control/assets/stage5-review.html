@@ -67,6 +67,7 @@
       <p id="stage" class="meta"></p>
       <h1 id="title">工作流审阅</h1>
       <div id="delivery-scope" hidden></div>
+      <section id="delivery-summary" class="workshop-module-changes" hidden></section>
       <section id="module-changes" class="workshop-module-changes" hidden></section>
       <div id="stage4-art-progress" class="stage4-art-progress" hidden></div>
       <section id="comparison" hidden aria-labelledby="comparison-title">
@@ -190,8 +191,7 @@
       approve: document.getElementById('approve'),
     };
     const pending = new Map();
-    let images, sequence = 0, snapshot = null;
-    let activeItemId = null, selectedItemId = null;
+    let images, sequence = 0, snapshot = null, activeItemId = null, selectedItemId = null;
     let attachmentText = '';
     let imageRequest = 0, modelRequest = 0, mediaRequest = 0;
     let imageZoomLabel, modelViewer = null, player = null;
@@ -206,7 +206,6 @@
     const choiceReview = window.createProjectReviewChoices?.(renderStatus, { stage5: true, onRevision: submit, feedback: elements.feedback });
     const tabEdits = createWorkshopReviewTabEdits({ root: document.getElementById('tab-actions'), callTool, onChange: renderTabActions,
       renderDescription: renderChildDescription });
-
     /** 分组子项展示说明及附件正文，核验引用无需显示给审阅者。 */
     function renderChildDescription(node, text, html, entry) {
       node.replaceChildren();
@@ -218,7 +217,6 @@
       }
       renderWorkshopReviewAttachments(node, entry.artifacts);
     }
-
     /** 保存操作时只刷新标签和操作区，避免重新加载图片或模型。 */
     function renderTabActions() {
       const item = snapshot.items.find((entry) => entry.id === activeItemId);
@@ -343,10 +341,10 @@
       return window.stage4ArtReview?.ready() !== false && comparison?.ready() !== false && (!designReview || (designReview.valid
         && designReview.seen.size === snapshot.items.length));
     }
-
     /** 对审阅者展示具体的当前状态和操作是否可用。 */
     function renderStatus() {
       const complete = snapshot.decision !== 'PENDING';
+      const warning = !complete && snapshot.stage === 'V4' && snapshot.deliveryWarning;
       const artApproval = window.stage4ArtReview?.approval(snapshot);
       const artPhase = { 'global-style-sketches': 'sketches', 'global-art-boards': 'boards', 'global-ui-standards': 'standards',
         'global-character-design': 'characters', 'global-visual-baseline': 'baseline' }[snapshot.kind];
@@ -355,7 +353,7 @@
       const needsRevision = Boolean(tabEdits.feedback() || elements.feedback.value.trim() || window.workshopCardClient?.hasAttachments());
       const missingChoices = choiceReview?.sync(snapshot, busy || complete, needsRevision, tabEdits.pending());
       const mustSelect = !complete && !needsRevision && snapshot.mode === 'select-one' && !selectedItem;
-      elements.status.textContent = busy ? (complete ? '正在发送给 Codex…' : '正在提交审阅…')
+      elements.status.textContent = warning ? '暂不能通过或退回。' : busy ? (complete ? '正在发送给 Codex…' : '正在提交审阅…')
         : snapshot.decision === 'APPROVED' ? (snapshot.graybox?.mode === 'partial' ? '已确认局部验证，仍需补齐完整玩法。' : '审阅已确认。')
           : snapshot.feedbackOnly ? (handoffSent ? '修改意见已发送，等待重新送审。' : '修改意见尚未发送。')
             : snapshot.decision === 'REJECTED' ? '修改意见已保存，等待调整后重新审阅。'
@@ -366,7 +364,7 @@
       elements.imageRetry.disabled = busy;
       elements.feedback.disabled = busy || complete;
       elements.mediaMark.disabled = busy || complete || !player || !player.readyState;
-      elements.feedbackLabel.textContent = artPhase === 'sketches' ? '草图修改意见（可选）'
+      elements.feedbackLabel.textContent = warning ? '修改意见（草稿）' : artPhase === 'sketches' ? '草图修改意见（可选）'
         : artPhase === 'characters' ? '角色修改意见（可选）'
         : artPhase === 'standards' ? '整批修改意见（可在各组单独编辑并保存意见）'
         : snapshot.kind === 'content-plan' ? '调整范围（可直接填写要增减的关卡和原因，无需选择批次操作）'
@@ -385,7 +383,7 @@
           : snapshot.graybox?.mode === 'partial' ? '仅授权局部验证'
           : snapshot.kind === 'runtime-acceptance' ? (needsRevision ? '提交修改意见' : '确认完成') : '确认审阅';
       // 读取失败时仍可提出修改，避免误将缺失的对照图当作已经看过。
-      elements.approve.disabled = busy || (complete ? handoffSent
+      elements.approve.disabled = busy || Boolean(warning) || (complete ? handoffSent
         : tabEdits.pending() || mustSelect || missingChoices || (!needsRevision && !approvalReady()));
       if (comparison) comparison.setReadOnly(busy || complete);
       elements.approve.hidden = complete && handoffSent;
@@ -396,7 +394,11 @@
       elements.selectionSummary.textContent = selectedItem ? `已选 ${selectedItem.title}` : '';
       if (complete) elements.feedback.value = snapshot.feedback || '';
       deliveryReview?.render(snapshot, busy, needsRevision);
-      window.workshopReviewGuide?.stage5?.(elements, snapshot, { busy, sent: handoffSent, feedback: needsRevision, mustSelect, missingChoices,
+      // 顶部提示独立于提交回执，保留原稿输入，避免每次编辑都重新播报警示。
+      elements.connection.hidden = !warning;
+      elements.connection.classList.toggle('error', Boolean(warning));
+      if (warning && elements.connection.textContent !== warning) elements.connection.textContent = warning;
+      window.workshopReviewGuide?.stage5?.(elements, snapshot, { warning, busy, sent: handoffSent, feedback: needsRevision, mustSelect, missingChoices,
         pending: tabEdits.pending(), designReview, ready: approvalReady(), groupBlocked: deliveryReview?.blocked() });
     }
     /** Toast 与加载稿一起确认，但没有加载动作。切换标签时先清空上一稿的创意和备选。 */
@@ -753,20 +755,19 @@
       }
       snapshot = next;
       images = createImages();
-      activeItemId = null;
-      designReview = null;
+      activeItemId = designReview = null;
       if (next.stage === 'V2' && next.kind === 'formal-design' && ['visual-target', 'content-design'].includes(next.reviewId)) {
         // 两类图集共用加载与失败重试，缺图时只能提交退修。
         designReview = window.createStage5Design(next);
       }
       window.workshopCardClient?.open(next, rawRequest);
       window.renderStage5Graybox?.(document.getElementById('graybox-review'), next, elements.feedback, make);
+      window.renderDeliverySummary?.(document.getElementById('delivery-summary'), next, make);
       window.workshopReviewVisual?.moduleChanges?.(document.getElementById('module-changes'), next);
       selectedItemId = next.selectedId || null;
       elements.title.textContent = next.title || '工作流审阅';
       window.workshopReviewVisual?.moduleId?.(elements.title, next.workItemId);
       elements.stage.textContent = next.stageLabel || (next.stage ? `阶段 5 › ${next.stage}` : '');
-      elements.connection.hidden = true;
       elements.review.hidden = false;
       deliveryReview?.clear();
       deliveryReview = next.delivery && window.createStage5Delivery(next, {
@@ -775,9 +776,7 @@
       comparison?.clear();
       comparison = null;
       if (next.kind === 'runtime-acceptance' && next.stage === 'V4' && next.comparison) {
-        comparison = window.createStage5Comparison(next.comparison, {
-          make, appendReviewMark, renderStatus, images,
-        });
+        comparison = window.createStage5Comparison(next.comparison, { make, appendReviewMark, renderStatus, images });
       }
       buildDesignOverview();
       activate(next.items[0].id);
@@ -816,12 +815,11 @@
       }
       throw new Error('无法核实本次审阅结果，已保留输入，请刷新工坊核对。');
     }
-
     /** 灰盒退回请求和已有意见一起提交，失败时保留当前意见及选项。 */
     async function submit(extraFeedback = '') {
       if (!snapshot || busy) return;
       if (snapshot.decision !== 'PENDING') return handoff();
-      if (tabEdits.pending() || deliveryReview?.blocked()) return;
+      if ((snapshot.stage === 'V4' && snapshot.deliveryWarning) || tabEdits.pending() || deliveryReview?.blocked()) return;
       const feedback = [extraFeedback, tabEdits.feedback(), elements.feedback.value.trim(), window.workshopCardClient?.attachmentFeedback()].filter(Boolean).join('\n\n');
       // 草图返修保留用户选择的底稿，仍需在原卡确认修订结果。
       const decision = feedback ? 'REJECTED' : 'APPROVED';
@@ -846,6 +844,7 @@
         });
         window.workshopCardClient?.open(snapshot, rawRequest);
         window.renderStage5Graybox?.(document.getElementById('graybox-review'), snapshot, elements.feedback, make);
+        window.renderDeliverySummary?.(document.getElementById('delivery-summary'), snapshot, make);
         window.workshopReviewVisual?.moduleChanges?.(document.getElementById('module-changes'), snapshot);
         saved = true;
       } catch (error) {
@@ -858,7 +857,6 @@
       // 已保存的决定才交接，通知失败后可再次点击确认。
       if (saved) await handoff();
     }
-
     /** 将审阅决定或资产返修意见交给当前对话。 */
     async function handoff() {
       if (!snapshot || busy || handoffSent || snapshot.decision === 'PENDING') return;
@@ -891,7 +889,6 @@
         renderStatus();
       }
     }
-
     /** 接收宿主响应并忽略其他来源的消息。 */
     function receive(event) {
       if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
@@ -914,11 +911,14 @@
         snapshot.token = next.token;
         snapshot.editorSession = next.editorSession;
         window.workshopCardClient?.open({ editorSession: next.editorSession }, rawRequest);
+        if (snapshot.stage === 'V4' && snapshot.deliveryWarning !== next.deliveryWarning) {
+          snapshot.deliveryWarning = next.deliveryWarning;
+          renderStatus();
+        }
       } else if (message.method === 'ui/notifications/workshop-hidden') {
         player?.pause();
       }
     }
-
     elements.selection.addEventListener('change', () => {
       if (snapshot?.mode !== 'select-one' || busy || snapshot.decision !== 'PENDING') return;
       selectedItemId = activeItemId;

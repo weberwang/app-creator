@@ -1,6 +1,7 @@
 /** 验证工作项版本恢复不会覆盖其他写者留下的新版本。 */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { link, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -144,4 +145,60 @@ test('二进制文件预览标注类型并精确恢复字节', async (t) => {
   assert.equal(previewChanges(f.repo, { ...f, id, direction: 'undo' }).files[0].to.type, 'binary');
   await applyChanges(f.repo, { ...f, id, direction: 'undo', paths: ['lib/sample.bin'] });
   assert.deepEqual(await readFile(target), Buffer.from([0, 1, 2]));
+});
+
+test('无 Git 时按本轮内容基线和归属隔离混杂文件，仍允许只撤回独立交付', async t => {
+  const f = await fixture(t);
+  const work = await readWork(f.repo, f.workItemPath);
+  const paths = ['lib/owned.txt', 'lib/unknown.txt', 'lib/mixed.txt', 'lib/stale.txt'];
+  for (const path of paths) await writeFile(join(f.repo, path), '基线');
+  const row = ['dev', 'ino', 6, 0, 0, createHash('sha256').update('基线').digest('hex'), 1];
+  const verified = createHash('sha256').update('本轮编辑').digest('hex') + ':1';
+  await putJson(f.repo, work.evidenceRoot + '/execution-state.json', {
+    workItemId: work.workItemId, stack: work.stack, gitStart: null,
+    engineeringInventory: Object.fromEntries(paths.map(path => [path, row])),
+    verifiedChanges: Object.fromEntries(paths.map(path => [path, verified])),
+    executionPlan: { units: [{ unitId: 'unit' }] },
+    units: [{ unitId: 'unit', delivery: { files: paths, unattributedFiles: [paths[1]] } }],
+  });
+  await writeFile(join(f.repo, paths[2]), '并行编辑');
+  const { id } = await beginChanges(f.repo, { ...f, paths });
+  for (const path of paths) await writeFile(join(f.repo, path), '本轮编辑');
+  await writeFile(join(f.repo, paths[3]), '验证后混入的编辑');
+  await sealChanges(f.repo, { ...f, id });
+  const input = { ...f, id, direction: 'undo' };
+  assert.deepEqual(previewChanges(f.repo, input).files.map(file => file.state), ['ready', 'conflict', 'conflict', 'conflict']);
+  await assert.rejects(applyChanges(f.repo, { ...input, paths }), /归属不明/);
+  assert.deepEqual((await applyChanges(f.repo, { ...input, paths: [paths[0]] })).changed, [paths[0]]);
+  assert.equal(await readFile(join(f.repo, paths[0]), 'utf8'), '基线');
+  for (const path of paths.slice(1, 3)) assert.equal(await readFile(join(f.repo, path), 'utf8'), '本轮编辑');
+  assert.equal(await readFile(join(f.repo, paths[3]), 'utf8'), '验证后混入的编辑');
+});
+
+test('Git 恢复隔离冻结前的脏文件和冻结后已暂存的路径', async t => {
+  const f = await fixture(t);
+  const paths = ['lib/tracked.txt', 'lib/edited.txt', 'lib/new.txt', 'lib/staged.txt'];
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
+  /** 使用独立项目和空钩子目录，不依赖调用方的暂存区或签名配置。 */
+  function git(...args) {
+    return execFileSync('git', ['-c', 'core.hooksPath=.git/empty-hooks', '-c', 'core.autocrlf=false', ...args],
+      { cwd: f.repo, env, encoding: 'utf8', stdio: 'pipe' }).trimEnd();
+  }
+  git('init', '-q');
+  for (const path of paths) await writeFile(join(f.repo, path), '基线');
+  git('add', '--', paths[0], paths[1], paths[3]);
+  git('-c', 'user.name=Workflow', '-c', 'user.email=workflow@example.invalid', 'commit', '--no-gpg-sign', '-qm', '基线');
+  await writeFile(join(f.repo, paths[1]), '用户编辑');
+  const { id } = await beginChanges(f.repo, { ...f, paths });
+  for (const path of paths) await writeFile(join(f.repo, path), '本轮编辑');
+  await sealChanges(f.repo, { ...f, id });
+  git('add', '--', paths[3]);
+  const staged = git('diff', '--cached');
+  const input = { ...f, id, direction: 'undo' };
+  assert.deepEqual(previewChanges(f.repo, input).files.map(file => file.state), ['ready', 'conflict', 'conflict', 'conflict']);
+  await assert.rejects(applyChanges(f.repo, { ...input, paths }), /归属不明/);
+  await applyChanges(f.repo, { ...input, paths: [paths[0]] });
+  assert.equal(git('diff', '--cached'), staged);
+  assert.equal(await readFile(join(f.repo, paths[0]), 'utf8'), '基线');
+  for (const path of paths.slice(1)) assert.equal(await readFile(join(f.repo, path), 'utf8'), '本轮编辑');
 });

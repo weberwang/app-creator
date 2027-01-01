@@ -108,7 +108,8 @@
     const grouped = Boolean(snapshot.delivery?.peers?.length || snapshot.deliveryResults?.length);
     const jump = missingChoices && document.getElementById('choice-jump');
     const retry = !ready && !designReview && document.getElementById('comparison-retry');
-    const blocker = pending ? '请先在未保存的条目点击「保存」或「取消编辑」。'
+    const blocker = state.warning ? '可继续编辑草稿，请核对工程改动后重新验证。'
+      : pending ? '请先在未保存的条目点击「保存」或「取消编辑」。'
       : mustSelect ? '切换到想采用的方案，勾选「选择此项」后再确认。'
       : missingChoices ? jump && !jump.hidden && jump.textContent ? '点击「' + jump.textContent + '」，逐题选择答案。'
         : '请完成卡内尚未选择的必选项，再提交审阅。'

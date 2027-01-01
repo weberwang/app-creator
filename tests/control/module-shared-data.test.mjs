@@ -138,6 +138,12 @@ test('新增共享定义必须经过 V1 真实批准和 V4 验收后才可按实
   await putJson(repo, accepted.moduleRunRef.path, run);
   const approval = await readWork(repo, accepted.modulePlanDecisionRef.path);
   await putJson(repo, accepted.modulePlanDecisionRef.path, { ...approval, decision: 'REJECTED' });
+  assert.throws(() => verify(layer), /与工坊实际提交记录不一致/);
+  // 先验证单改决定会被回执识别，再模拟真实拒绝，确保共享定义确实需要批准。
+  const slotPath = accepted.reviewStageRoots.V1 + '/stage5-card-reviews/' + approval.slotKey + '.json';
+  const slot = await readWork(repo, slotPath);
+  slot.submission.decision = 'REJECTED';
+  await putJson(repo, slotPath, slot);
   assert.throws(() => verify(layer), /需要当前版本的人工确认/);
 });
 

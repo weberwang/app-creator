@@ -262,11 +262,11 @@ test('轻量任务通过plan与record生成关联记录，实际命令结果仍�
       F1: { status: 'PASS', reason: '验收控制记录引用与真实版本命令输出' },
       F2: { status: 'PASS', reason: '本夹具仅证明控制协议，不证明Flutter功能' },
     },
-    executionUnits, systemCoverage: createSystemCoverage(repo, read(repo, workPath), executionUnits),
+    systemCoverage: createSystemCoverage(repo, read(repo, workPath), executionUnits),
   });
   call(repo, 'plan', ['--work-item', workPath, '--spec', planPath]);
   let work = read(repo, workPath);
-  assert.deepEqual(work.allowedPaths, ['lib/fix.dart']);
+  assert.deepEqual(work.allowedPaths, ['**']);
   assert.equal(work.planningRef.path, planPath);
   assert.equal(work.gateStatus.F3, 'NOT_RUN');
   assert.deepEqual(read(repo, work.evidenceRef.path).items, []);
@@ -281,16 +281,16 @@ test('轻量任务通过plan与record生成关联记录，实际命令结果仍�
   put(repo, 'lib/fix.dart', '// 合成工程文件，仅用于验证路径与记录绑定。\n');
   const reportPath = '.workflow-control/input/local-fix-report.json';
   put(repo, reportPath, {
-    files: ['lib/fix.dart'],
     commandOutputs: [{ commandIndex: 1, exitCode: executed.status, outputFile: logPath }],
     evidence: [{ category: 'analyze', path: logPath }, { category: 'tests', path: logPath }],
   });
-  call(repo, 'record', ['--work-item', workPath, '--unit', 'fix', '--report', reportPath]);
+  call(repo, 'record', ['--work-item', workPath, '--report', reportPath]);
   work = read(repo, workPath);
   assert.equal(work.gateStatus.F3, 'NOT_RUN');
   const packageFile = read(repo, work.implementationPackageRef.path);
   const unitResult = packageFile.executionUnits[0].resultPath;
-  call(repo, 'unit-check', ['--work-item', workPath, '--result', unitResult]);
+  call(repo, 'unit-check', ['--work-item', workPath]);
+  assert.deepEqual(read(repo, unitResult).files, ['lib/fix.dart']);
   // F3仍是实施者对当前工程事实的结论，记录工具不会用模板自动提升门禁。
   work = read(repo, workPath);
   work.gateStatus.F3 = 'PASS';

@@ -1,3 +1,26 @@
+/** 主项和同批附项各自展示目标与实测结果。路径、命令只作为纯文本放在折叠区，避免混入审阅说明和自动图解。 */
+window.renderDeliverySummary = function renderDeliverySummary(root, panel, make) {
+  const data = panel.items[0].deliverySummary;
+  root.replaceChildren();
+  root.hidden = !data;
+  if (!data) return;
+  root.append(make('h3', '', '交付目标'), make('p', '', data.objective));
+  if (data.entry) root.append(make('p', '', '体验入口 · ' + data.entry));
+  root.append(make('h3', '', '验证结果'));
+  for (const issue of data.issues) root.append(make('p', 'error', issue));
+  if (data.results.length) {
+    const list = make('ul');
+    for (const result of data.results) list.append(make('li', '', result));
+    root.append(list);
+  }
+  if (panel.decision === 'PENDING') {
+    root.append(make('p', '', data.pending.length ? '待核验 · ' + data.pending.join('、') : '待人工审阅 · 确认本轮结果或填写修改意见'));
+  }
+  const details = make('details', 'delivery-details');
+  details.append(make('summary', '', '查看文件、验证命令与证据'), make('div', 'description', data.details.join('\n')));
+  root.append(details);
+};
+
 /** 集中审阅以已展示的待审成员为准，不把计划中的其他批次自动列入决定。 */
 window.validStage5Delivery = function validStage5Delivery({ delivery, stage, kind, mode }, choices) {
   const { batchId, peers, batchIds, levelIds, representativeLevels } = delivery;
@@ -201,6 +224,11 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
     const title = make('h2', '', peer.title);
     window.workshopReviewVisual?.moduleId?.(title, peer.workItemId);
     root.append(title, make('p', 'meta', heading(peer)));
+    if (peer.items[0].deliverySummary) {
+      row.deliverySummary = make('section', 'workshop-module-changes');
+      window.renderDeliverySummary(row.deliverySummary, peer, make);
+      root.append(row.deliverySummary);
+    }
     // 同批成员拥有各自的意见和变更范围，不能把附项的差异并入主项。
     if (peer.moduleChangeSummary && window.workshopReviewVisual?.moduleChanges) {
       row.summary = make('section', 'workshop-module-changes');
@@ -314,6 +342,7 @@ window.createStage5Delivery = function createStage5Delivery(panel, {
         if (complete && !row.saved) {
           row.saved = { ...row.peer, ...snapshot.deliveryResults.find(item => item.key === row.peer.key) };
           row.field.value = row.saved.feedback ?? '';
+          if (row.deliverySummary) window.renderDeliverySummary(row.deliverySummary, row.saved, make);
           if (row.graybox) window.renderStage5Graybox(row.graybox, row.saved, row.field, make);
         }
         const revise = Boolean(row.field.value.trim());

@@ -217,7 +217,7 @@ function projectRoot(path) {
   return realpathSync(path);
 }
 
-/** 返回审阅项投影和真实决定，令牌仅供对应卡片使用。 */
+/** 原卡重连用 Object.assign 更新投影，V4 解除警示时也要显式覆盖旧值。 */
 function panelState(binding, content, slot, token) {
   const decision = currentDecision(binding, slot);
   const { choiceAnswers } = checkedReviewChoices(content.choices, decision?.decision, decision?.choiceAnswers);
@@ -235,6 +235,7 @@ function panelState(binding, content, slot, token) {
     ...(/^V[1-4]$/.test(binding.stage) && { workItemId: binding.workItemId }),
     ...(Object.hasOwn(EVIDENCE_STAGES, binding.stage) && { stageLabel: EVIDENCE_STAGES[binding.stage].label }),
     mode: content.manifest.mode, items: content.items, reviewVersion: slot?.generation, decision: decision?.decision ?? 'PENDING',
+    ...(binding.stage === 'V4' && { deliveryWarning: content.deliveryWarning }),
     ...(content.choices?.graybox && { graybox: grayboxPanel(content.choices, decision) }),
     ...(content.finalAcceptance && { finalAcceptance: content.finalAcceptance }),
     ...(!decision && content.moduleChangeSummary && { moduleChangeSummary: content.moduleChangeSummary }),
@@ -327,12 +328,12 @@ function readBinding(token) {
   return binding;
 }
 
-/** 工具传参只影响当前项目和已登记的单个工作项。 */
-function loadCurrent(repo, args, kind, verifyFiles = true) {
+/** 仅只读入口显式开启原稿预览，不能从工具参数读取预览权限。 */
+function loadCurrent(repo, args, kind, verifyFiles = true, preview = false) {
   const root = projectRoot(args.projectPath ?? repo);
   const workItemPath = repoPath(root, args.workItemPath, '工作项路径').relative;
   const work = loadWork(root, workItemPath);
-  const content = loadReviewForWorkshop(root, work, args.manifestPath, kind, verifyFiles);
+  const content = loadReviewForWorkshop(root, work, args.manifestPath, kind, verifyFiles, preview);
   validateStage4ArtReview(root, workItemPath, work, content.manifest);
   // 展示用语取自工作项，清单不能自行切换应用和游戏的审阅提示。
   if (['global-style-sketches', 'global-art-boards', 'global-ui-standards', 'global-character-design', 'global-visual-baseline'].includes(content.manifest.kind)) {
@@ -467,7 +468,7 @@ async function show(repo, args, signal, kind, reopen = false, grading) {
   const open = async (requestedPaths) => {
     signal?.throwIfAborted();
     // 只在各段同步核对中复用目录解析，不让预览、锁等待或写入前的路径结果跨越异步边界。
-    const requested = withInspectionPaths(() => loadCurrent(root, { ...args, projectPath: root }, kind));
+    const requested = withInspectionPaths(() => loadCurrent(root, { ...args, projectPath: root }, kind, true, reopen));
     let { content, work } = requested;
     checkAcceptanceQuality(content.finalAcceptance, grading);
     if (!reopen) withInspectionPaths(() => assertSubmissionReady(root, work, content.manifest));
@@ -525,20 +526,20 @@ export function reopenStage5Review(repo, args, kind, signal) {
   return show(repo, args, signal, kind, true);
 }
 
-/** 展示状态查询不创建令牌、审阅目录或工作项锁。 */
+/** 只读查询不创建令牌或锁，真实路径仅在本轮同步校验内复用。 */
 function read(repo, args, kind, verifyFiles = true) {
-  const { binding, content, slot, manifestRef } = resolveManifest(loadCurrent(repo, args, kind, verifyFiles));
+  const { binding, content, slot, manifestRef } = withInspectionPaths(() => resolveManifest(loadCurrent(repo, args, kind, verifyFiles, true)));
   const panel = panelState(binding, content, slot);
   if (manifestRef) panel.manifestRef = manifestRef;
   return content.animation && (verifyFiles || manifestRef) ? verifyApprovedAnimation(binding, slot, panel) : panel;
 }
 
 /** 按令牌复核工作项、清单、图像和当前登记代次。 */
-function boundState(binding, verifyFiles = true) {
+function boundState(binding, verifyFiles = true, preview = false) {
   const root = projectRoot(binding.repo);
   if (root !== binding.repo) throw new WorkflowError('审阅项目身份已变化');
   const { binding: current, content, work } = loadCurrent(root, { workItemPath: binding.workItemPath, manifestPath: binding.manifestRef.path },
-    undefined, verifyFiles);
+    undefined, verifyFiles, preview);
   if (current.workItemId !== binding.workItemId || current.evidenceRoot !== binding.evidenceRoot || current.closeVersion !== binding.closeVersion
     || current.grayboxMode !== binding.grayboxMode || slotKey(current) !== slotKey(binding) || current.manifestRef.path !== binding.manifestRef.path
     || (verifyFiles && current.entityPlanRef?.path !== binding.entityPlanRef?.path)
@@ -552,10 +553,10 @@ function boundState(binding, verifyFiles = true) {
 
 export { isCurrentReviewBatch } from './stage5-review-validation.mjs';
 
-/** 响应丢失时凭原令牌只读核对决定，重置或换稿后不能取回旧轮次。 */
+/** 仅在一次回读内复用真实路径，仍须凭原令牌核对当前稿件和代次。 */
 export function readStage5Submission(token) {
   const binding = readBinding(token);
-  const { current, content, slot } = boundState(binding);
+  const { current, content, slot } = withInspectionPaths(() => boundState(binding, true, true));
   const deliveryResults = deliveryReceipts(binding, boundState);
   return { ...panelState(current, content, slot, token), ...(deliveryResults && { deliveryResults }) };
 }

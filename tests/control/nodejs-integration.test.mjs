@@ -20,10 +20,13 @@ function fixture(t) {
     put(file, `export const name = '${name}';\n`); put(helper, 'export const valid = true;\n');
     const packPath = `records/${name}-pack.json`;
     const unitPath = `records/${name}-result.json`;
-    put(unitPath, { schemaVersion: '1.0', workItemId: name, status: 'PASS' });
+    put(unitPath, { schemaVersion: '1.0', workItemId: name, stack: project.stack, status: 'PASS', exitCode: 0,
+      unitId: `${name}-unit`, sequence: 1, implementationPackageRef: packPath, files: [file, helper] });
     put(`evidence/${name}/execution-state.json`, { schemaVersion: '1.0', workItemId: name });
     const source = { ...project, workItemId: name, workItemType: 'MODULE', globalState: 'COMPLETE' };
-    putCoveragePackage(repo, source, { path: packPath, resultPath: unitPath, ownedPath: `src/${name}`, unitId: `${name}-unit`, command: 'node --test' });
+    const { pack } = putCoveragePackage(repo, source, { path: packPath, resultPath: unitPath, unitId: `${name}-unit`, command: 'node --test' });
+    delete pack.executionUnits[0].paths;
+    put(packPath, pack);
     const manifestPath = `records/${name}-manifest.json`;
     put(manifestPath, { schemaVersion: '1.0', workItemId: name, stack: project.stack, implementationPackageRef: packPath, items: [] });
     const workPath = `records/${name}-work.json`;
@@ -62,8 +65,14 @@ test('按路径读取当前源码，拒绝缺项或错误来源身份', (t) => {
   const f = fixture(t);
   f.put('src/account/service.mjs', '变更后的内容');
   assert.doesNotThrow(() => validateIntegrationScope(f.repo, f.work, { inspectSource: f.inspect }));
-  const f2 = fixture(t); f2.put('src/account/new.mjs', '新文件');
+  const f2 = fixture(t); f2.put('src/account/new.mjs', '同目录的独立工作');
+  assert.doesNotThrow(() => validateIntegrationScope(f2.repo, f2.work, { inspectSource: f2.inspect }));
+  const delivery = JSON.parse(readFileSync(join(f2.repo, 'records/account-result.json'), 'utf8'));
+  delivery.files.push('src/account/new.mjs');
+  f2.put('records/account-result.json', delivery);
   assert.throws(() => validateIntegrationScope(f2.repo, f2.work, { inspectSource: f2.inspect }), /未覆盖实施包的全部实际文件/);
+  f2.put('records/account-result.json', { ...delivery, unitId: 'other' });
+  assert.throws(() => validateIntegrationScope(f2.repo, f2.work, { inspectSource: f2.inspect }), /交付结果身份/);
   const f3 = fixture(t); f3.put('records/account-pack.json', {});
   assert.throws(() => validateIntegrationScope(f3.repo, f3.work, { inspectSource: f3.inspect }), /来源实施包身份/);
   const f4 = fixture(t); f4.put('records/account-manifest.json', {});
@@ -75,6 +84,9 @@ test('按路径读取当前源码，拒绝缺项或错误来源身份', (t) => {
 test('交付文件可以为空，仍须核对交付路径', (t) => {
   const f = fixture(t);
   f.put('src/account/empty.txt', '');
+  const delivery = JSON.parse(readFileSync(join(f.repo, 'records/account-result.json'), 'utf8'));
+  delivery.files.push('src/account/empty.txt');
+  f.put('records/account-result.json', delivery);
   f.scope.objects[0].deliverableRefs.push(f.identity('src/account/empty.txt'));
   f.put('final/scope.json', f.scope); f.work.integrationScopeRef = f.identity('final/scope.json');
   f.result.objects = structuredClone(f.scope.objects); f.save();

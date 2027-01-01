@@ -2,11 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://app-creator-skills.local/app-workflow-control/execution-report.schema.json",
   "title": "实施结果事实输入",
-  "description": "记录实现者实际变更、实际命令退出码和真实证据文件；不接受 Work Item 身份或 PASS 状态注入。",
+  "description": "自动识别工程变化，仅需提供真实命令结果与证据。不接受 Work Item 身份或 PASS 状态注入。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["files", "commandOutputs", "evidence"],
-  "anyOf": [{"properties": {"files": {"minItems": 1}}}, {"required": ["deletedFiles"], "properties": {"deletedFiles": {"minItems": 1}}}],
+  "required": ["commandOutputs", "evidence"],
   "properties": {
     "hostId": {"type": "string", "minLength": 1},
     "layerType": {"type": "string", "minLength": 1},

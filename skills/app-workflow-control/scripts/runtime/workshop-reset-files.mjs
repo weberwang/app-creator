@@ -4,6 +4,7 @@ import { fileIdentityKey, readJson, repoPath, WorkflowError } from './io.mjs';
 import { pathMatch } from './validation.mjs';
 import { collectWorkReferencePaths } from './artifacts.mjs';
 import { inspectExecution } from './execution-state.mjs';
+import { engineeringChanges } from './deletion-baseline.mjs';
 
 const NATIVE_ASSET = /\.(?:unity|prefab|asset|meta|blend|fbx|glb|gltf|tscn|tres|escn|godot|fire|scene|prefab)$/i;
 const SENSITIVE_EXTENSION = /\.(?:pem|key|p12|pfx|jks|keystore|crt|cer|der|db|sqlite|sqlite3)$/i;
@@ -171,11 +172,10 @@ function sourceRecords(repo, work) {
   const manifestPath = `${root}/stage-reset-cleanup.json`;
   const manifest = optionalJson(repo, manifestPath);
   const pack = optionalJson(repo, work.implementationPackageRef?.path);
-  const state = optionalJson(repo, `${root}/execution-state.json`);
   const entries = manifest?.schemaVersion === '1.0' && manifest.workItemId === work.workItemId
     && Array.isArray(manifest.entries) && manifest.entries.length <= MAX_CANDIDATES ? manifest.entries : [];
   const registeredAt = manifest && lstatSync(repoPath(repo, manifestPath).absolute).mtimeMs;
-  return { root, manifestPath, manifest, pack, state, entries, registeredAt };
+  return { root, manifestPath, manifest, pack, entries, registeredAt };
 }
 
 /** 相邻的编辑器身份文件也可能触发未登记交付，清理预览须优先说明应保留的具体原因。 */
@@ -200,22 +200,21 @@ function engineeringEligibility(repo, work, records, entry, path) {
     || work.forbiddenPaths?.some((pattern) => pathMatch(path, pattern))) return '文件不在当前工作项允许的所有权范围。';
   if (!records.verifiedExecution) return '实施包、执行计划或单元结果未通过控制器核验。';
   if (records.verifiedExecution.activeBatch.length) return '仍有活跃实施批次，保留工程文件。';
-  const { pack, state } = records;
+  const { pack, state } = records.verifiedExecution;
   const unit = pack?.workItemId === work.workItemId && pack?.stack === work.stack
     ? pack.executionUnits?.find((row) => row.unitId === entry.unitId) : null;
   if (entry.stage !== (pack?.visualStage ?? work.stageId)) return '候选与实施包的阶段归属不一致。';
-  const baseline = state?.deletionBaselines?.[entry.unitId];
-  if (!unit || !unit.paths?.some((pattern) => pathMatch(path, pattern)) || !Array.isArray(baseline)) return '缺少实施单元所有权或实施前文件基线。';
-  if (state.units?.find((row) => row.unitId === entry.unitId)?.status !== 'PASS') return '实施单元尚未完成。';
-  if (pack.executionUnits.some((other) => other.unitId !== unit.unitId && other.paths?.some((pattern) => pathMatch(path, pattern)))) {
-    return '文件与其他实施单元的所有权重叠。';
-  }
-  if (baseline.some((row) => fileIdentityKey(repo, row.path) === fileIdentityKey(repo, path))) return '文件在实施前已存在，保留整份文件。';
-  const result = optionalJson(repo, unit.resultPath);
-  if (result?.workItemId !== work.workItemId || result?.unitId !== unit.unitId
-    || result?.implementationPackageRef !== work.implementationPackageRef.path
-    || !result.files?.some((item) => fileIdentityKey(repo, item) === fileIdentityKey(repo, path))) {
-    return '缺少绑定当前实施单元的交付记录。';
+  if (!unit || !records.before) return '缺少实施单元或实施前工程基线。';
+  if (records.before.has(key)) return '文件在实施前已存在，保留整份文件。';
+  const current = state.units.find(row => row.unitId === entry.unitId);
+  if (current?.status !== 'PASS') return '实施单元尚未完成。';
+  /** 仅使用刚经控制器复验的结果；目录提示和清理登记都不能证明作者。 */
+  const matches = item => fileIdentityKey(repo, item) === key;
+  if (!current.delivery?.files.some(matches)) return '缺少绑定当前实施单元的交付记录。';
+  if (current.delivery.unattributedFiles?.some(matches)) return '文件归属尚未确认，保留整份文件。';
+  if (!records.verified?.has(key)) return '文件缺少有效的验证版本或内容已变化。';
+  if (state.units.some(other => other !== current && (other.delivery?.files.some(matches) || other.delivery?.deletedFiles?.some(matches)))) {
+    return '文件与其他实施单元的实际交付重叠。';
   }
   if (typeof entry.consumerReview !== 'string' || !entry.consumerReview.trim()) return '缺少动态消费者和共享用途的核对记录。';
   return '';
@@ -243,7 +242,23 @@ export function collectResetFiles(repo, input) {
 function collectFiles(repo, { workItemPath, work, nextWork, affectedStages, deleteWorkflowFiles, deleteEngineeringFiles },
   records, automatic) {
   if (deleteEngineeringFiles || work.globalState === 'IMPLEMENTING') {
-    try { records.verifiedExecution = inspectExecution(repo, work); } catch { /* 未经完整核验的状态不能作为删除依据。 */ }
+    try {
+      const execution = inspectExecution(repo, work);
+      const { state, pack } = execution;
+      const inventory = state.engineeringInventory;
+      if (!execution.activeBatch.length && inventory && typeof inventory === 'object' && !Array.isArray(inventory)) {
+        // 单元未提示的路径也可能早已存在。快照未覆盖的路径缺少版本依据，同样不能移走。
+        records.before = new Set(Object.keys(inventory).map(path => fileIdentityKey(repo, path)));
+        const expected = state.verifiedChanges ?? {};
+        // 结束后的历史工作项不再由执行检查复验工作区，这里单独核对候选的当前版本。
+        const actual = ['IMPLEMENTING', 'VALIDATING'].includes(work.globalState) ? expected : engineeringChanges(repo, work, pack, state);
+        records.verified = new Set(Object.keys(expected).filter(path => expected[path] && actual[path] === expected[path])
+          .map(path => fileIdentityKey(repo, path)));
+      }
+      records.verifiedExecution = execution;
+    } catch (error) {
+      if (error.code === 'VERIFICATION_STALE') records.stale = true;
+    }
   }
   const { refs, owners, warnings } = protectedReferences(repo, workItemPath, work, nextWork, records, automatic);
   const activeExecution = work.globalState === 'IMPLEMENTING'
@@ -277,13 +292,15 @@ function collectFiles(repo, { workItemPath, work, nextWork, affectedStages, dele
     let reason = '';
     if (!file) reason = '文件缺失、不是普通文件或包含链接。';
     else if (SENSITIVE_EXTENSION.test(path) || CONTROL_FILE.test(posix.basename(path))) reason = '密钥、用户数据或项目控制文件需要保留。';
-    else if (entry.conflict || warnings.some((warning) => warning.includes('工作项'))) reason = (entry.category === 'engineering' && editorProtection(repo, path)) || '文件归属或其他工作项引用无法确认。';
+    else if (entry.conflict || warnings.some((warning) => warning.includes('工作项'))) reason = (entry.category === 'engineering' && editorProtection(repo, path))
+      || (records.stale ? '验证后工程内容已变化，保留待复验文件。' : '文件归属或其他工作项引用无法确认。');
     else if (refs.has(fileIdentityKey(repo, path))) reason = '文件仍被工作项或冻结记录引用。';
     else if (owners.some((other) => other.evidenceRoot
       && pathMatch(fileIdentityKey(repo, path), fileIdentityKey(repo, other.evidenceRoot)))) {
       reason = '文件位于其他工作项的证据目录。';
     }
-    else if (owners.some((other) => other.allowedPaths.some((pattern) => pathMatch(path, pattern))
+    // 默认项目边界不表示整个工程都由该工作项维护，活动批次和其他工作项的实际引用仍受保护。
+    else if (owners.some((other) => other.allowedPaths.some((pattern) => (pattern !== '**' || other.globalState === 'IMPLEMENTING') && pathMatch(path, pattern))
       && !other.forbiddenPaths.some((pattern) => pathMatch(path, pattern)))) reason = '文件位于其他工作项的所有权范围。';
     else if (!affectedStages.includes(entry.stage)) reason = '缺少受影响阶段的明确归属。';
     else if (!records.entries.some(row => row?.path === entry.path)) reason = '缺少明确的清理登记。';

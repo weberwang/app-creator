@@ -6,6 +6,7 @@ import { productionIdentity } from './production-scope.mjs';
 import { inspectExecution } from './execution-state.mjs';
 import { expansionTarget, moduleChangeRoute, sharedConsumers } from './module-change-policy.mjs';
 import { repairPlan } from './target-repair.mjs';
+import { protectedDeliveryPath } from './validation.mjs';
 
 /** 只接受已理解的字段，避免把拼错的依赖或显示结论当成无需处理。 */
 export function checkImpactFields(value, allowed, label) {
@@ -140,12 +141,15 @@ export function buildChangeScope(repo, workItem, work, spec, data, records) {
   // 只有只读预览需要收集引用位置，不把反查结果写进返修归档或当作新的审批条件。
   records?.set(workItem, work);
   const engineering = engineeringScope(repo, subject, keys, records);
-  // 正在实现的单元内纠偏可继续执行。已交付、尚未激活或越出原计划的文件仍须重新规划。
+  // 活动批次可以拆分和新增文件，已有交付、其他批次及授权边界仍须逐项核对。
   if (route?.phase === 'V3' && route.action === 'return' && work.globalState === 'IMPLEMENTING'
       && !direct.length && route.rows.every(row => row.kind === 'fix')) {
-    const { pack, state, activeBatch } = inspectExecution(repo, work);
-    const pending = pack.executionUnits.filter((unit, i) => activeBatch.includes(unit.unitId) && state.units[i].status === 'PENDING');
-    if ([...keys].every(key => pending.some(unit => unit.paths.some(pattern => pathMatch(key, fileIdentityKey(repo, pattern)))))) {
+    const { state, activeBatch } = inspectExecution(repo, work);
+    const pending = new Set(state.units.filter(row => activeBatch.includes(row.unitId) && row.status === 'PENDING').map(row => row.unitId));
+    /** 路径提示只辅助定位其他单元；授权独立取自工作项。 */
+    const authorized = key => !protectedDeliveryPath(key) && work.allowedPaths.some(pattern => pathMatch(key, fileIdentityKey(repo, pattern)))
+      && !work.forbiddenPaths.some(pattern => pathMatch(key, fileIdentityKey(repo, pattern)));
+    if (pending.size && engineering.unitIds.every(id => pending.has(id)) && [...keys].every(authorized)) {
       route.action = 'merge';
     }
   }

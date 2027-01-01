@@ -44,7 +44,8 @@ import { getWorkSource } from './work-source.mjs';
 import { validateFlutterAssetReview } from './flutter-design-contract.mjs';
 import { isFigmaApp, isDesignProposal, validateFigmaBaseline, selectedFigmaCandidate } from './figma-app-contract.mjs';
 import { isWorld3D, assertWorld3DShape, validateWorld3DStage, validateWorld3DBaseline, validateWorld3DModel, collectWorld3DReferences } from './world3d-contract.mjs';
-import { hasWorld3DFileSnapshotPath, world3DDesignInputRefs } from './world3d-file-snapshots.mjs';
+import { collectWorld3DMutableSourcePaths, hasWorld3DFileSnapshotPath, world3DDesignInputRefs } from './world3d-file-snapshots.mjs';
+import { assertRevisionDelivery } from './change-boundary.mjs';
 import { withWorld3DModelReuse } from './world3d-model-reuse.mjs';
 import { isWorld2D, validateWorld2DDesign, collectSceneDesignReferences } from './scene-design-contract.mjs';
 import { validateWorldHud, collectWorldHudReferences } from './world3d-hud.mjs';
@@ -103,7 +104,8 @@ function readBoundPackage(repo, work, inspectDependencies) {
     seen.add(unit.unitId);
     if (unit.sequence !== index + 1) throw new WorkflowError(`executionUnits[${index}] sequence 必须从 1 开始连续递增`);
     requireOneOf(unit.type, ['SHARED', 'MODULE', 'SCENE', 'PAGE', 'DISPLAY_LAYER', 'INTEGRATION', 'RELEASE'], `executionUnits[${index}].type`);
-    if (!Array.isArray(unit.paths) || !unit.paths.length) throw new WorkflowError(`executionUnits[${index}].paths 不能为空`);
+    if (unit.paths === undefined) unit.paths = [];
+    if (!Array.isArray(unit.paths)) throw new WorkflowError(`executionUnits[${index}].paths 必须为数组`);
     unit.paths = unit.paths.map((path) => assertOwnedPath(repo, work, profile, path));
     if (!Array.isArray(unit.acceptanceCommands) || !unit.acceptanceCommands.length) throw new WorkflowError(`executionUnits[${index}].acceptanceCommands 不能为空`);
     unit.acceptanceCommands.forEach((command) => assertRunnableCommand(command, `executionUnits[${index}].acceptanceCommands`));
@@ -284,25 +286,38 @@ export function validateUnitResult(repo, work, pack, unit, result, { historical 
   if (result.exitCode !== 0) throw new WorkflowError('执行单元退出码必须为 0');
   if (!Array.isArray(result.files) || (result.deletedFiles !== undefined && !Array.isArray(result.deletedFiles)) || (!result.files.length && !result.deletedFiles?.length)) throw new WorkflowError('执行结果必须列出实际变更或删除文件');
   const profile = loadProfile(repo, work.stack);
-  const protectedPaths = [getWorkSource(work), ...collectReservedWorkPaths(work, repo), ...pack.executionUnits.map((item) => item.resultPath)].filter(Boolean);
+  const protectedPaths = [getWorkSource(work), result.reportPath, ...collectReservedWorkPaths(work, repo), ...pack.executionUnits.map((item) => item.resultPath)].filter(Boolean);
   /** 按操作系统路径语义比较控制记录和交付文件。 */
   const key = (path) => { const relative = repoPath(repo, path).relative; return process.platform === 'win32' ? relative.toLowerCase() : relative; };
   // 基础工程只有下游复验入口可核查接管记录，通用 historical 不免除交付。
   const foundation = work.workItemType === 'FOUNDATION';
   const history = historical && !foundation;
   const reuse = foundation && foundationReuse && work.globalState === 'COMPLETE';
-  const protectedSet = new Set(history || reuse ? protectedPaths.map(key) : []);
+  const protectedSet = new Set(protectedPaths.map(key));
+  const mutable = new Set(collectWorld3DMutableSourcePaths(repo, work).map(key));
+  if (result.unattributedFiles !== undefined) {
+    const scope = new Set([...result.files, ...(result.deletedFiles ?? [])].map(key));
+    if (!Array.isArray(result.unattributedFiles) || result.unattributedFiles.some(path => !scope.has(key(path)))) {
+      throw new WorkflowError('未归属文件必须来自本轮实际差异');
+    }
+  }
+  const others = pack.executionUnits.filter(other => other.unitId !== unit.unitId);
   result.files.forEach((path) => {
     const normalized = assertOwnedPath(repo, work, profile, path);
-    if (!unit.paths.some((owned) => pathMatch(normalized, owned))) throw new WorkflowError(`执行结果越过单元 ${unit.unitId} 的文件所有权：${normalized}`, 'UNIT_PATH_OUT_OF_SCOPE');
+    // 路径提示只用于消解多写者冲突，不限定同一任务可采用的实现。
+    if (!unit.paths.some(pattern => pathMatch(normalized, pattern)) && others.some(other => other.paths.some(pattern => pathMatch(normalized, pattern)))) {
+      throw new WorkflowError(`执行结果越过单元 ${unit.unitId} 的文件所有权：${normalized}`, 'UNIT_PATH_OUT_OF_SCOPE');
+    }
     // 历史业务交付可由后批更名或删除；记录和证据仍按原路径验证。
     const reserved = protectedSet.has(key(normalized)) || pathMatch(key(normalized), `${key(work.evidenceRoot)}/**`);
     if (history && (!reserved || (isWorld3D(work) && hasWorld3DFileSnapshotPath(repo, normalized, work)))) return;
+    if (reserved && !mutable.has(key(normalized)) && !history && !reuse) throw new WorkflowError(`交付不能覆盖控制记录或冻结依据：${normalized}`);
     if (reuse && !reserved && !existsSync(repoPath(repo, normalized).absolute)) {
       return assertFoundationSuccessor(repo, work, unit, normalized, inspectFoundationSuccessor);
     }
     requireFile(repo, path, '执行结果中报告的交付文件');
   });
+  if (!history && !reuse) assertRevisionDelivery(repo, work, unit, result);
   assertFoundationChangeResult(repo, work, unit, result, protectedPaths);
   validateDeletedFiles(repo, work, pack, unit, result.deletedFiles ?? [], profile, protectedPaths, { historical: history && !unit.foundationChanges, deliveredFiles: result.files });
   if (!Array.isArray(result.commandOutputs) || result.commandOutputs.length !== unit.acceptanceCommands.length) {
@@ -314,7 +329,7 @@ export function validateUnitResult(repo, work, pack, unit, result, { historical 
     if (entry.exitCode !== 0) throw new WorkflowError(`第 ${index + 1} 项验收命令失败`);
     requireText(entry.outputFile, `commandOutputs[${index}].outputFile`);
     const path = requireNonEmptyFile(repo, entry.outputFile, '验收命令真实输出文件');
-    validateCommandCapture(repo, path, entry);
+    validateCommandCapture(repo, path, entry, result.inputDigest);
     const root = repoPath(repo, work.evidenceRoot).relative;
     if (!pathMatch(path, `${root}/**`)) throw new WorkflowError('验收命令输出文件必须保存在当前 evidenceRoot');
   }
@@ -743,14 +758,37 @@ export function assertReadyToPass(repo, work, { historical = false } = {}) {
 
 /** V4 开卡前重新验证全部机器前置。只允许缺少尚未产生的本次用户决定，不能代替验收。 */
 export function assertExperienceReady(repo, work, { historical = false } = {}) {
+  return inspectExperience(repo, work, historical);
+}
+
+/** 原卡可展示已送审的材料，但未登记的工程变化必须明确提示，不能作为通过凭据。 */
+export function previewExperience(repo, work) {
+  const warnings = [];
+  const experience = inspectExperience(repo, work, false, (error) => {
+    // 完整的工程差异仍由正式校验报告。避免长文件列表占满卡片，挤掉草稿输入区。
+    if (error.code === 'CREATOR_RESOURCE_AUDIT') warnings.push('Cocos 资源审计未通过');
+    else warnings.push(error.message.length > 130 ? '验证后工程内容已变化' : error.message);
+  });
+  const deliveryWarning = warnings.length
+    ? warnings.join('，') + '。当前显示原送审版本，可编辑草稿，重新验证后才能提交。' : undefined;
+  return { experience, deliveryWarning };
+}
+
+/** 只有预览入口能接收交付差异，其余证据、执行状态与生产完整性仍逐项核验。 */
+function inspectExperience(repo, work, historical, reportChange) {
   if (currentModuleStage(work) !== 'V4') throw new WorkflowError('人工体验入口仅在 V4 可用');
   assertModuleRuntime(repo, work, { historical });
-  inspectExecution(repo, work, { requireComplete: true, historical });
-  return withWorld3DModelReuse(() => assertReadyToPassInContext(repo, work, { historical, awaitingReview: true }));
+  try {
+    inspectExecution(repo, work, { requireComplete: true, historical });
+  } catch (error) {
+    if (!reportChange || !(error instanceof WorkflowError) || error.code !== 'VERIFICATION_STALE') throw error;
+    reportChange(error);
+  }
+  return withWorld3DModelReuse(() => assertReadyToPassInContext(repo, work, { historical, awaitingReview: true, reportChange }));
 }
 
 /** 同一次只读门禁共享模型来源核验；后续迁移仍重新读取来源及证据。 */
-function assertReadyToPassInContext(repo, work, { historical = false, awaitingReview = false } = {}) {
+function assertReadyToPassInContext(repo, work, { historical = false, awaitingReview = false, reportChange } = {}) {
   // 立项和设计阶段只提醒，当前基础工程验收才要求依赖可定位，避免用今天的包状态改判历史证据。
   if (!historical && work.stack === 'unity' && work.workItemType === 'FOUNDATION') {
     const dependency = inspectUniTask(repo);
@@ -763,7 +801,15 @@ function assertReadyToPassInContext(repo, work, { historical = false, awaitingRe
   const { manifest, pack } = validateEvidence(repo, work, { requireEngineering: true, requireVisual: Boolean(work.visual) });
   assertPublishSplash(repo, work, manifest);
   // 复读当前项目，不以计划声明或先前的通过结论替代真实引用检查。
-  if (!historical) assertCreatorResources(repo, work, pack, 'verify');
+  if (!historical) {
+    try {
+      assertCreatorResources(repo, work, pack, 'verify');
+    } catch (error) {
+      // 原稿预览仍执行审计并显示阻断原因。审批、重新送审、阶段推进和证据损坏均不得降级。
+      if (!reportChange || !(error instanceof WorkflowError) || error.code !== 'CREATOR_RESOURCE_AUDIT') throw error;
+      reportChange(error);
+    }
+  }
   validateProductionBatchEvidence(repo, work, manifest, { historical });
   const experience = stage && verifyModuleRun(repo, work, manifest, { historical, awaitingReview });
   validateGlobalBaseline(repo, work);

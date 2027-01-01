@@ -4,8 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { engineeringChanges, engineeringInventory } from '../../skills/app-workflow-control/scripts/runtime/deletion-baseline.mjs';
 import { commitStageFiles } from '../../skills/app-workflow-control/scripts/runtime/stage-git-index.mjs';
-import { commitVerifiedStage, gitDeliveryBasis } from '../../skills/app-workflow-control/scripts/runtime/stage-git-commit.mjs';
+import { captureGitStart, commitVerifiedStage, gitDeliveryBasis } from '../../skills/app-workflow-control/scripts/runtime/stage-git-commit.mjs';
 
 /** 使用独立仓库验证真实索引和分支，不继承调用方的索引与仓库覆盖变量。 */
 function fixture(t) {
@@ -35,6 +36,23 @@ function fixture(t) {
 /** 提交树中的文件用 NUL 读取，避免 Git 的路径引号与中文转义。 */
 function names(git) {
   return git('ls-tree', '-rz', '--name-only', 'HEAD').split('\0').filter(Boolean).sort();
+}
+
+/** 与实施入口写入同一份 Git 起点，避免从验证时的工作区倒推文件归属。 */
+function beginStage(repo, put, work, pack) {
+  const gitStart = captureGitStart(repo);
+  assert.ok(gitStart);
+  put(work.evidenceRoot + '/execution-state.json', { workItemId: work.workItemId, stack: work.stack,
+    implementationPackageRef: work.implementationPackageRef.path, gitStart, engineeringInventory: engineeringInventory(repo, work, pack) });
+  return gitStart;
+}
+
+/** 只冻结实施起点以来的真实差异，避免把报告中的引用误当作本轮修改。 */
+function verifyStage(repo, put, workItem, work, pack) {
+  const path = work.evidenceRoot + '/execution-state.json';
+  const state = JSON.parse(readFileSync(join(repo, path), 'utf8'));
+  put(path, { ...state, verifiedChanges: engineeringChanges(repo, work, pack, state) });
+  return gitDeliveryBasis(repo, workItem, work, pack);
 }
 
 test('无历史的仓库只提交交付内容，二进制、中文、方括号和同目录无关文件均按字面路径处理', t => {
@@ -118,6 +136,7 @@ test('交付范围只认工程文件及正式组资源，排除控制记录、�
   const path = 'lib/sample.dart';
   const resultPath = 'lib/result.json';
   const pack = { executionUnits: [{ unitId: 'unit', resultPath }] };
+  beginStage(repo, put, work, pack);
   const ignored = ['lib/verification/command.txt', 'lib/review/mockup.png', 'docs/design.json', 'lib/rtk/bin.dat',
     'lib/.workflow-control/status.json', 'lib/.agents/tools.js', 'lib/.env.local', 'lib/signing.jks',
     'lib/out-of-scope/x.dart', 'lib/workflows/review.json', 'lib/proof.png', 'other/api.js', 'assets/ignored.png'];
@@ -130,7 +149,7 @@ test('交付范围只认工程文件及正式组资源，排除控制记录、�
   put(resultPath, { status: 'PASS', workItemId: 'shop', unitId: 'unit', files: [
     ...ignored, path, 'lib/plan.json', 'lib/pack.json', 'lib/proof.json', 'lib/groups.json', resultPath,
   ] });
-  const basis = gitDeliveryBasis(repo, workItem, work, pack);
+  const basis = verifyStage(repo, put, workItem, work, pack);
   assert.ok(basis.gitDeliveryState, basis.gitDeliveryError);
   work.transitionHistory = [{ from: 'IMPLEMENTING', to: 'VALIDATING', revision: 1, ...basis },
     { from: 'VALIDATING', to: 'PASSED', revision: 2 }];
@@ -144,6 +163,7 @@ test('未初始化的项目不会借用父仓库，也不创建 Git 元数据', 
   const { repo } = fixture(t);
   const nested = join(repo, 'child');
   mkdirSync(nested);
+  assert.equal(captureGitStart(nested), null);
   assert.equal(commitVerifiedStage(nested, 'work.json', {}, {}).status, 'skipped');
   assert.equal(existsSync(join(nested, '.git')), false);
 });
@@ -152,7 +172,7 @@ test('私有索引拒绝同长度换稿和改回基线，重新创建原文件�
   const { repo, git, put } = fixture(t);
   const workItem = '.workflow-control/work-items/shop.json';
   const work = { projectId: 'project', workItemId: 'shop', stack: 'flutter', stageId: 'scene-production',
-    allowedPaths: ['**'], forbiddenPaths: [], implementationPackageRef: put('lib/pack.json', {}) };
+    allowedPaths: ['**'], forbiddenPaths: [], evidenceRoot: 'evidence', implementationPackageRef: put('lib/pack.json', {}) };
   const path = 'assets/sample.png';
   const resultPath = 'lib/result.json';
   const pack = { executionUnits: [{ unitId: 'unit', resultPath }] };
@@ -163,8 +183,9 @@ test('私有索引拒绝同长度换稿和改回基线，重新创建原文件�
   git('add', '--', path);
   git('commit', '-qm', '基线');
   const head = git('rev-parse', 'HEAD');
+  beginStage(repo, put, work, pack);
   put(path, accepted);
-  const basis = gitDeliveryBasis(repo, workItem, work, pack);
+  const basis = verifyStage(repo, put, workItem, work, pack);
   assert.ok(basis.gitDeliveryIndex, basis.gitDeliveryError);
   assert.equal(git('diff', '--cached', '--name-only'), '');
   work.transitionHistory = [{ from: 'IMPLEMENTING', to: 'VALIDATING', revision: 1, ...basis },
@@ -186,4 +207,75 @@ test('私有索引拒绝同长度换稿和改回基线，重新创建原文件�
   put(path, original);
   assert.match(retry().reason, /交付索引缺失/);
   assert.equal(git('rev-list', '--count', 'HEAD'), '2');
+});
+
+test('首轮明确交付可提交，实施前暂存、未暂存、未跟踪、并行交叉及自动发现的删改均隔离', t => {
+  const { repo, git, put } = fixture(t);
+  const workItem = '.workflow-control/work-items/shop.json';
+  const work = { projectId: 'project', workItemId: 'shop', stack: 'flutter', stageId: 'scene-production',
+    allowedPaths: ['**'], forbiddenPaths: [], evidenceRoot: 'evidence', implementationPackageRef: put('lib/pack.json', {}) };
+  const pack = { executionUnits: ['a', 'b'].map(unitId => ({
+    unitId, parallelGroup: 'batch', resultPath: 'evidence/' + unitId + '.json',
+  })) };
+  const staged = 'lib/staged.dart', edited = 'lib/edited.dart', untracked = 'lib/old.dart';
+  const shared = 'lib/shared.dart', unknown = 'lib/unknown.dart', dropped = 'lib/dropped.dart', owned = 'lib/entry.dart';
+  for (const path of [staged, edited, dropped]) put(path, '基线');
+  git('add', '--', staged, edited, dropped);
+  git('commit', '-qm', '原有工程');
+  put(staged, '用户暂存');
+  git('add', '--', staged);
+  put(edited, '用户编辑');
+  put(untracked, '用户新增');
+  const pending = git('diff', '--cached');
+  const start = beginStage(repo, put, work, pack);
+  assert.equal(start.head, git('rev-parse', 'HEAD'));
+  assert.equal(start.branch, git('symbolic-ref', 'HEAD'));
+  for (const path of [staged, edited, untracked, shared, unknown, owned]) put(path, '后续改动');
+  unlinkSync(join(repo, dropped));
+  // 资源组引用也不能重新接管已判定为归属不明的路径。
+  work.productionGroupsRef = put('lib/groups.json', { groups: [{ sourceRef: { path: unknown } }] });
+  put(pack.executionUnits[0].resultPath, { status: 'PASS', unitId: 'a', workItemId: work.workItemId,
+    files: [staged, edited, untracked, shared, unknown, owned], deletedFiles: [dropped], unattributedFiles: [unknown, dropped] });
+  put(pack.executionUnits[1].resultPath, { status: 'PASS', unitId: 'b', workItemId: work.workItemId, files: [shared] });
+  const basis = verifyStage(repo, put, workItem, work, pack);
+  work.transitionHistory = [{ from: 'IMPLEMENTING', to: 'VALIDATING', revision: 1, ...basis },
+    { from: 'VALIDATING', to: 'PASSED', revision: 2 }];
+  const result = commitVerifiedStage(repo, workItem, work, pack);
+  assert.equal(result.status, 'committed', result.reason);
+  assert.deepEqual(result.isolated, [staged, edited, untracked, shared, unknown, dropped].sort());
+  assert.equal(git('diff', '--name-only', 'HEAD^', 'HEAD'), owned);
+  assert.equal(git('diff', '--cached'), pending);
+  assert.equal(git('show', ':' + staged), '用户暂存');
+  assert.equal(readFileSync(join(repo, untracked), 'utf8'), '后续改动');
+  assert.equal(existsSync(join(repo, dropped)), false);
+});
+
+test('缺失起点、错绑分支或同路径被并行提交时不能用当前工作区补造提交依据', t => {
+  const { repo, git, put } = fixture(t);
+  const workItem = '.workflow-control/work-items/shop.json';
+  const work = { projectId: 'project', workItemId: 'shop', stack: 'flutter', stageId: 'scene-production',
+    allowedPaths: ['**'], forbiddenPaths: [], evidenceRoot: 'evidence', implementationPackageRef: put('lib/pack.json', {}) };
+  const path = 'lib/entry.dart';
+  const resultPath = 'evidence/result.json';
+  const pack = { executionUnits: [{ unitId: 'unit', resultPath }] };
+  const state = { workItemId: work.workItemId, stack: work.stack, implementationPackageRef: work.implementationPackageRef.path };
+  put('evidence/execution-state.json', state);
+  assert.match(gitDeliveryBasis(repo, workItem, work, pack).gitDeliveryError, /实施起点/);
+  const start = beginStage(repo, put, work, pack);
+  state.engineeringInventory = engineeringInventory(repo, work, pack);
+  put('evidence/execution-state.json', { ...state, gitStart: { ...start, branch: start.branch + '-other' } });
+  assert.match(gitDeliveryBasis(repo, workItem, work, pack).gitDeliveryError, /分支/);
+  put('evidence/execution-state.json', { ...state, gitStart: start });
+  put(path, '交付');
+  put(resultPath, { workItemId: work.workItemId, unitId: 'unit', status: 'PASS', files: [path] });
+  const basis = verifyStage(repo, put, workItem, work, pack);
+  work.transitionHistory = [{ from: 'IMPLEMENTING', to: 'VALIDATING', revision: 1, ...basis },
+    { from: 'VALIDATING', to: 'PASSED', revision: 2 }];
+  put(path, '并行提交');
+  git('add', '--', path);
+  git('commit', '-qm', '并行提交');
+  put(path, '交付');
+  assert.match(commitVerifiedStage(repo, workItem, work, pack).reason, /其他提交/);
+  assert.equal(git('show', 'HEAD:' + path), '并行提交');
+  assert.equal(git('diff', '--cached'), '');
 });

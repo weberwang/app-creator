@@ -105,7 +105,8 @@ async function initializeWorkLocked({ repo, args, workflowEntry, probeCodex, pre
     ...(type === 'RELEASE' ? { releaseIntent: args['release-intent'] ?? 'prepare' } : {}),
     ...(type === 'INTEGRATION' ? { integrationPurpose } : {}),
     objective,
-    allowedPaths: [...profile.runtimeRoots],
+    // 技术栈根目录用于发现文件。默认允许项目内常规实现，显式权限和受保护路径另行核对。
+    allowedPaths: ['**'],
     forbiddenPaths: ['node_modules/**', '**/.git/**', '**/Library/**', '**/Temp/**'],
     gateStatus: Object.fromEntries(GATES.map((gate) => [gate, 'NOT_RUN'])),
     revision: 0,

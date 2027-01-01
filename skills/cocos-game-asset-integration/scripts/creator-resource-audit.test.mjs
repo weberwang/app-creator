@@ -169,8 +169,8 @@ test('导入器统一输出必须阻断，旧目录不授权新增静态图，�
 test('真实同步工程门要求事前冻结计划和依据，后补加载代码不生效，其他栈不受影响', t => {
   const f = project(t);
   const file = 'assets/resources/zone.prefab';
-  const work = { stack: 'cocos' };
-  const unit = { unitId: 'zone', paths: [file, 'assets/scripts/Entry.ts'] };
+  const work = { workItemId: 'zone', stack: 'cocos', implementationPackageRef: { path: 'plan.json' } };
+  const unit = { unitId: 'zone', sequence: 1, paths: [file, 'assets/scripts/Entry.ts'], resultPath: 'evidence/result.json' };
   const module = { implementationUnitIds: ['zone'], designRefs: [] };
   const pack = { executionUnits: [unit], systemCoverage: { modules: [module] } };
   assert.doesNotThrow(() => assertCreatorResources(f.root, { stack: 'phaser' }, pack, 'verify'));
@@ -178,6 +178,10 @@ test('真实同步工程门要求事前冻结计划和依据，后补加载代�
   const { ref, requirements } = planResource(f.root, file, 'zone', 'Prefab');
   f.script("resources.load('zone', Prefab, done);");
   f.asset(file, 'zone');
+  // 验收阶段从实际单元结果回读资源，不能用预先列出的路径代替产物。
+  f.put(unit.resultPath, { schemaVersion: '1.0', workItemId: work.workItemId, stack: work.stack,
+    implementationPackageRef: work.implementationPackageRef.path, unitId: unit.unitId,
+    sequence: unit.sequence, status: 'PASS', exitCode: 0, files: [...unit.paths, file + '.meta'] });
   assert.throws(() => assertCreatorResources(f.root, work, pack, 'verify'), /冻结/);
   pack.systemCoverage.requirementsRef = requirements;
   module.designRefs.push(ref);

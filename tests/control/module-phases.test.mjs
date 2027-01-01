@@ -236,7 +236,8 @@ test('游戏场景从 V1 反馈决定到 V4 一次试玩，工坊给出关注点
   const { items, manifest } = loadReviewForWorkshop(repo, work, record.manifestRef.path, 'runtime-acceptance');
   assert.equal(items.length, 1);
   assert.equal(manifest.items[0].description, '验证各操作状态及恢复');
-  assert.match(items[0].description, /体验入口.*从首页进入测试模块/);
+  assert.match(items[0].deliverySummary.entry, /从首页进入测试模块/);
+  assert.doesNotMatch(items[0].description, /从首页进入测试模块/);
   assert.match(items[0].descriptionHtml, /试玩关注点[\s\S]*接收输入后立即切换.*入口高亮.*保留状态文字/);
   assert.equal((items[0].description.match(/试玩关注点/g) ?? []).length, 1);
   await transitionWork({ ...binding, to: 'PASSED', args: { decision: approval.path } });

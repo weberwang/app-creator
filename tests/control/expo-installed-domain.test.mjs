@@ -39,7 +39,7 @@ test('Expo 独立安装后可初始化页面并执行公共 V2 阶段门', async
   const work = loadWork(repo, initialized.metadata.workItemPath);
   const profile = loadProfile(repo, 'expo');
   assert.equal(profile.id, 'expo');
-  assert.deepEqual(work.allowedPaths, profile.runtimeRoots);
+  assert.deepEqual(work.allowedPaths, ['**']);
   assert.equal(work.stack, 'expo');
   assert.equal(work.workItemType, 'PAGE');
 

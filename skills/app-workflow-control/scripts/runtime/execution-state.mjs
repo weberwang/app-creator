@@ -51,7 +51,6 @@ export function validateExecutionState(repo, work, pack, state, { requireComplet
     }
     if (firstIncompleteBatchSeen) throw new WorkflowError(`未来执行批次不能预先登记 PASS：${batch.unitIds.join(', ')}`);
   }
-  const results = [];
   for (const [index, unit] of pack.executionUnits.entries()) {
     const resultState = state.units[index];
     if (resultState.status === 'PASS') {
@@ -60,10 +59,9 @@ export function validateExecutionState(repo, work, pack, state, { requireComplet
       validateUnitResult(repo, work, pack, unit, result, { historical, foundationReuse });
       assertSampleResult(repo, work, unit, result, resultState);
       // 不能在登记通过后再从单元报告移除交付文件，历史回读也须核对同一份清单。
-      if (!isDeepStrictEqual(resultState.delivery, { files: result.files, deletedFiles: result.deletedFiles ?? [] })) {
+      if (!isDeepStrictEqual(resultState.delivery, deliveryFields(result))) {
         throw new WorkflowError('执行单元 ' + unit.unitId + ' 的实际交付清单与登记结果不一致');
       }
-      results.push(result);
     }
   }
   const activeBatch = expectedActiveBatch(plan.batches, state.units);
@@ -72,7 +70,13 @@ export function validateExecutionState(repo, work, pack, state, { requireComplet
   }
   if (requireComplete && activeBatch.length) throw new WorkflowError(`仍有执行批次未完成：${activeBatch.join(', ')}`);
   if (!activeBatch.length && !historical && !foundationReuse && ['IMPLEMENTING', 'VALIDATING'].includes(work.globalState)) {
-    assertReportedChanges(repo, work, pack, state, results);
+    assertReportedChanges(repo, work, pack, state);
   }
   return activeBatch;
+}
+
+/** 冻结未归属的子集，禁止事后编辑单元结果扩大自动提交和恢复范围。 */
+export function deliveryFields(result) {
+  return { files: result.files, deletedFiles: result.deletedFiles ?? [],
+    ...(result.unattributedFiles?.length && { unattributedFiles: result.unattributedFiles }) };
 }

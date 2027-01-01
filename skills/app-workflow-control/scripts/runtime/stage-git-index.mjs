@@ -102,6 +102,64 @@ function repository(repo, git) {
   return { dir, branch };
 }
 
+/** 保存暂存、工作树和未跟踪路径的原始双列状态，禁用重命名折叠，以便同时保护两端。 */
+export function readGitStart(repo, paths) {
+  const git = gitClient(repo);
+  const { branch } = repository(repo, git);
+  const head = git(['rev-parse', '--revs-only', 'HEAD']).trim();
+  const args = ['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--ignored=matching'];
+  const changes = paths ? queryPaths(git, args, paths) : git(args).split('\0').filter(Boolean);
+  if (branch !== stageGitBranch(repo) || head !== git(['rev-parse', '--revs-only', 'HEAD']).trim()) {
+    throw new WorkflowError('采集实施起点时 Git 分支或提交已变化');
+  }
+  return { branch, head, changes };
+}
+
+/** 按本机路径语义匹配字面文件名，不能把用户文件名中的星号当作通配指令。 */
+function gitPathKey(path) {
+  return process.platform === 'win32' ? path.toLowerCase() : path;
+}
+
+/** 缺少起点、分支已切换或基线格式异常时，不接受当前工作树作为替代。 */
+export function initialGitConflict(repo, start) {
+  if (!start || typeof start.head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})?$/.test(start.head)
+    || !Array.isArray(start.changes) || start.changes.some(row => typeof row !== 'string' || row.length < 4 || row[2] !== ' ')) {
+    throw new WorkflowError('缺少可信的 Git 实施起点');
+  }
+  if (stageGitBranch(repo) !== start.branch) throw new WorkflowError('当前分支与实施起点不一致');
+  const dirty = new Set(start.changes.map(row => gitPathKey(row.slice(3))));
+  /** Git 可能只返回被忽略目录的名称，目录内的存量文件同样不能被接管。 */
+  return function conflict(path) {
+    const key = gitPathKey(path);
+    if (dirty.has(key)) return true;
+    for (let index = key.indexOf('/'); index >= 0; index = key.indexOf('/', index + 1)) {
+      if (dirty.has(key.slice(0, index + 1))) return true;
+    }
+    return false;
+  };
+}
+
+/** 同分支允许无关提交前进，交叉修改过的交付路径不能被后来的工作区版本覆盖。 */
+function changedSinceStart(git, start, head, paths) {
+  if (head === start.head) return [];
+  if (!head) throw new WorkflowError('实施起点之后 Git 提交已丢失');
+  const args = start.head ? ['diff', '--no-renames', '--name-only', '-z', start.head, head]
+    : ['ls-tree', '-r', '--name-only', '-z', head];
+  return queryPaths(git, args, paths);
+}
+
+/** 撤回和重做也保护用户暂存区。只读取相关路径，不将工程内其他变化视为冲突。 */
+export function gitRecoveryConflicts(repo, start, paths) {
+  const initial = initialGitConflict(repo, start);
+  const git = gitClient(repo);
+  const { branch } = repository(repo, git);
+  if (branch !== start.branch) throw new WorkflowError('恢复期间 Git 分支已变化');
+  const head = git(['rev-parse', '--revs-only', 'HEAD']).trim();
+  const staged = queryPaths(git, ['diff', '--cached', '--no-renames', '--name-only', '-z'], paths);
+  const conflicts = new Set([...staged, ...changedSinceStart(git, start, head, paths)].map(gitPathKey));
+  return paths.filter(path => initial(path) || conflicts.has(gitPathKey(path)));
+}
+
 /** 只选择有实际变化的精确路径。同一文件已有暂存内容时整批停止，避免拆分用户的提交。 */
 function changedPaths(git, paths) {
   const scope = new Set(paths);
@@ -133,7 +191,7 @@ function prepareIndex(repo, git, staged, paths, index, lock) {
 }
 
 /** 用独立索引从 HEAD 构造本次提交。Git 拒绝提交时直接丢弃副本，原索引及工作文件均不回滚。 */
-export function commitStageFiles(repo, paths, message, verify, deliveryIndex) {
+export function commitStageFiles(repo, paths, message, verify, deliveryIndex, start) {
   const git = gitClient(repo);
   const { dir, branch } = repository(repo, git);
   const index = join(dir, 'index');
@@ -150,15 +208,24 @@ export function commitStageFiles(repo, paths, message, verify, deliveryIndex) {
       return result;
     }
     const head = git(['rev-parse', '--revs-only', 'HEAD']).trim();
+    // 重试已提交的验收版本时不重写干净路径。其余路径只隔离本轮内发生交叉提交的部分。
+    const overlap = new Set(start ? changedSinceStart(git, start, head, selected).map(gitPathKey) : []);
+    const included = selected.filter(path => !overlap.has(gitPathKey(path)));
+    if (overlap.size) result.isolated = selected.filter(path => overlap.has(gitPathKey(path)));
+    const verified = paths.filter(path => !overlap.has(gitPathKey(path)));
+    if (!included.length) {
+      if (deliveryIndex) verifyStageIndex(repo, dir, deliveryIndex, git, verified);
+      return { ...result, status: 'skipped', reason: '实施期间交付路径已有其他提交，请核对归属' };
+    }
     temporary = mkdtempSync(join(dir, 'workshop-stage-'));
     const staged = join(temporary, 'index');
     const isolated = gitClient(repo, staged);
     isolated(['read-tree', head || '--empty']);
-    isolated(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], selected.join('\0') + '\0');
-    if (deliveryIndex) verifyStageIndex(repo, dir, deliveryIndex, isolated, paths);
+    isolated(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], included.join('\0') + '\0');
+    if (deliveryIndex) verifyStageIndex(repo, dir, deliveryIndex, isolated, verified);
     const changed = isolated(['diff', '--cached', '--no-renames', '--name-only', '-z']).split('\0').filter(Boolean);
     if (!changed.length) return result;
-    const allowed = new Set(selected);
+    const allowed = new Set(included);
     if (changed.some(path => !allowed.has(path))) throw new WorkflowError('Git 待提交内容超出本阶段交付范围');
     prepareIndex(repo, isolated, staged, changed, index, lock);
     verify();
