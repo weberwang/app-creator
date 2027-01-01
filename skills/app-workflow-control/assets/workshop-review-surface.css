@@ -170,6 +170,7 @@ main.workshop-review-surface, main:has(> .workshop-review-surface) {
   background: var(--review-soft); border-radius: 9px; padding: 10px; margin-block-start: 8px;
 }
 .workshop-repair-summary, .workshop-repair-detail { flex-basis: 100%; min-width: 0; }
+.workshop-repair-summary { white-space: pre-line; }
 .workshop-repair-detail { resize: vertical; }
 #app-workshop .workshop-repair-send { background: Highlight; color: HighlightText; }
 .workshop-draft-check { flex: 1 0 100%; padding: 10px; background: var(--review-soft); border-radius: 9px; box-sizing: border-box; }

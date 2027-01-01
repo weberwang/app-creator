@@ -95,7 +95,7 @@
     async function callTool(name, args, trigger) {
       if (updates?.allowsTool && !updates.allowsTool(name)) throw new Error('请先恢复工坊连接。');
       const action = diagnosis?.capture(trigger);
-      try { return await invoke(name, args); }
+      try { const result = await invoke(name, args); diagnosis?.succeeded(action, name, args, result); return result; }
       catch (error) { diagnosis?.failed(action, name, args, error); updates?.disconnect?.(error); throw error; }
     }
     // 概览和详情共用正在投递的请求，切换视图不重复发消息。

@@ -8,7 +8,8 @@ import { recordKey } from './runtime/reference-keys.mjs';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { repoPath, withInspectionPaths } from './runtime/io.mjs';
+import { repoPath, withInspectionPaths, WorkflowError } from './runtime/io.mjs';
+import { createWorkshopFailure } from './runtime/workshop-failure.mjs';
 import { receive, send } from './runtime/workshop-rpc.mjs';
 import {
   inspectEntityReview,
@@ -181,8 +182,7 @@ async function readInlineSubmission(session, name, args, signal) {
 async function callInlineReview({ editorId, name, arguments: args }, signal) {
   // 只有尚未进入业务处理器的请求可以明确告知父卡“未执行”，超时和提交异常不能如此处理。
   if (!workshopEditor.has(editorId)) {
-    return { isError: true, structuredContent: { inlineSessionMissing: true },
-      content: [{ type: 'text', text: '审阅连接已中断，本次操作未执行。' }] };
+    return failure(new Error('审阅连接已中断，本次操作未执行。'), 'call_workshop_inline_review', name, { inlineSessionMissing: true });
   }
   const session = workshopEditor.getSession(editorId);
   if (!session.scope.inlineReview) throw new Error('当前会话未绑定卡内审阅');
@@ -338,6 +338,7 @@ const tools = compact ? [...allTools.map((tool) => isQuery(tool)
 
 // 只有内部路由可以选择具体子组件，模型和宿主共用同一个项目卡片。
 const publicTools = workshopCatalog(tools);
+const failure = createWorkshopFailure(publicTools, serverVersion);
 const reviewIndex = createReviewIndex();
 const refreshRegistry = createWorkshopRefresh();
 
@@ -651,8 +652,7 @@ async function completeTool(name, args, signal, grading) {
   const committed = name.startsWith('submit_') && !output.isError && output.structuredContent?.decisionRef;
   if (committed && output.structuredContent.decisionSource === 'chat' && currentReviewDecisionSource() === 'panel') {
     // 另一窗口已在聊天中确认。旧卡即使提交相同决定，也不能再次代发该交接。
-    return { isError: true, structuredContent: { stale: true },
-      content: [{ type: 'text', text: '该稿件已在聊天中完成审阅，请返回阶段详情查看原决定。' }] };
+    return failure(new WorkflowError('该稿件已在聊天中完成审阅，请返回阶段详情查看原决定。', 'REVIEW_DECIDED'), name);
   }
   // 正式决定已落盘，客户端此时断开不能使其丢失续作编号。未提交的操作继续响应取消。
   markReviewPhase('dispatchMs');
@@ -984,9 +984,8 @@ async function dispatch(message) {
       const displayed = await callChatTool(name, args, controller.signal, message.params?._meta);
       if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: displayed });
     } catch (error) {
-      if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result: { isError: true,
-        ...(error.code === 'REVIEW_DECIDED' && { structuredContent: { stale: true } }),
-        content: [{ type: 'text', text: error.message }] } });
+      if (!controller.signal.aborted) send({ jsonrpc: '2.0', id,
+        result: failure(error, message.params?.name, message.params?.arguments?.name) });
     } finally {
       activeCalls.delete(id);
     }

@@ -163,7 +163,9 @@
     async function callTool(name, args) {
       const result = await request('tools/call', { name, arguments: args });
       if (result?.isError) {
-        throw new Error(result.content?.find((item) => item.type === 'text')?.text || '操作未完成。');
+        // 总览捕获错误后仍能定位工坊内部失败点，不携带工具参数和原始返回体。
+        throw Object.assign(new Error(result.content?.find((item) => item.type === 'text')?.text || '操作未完成。'),
+          { diagnostic: result.structuredContent?.diagnostic });
       }
       if (!result?.structuredContent || typeof result.structuredContent !== 'object') {
         throw new Error('服务返回的数据无法读取。');

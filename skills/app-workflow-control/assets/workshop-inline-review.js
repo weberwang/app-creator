@@ -669,13 +669,19 @@
         current.editing = true;
       }
       const operation = sending ? '交接审阅结果' : submitting ? '提交审阅' : writing ? '保存修改' : '读取审阅卡';
+      // 工具名用于区分同卡的读写入口，不读取子卡实参。未注册名称不能作为诊断信息外发。
+      const tool = method === 'tools/call' && typeof params?.name === 'string' ? params.name.slice(0, 96) : method;
       /** 只有原会话的真实失败才能在子卡提供入口，错误原文不进入修复表单。 */
       function recordFailure(error) {
         if (!initialized || active !== current || current.stale || current.inspecting || !navigation
           || window.workshopCardClient?.localHost || !Number.isSafeInteger(id)) return;
         // 并行读取可能在用户点修复之前失败。按回执隔离，不让后台错误替换按钮对应的原因。
         if (current.failures.size >= 64) current.failures.delete(current.failures.keys().next().value);
-        current.failures.set(id, { operation, failure: window.workshopReviewShell.failureType(error) });
+        const fault = window.workshopReviewShell.repairIncident(current.repair, operation, tool, error, current.snapshot);
+        // 仅记录父窗口亲自见到的状态，未见回执不等于写入失败。
+        fault.diagnostic.state.submissionObserved = Boolean(current.submitted);
+        fault.diagnostic.state.awaitingDelivery = Boolean(current.awaitingDelivery);
+        current.failures.set(id, fault);
         return true;
       }
       try {
@@ -707,12 +713,23 @@
         } else throw new Error('当前操作不可用');
         const failed = result?.isError || result?.error;
         const workshopRepair = failed && recordFailure(result.error || result);
-        if (!failed && (submitting || sending)) {
+        // 请求正常返回也可能只是待审状态或交接中，不能据此清除同一问题的求助历史。
+        const receipt = result?.structuredContent;
+        const finalized = receipt?.finalizedAt || ['APPROVED', 'REJECTED', 'ROUTES_SELECTED'].includes(receipt?.decision);
+        const confirmed = submitting ? (finalized || receipt?.workshopContinuation || receipt?.handoff?.workshopContinuation
+          || receipt?.feedbackOnly || (tool === 'prepare_workshop_continuation' && receipt?.requestId))
+          : method === 'workshop/deliver' ? ['waiting', 'running', 'review-ready', 'opened', 'completed'].includes(result?.state?.status)
+          : method === 'tools/call' ? receipt : result;
+        if (!failed && active === current && confirmed) {
+          window.workshopReviewShell.operationRecovered(current.repair, operation, tool);
           // 成功提交或交接后，即使旧按钮的点击事件已排队，也不能再打开过期的故障说明。
           for (const [key, fault] of current.failures) {
-            if (fault.operation === operation) current.failures.delete(key);
+            if (fault.operation === operation && fault.incident.name === tool) current.failures.delete(key);
           }
-          if (active === current && current.repair.operation === operation) navigation?.clearRepair();
+          if (current.repair.operation === operation && current.repair.incident?.name === tool) {
+            current.repair.notice = '';
+            navigation?.clearRepair();
+          }
         }
         if (active === current && !result?.isError && !result?.error) {
           const value = result?.structuredContent;
@@ -751,7 +768,7 @@
         }
         if (submitting) {
           const value = result?.structuredContent;
-          if (!result?.isError && (value?.finalizedAt || ['APPROVED', 'REJECTED', 'ROUTES_SELECTED'].includes(value?.decision))) {
+          if (!failed && finalized) {
             current.submitted = true;
           }
           if (!result?.isError && (value?.workshopContinuation || value?.handoff?.workshopContinuation || value?.feedbackOnly

@@ -473,7 +473,9 @@
   async function callTool(rawRequest, name, args) {
     try {
       const result = await rawRequest('tools/call', { name, arguments: args });
-      if (result?.isError) throw new Error(result.content?.find((item) => item.type === 'text')?.text || '操作未完成。');
+      // 交接内部调用失败时，将服务端脱敏位置交给父工坊，避免只剩通用提示。
+      if (result?.isError) throw Object.assign(new Error(result.content?.find((item) => item.type === 'text')?.text || '操作未完成。'),
+        { diagnostic: result.structuredContent?.diagnostic });
       return result?.structuredContent;
     } catch (error) {
       checkTransport(error);

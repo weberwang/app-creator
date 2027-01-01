@@ -118,7 +118,8 @@ test('取消、拒绝、未勾选和非法回复不修改当前版本，原生�
     for (const args of [{ decision: 'APPROVED' }, { decision: 'REJECTED', feedback: '旧窗口提交' }]) {
       const old = await call('call_workshop_inline_review', { editorId: snapshot.editorSession, name: 'submit_stage1_concept_review',
         arguments: { ...args, token: snapshot.token } }, /已在聊天|已有审阅决定/);
-      assert.deepEqual(old, { stale: true });
+      assert.equal(old.stale, true);
+      assert.equal(old.diagnostic.code, 'REVIEW_DECIDED');
     }
     const conflict = await call(request, { ...target, intent: 'revise', feedback: '修改协作流程' });
     assert.equal(conflict.status, 'conflict');

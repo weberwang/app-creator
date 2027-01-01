@@ -1,11 +1,11 @@
 ---
 name: app-workflow-control
-description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项、依赖与验证，含 V0–V4 与发布准备。
+description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项、依赖与验证，含 V0–V4、发布准备与工坊故障。
 ---
 
 # 统一工作流控制面
 
-参数平铺，`read_workshop` 用 `query`。[聊天审阅](references/chat-review.md)先查 `read_workshop_chat`。撤回原卡用 `purpose=revise`。回复、查询不开卡。每轮首次用 `show_app_workshop`，仅明确重开传 `reopen: true`。已有卡用一次 `refresh_app_workshop`。图示优先，产出附评分，长文折叠。
+「请求 AI 修复」先用 `app-diagnosing-bugs`。参数平铺，`read_workshop` 用 `query`。[聊天审阅](references/chat-review.md)先查 `read_workshop_chat`，撤回用 `purpose=revise`。回复、查询不开卡。每轮首开用 `show_app_workshop`，仅明确重开传 `reopen: true`。原卡用一次 `refresh_app_workshop`。图示优先，产出附评分，长文折叠。
 
 ## 状态和边界
 
@@ -32,7 +32,7 @@ description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项�
 - 适用时按[图件格式](references/game-project-stages.md#project-review-diagrams)随正文确认阶段 2 核心流程图和阶段 3 跨模块或异步交接设计图。
 - 标准阶段 4 的 FOUNDATION 在实施前按 [D10 全局数据走查与空清单判定](references/foundation-data.md#foundation-data-walkthrough)记录流程、共享实体或无实体理由。清单非空时先核对 [D11 全局实体定义完整性](references/foundation-data.md#global-entity-completeness)。有实体或已有当轮审阅记录时核对统一确认，使用 `show_app_workshop`（`review: "stage4_global_entities"`） 审阅。进入实施时冻结清单，后续模块引用实际消费的冻结实体。
 - 已登记 PROJECT 的正式模块在同版阶段 4 完成后送审 V1。可见对象初始化前确定生产范围，传入 `--production-scope` 和 `--production-batch`。最终集成仅传总范围。Node.js 沿用冻结交付清单。
-- 各批次均须有效批准，备选项用[卡内选择](references/stage5-review-cards.md)。阶段 4、6、7 用 `review: "workflow_evidence_review"` 分组展示工程证据，读取整卡决定后验收。
+- 每批须有效批准，备选项在卡内选择。阶段 4、6、7 用 `review: "workflow_evidence_review"` 分组展示工程证据，读整卡决定后验收。
 - 阶段 8 [平台卡](references/platform-release-review.md)打包前核对清理和压缩各至少成功一次，缺项可一键执行。用 `read_platform_release_request` 读请求，按本栈执行后用 `record_platform_release_action` 回填。
 - [单卡或阶段重置](references/workshop-stage-reset.md)填原因确认，仅将勾选且核实的文件移入恢复目录。推进后可清理无引用的失效决定、作废快照和已登记过期临时稿，保留历史、工程文件和在用材料。
 - 已明确归属的文件按[工作项文件版本恢复](references/work-item-changes.md)记录版本或撤回指定改动。先冻结文件、预览冲突，再处理选定文件和中断恢复。
