@@ -63,6 +63,18 @@ test('返工只采用宿主实际提交的反馈，模型预填空缺、伪造�
   assert.throws(() => submission({ confirm: true, decision: 'APPROVED', feedback: '批准' }), /字段/);
 });
 
+test('游戏聊天确认必须显式选定屏幕方向，非游戏不能夹带方向', () => {
+  const options = STAGE2_MONETIZATION_OPTIONS;
+  const { form, submission } = review('monetization', { options, ...languagePanel(undefined, 'phaser') });
+  assert.equal(form.requestedSchema.properties.orientation.default, undefined);
+  assert.match(form.requestedSchema.properties.orientation.description, /1080×1920.*1920×1080/);
+  const answer = { confirm: true, selectedId: 'none', languages: 'en', defaultLanguage: 'en', allowLanguageSwitch: false };
+  assert.throws(() => submission(answer), /屏幕朝向/);
+  assert.throws(() => submission({ ...answer, orientation: 'both' }), /屏幕朝向/);
+  assert.equal(submission({ ...answer, orientation: 'portrait' }).selectionDetails.orientation, 'portrait');
+  assert.throws(() => review('monetization', { options, ...languagePanel() }, { selectionDetails: { orientation: 'portrait' } }), /屏幕朝向/);
+});
+
 test('盈利模式与多语言取自有效答复，保留项目扩展语言并禁止跨候选、重复和默认语言缺失', () => {
   const options = STAGE2_MONETIZATION_OPTIONS;
   const panel = languagePanel({ languages: ['zh-CN', 'fr'], defaultLanguage: 'fr' });

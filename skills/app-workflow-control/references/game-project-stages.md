@@ -36,11 +36,13 @@
 
 ## 阶段 2 审阅卡片
 
-游戏的每项 GDD 决定和非游戏的每项 PRD 决定均绑定本版首张审阅卡。更换盈利模式或界面语言决定后，重新分组确认 GDD 或 PRD，游戏还须重新确认完整循环试玩。只调整其他产品内容时仍可沿用未变的决定。
+游戏的每项 GDD 决定和非游戏的每项 PRD 决定均绑定本版首张审阅卡。更换盈利模式、界面语言或游戏屏幕朝向后，重新分组确认 GDD 或 PRD，游戏还须重新确认完整循环试玩。只调整其他产品内容时仍可沿用未变的决定。
 
 阶段 2 通过 `show_app_workshop` 传 `review: "stage2_review"` 审阅盈利模式、产品文档与原型。传入 `workItemPath` 和 `kind`，盈利及试玩说明直接传 `briefText`，已有正式文件或审阅产品章节时传 `briefPath`。工具工作目录与项目不同时，另传项目绝对路径 `projectPath`。按[审阅卡内容](stage5-review-cards.md#review-presentation)组织分组、流程和试玩说明。有修改时在方案下方填写意见后点「确认审阅」，保存后插件自动通知当前对话。执行者去掉 `review` 后用同样的业务参数调用 `read_stage2_review`，读取修改意见或继续推进。
 
-客户端在 `kind: "monetization"` 的「盈利模式与界面语言」卡多选支持语言，指定设备未匹配时的回退语言（新项目预选英语），并选择是否允许用户手动切换。开关默认关闭，至少勾选两种语言才能开启。已有明确范围时传入 `languageDefaults`，例如 `{"languages":["en","fr-CA"],"defaultLanguage":"en","allowLanguageSwitch":true}`，保留已有语种。换稿或重置时可沿用上次选择作为预选。待审或退回时均不登记语言决定。无界面的 Node.js 服务只选择盈利模式。
+客户端在 `kind: "monetization"` 首卡多选支持语言，指定设备未匹配时的回退语言（新项目预选英语），并选择是否允许用户手动切换。开关默认关闭，至少勾选两种语言才能开启。已有明确范围时传入 `languageDefaults`，例如 `{"languages":["en","fr-CA"],"defaultLanguage":"en","allowLanguageSwitch":true}`，保留已有语种。换稿或重置时可沿用上次选择作为预选。待审或退回时均不登记语言决定。无界面的 Node.js 服务只选择盈利模式。
+
+游戏在同卡单选屏幕朝向与设计分辨率。竖屏 `portrait` 为 1080×1920，按宽适配。横屏 `landscape` 为 1920×1080，按高适配。首次留空，只有用户已明确方向时才填 `languageDefaults.orientation`。以 `approval.selectionDetails.orientation` 为准，固定平面游戏同样要选。GDD、原型、阶段 3 技术方案和阶段 4 出图沿用同一方向。按 `metadata.gameDisplay` 核对设计宽高和适配轴，目标设备视口尺寸另按实填写。
 
 游戏和非游戏的盈利卡说明推荐理由和体验取舍。确认后以 `read_stage2_review` 返回的 `approval.selectedId` 为准，按 `designInstruction` 在「首版范围与产品决定」记下本版模式、商业化边界及免费或已购体验保障。客户端同时将 `approval.selectionDetails` 原样写入[项目语言清单](../../app-creator-workflow/references/workflow.md#client-initialization)，在该章记录设备初始化、回退语言和切换选项。开启时在设置功能及验收中加入语言切换、跟随系统和重启恢复，缺少设置入口时补齐。关闭时不生成该项。试玩和验收核对这些承诺。具体触发点、商品、广告位与奖励规则留到[阶段 5 V1 按模块设计](../../app-creator-workflow/references/domain-production.md#feature-monetization-impact)，不作为阶段 2 分组或原型的必填内容。
 

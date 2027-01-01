@@ -67,11 +67,12 @@
   }
 
   /** 归档正文和决定事件共用同一份说明，未登记的开关状态不推断为关闭。 */
-  function languageSummary({ languages, defaultLanguage, allowLanguageSwitch }, options = []) {
+  function languageSummary({ languages, defaultLanguage, allowLanguageSwitch, orientation }, options = [], screens = []) {
     const names = new Map(options.map(({ id, label }) => [id, label]));
     const manual = typeof allowLanguageSwitch === 'boolean' ? '，手动切换语言' + (allowLanguageSwitch ? '已开启' : '已关闭') : '';
     return '支持语言 ' + languages.map(id => names.get(id) || id).join('、')
-      + '，默认语言 ' + (names.get(defaultLanguage) || defaultLanguage) + manual;
+      + '，默认语言 ' + (names.get(defaultLanguage) || defaultLanguage) + manual
+      + (orientation ? '，屏幕设置 ' + (screens.find(item => item.id === orientation)?.label || orientation) : '');
   }
 
   /** 选择和文字意见既可来自整条记录，也可来自某一步事件。 */
@@ -84,7 +85,7 @@
       node.append(text);
     }
     if (Array.isArray(record.changes?.languages)) {
-      node.append(element('p', languageSummary(record.changes)));
+      node.append(element('p', languageSummary(record.changes, [], record.content?.displayOptions)));
     } else if (record.changes) {
       const title = record.changes.technicalRoutes ? '查看技术路线选择' : record.changes[0]?.optionIds ? '查看选择记录' : '查看修改项';
       node.append(disclosure(title, record.changes));
@@ -195,7 +196,7 @@
     if (content.reviewKind === 'game-camera' && content.camera) appendCamera(container, record);
     if (content.reviewKind === 'monetization' && content.selectionDetails?.languages) {
       // 用当时的候选名称解释已确认的语言，不能拿新版本的预选代替历史决定。
-      container.append(element('p', languageSummary(content.selectionDetails, content.languageOptions)));
+      container.append(element('p', languageSummary(content.selectionDetails, content.languageOptions, content.displayOptions)));
     }
     const full = element('div');
     if (typeof text === 'string') full.append(element('h4', '送审内容'), element('p', text, 'history-text'));

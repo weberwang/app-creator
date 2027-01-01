@@ -15,16 +15,14 @@
     #diagram-viewport { overflow: auto; border: 1px solid GrayText; border-radius: 6px; background: white; }
     #diagram-image { display: block; max-width: 100%; height: auto; margin: auto; }
     #diagram-image.original { max-width: none; }
-    #diagram-source { overflow-wrap: anywhere; }
-    .concept { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid GrayText; border-radius: 6px; padding: 14px; }
+    #diagram-source, .prototype { overflow-wrap: anywhere; }
+    .concept, .review-grid-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .concept { border: 1px solid GrayText; border-radius: 6px; padding: 14px; }
     fieldset { border: 1px solid GrayText; border-radius: 6px; margin: 14px 0; padding: 10px; }
-    .prototype { overflow-wrap: anywhere; }
     #prototype-frame { width: 100%; min-height: 540px; margin-top: 10px; border: 1px solid GrayText; background: white; }
     .review-path { color: GrayText; font-size: .85rem; margin: 0 0 6px; }
     .option-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
     #default-language { max-width: 100%; font: inherit; color: CanvasText; background: Canvas; padding: 5px 8px; border: 1px solid GrayText; border-radius: 4px; }
-
-    .review-grid-description { white-space: pre-wrap; overflow-wrap: anywhere; }
     #global-field-review { border: 1px solid GrayText; border-radius: 6px; margin: 12px 0; padding: 12px; }
     #global-field-review h2 { margin: 0 0 6px; font-size: 1rem; }
     #global-entity-title { margin: 10px 0 2px; font-size: 0.95rem; }
@@ -83,12 +81,16 @@
         <legend>选择本版盈利模式</legend>
         <div id="option-list" class="option-grid" aria-label="盈利模式"></div>
       </fieldset>
+      <fieldset id="display" hidden>
+        <legend>屏幕朝向与设计分辨率</legend>
+        <div id="display-list" class="option-grid"></div>
+        <p>以上尺寸是界面布局的设计基准，实际像素取决于设备。</p>
+      </fieldset>
       <fieldset id="languages" hidden>
         <legend>支持的界面语言（可多选）</legend>
         <div id="language-list" class="option-grid"></div>
         <p>首次启动时按设备语言匹配。未匹配时使用下方选择的语言，新项目默认为英语。</p>
-        <label for="default-language">未匹配时的默认语言</label>
-        <select id="default-language"></select>
+        <label for="default-language">未匹配时的默认语言</label><select id="default-language"></select>
         <label><input id="allow-language-switch" type="checkbox"> 在设置中允许用户手动切换语言（需选择至少两种语言）</label>
         <p id="language-required" class="notice" role="status" hidden>请至少选择一种界面语言。</p>
       </fieldset>
@@ -129,39 +131,32 @@
       planVisual: document.getElementById('plan-visual'),
       diagram: document.getElementById('review-diagram'), diagramTitle: document.getElementById('diagram-title'),
       diagramImage: document.getElementById('diagram-image'), diagramSize: document.getElementById('diagram-size'),
-      diagramError: document.getElementById('diagram-error'),
-      diagramSource: document.getElementById('diagram-source'),
+      diagramError: document.getElementById('diagram-error'), diagramSource: document.getElementById('diagram-source'),
       status: document.getElementById('status'), notice: document.getElementById('notice'),
       feedback: document.getElementById('feedback'), feedbackEditor: document.getElementById('feedback-editor'),
       feedbackLabel: document.getElementById('feedback-label'), submittedFeedback: document.getElementById('submitted-feedback'),
-      approve: document.getElementById('approve'),
-      refreshDeletions: document.getElementById('refresh-deletions'),
+      approve: document.getElementById('approve'), refreshDeletions: document.getElementById('refresh-deletions'),
       prototype: document.getElementById('prototype'), options: document.getElementById('options'),
       prototypePlayer: document.getElementById('prototype-player'), openPrototype: document.getElementById('open-prototype'),
       prototypeFrame: document.getElementById('prototype-frame'),
       optionList: document.getElementById('option-list'), reviewPath: document.getElementById('review-path'),
+      display: document.getElementById('display'), displayList: document.getElementById('display-list'),
       languages: document.getElementById('languages'), languageList: document.getElementById('language-list'),
       defaultLanguage: document.getElementById('default-language'), languageRequired: document.getElementById('language-required'),
       allowLanguageSwitch: document.getElementById('allow-language-switch'),
       sectionReview: document.getElementById('section-review'), sectionNavigation: document.getElementById('section-navigation'),
       sectionGroups: document.getElementById('section-groups'), sectionItems: document.getElementById('section-items'),
-      globalFieldReview: document.getElementById('global-field-review'),
-      globalEntityTitle: document.getElementById('global-entity-title'),
+      globalFieldReview: document.getElementById('global-field-review'), globalEntityTitle: document.getElementById('global-entity-title'),
     };
     const pendingCalls = new Map();
     let sequence = 0;
     let snapshot = null;
-    let incompleteHistory = false;
-    let busy = false;
-    let handoffSent = false;
-    let selectedId = null;
-    let languageSelection;
+    let incompleteHistory = false, busy = false, handoffSent = false;
+    let selectedId = null, languageSelection;
     let sectionPath = [];
-    let activePlanSection;
-    let activeGlobalEntity;
+    let activePlanSection, activeGlobalEntity;
     let prototypeOpened = false;
-    let diagramOriginalSize = false;
-    let diagramFailed = false;
+    let diagramOriginalSize = false, diagramFailed = false;
     const planNotes = new Map();
     const globalFieldDrafts = new Map();
     const globalEditingFields = new Map();
@@ -319,10 +314,14 @@
       if (value.reviewKind === 'game-camera') return validOptions(value.options) && cameraReview && cameraReview.valid(value);
       if (value.reviewKind !== 'monetization') return true;
       if (!validOptions(value.options) || (value.decision === 'APPROVED' && !value.options.some((item) => item.id === value.selectedId))) return false;
-      if (value.languageOptions === undefined) return value.selectionDetails === undefined && value.languageDefaults === undefined;
+      const display = value.displayOptions;
+      if (value.languageOptions === undefined) return display === undefined && value.selectionDetails === undefined && value.languageDefaults === undefined;
       // 已确认的卡片只能显示实际决定，不用推荐值补齐缺失的记录。
       const choice = value.decision === 'APPROVED' ? value.selectionDetails : value.languageDefaults;
       return validOptions(value.languageOptions) && Array.isArray(choice?.languages)
+        && (display === undefined ? choice.orientation === undefined : validOptions(display) && display.length === 2
+          && display.every(({ id }) => ['portrait', 'landscape'].includes(id))
+          && (choice.orientation === undefined && value.decision !== 'APPROVED' || display.some(({ id }) => id === choice.orientation)))
         && typeof choice.allowLanguageSwitch === 'boolean' && (!choice.allowLanguageSwitch || choice.languages.length > 1)
         && choice.languages.includes(choice.defaultLanguage) && new Set(choice.languages).size === choice.languages.length
         && choice.languages.every((code) => value.languageOptions.some(({ id }) => id === code));
@@ -360,7 +359,7 @@
       renderWorkshopReviewMarkdown(elements.concept, overview ? snapshot.reviewBodyHtml : undefined, overview);
       elements.concept.hidden = !overview;
       const monetization = snapshot.reviewKind === 'monetization';
-      const modeLabel = snapshot.reviewLabel || (languageSelection ? '盈利模式与界面语言' : '盈利模式');
+      const modeLabel = snapshot.reviewLabel || (snapshot.displayOptions ? '盈利模式、界面语言与屏幕设置' : languageSelection ? '盈利模式与界面语言' : '盈利模式');
       const coreLoop = snapshot.reviewKind === 'core-loop';
       const technicalPlan = snapshot.reviewKind === 'technical-plan';
       const criticalDecisions = snapshot.reviewKind === 'critical-decisions';
@@ -372,9 +371,10 @@
           : productLabel ? `阶段 2 › ${productLabel}` : requirements ? '阶段 2 › 产品需求' : criticalDecisions ? `阶段 1 › ${criticalLabel}` : '阶段 1 › 立项构想'}`;
       elements.options.hidden = !monetization;
       if (cameraReview) cameraReview.render(snapshot, busy || complete);
-      // 退回只保存意见，隐藏尚未确认的语言草稿，避免与重新打开时的预选值混淆。
+      // 退回只保存意见，隐藏尚未确认的语言和朝向，避免与重新打开时的预选值混淆。
       elements.languages.hidden = !languageSelection || snapshot.decision === 'REJECTED';
-      elements.languages.disabled = busy || complete;
+      elements.display.hidden = elements.languages.hidden || !snapshot.displayOptions;
+      elements.display.disabled = elements.languages.disabled = busy || complete;
       elements.defaultLanguage.disabled = busy || complete || !languageSelection?.languages.length;
       elements.allowLanguageSwitch.checked = Boolean(languageSelection?.allowLanguageSwitch);
       elements.allowLanguageSwitch.disabled = busy || complete || !languageSelection || languageSelection.languages.length < 2;
@@ -397,9 +397,8 @@
       elements.submittedFeedback.textContent = complete ? snapshot.feedback || '' : '';
       elements.submittedFeedback.hidden = !elements.submittedFeedback.textContent;
       if (!elements.submittedFeedback.hidden) window.workshopReviewVisual?.compact(elements.submittedFeedback, '查看已提交意见');
-      for (const label of elements.optionList.children) {
-        const input = label.firstChild;
-        input.checked = input.value === selectedId;
+      for (const { firstChild: input } of [...elements.optionList.children, ...elements.displayList.children]) {
+        input.checked = input.value === (input.name === 'orientation' ? languageSelection?.orientation : selectedId);
         input.disabled = busy || complete;
       }
       if (routeReview) routeReview.render(busy || complete);
@@ -425,7 +424,8 @@
       const routes = snapshot.technicalRoutes?.length;
       return ({
         'critical-decisions': [`核对${snapshot.reviewLabel || '关键决定'}是否符合立项目标。`, '将按这些决定核对立项材料。'],
-        monetization: [languageSelection ? '核对盈利模式、支持语言、默认语言和手动切换设置。' : '核对本版盈利模式。', '将按所选设置准备产品方案。'],
+        monetization: [snapshot.displayOptions ? '选择屏幕朝向与设计分辨率，核对盈利模式和界面语言。'
+          : languageSelection ? '核对盈利模式、支持语言、默认语言和手动切换设置。' : '核对本版盈利模式。', '将按所选设置准备产品方案。'],
         'gdd-positioning': ['选择核心玩法并核对体验目标。', '将按你的选择细化玩法。想混搭或换一组，请填写修改说明退回。'],
         'game-camera': ['对比示意图，核对主视角和操作方式。', '将按所选视角准备核心玩法与流程。'],
         'gdd-game-loop': ['核对一轮游戏的流程、规则和状态变化。', '将继续梳理版本范围、成长与验收。'],
@@ -440,6 +440,15 @@
       })[snapshot.reviewKind] || ['核对项目要为谁解决什么问题，以及首版要做什么。', '将继续走查立项构想中的关键取舍。'];
     }
 
+    /** 按钮与提交共用必选项校验，填写退回意见时不调用。 */
+    function modeBlocker() {
+      if (snapshot.reviewKind !== 'monetization') return '';
+      if (!selectedId) return '请在「选择本版盈利模式」中选一项。';
+      if (snapshot.displayOptions && !languageSelection.orientation) return '请选择屏幕朝向与设计分辨率。';
+      return languageSelection && !languageSelection.languages.includes(languageSelection.defaultLanguage)
+        ? '请在「支持的界面语言」中至少勾选一种语言。' : '';
+    }
+
     /** 输入时只更新确认入口，保留正在编辑的输入框和光标。 */
     function syncReviewButton() {
       const complete = snapshot.decision !== 'PENDING';
@@ -452,12 +461,10 @@
       if (camera) elements.approve.textContent = feedback ? '提交修改意见' : '确认游戏视角';
       elements.approve.hidden = complete && handoffSent;
       // 门禁和提示使用同一判断。退回可跳过必答项，但不能遗漏未保存的编辑或半份路线。
-      const mode = snapshot.reviewKind === 'monetization';
       let blocker = complete ? '' : editBlocker() || (routeReview && routeReview.blocker())
         || (missingChoices && `点击「${document.getElementById('choice-jump').textContent}」，逐题选择答案。`)
         || (!feedback && camera && cameraReview.blocker())
-        || (!feedback && mode && !selectedId && '请在「选择本版盈利模式」中选一项。')
-        || (!feedback && mode && languageSelection?.languages.length === 0 && '请在「支持的界面语言」中至少勾选一种语言。')
+        || (!feedback && modeBlocker())
         || (!feedback && hasPrototype(snapshot) && !prototypeOpened && '请点击「打开 HTML 原型」，实际操作一遍完整流程。') || '';
       elements.approve.disabled = busy || (complete ? handoffSent : Boolean(blocker));
       const deletions = stage3Deletions();
@@ -726,11 +733,10 @@
       const receiptAttempt = window.workshopCardClient?.open(next, rawRequest);
       if (next.decision !== 'PENDING') planNotes.clear();
       selectedId = next.selectedId || null;
-      elements.optionList.replaceChildren(...(next.reviewKind === 'monetization' ? next.options : [])
-        .map((item) => createOptionCard(item, 'monetization')));
-      languageSelection = next.reviewKind === 'monetization' && next.languageOptions
-        ? next.decision === 'APPROVED' ? next.selectionDetails : next.languageDefaults
-        : undefined;
+      const mode = next.reviewKind === 'monetization';
+      elements.optionList.replaceChildren(...(mode ? next.options : []).map((item) => createOptionCard(item, 'monetization')));
+      languageSelection = mode && next.languageOptions ? (next.decision === 'APPROVED' ? next.selectionDetails : next.languageDefaults) : undefined;
+      elements.displayList.replaceChildren(...(mode && next.displayOptions || []).map((item) => createOptionCard(item, 'orientation')));
       if (languageSelection) {
         elements.languageList.replaceChildren(...next.languageOptions.map((item) => createOptionCard(item, 'languages')));
         updateLanguages();
@@ -739,16 +745,18 @@
       render();
     }
 
-    /** 整张标签可点击，盈利模式单选，界面语言多选。 */
+    /** 整张标签可点击，盈利模式与屏幕朝向各自单选，界面语言多选。 */
     function createOptionCard(item, name) {
       const label = createReviewOption(item, name, name === 'languages' ? 'checkbox' : 'radio');
       const input = label.firstChild;
-      if (name === 'languages') {
-        input.checked = languageSelection.languages.includes(item.id);
-        input.addEventListener('change', () => { updateLanguages(); render(); });
-      } else {
-        input.addEventListener('change', () => { selectedId = item.id; render(); });
-      }
+      if (name === 'languages') input.checked = languageSelection.languages.includes(item.id);
+      input.addEventListener('change', () => {
+        if (busy || snapshot.decision !== 'PENDING') return;
+        if (name === 'languages') updateLanguages();
+        else if (name === 'orientation') languageSelection.orientation = item.id;
+        else selectedId = item.id;
+        render();
+      });
       return label;
     }
 
@@ -758,7 +766,7 @@
       const languages = choices.map(({ id }) => id);
       const current = languageSelection.defaultLanguage;
       languageSelection = {
-        languages,
+        languages, ...(snapshot.displayOptions && languageSelection.orientation && { orientation: languageSelection.orientation }),
         defaultLanguage: languages.includes(current) ? current : languages.includes('en') ? 'en' : languages[0],
         // 缩减到单语言后清除开关，再次增加语言时需由用户重新勾选。
         allowLanguageSwitch: languages.length > 1 && languageSelection.allowLanguageSwitch,
@@ -806,14 +814,8 @@
       if (decision === 'APPROVED' && hasPrototype(snapshot) && !prototypeOpened) {
         return showGlobalNotice('请先打开 HTML 原型并实际操作。', true);
       }
-      if (decision === 'APPROVED' && snapshot.reviewKind === 'monetization' && !selectedId) {
-        elements.notice.textContent = '请先选择盈利模式。';
-        elements.notice.classList.toggle('error', true);
-        return;
-      }
-      if (decision === 'APPROVED' && languageSelection && !languageSelection.languages.includes(languageSelection.defaultLanguage)) {
-        return showGlobalNotice('请先选择支持的界面语言和未匹配时的默认语言。', true);
-      }
+      const missingMode = decision === 'APPROVED' && modeBlocker();
+      if (missingMode) return showGlobalNotice(missingMode, true);
       busy = true;
       elements.notice.textContent = '';
       elements.notice.classList.toggle('error', false);
@@ -862,12 +864,10 @@
               || (next.templateVersion === snapshot.templateVersion
                 && sameOptionalRef(next.globalDataDraftRef, snapshot.globalDataDraftRef)))
             && (snapshot.reviewKind !== 'monetization'
-              || (JSON.stringify(next.options) === JSON.stringify(snapshot.options)
-                && JSON.stringify(next.languageOptions) === JSON.stringify(snapshot.languageOptions)
+              || (['options', 'languageOptions', 'displayOptions'].every((key) => JSON.stringify(next[key]) === JSON.stringify(snapshot[key]))
                 && (decision !== 'APPROVED' ? next.selectionDetails === undefined : next.selectedId === selectedId
-                  && next.selectionDetails?.defaultLanguage === languageSelection?.defaultLanguage
-                  && next.selectionDetails?.allowLanguageSwitch === languageSelection?.allowLanguageSwitch
-                  && JSON.stringify(next.selectionDetails?.languages) === JSON.stringify(languageSelection?.languages))))
+                  && ['orientation', 'defaultLanguage', 'allowLanguageSwitch', 'languages'].every((key) =>
+                    JSON.stringify(next.selectionDetails?.[key]) === JSON.stringify(languageSelection?.[key])))))
           : sameRef(next?.conceptRef, snapshot.conceptRef)
             && (snapshot.conceptRef.path ? Boolean(next.conceptText?.trim()) : next.conceptText === snapshot.conceptText);
         const matchesFeedback = (next?.feedback ?? '') === feedback.trim();

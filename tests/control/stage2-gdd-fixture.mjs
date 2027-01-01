@@ -29,6 +29,8 @@ export const miningChoice = { choiceAnswers: [{ groupId: 'q1', optionIds: ['o1']
 
 /** 显式模拟用户确认单语，避免用服务端推荐项替代用户选择。 */
 export const chineseOnly = { languages: ['zh-CN'], defaultLanguage: 'zh-CN', allowLanguageSwitch: false };
+/** 游戏测试显式选择横屏，非游戏继续只提交语言。 */
+export const landscapeGame = { ...chineseOnly, orientation: 'landscape' };
 
 /** 非游戏 PRD 八章仍须齐全，确认时按三个分组处理。 */
 export const prdSections = [
@@ -131,6 +133,6 @@ export async function approveMonetization(repo, workItemPath, briefPath, selecte
   const card = await callStage2ReviewTool(repo, SHOW_STAGE2_REVIEW, { workItemPath, kind: 'monetization', briefPath });
   if (card.decision === 'APPROVED' && card.selectedId === selectedId) return card.approval;
   return (await callStage2ReviewTool(repo, 'submit_stage2_review', {
-    token: card.token, decision: 'APPROVED', selectedId, ...(card.languageOptions && { selectionDetails: chineseOnly }),
+    token: card.token, decision: 'APPROVED', selectedId, ...(card.languageOptions && { selectionDetails: card.displayOptions ? landscapeGame : chineseOnly }),
   })).approval;
 }

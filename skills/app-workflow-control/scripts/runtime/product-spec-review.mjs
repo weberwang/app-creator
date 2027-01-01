@@ -3,6 +3,7 @@ import { workshopMarkdownHeadingRanges } from './app-workshop-markdown.mjs';
 import { WorkflowError } from './io.mjs';
 import { gameContentInventory } from './game-content-plan.mjs';
 import { readMonetizationScope } from './monetization-scope.mjs';
+import { gameDisplay } from './stage2-languages.mjs';
 
 /** 阶段 2 明确产品承诺和机会取舍，具体交互留给负责模块。 */
 const monetizationScope = {
@@ -24,7 +25,8 @@ export function monetizationDesignInstruction(selectedId, languages) {
         + '采用时写负责模块的稳定标识（视觉 objectId 或非视觉 workItemId），暂缓写复核条件，没有合适机会时写不适用及原因。'
         + (['ads', 'hybrid'].includes(selectedId) ? '每种启用的广告形式至少对应一个采用的机会。' : '')
         + '入口细节留到阶段 5 V1，由负责模块按机会编号设计触发点和盈利功能点。')
-    + (languages ? `将已确认的界面语言清单 ${JSON.stringify(languages)} 写入项目配置及「首版范围与产品决定」，逐语言核对文案、字体和布局。`
+    + (languages?.orientation ? `游戏屏幕朝向与设计分辨率已确认（${gameDisplay(languages.orientation).label}），将该设置写入 GDD 和技术方案，原型和后续出图沿用该方向。` : '')
+    + (languages ? `将已确认的项目设置 ${JSON.stringify(languages)} 写入项目配置及「首版范围与产品决定」，逐语言核对文案、字体和布局。`
       + `按设备语言初始化，未匹配时使用 ${languages.defaultLanguage}。`
       + (languages.allowLanguageSwitch
         ? '在设置中加入语言切换，缺少设置入口时补齐。列出跟随系统及各支持语言，切换即时生效，重启优先恢复有效手选，改回跟随系统时清除偏好。纳入功能设计、模块计划和验收。'

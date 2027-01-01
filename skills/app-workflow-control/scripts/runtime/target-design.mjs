@@ -17,7 +17,9 @@ import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { assertModuleArtReady } from './module-art-direction.mjs';
 import { tuningRecommendations, verifyTuningReference } from './visual-tuning.mjs';
 import { verifyBriefVisualStandards, visualStandardsFor } from './visual-standards.mjs';
-import { bindWorkSource } from './work-source.mjs';
+import { bindWorkSource, getWorkGameDisplay } from './work-source.mjs';
+import { assertGameProjectBinding } from './game-project.mjs';
+import { measuredOrientation } from '../../../app-domain-toolkit/scripts/visual/orientation-validation-scope.mjs';
 import { plannedControls } from './module-placements.mjs';
 import { assertDesignControls, assertReusableControls } from './control-design.mjs';
 import { assertProducedAfter, readTargetJson, readTargetSteps, requireEqual, saveTargetBytes, saveTargetJson, saveTargetPng, targetFileKey, targetPng } from './target-records.mjs';
@@ -42,6 +44,14 @@ function checkBrief(repo, work, plan, brief, { historical = false } = {}) {
       || width <= 0 || height <= 0 || width * height > 40_000_000 || safe.x < 0 || safe.y < 0
       || safe.width <= 0 || safe.height <= 0 || safe.x + safe.width > width || safe.y + safe.height > height) {
     throw new WorkflowError('V2.1 目标设备 viewport 或安全区 safeArea 无效');
+  }
+  // 实际设备可以更长或更宽，不能把设计基准当成固定输出像素，也不能用当前设置重判历史稿。
+  if (!historical && work.gameProjectRef) {
+    if (!getWorkGameDisplay(work)) assertGameProjectBinding(repo, work);
+    const display = getWorkGameDisplay(work);
+    if (measuredOrientation(brief.viewport) !== display.orientation) {
+      throw new WorkflowError(`V2.1 目标设备 viewport 与已确认的屏幕朝向不符（${display.label}）`);
+    }
   }
   if (brief.mode === 'reuse') {
     if (NEW_SCOPES.includes(brief.scope)) throw new WorkflowError('首次场景、独立页面、弹窗及整体布局或风格变化必须生成新效果图');

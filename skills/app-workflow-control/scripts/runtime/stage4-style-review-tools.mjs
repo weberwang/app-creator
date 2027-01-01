@@ -3,6 +3,8 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { APP_STYLE_STACKS, GAME_STACKS, VERSION } from './constants.mjs';
 import { assertGameStyle } from './module-art.mjs';
+import { assertGameProjectBinding } from './game-project.mjs';
+import { getWorkGameDisplay } from './work-source.mjs';
 import { WorkflowError } from './io.mjs';
 import { callProjectReviewTool, readProjectReviewSubmission } from './project-review-card.mjs';
 import { projectReviewTools } from './project-review-schema.mjs';
@@ -153,7 +155,11 @@ function prepareProposal({ root, work, text }, config) {
     if (excluded.some((key) => Object.hasOwn(proposal, key))) {
       throw new WorkflowError('游戏画法方案只提交画法与理由，请移除承载方式、配色和预览选择，选稿后再确定配色、光影和氛围');
     }
-    return { ...shared, options: styles, optionLabel: '游戏画法', basis };
+    // 基础工程沿用产品定义的单一方向。改选方向后不能继续使用旧尺寸的画法审阅。
+    if (work.gameProjectRef) assertGameProjectBinding(root, work);
+    const display = getWorkGameDisplay(work);
+    return { ...shared, options: styles, optionLabel: '游戏画法',
+      basis: display ? { ...basis, gameDisplay: display } : basis };
   }
   // 应用首卡只签署一套风格与界面策略，色板留给同一任务的三张草图比较。
   if (['recommendedPaletteId', 'paletteReason', 'generatedPalettes', 'previewChoice'].some(key => Object.hasOwn(proposal, key))) {
@@ -214,6 +220,7 @@ const common = {
   /** 卡片展示推荐和依据，保留联网补充参考所需的项目定位信息。 */
   present: ({ root, workItemPath, ref, variant }) => ({ reviewKind: variant.kind, reviewRef: ref, projectPath: root, workItemPath,
     recommendedId: variant.recommendedId, reason: variant.reason, reasonHtml: renderWorkshopMarkdown(variant.reason),
+    ...(variant.basis.gameDisplay && { gameDisplay: variant.basis.gameDisplay }),
     presets: variant.presets.map((item) => ({ ...item, descriptionHtml: renderWorkshopMarkdown(item.description) })),
     ...(variant.onlineStyles.length ? { onlineStyles: variant.onlineStyles } : {}),
     referenceResearch: { ...variant.referenceResearch, entries: variant.referenceResearch.entries.map((item) => ({
@@ -317,6 +324,7 @@ export function checkStage4StyleDraft({ repo, workItem, proposalPath }) {
     metadata: { style: review.selectedId === 'custom'
       ? { id: 'custom', label: '自定义方向', description: review.selectionDetails.customDirection }
       : selectedPreset([...review.presets, ...(review.onlineStyles ?? [])], review.selectedId),
+    ...(review.gameDisplay && { gameDisplay: review.gameDisplay }),
     ...(config.kind === 'app' && {
       presentation: selectedPreset(review.presentations, review.recommendedPresentationId),
       presentationReason: review.presentationReason,

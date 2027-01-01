@@ -473,6 +473,7 @@ test('盈利模式卡接受完整选项并提交付费下载', async () => {
   const instance = await panel();
   await open(instance, stage2Sample({ options: STAGE2_MONETIZATION_OPTIONS }));
   assert.equal(instance.getNode('languages').hidden, true);
+  assert.equal(instance.getNode('display').hidden, true);
   const items = instance.getNode('option-list').children;
   assert.equal(items.length, STAGE2_MONETIZATION_OPTIONS.length);
   const index = STAGE2_MONETIZATION_OPTIONS.findIndex(({ id }) => id === 'paid-download');
@@ -521,6 +522,7 @@ test('客户端预选英语，多选后可开启设置中的语言切换，批�
   await open(instance, review);
   assert.match(instance.getNode('review-path').textContent, /盈利模式与界面语言/u);
   assert.equal(instance.getNode('languages').hidden, false);
+  assert.equal(instance.getNode('display').hidden, true);
   const select = instance.getNode('default-language');
   const manual = instance.getNode('allow-language-switch');
   assert.deepEqual(select.children.map(({ value }) => value), ['en']);

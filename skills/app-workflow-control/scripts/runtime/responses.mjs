@@ -10,7 +10,7 @@ import { sceneOwner } from './v3-scene-routing.mjs';
 import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
 import { explorationInstruction, pendingExploration, requirementExploration } from './requirement-exploration.mjs';
 import { moduleArtStatus } from './module-art-direction.mjs';
-import { getWorkChannels, getWorkGameCamera, getWechatOperations, getWorkMonetization, getWorkSource } from './work-source.mjs';
+import { getWorkChannels, getWorkGameCamera, getWorkGameDisplay, getWechatOperations, getWorkMonetization, getWorkSource } from './work-source.mjs';
 import { hasModulePlanReview } from './stage5-review-records.mjs';
 import { gameSketchRule, loadingIdeation, loadingComponents, toastMotion } from './stage4-sketch-directions.mjs';
 import { levelGuidance } from './level-production.mjs';
@@ -181,6 +181,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const expansion = repo && status === 'PASS' && work?.stageId === 'requirements-scope'
     && work.globalState !== 'COMPLETE' ? currentIdeas(repo, getWorkSource(work), work) : undefined;
   const gameCamera = isGame && getWorkGameCamera(work);
+  const gameDisplay = isGame && getWorkGameDisplay(work);
   const wechatOperations = isGame ? getWechatOperations(work) : undefined;
   const isApp = APP_STYLE_STACKS.includes(work?.stack);
   const direct = work?.visual?.designSource?.kind === 'figma-direct';
@@ -361,6 +362,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(operations ? [operations] : []),
       ...(isGame && drafting && work.stageId === 'requirements-scope'
         ? ['定位卡 gdd-positioning 按 game-project-stages.md#core-gameplay-choice 给 2～3 个核心玩法方向，等待用户单选。产品定位确认后先确认或跳过创意拓展，再按 skills/app-workflow-control/references/game-camera.md 处理游戏视角。固定平面豁免随定位确认，其他游戏先确认 game-camera，再送核心玩法与流程。三组定稿后输出 core-loop 试玩卡，等待人工确认再进入技术方案。'] : []),
+      ...(gameDisplay ? [`沿用已确认的屏幕朝向与设计分辨率（${gameDisplay.label}）。按 metadata.gameDisplay 配置 orientationPolicy.allowed 和 designResolutionPolicy 对应分支，技术方案、原型、出图与工程回读均须一致。实际设备视口可沿另一轴展开或裁切。`] : []),
       ...(gameCamera ? ['沿用 metadata.gameCamera 的主视角与 additionalViews 中所有已选视角的操作和实签参数。技术方案、画风、V0 资产范围和 V1–V4 机位与可读性验证保持一致，逐项核对切换与恢复。实质变化先复核受影响的视角决定。'] : []),
       ...(analysis?.instruction ? [analysis.instruction] : []),
       ...(foundationDraft && styleGuide ? [styleGuide] : []),
@@ -375,6 +377,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
     metadata: {
       ...(expansion && { productExpansion: expansion }),
       ...(gameCamera && { gameCamera }),
+      ...(gameDisplay && { gameDisplay }),
       ...(wechatOperations && { wechatOperations }),
       ...(uniTask && { uniTask }),
       ...(content?.progress && { contentProgress: content.progress }),

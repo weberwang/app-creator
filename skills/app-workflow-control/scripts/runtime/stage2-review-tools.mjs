@@ -25,7 +25,7 @@ const config = {
   submit: 'submit_stage2_review',
   ui: STAGE2_REVIEW_UI,
   fields: {
-    languageDefaults: { ...languageSchema, description: '仅客户端 monetization 卡可带入项目语言和手动切换选项。按设备语言初始化，新项目默认英语 en，手动切换默认关闭，须经用户确认。' },
+    languageDefaults: { ...languageSchema, description: '仅客户端 monetization 卡可带入项目语言和手动切换选项。新项目默认英语 en，手动切换默认关闭。游戏仅在用户已明确方向时预填 orientation，首次不预选。' },
     briefText: { type: 'string', description: '盈利或试玩说明优先直接传 Markdown 正文，与 briefPath 二选一。GDD／PRD 必须使用实际文档路径。' },
     kind: { type: 'string', enum: ['monetization', 'game-camera', 'core-loop', ...Object.keys(PRODUCT_REVIEW_TITLES)], description: '盈利模式、游戏视角、核心循环试玩或 GDD／PRD 分组。' },
     briefPath: { type: 'string', description: 'game-camera 提供 references/game-camera.md 规定的 JSON 清单相对路径，含 2 至 4 个带图候选和至少两个 recommendedIds，供用户多选并指定主视角。其余为说明或同一份 UTF-8 Markdown 产品文档。' },
@@ -133,6 +133,7 @@ const config = {
     ...(variant.options ? { options: variant.options } : {}),
     ...(variant.camera && { camera: variant.camera }),
     ...(variant.client && { reviewLabel: variant.label, languageOptions: variant.languageOptions, languageDefaults: variant.languageDefaults }),
+    ...(variant.displayOptions && { displayOptions: variant.displayOptions }),
     ...(prototypeRef ? { prototypeRef, prototypeHtml } : {}),
   }),
 };

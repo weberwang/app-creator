@@ -95,6 +95,7 @@ function choice(title, options, proposed) {
 /** 复用产品卡的语言候选与默认语言约束，文本清单可由仅支持基本类型的宿主编辑。 */
 function languageFields(snapshot, proposal) {
   const defaults = { ...snapshot.languageDefaults, ...proposal };
+  if (!snapshot.displayOptions && defaults.orientation !== undefined) throw new WorkflowError('当前审阅不接受游戏屏幕朝向');
   if (!Array.isArray(defaults.languages) || !defaults.languages.length
     || defaults.languages.some(id => !snapshot.languageOptions.some(option => option.id === id))) {
     throw new WorkflowError('请从本轮候选中选择支持语言');
@@ -104,6 +105,7 @@ function languageFields(snapshot, proposal) {
   const allowLanguageSwitch = proposal?.allowLanguageSwitch ?? (defaults.languages.length > 1 && defaults.allowLanguageSwitch);
   if (allowLanguageSwitch && defaults.languages.length < 2) throw new WorkflowError('手动切换语言需要至少两种支持语言');
   return {
+    ...(snapshot.displayOptions && { orientation: choice('屏幕朝向与设计分辨率', snapshot.displayOptions, defaults.orientation) }),
     languages: { type: 'string', title: '支持的界面语言', minLength: 1, maxLength: MAX_FEEDBACK_LENGTH,
       description: '请用逗号分隔语言代码。' + language.description, default: defaults.languages.join(', ') },
     defaultLanguage: { ...language,
@@ -209,7 +211,8 @@ function answerFields(snapshot, kind, content, decision) {
   if (kind === 'monetization' && snapshot.languageOptions) {
     const languages = content.languages.split(/[,，、]/u).map(id => id.trim());
     const { defaultLanguage, allowLanguageSwitch } = content;
-    const selectionDetails = languageSelection.normalize({ languages, defaultLanguage, allowLanguageSwitch },
+    const selectionDetails = languageSelection.normalize({ languages, defaultLanguage, allowLanguageSwitch,
+      ...(snapshot.displayOptions && { orientation: content.orientation }) },
       { decision, selectedId, variant: snapshot });
     return { selectedId, selectionDetails };
   }

@@ -19,6 +19,8 @@ const sources = new WeakMap();
 const monetizationBySource = new WeakMap();
 // 项目本身尚无 gameProjectRef，阶段 3 与后续生产都只读取本轮已核验的视角。
 const cameraBySource = new WeakMap();
+// 固定平面游戏可以免选镜头，仍须单独保留已签署的屏幕设置。
+const displayBySource = new WeakMap();
 // 只交接经过阶段 2 核验的微信方案，独立项目不会继承其他工作项的勾选。
 const wechatBySource = new WeakMap();
 
@@ -44,6 +46,18 @@ export function bindGameCameraSource(work, camera) {
 /** 只提供用户签署的镜头参数，固定平面豁免和独立增量都不推断视角。 */
 export function getWorkGameCamera(work) {
   return cameraBySource.get(work?.gameProjectRef ?? work);
+}
+
+/** 与项目校验同生效和失效，避免把上轮横竖屏选择带入新方案。 */
+export function bindGameDisplaySource(work, display) {
+  const source = work.gameProjectRef ?? work;
+  if (display) displayBySource.set(source, display);
+  else displayBySource.delete(source);
+}
+
+/** 独立增量没有上游决定时不推断方向。 */
+export function getWorkGameDisplay(work) {
+  return displayBySource.get(work?.gameProjectRef ?? work);
 }
 
 /** 复用阶段校验中读取的盈利决定与界面语言，避免模块初始化和状态查询重复打开产品文档。 */

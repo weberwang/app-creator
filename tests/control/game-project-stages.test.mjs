@@ -13,7 +13,8 @@ import { listProjectWorkshopReviewResults } from '../../skills/app-workflow-cont
 import { applyWorkshopReviewReset, previewWorkshopReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { readGameRequirements, assertGameArchitectureStructure, assertGameGrilling, assertGameMount, assertGameProjectReady, freezeGameGrilling, gameArchitectureTemplate } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { inspect, inspectWork, loadWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
-import { getWorkGameCamera } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
+import { getWorkGameCamera, getWorkGameDisplay } from '../../skills/app-workflow-control/scripts/runtime/work-source.mjs';
+import { issueDesignBrief } from '../../skills/app-workflow-control/scripts/runtime/target-design.mjs';
 import { commitWorkshopReset, planWorkshopReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-reset-state.mjs';
 import { assertGameIntegrationCoverage } from '../../skills/app-workflow-control/scripts/runtime/integration-system-sources.mjs';
 import { fileIdentityKey } from '../../skills/app-workflow-control/scripts/runtime/io.mjs';
@@ -224,6 +225,8 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   }));
   assert.match(technicalStage.metadata.progress, /^进度 3·/);
   assert.equal(technicalStage.metadata.gameCamera.settings.显示范围, '周围八格');
+  assert.deepEqual(technicalStage.metadata.gameDisplay, { orientation: 'landscape', label: '横屏 · 1920×1080 · 按高适配',
+    width: 1920, height: 1080, fitAxis: 'height' });
   const [extra] = technicalStage.metadata.gameCamera.additionalViews;
   assert.equal(technicalStage.metadata.gameCamera.additionalViews.length, 1);
   assert.equal(extra.id, 'map');
@@ -382,6 +385,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const created = passed(call('init', '--stack', 'phaser', '--type', 'FOUNDATION', '--id', 'foundation', '--objective', '架构回读',
     '--design-image-method', 'prompt-handoff'));
   assert.deepEqual(created.metadata.gameCamera, technicalStage.metadata.gameCamera);
+  assert.deepEqual(created.metadata.gameDisplay, technicalStage.metadata.gameDisplay);
   assert.ok(created.next.some((step) => step.includes('只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合')));
   assert.ok(created.next.some((step) => step.includes('只换时段、天气、光源或滤镜不算新方向')));
   const foundation = loadWork(repo, created.metadata.workItemPath);
@@ -400,11 +404,22 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   const style = await callStage4StyleReviewTool(repo, SHOW_STAGE4_STYLE_REVIEW, {
     workItemPath: scope.workItemPath, proposalPath: styleProposal.path,
   });
+  assert.deepEqual(style.gameDisplay, technicalStage.metadata.gameDisplay);
   await callStage4StyleReviewTool(repo, 'submit_stage4_style_review', { token: style.token, decision: 'APPROVED', selectedId: 'pixel-art' });
+  // 使用真实项目签署的方向，故意带入非法 artReferences 作为下一道校验，避免写入测试设计稿。
+  const moduleWork = { ...foundation, workItemType: 'SCENE', globalVisualBaselineRef: styleProposal };
+  const plan = { entries: [{ kind: 'state', id: 'mining' }] };
+  /** 测试实际设备宽高与设计基准不同的两种情况。 */
+  const issue = (width, height) => issueDesignBrief(repo, moduleWork, plan, { mode: 'new', scope: 'scene',
+    stateId: 'mining', composition: '矿车和轨道', constraints: '安全区内显示道具', viewport: { width, height },
+    safeArea: { x: 0, y: 0, width, height }, artReferences: [] });
+  await assert.rejects(issue(390, 844), /屏幕朝向不符/);
+  await assert.rejects(issue(844, 390), /artReferences/);
   const { targets } = resolveWorkshopImageTargets(repo, scope);
   assert.equal(targets.length, 3);
   for (const target of targets) {
     assert.match(target.promptFocus, /正俯视.*周围八格.*等距.*整条矿道/);
+    assert.match(target.promptFocus, /横屏 · 1920×1080 · 按高适配/);
     assert.doesNotMatch(target.promptFocus, /侧视采矿|左右移动和跳跃/);
   }
   // 原路径替换有效候选图不影响已选视角。破损图必须拦截，不能沿用缓存。
@@ -417,6 +432,7 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   assert.throws(() => assertGameProjectReady(repo, foundation), /审阅图片必须是 PNG/);
   assert.throws(() => resolveWorkshopImageTargets(repo, scope), /审阅图片必须是 PNG/);
   assert.equal(getWorkGameCamera(foundation), undefined);
+  assert.equal(getWorkGameDisplay(foundation), undefined);
   writeFileSync(sidePath, side);
   assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));
   const report = {

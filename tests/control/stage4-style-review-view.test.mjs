@@ -159,8 +159,10 @@ test('游戏仅展示和确认画法，不依赖界面或配色字段', async ()
   assert.match(shell, /\.style-image\s*\{[^}]*width:\s*min\(220px,\s*100%\)/);
   const instance = await panel();
   const state = sample();
+  state.gameDisplay = { orientation: 'portrait', width: 1080, height: 1920, fitAxis: 'width', label: '竖屏 · 1080×1920 · 按宽适配' };
   await open(instance, state);
   assert.equal(instance.getNode('recommendation-title').textContent, '推荐画法');
+  assert.match(instance.getNode('next-step').textContent, /阶段 2.*竖屏 · 1080×1920 · 按宽适配/);
   assert.match(instance.getNode('next-step').textContent, /相同的场景、物件和布局.*形体、边缘、明暗和配色/);
   assert.equal(instance.getNode('presentation-group').hidden, true);
   assert.equal(instance.getNode('style-map').hidden, true);

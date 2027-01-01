@@ -5,7 +5,7 @@ import { readReferenced } from './stage5-review-records.mjs';
 import { assertModuleDecision } from './stage5-review-validation.mjs';
 import { selectedFigmaCandidate } from './figma-app-contract.mjs';
 import { previewVisualResearch } from './visual-research.mjs';
-import { getWorkChannels, getWorkGameCamera, getWorkLanguages } from './work-source.mjs';
+import { getWorkChannels, getWorkGameCamera, getWorkGameDisplay, getWorkLanguages } from './work-source.mjs';
 import { publishedModuleEntities } from './module-shared-data.mjs';
 import { workshopMarkdownBodyLines, workshopMarkdownHeadingRanges, workshopMarkdownTables } from './app-workshop-markdown.mjs';
 import { currentFoundationEntities } from './foundation-data.mjs';
@@ -343,6 +343,7 @@ export function currentDocuments(repo, work, baseline, inputs, documents, { work
     architecture: '技术架构', dataDictionary: '数据字典', design: '视觉规范' };
   const { projectRef, stages, foundation } = baseline;
   const camera = getWorkGameCamera(work);
+  const display = getWorkGameDisplay(work);
   const languages = getWorkLanguages(work);
   const originals = { [product]: [], architecture: [], dataDictionary: [], design: [] };
   const applied = new Set();
@@ -353,6 +354,7 @@ export function currentDocuments(repo, work, baseline, inputs, documents, { work
       projectOriginal(repo, product === 'GDD', stage, inputs, applied, work));
   }
   if (languages.length) originals[product].push('支持语言　' + languages.join('、'));
+  if (display) originals.design.push('## 屏幕朝向与设计分辨率', display.label);
   if (camera) originals.design.push('## 已确认游戏视角', details(camera));
   originals.dataDictionary.push('## 阶段 4 · 全局数据', foundationData(repo, foundation, inputs));
   originals.design.push('## 阶段 4 · 全局视觉', foundationDesign(repo, foundation?.foundationVisualRef));

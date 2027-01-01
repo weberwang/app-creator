@@ -5,7 +5,7 @@ import { imageType } from './stage5-review-records.mjs';
 const ROOT_FIELDS = new Set([
   'title', 'stage', 'stageLabel', 'kind', 'mode', 'reviewKind', 'reviewLabel', 'conceptText', 'reviewText',
   'prototypeHtml', 'options', 'reviewOverview', 'items', 'templateVersion', 'globalEntities', 'deletionPlans',
-  'technicalRoutes', 'routeSyncRequired', 'languageOptions', 'languageDefaults', 'choiceGroups', 'choiceAnswers',
+  'technicalRoutes', 'routeSyncRequired', 'languageOptions', 'languageDefaults', 'displayOptions', 'choiceGroups', 'choiceAnswers',
   'scopeName', 'reviewScope', 'entity', 'entities', 'entityRemoved', 'checkedFlows', 'noDataReason',
   'styleSourceChoice', 'presets', 'onlineStyles', 'presentations', 'referenceResearch',
   'recommendedId', 'reason', 'recommendedPresentationId',
@@ -22,7 +22,7 @@ const DETAIL_FIELDS = new Set([
   'feature', 'replacement', 'owner', 'verification', 'consumers', 'lifecycle', 'persistence', 'identity', 'access',
   'styleId', 'customDirection', 'useCases', 'visual', 'color', 'typography', 'layout',
   'technicalRoutes', 'targetId', 'optionId', 'customText', 'note', 'recommendedId', 'recommendationReason', 'affectedSections',
-  'languages', 'defaultLanguage', 'allowLanguageSwitch', 'multiple', 'recommended', 'optionIds',
+  'languages', 'defaultLanguage', 'allowLanguageSwitch', 'orientation', 'fitAxis', 'multiple', 'recommended', 'optionIds',
   'options', 'advantages', 'disadvantages', 'impact', 'production', 'performance', 'maintenance', 'experience',
   'components', 'views', 'localPreviews', 'column', 'row', 'purpose', 'references', 'entries', 'missing', 'url', 'colors', 'groupId',
   'background', 'surface', 'primary', 'onPrimary', 'accent', 'source', 'artifacts', 'imageDimensions', 'format',

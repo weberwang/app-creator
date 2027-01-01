@@ -245,7 +245,8 @@
       elements.recommendationTitle.textContent = isGame ? '推荐画法' : '推荐视觉风格';
       elements.recommended.textContent = style?.label || '自定义方向';
       elements.nextStep.textContent = isGame
-        ? '本次只确认画法。随后用相同的场景、物件和布局，对比三稿的形体、边缘、明暗和配色。'
+        ? (snapshot.gameDisplay ? '屏幕朝向与设计分辨率沿用阶段 2 的选择（' + snapshot.gameDisplay.label + '）。' : '')
+          + '本次只确认画法。随后用相同的场景、物件和布局，对比三稿的形体、边缘、明暗和配色。'
         : '确认视觉方向后，将围绕同一核心任务，用三张完整页面草图探索不同的配色、光影和氛围。';
       renderWorkshopReviewMarkdown(elements.styleDescription, style?.descriptionHtml, description);
       renderWorkshopReviewMarkdown(elements.reason, snapshot.reasonHtml, snapshot.reason);

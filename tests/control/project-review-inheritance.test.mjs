@@ -16,7 +16,7 @@ import { assertProductProjectReady, bindProductProject } from '../../skills/app-
 import { advanceGameStage, assertGameProjectBinding, bindGameArchitecture } from '../../skills/app-workflow-control/scripts/runtime/game-project.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset } from '../../skills/app-workflow-control/scripts/runtime/workshop-review-results.mjs';
 import { projectGrillingFixture, put, putJson, readWork } from './controller-fixture.mjs';
-import { chineseOnly, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
+import { chineseOnly, landscapeGame, miningPlan, prototypeHtml } from './stage2-gdd-fixture.mjs';
 import { routeFixture, routeGoal } from './stage3-route-fixture.mjs';
 import { confirmExpansion } from './product-expansion-fixture.mjs';
 
@@ -38,7 +38,7 @@ async function project(t, stack) {
   const show = (kind, fields) => callStage2ReviewTool(repo, 'show_stage2_review', { ...scope, kind,
     briefPath: kind === 'monetization' ? 'docs/business.md' : 'docs/product.md', ...fields });
   /** 用户明确重置的卡片即使同稿也须用新令牌提交。 */
-  async function confirm(kind, selectionDetails = chineseOnly) {
+  async function confirm(kind, selectionDetails = stack === 'phaser' ? landscapeGame : chineseOnly) {
     const card = await show(kind);
     assert.equal(card.decision, 'PENDING');
     const result = await callStage2ReviewTool(repo, 'submit_stage2_review', { token: card.token, decision: 'APPROVED',

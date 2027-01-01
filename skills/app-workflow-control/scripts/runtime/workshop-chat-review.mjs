@@ -17,6 +17,7 @@ const destination = {
 const selection = {
   languages: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string' } },
   defaultLanguage: { type: 'string' },
+  orientation: { type: 'string', enum: ['portrait', 'landscape'] },
   allowLanguageSwitch: { type: 'boolean', description: '支持至少两种语言时，可在设置中提供手动切换语言的入口。' },
   customDirection: { type: 'string', maxLength: 2000 },
 };

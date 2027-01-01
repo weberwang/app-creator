@@ -67,7 +67,7 @@
 
 Unity 文本及国际化默认使用 [UniText 与固定 JSON 文案配置](../../unity-development-workflow/references/text-and-localization.md)。需求阶段确认语言，技术方案确定初始化与绑定；基础工程完成插件和依赖检查、正式 JSON 配置及统一绑定结构的回读，游戏的编译、运行时加载、语言切换和布局验证由后续模块及集成工作承接。安装不正确时由用户选择修复或回退 TMP。面向用户的文案消费者提供文案键和参数，回退 TMP 仍消费同一 JSON 源。按 [S00 国际化验收](../../unity-development-workflow/references/foundation-workflow.md#国际化基础能力验收)记录适用结果，尚未运行的项标为未验证；先复用已有 Editor，无用户授权不自动发起真机验收。
 
-初始化同时确认并记录 `orientationPolicy.allowed`：Flutter、Expo 可选 `["portrait"]`、`["landscape"]` 或 `["portrait","landscape"]`；Unity、Cocos、Phaser、Three.js 游戏只能选择一个方向。已有明确选择直接沿用，未选择时先确认，不能用模板默认值代替用户选择。方向配置须落实到原生工程与实际视口策略；桌面/Web 无法锁定窗口比例时保留所选设计方向，提供方向提示或限制入口，不把跨方向窗口变化自动当作第二套适配。方向政策传入页面/场景布局、背景、资源和测试矩阵；Flutter、Expo 双方向需分别制作和冻结视觉目标。
+游戏在阶段 2 首卡单选屏幕朝向与设计分辨率。按 `approval.selectionDetails.orientation` 写入 `orientationPolicy.allowed` 唯一一项，按 `metadata.gameDisplay` 填写 `designResolutionPolicy` 对应分支的宽、高和适配轴。竖屏 1080×1920 按宽适配，横屏 1920×1080 按高适配。首次不预选，已有选择须经用户确认。方向配置落实到原生工程与实际视口策略。桌面/Web 无法锁定窗口比例时保留所选设计方向，提供方向提示或限制入口。方向政策传入场景布局、背景、资源和测试矩阵。Flutter、Expo 初始化可选 `["portrait"]`、`["landscape"]` 或 `["portrait","landscape"]`，双方向需分别制作和冻结视觉目标。
 
 Roblox 根据已确认目标设备、Roblox 客户端支持及实际配置记录方向与输入，分别覆盖适用的屏幕安全区和代表性视口；不将上述四栈单方向默认套到 Roblox，也不为平台客户端制作自有系统启动屏。实际项目支持双方向时分别记录目标与验证，不凭 Studio 模拟宣称真机结果。
 
