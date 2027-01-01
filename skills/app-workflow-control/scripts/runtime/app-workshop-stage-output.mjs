@@ -444,11 +444,13 @@ export function readAppWorkshopStage(repo, { stageId, workItemPath, visualStage,
   /** 阶段记录只展开受合同约束的明确字段。 */
   function addChildren(manifest, work, invalidated) {
     for (const [name, title] of [
-      ['conceptRef', '玩法题材构想'], ['productRef', '产品定义'], ['prototypeRef', '核心循环原型'],
+      ['conceptRef', '玩法题材构想'], ['productRef', '产品定义'],
       ['architectureRef', '技术架构'], ['referenceTarget', '参考目标'],
       ['designRef', '设计稿'], ['targetRef', '审阅目标'],
     ]) {
-      const ref = manifest[name];
+      // 已通过的试玩卡把 HTML 记作 targetRef。阶段输出展示正式文稿，原型留在当时的审阅历史中。
+      const ref = name === 'targetRef' && manifest.reviewRef && ['core-loop', 'prd-release-scope'].includes(manifest.kind)
+        ? manifest.reviewRef : manifest[name];
       if (!ref) continue;
       const target = name === 'targetRef' && typeof ref === 'string' ? { path: ref } : ref;
       add(target, title, invalidated, work);

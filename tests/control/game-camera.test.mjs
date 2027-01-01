@@ -56,6 +56,20 @@ function specifiedView(dimension, view, settings) {
   return { ...data, dimension, specified: '用户明确要求使用' + view };
 }
 
+test('批准后可清理视角对比图，正式参数和历史身份仍须匹配，首次送审仍读原图', t => {
+  const { root, read, refs } = setup(t);
+  const data = manifest();
+  const { cameraRefs } = read(data);
+  rmSync(join(root, refs[0].path));
+  assert.throws(() => read(data), /文件不存在/);
+  const options = { preview: false, approvedRefs: cameraRefs };
+  assert.deepEqual(readGameCamera(root, JSON.stringify(data), options).cameraRefs, refs);
+  assert.throws(() => readGameCamera(root, JSON.stringify(data), { approvedRefs: cameraRefs }), /只能用于/);
+  assert.throws(() => readGameCamera(root, JSON.stringify(data), { ...options, approvedRefs: [...refs].reverse() }), /签署/);
+  delete data.candidates[0].settings;
+  assert.throws(() => readGameCamera(root, JSON.stringify(data), options), { name: 'WorkflowError' });
+});
+
 test('读取候选与预览，沿原路径读取新图，保持候选身份', t => {
   const { root, put, read, refs } = setup(t);
   const data = manifest();

@@ -11,6 +11,7 @@ import { advanceGameStage } from '../../skills/app-workflow-control/scripts/runt
 import { callStage1ConceptReviewTool, SHOW_STAGE1_CONCEPT_REVIEW, STAGE1_CONCEPT_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage1-concept-review-tools.mjs';
 import { initializeWork } from '../../skills/app-workflow-control/scripts/runtime/work-initialization.mjs';
 import { loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { syntheticDesignPng } from './visual-image-fixture.mjs';
 
 const READ = 'read_stage1_concept_review';
 const SUBMIT = 'submit_stage1_concept_review';
@@ -218,7 +219,10 @@ test('阶段提交校验卡片凭据和 Grilling，最终构想改用另一份�
     '## 关键决定\n撤离\n## 修订后的构想\n修改\n## 修订后的构想\n重复']) {
     await assert.rejects(callStage1ConceptReviewTool(repo, SHOW_STAGE1_CONCEPT_REVIEW, { workItemPath, kind, conceptText }), /唯一的二级标题/);
   }
-  await writeFile(join(repo, 'concept-final.md'), '## 关键决定\n允许提前撤离。\n## 修订后的构想\n风暴前撤离会减少可带回的矿物。');
+  const diagram = '[审阅图源文件](./route.drawio)\n[审阅图预览](./route.png)';
+  await writeFile(join(repo, 'concept-final.md'), '## 关键决定\n允许提前撤离。\n## 修订后的构想\n风暴前撤离会减少可带回的矿物。\n' + diagram);
+  await writeFile(join(repo, 'route.drawio'), '<mxfile/>');
+  await writeFile(join(repo, 'route.png'), syntheticDesignPng('立项', 6, 6));
   const finalApproval = await approve('concept-final.md', kind);
   const finalSpec = { ...pendingSpec, conceptRef: finalApproval.targetRef, grillingRef };
   await assert.rejects(advance(finalSpec), /变更复核/);
@@ -230,12 +234,16 @@ test('阶段提交校验卡片凭据和 Grilling，最终构想改用另一份�
   await callStage1ConceptReviewTool(repo, SUBMIT, { token: newer.token, decision: 'REJECTED', feedback: '请重新设计' });
   await assert.rejects(advance({ ...finalSpec, finalApproval }), /当前阶段的审阅卡/);
   finalSpec.finalApproval = await approve('concept-final.md', kind);
+  await rm(join(repo, 'route.png'));
+  assert.deepEqual(callStage1ConceptReviewTool(repo, READ, { workItemPath, kind, conceptPath: 'concept-final.md' }).approval, finalSpec.finalApproval);
   const passed = await advance(finalSpec);
   assert.match(passed.metadata.progress, /^进度 2·/);
   assert.throws(() => callStage1ConceptReviewTool(repo, READ, { workItemPath, conceptPath }), /不处于立项阶段/);
   await advanceGameStage({ repo, workItem: workItemPath, returnTo: 1, reason: '重新评估立项方案', loadWork });
   await assert.rejects(advance({ ...finalSpec, finalApproval }), /须重新确认当前阶段的审阅卡/);
   const renewedInitial = await approve(conceptPath);
+  await assert.rejects(approve('concept-final.md', kind), /审阅图预览/);
+  await writeFile(join(repo, 'route.png'), syntheticDesignPng('重新立项', 6, 6));
   const renewed = await approve('concept-final.md', kind);
   await assert.rejects(advance({ ...finalSpec, finalApproval: renewed }), /绑定初次确认/);
   assert.match((await advance({ ...finalSpec, finalApproval: renewed, approval: renewedInitial,

@@ -17,7 +17,7 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 1. 查项目约束、现状、可复用进程与[技术栈证据](references/task-routing.md#stack-evidence)。多栈按模块和接口拆分，文件或编辑器保持单写者。Cocos 先读 `app-stack-cocos/references/resource-policy.md`。
 2. 按[任务](references/workflow.md#按任务选择编排)分流。查询、无显示影响的文案、注释与独立模型直接处理。单模块非视觉修复用 `light`。新增功能、规则、视觉或跨模块变更用 `standard`，按[七阶段](references/workflow.md#七阶段)续作。模块增改留在阶段 5。
-3. 明确[目标、路径与验收](references/output-files.md#每项任务的最小约定)，追踪[增量影响](references/professional-conventions.md#incremental-change-impact)。按阶段安排 [grilling](../grilling/SKILL.md)，待决定期间继续独立工作。`light` 和 `standard` 写代码前读取[代码实现规范](references/professional-conventions.md#code-implementation)。
+3. [目标与验收](references/output-files.md#每项任务的最小约定)按最新正式文档，初审图仅供参考。改前查[上下游](references/professional-conventions.md#incremental-change-impact)，改后复查。分阶段 [grilling](../grilling/SKILL.md)，待决时继续独立工作。编码前读[代码规范](references/professional-conventions.md#code-implementation)。
 4. 以[控制器](../app-workflow-control/SKILL.md)为准，核对[系统与模块覆盖](references/system-module-coverage.md)，用 `plan --spec` 冻结方案，`record --report` 登记结果。新游戏按[首个正式模块](references/workflow.md#game-app-first-module)推进。首关全部场景通过 V4 验收归档后按工作量分批扩关。其他新项目先贯通[功能切片](references/workflow.md#功能切片与跨对象依赖)。
    游戏按[节点送审并等待确认](references/workflow.md#game-review-wait)。阶段 2 定位后选或跳过创意。阶段 3 选技术路线，非游戏 App 首卡定一案。阶段 4 后[同轮进入阶段 5](references/workflow.md#foundation-to-module)，模块每批必做 V0。
 5. 按[验证与交付](references/verification.md)推荐 T0–T3、范围和命令，再执行本地验证。按[持续迭代收尾](references/workflow.md#持续迭代与可接手收尾)更新受影响的说明，按[精简交付](references/output-files.md#精简交付)报告结果和未验证项。

@@ -228,7 +228,7 @@ async function cameraFixture(t) {
   return { ...context, target, gameLoop, candidates, source, text };
 }
 
-test('游戏视角先确认再送玩法，退回和损坏图片不能放行，原地换图保留决定和历史', async t => {
+test('游戏视角送审时检查对比图，确认后只核对清单与签署参数', async t => {
   const { repo, workItemPath, target, gameLoop, candidates, source, card, submit, put } = await cameraFixture(t);
   await assert.rejects(card(gameLoop), /游戏视角/);
   const first = await card(target);
@@ -245,6 +245,9 @@ test('游戏视角先确认再送玩法，退回和损坏图片不能放行，�
   const next = await card(target);
   assert.notEqual(next.reviewVersion, first.reviewVersion);
   const settings = { ...candidates[0].settings, 显示范围: '前方八格' };
+  await writeFile(path, '图像损坏');
+  await assert.rejects(submit(next, { decision: 'APPROVED', selectedId: 'side', selectionDetails: { settings } }), /图片|视角图/);
+  await writeFile(path, syntheticDesignPng('revision', 6, 4));
   const done = await submit(next, { decision: 'APPROVED', selectedId: 'side', selectionDetails: { settings } });
   assert.equal(done.approval.selectedId, 'side');
   assert.deepEqual(done.approval.selectionDetails, { settings });
@@ -255,17 +258,17 @@ test('游戏视角先确认再送玩法，退回和损坏图片不能放行，�
   assert.doesNotMatch(JSON.stringify(record.content), /base64,|docs\/side.png/);
   const loop = await card(gameLoop);
   await writeFile(path, syntheticDesignPng('another', 7, 4));
-  /** 每次读取当前候选及图件，区分原地替换、文件损坏和换路径。 */
+  /** 投影仍核对候选 JSON 的图件路径，展示图片不再参与签署后的校验。 */
   const results = () => listProjectWorkshopReviewResults(repo, workItemPath, loadWork(repo, workItemPath));
   const revised = results().find(row => row.kind === 'game-camera');
   assert.equal(revised.currentDecision, true);
   assert.equal(revised.recheckSource.unavailable, false);
   assert.deepEqual((await card(target)).approval, done.approval);
-  await writeFile(path, '图像损坏');
-  await assert.rejects(submit(loop, { decision: 'APPROVED' }), /游戏视角/);
+  await rm(path);
+  assert.deepEqual(readStage2Submission(next.token).approval, done.approval);
   const rows = results();
-  assert.equal(rows.find(row => row.kind === 'game-camera').recheckSource.unavailable, true);
-  assert.equal(rows.find(row => row.kind === 'gdd-game-loop').sourceChanged, true);
+  assert.equal(rows.find(row => row.kind === 'game-camera').recheckSource.unavailable, false);
+  assert.equal(rows.find(row => row.kind === 'gdd-game-loop').sourceChanged, undefined);
   assert.equal(rows.find(row => row.kind === 'gdd-positioning').productCurrent, true);
   await writeFile(path, syntheticDesignPng('new version', 7, 4));
   assert.deepEqual(results().find(row => row.kind === 'game-camera').recheckSource.currentRefs, revised.recheckSource.currentRefs);
@@ -786,7 +789,7 @@ test('分组确认及版本范围、成长与验收复审绑定当前产品文�
   assert.match(done.metadata.progress, /^进度 3·/);
 });
 
-test('最终试玩只接受可操作 HTML，校验 GDD 决定与原型路径，原地修改保留批准', async (t) => {
+test('最终试玩待审时须可操作，批准后沿用原决定和签署路径，只复核正式 GDD', async (t) => {
   const { repo, workItemPath, put, card, submit, advance, core, monetization, productRef, prototype } = await fixture(t);
   const gddReviews = await approveGdd(repo, workItemPath, productRef.path);
   for (const [path, content] of [
@@ -801,6 +804,9 @@ test('最终试玩只接受可操作 HTML，校验 GDD 决定与原型路径，�
   }
   const pending = await card(core);
   assert.equal(pending.prototypeHtml, prototypeHtml);
+  await put(prototype.path, '<html><body>没有交互</body></html>');
+  await assert.rejects(submit(pending, { decision: 'APPROVED' }), /HTML/);
+  await put(prototype.path, prototypeHtml);
   const approved = await submit(pending, { decision: 'APPROVED' });
   const receipt = JSON.parse(await readFile(join(repo, approved.decisionRef.path), 'utf8'));
   assert.deepEqual(receipt.basis.gddDecisionRef, gddReviews['gdd-release-scope'].cardDecisionRef);
@@ -810,7 +816,7 @@ test('最终试玩只接受可操作 HTML，校验 GDD 决定与原型路径，�
     gameLoop: { start: '进场', action: '采矿', resolution: '撤离', feedback: '显示奖励', result: '保存奖励', next: '再次出发' },
   };
 
-  // 内容相同但路径不同的文件不能复用原凭据。原路径仍要验证必备章节和可操作性。
+  // 内容相同但路径不同的文件不能复用原凭据，正式 GDD 仍须保留必备章节。
   const revised = gddText('增加装备组合及其解锁规则。');
   await put(productRef.path, revised.replace('## 核心规则与状态', '## 其他说明'));
   await assert.rejects(advance(2, spec), /核心规则与状态/);
@@ -830,13 +836,19 @@ test('最终试玩只接受可操作 HTML，校验 GDD 决定与原型路径，�
   assert.equal(current.token, undefined);
   await assert.rejects(submit(pending, { decision: 'REJECTED', feedback: '撤销之前的确认' }), /已有审阅决定/);
   await put(prototype.path, '<!doctype html><html><body><p>只有文字</p></body></html>');
-  await assert.rejects(advance(2, spec), /原型|HTML/);
-  const updatedHtml = prototypeHtml.replace('采矿原型', '新采矿原型');
-  await put(prototype.path, updatedHtml);
-  const otherPrototype = await put('prototype/other.html', updatedHtml);
+  assert.deepEqual(card(core, 'read_stage2_review').approval, approved.approval);
+  await rm(join(repo, prototype.path));
+  assert.deepEqual(readStage2Submission(pending.token).approval, approved.approval);
+  const otherPrototype = await put('prototype/other.html', prototypeHtml);
   await assert.rejects(advance(2, { ...spec, prototypeRef: otherPrototype }), /试玩|目标/);
+  await assert.rejects(advance(2, { ...spec, prototypeRef: undefined }), /原型/);
+  await assert.rejects(advance(2, { ...spec, prototypeRef: otherPrototype, approval: { ...approved.approval, targetRef: otherPrototype } }), /不匹配/);
+  // 即使同时换掉决定与规格中的路径，仍不能凭旧卡签署身份虚构对另一份原型的确认。
+  await put(approved.decisionRef.path, { ...receipt, targetRef: otherPrototype });
+  await assert.rejects(advance(2, { ...spec, prototypeRef: otherPrototype, approval: { ...approved.approval, targetRef: otherPrototype } }), /当前卡片登记/);
+  await put(approved.decisionRef.path, receipt);
   const newLoop = await card(core);
-  assert.equal(newLoop.prototypeHtml, updatedHtml);
+  assert.equal(newLoop.prototypeHtml, undefined);
   assert.deepEqual(newLoop.approval, approved.approval);
   assert.match((await advance(2, spec)).metadata.progress, /^进度 3·/);
 });

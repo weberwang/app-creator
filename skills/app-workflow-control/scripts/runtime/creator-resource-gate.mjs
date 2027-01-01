@@ -8,13 +8,32 @@ import { readUnitDelivery } from './system-coverage.mjs';
 /** 同步工程门仅在 Creator 工作项调用栈内审计。按栈安装时其他引擎不依赖 Creator 的脚本或解析器。 */
 export function assertCreatorResources(repo, work, pack, stage) {
   if (work.stack !== 'cocos') return;
-  const coverage = pack.systemCoverage;
   const units = pack.executionUnits.map(unit => {
     if (stage === 'plan') return { unitId: unit.unitId, paths: unit.paths ?? [] };
     // 删除、未确认归属的变化也会使已有引用失效，审计范围不能只取准备提交的文件。
     const result = readUnitDelivery(repo, work, unit);
     return { unitId: unit.unitId, paths: [...result.files, ...(result.deletedFiles ?? [])] };
   });
+  checkCreatorSources(repo, pack.systemCoverage, units, stage);
+}
+
+/** 实施中直接核对变化的资源，原有验收入口仍只接受真实结果。未知归属不能借用其他单元的动态加载决定。 */
+export function previewCreatorResources(repo, pack, state, paths) {
+  const units = new Map(pack.executionUnits.map(unit => [unit.unitId, []]));
+  const active = state.units.filter(unit => state.activeBatch.includes(unit.unitId) && unit.status === 'PENDING');
+  for (const path of paths) {
+    const delivered = state.units.filter(unit => unit.delivery?.files.includes(path) || unit.delivery?.deletedFiles?.includes(path));
+    const planned = pack.executionUnits.filter(unit => unit.paths.some(pattern => pathMatch(path, pattern)));
+    const candidates = delivered.length ? delivered : planned.length ? planned : active;
+    const id = candidates.length === 1 ? candidates[0].unitId : null;
+    if (!units.has(id)) units.set(id, []);
+    units.get(id).push(path);
+  }
+  checkCreatorSources(repo, pack.systemCoverage, [...units].map(([unitId, paths]) => ({ unitId, paths })), 'verify');
+}
+
+/** 预检与正式验收共用资源扫描器，只向独立检查进程传递已解析的工程范围。 */
+function checkCreatorSources(repo, coverage, units, stage) {
   const request = {
     repo, stage, units,
     requirements: coverage?.requirementsRef,

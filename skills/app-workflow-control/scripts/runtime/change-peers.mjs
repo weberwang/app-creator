@@ -78,27 +78,36 @@ function unitSources(repo, work, unit, records) {
 }
 
 /** 工程计划冻结后可按文件回查实际执行单元和模块，纯预览不预设每个项目都有生产组。 */
-export function engineeringScope(repo, work, keys, records) {
+export function engineeringScope(repo, work, keys, records, changedKeys = keys) {
   if (!work.implementationPackageRef?.path) return {};
   const pack = readJson(repo, work.implementationPackageRef.path, '影响评估的实施包');
   if (pack.workItemId !== work.workItemId || !Array.isArray(pack.executionUnits)) throw new WorkflowError('影响评估的实施包不属于当前工作项');
   records?.set(work.implementationPackageRef.path, pack);
   const pathsByUnit = new Map(pack.executionUnits.map(unit => [unit.unitId, unitSources(repo, work, unit, records)]));
-  const units = pack.executionUnits.filter(unit => pathsByUnit.get(unit.unitId).some(path => {
-    const pattern = fileIdentityKey(repo, path);
-    return [...keys].some(key => pathMatch(key, pattern));
-  }));
-  const unitIds = new Set(units.map(unit => unit.unitId));
+  const unitIds = new Set(), modified = new Set();
+  // 自动反查得到的使用方参与回归，不把它的源码误记为直接修改。显式计划沿用原有的范围判定。
+  for (const [unitId, paths] of pathsByUnit) {
+    for (const path of paths) {
+      const pattern = fileIdentityKey(repo, path);
+      for (const key of keys) {
+        if (!pathMatch(key, pattern)) continue;
+        unitIds.add(unitId);
+        if (changedKeys.has(key)) modified.add(unitId);
+      }
+      if (modified.has(unitId)) break;
+    }
+  }
   const modules = pack.systemCoverage?.modules ?? [];
   const documents = currentDocumentSources(repo, pack.systemCoverage).filter(row => keys.has(fileIdentityKey(repo, row.path)));
   for (const { path } of documents) readCoverageSource(repo, { path }, '待改规则文档');
-  const direct = new Set(modules.filter(row => row.implementationUnitIds.some(id => unitIds.has(id))).map(row => row.moduleId));
+  const direct = new Set(modules.filter(row => row.implementationUnitIds.some(id => modified.has(id))).map(row => row.moduleId));
   // 规则通常位于实施单元的写入范围之外，须从需求和设计声明反查实现及下游。
   for (const document of documents) for (const id of document.moduleIds) direct.add(id);
   if (documents.length) for (const row of modules) {
     if (direct.has(row.moduleId)) for (const id of row.implementationUnitIds) unitIds.add(id);
   }
-  const { affected, suppliers } = affectedModules(modules, direct);
+  const seeds = modules.filter(row => direct.has(row.moduleId) || row.implementationUnitIds.some(id => unitIds.has(id)));
+  const { affected, suppliers } = affectedModules(modules, seeds.map(row => row.moduleId));
   return {
     ...(documents.length && { documents }),
     unitIds: [...unitIds],

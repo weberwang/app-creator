@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { completeUnit, initializeWork, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { assessChange, completeUnit, initializeWork, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { prepareWorkRecords, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { loadPackage } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { assertCreatorResources } from '../../skills/app-workflow-control/scripts/runtime/creator-resource-gate.mjs';
@@ -33,10 +33,20 @@ test('Cocos 三关加载与失败重试从需求和实测归集交付，不填�
     const uuid = randomUUID();
     const file = 'assets/prefabs/' + level + '.prefab';
     put(file, [{ __type__: 'cc.Prefab', name: level }]);
+    if (level === 'Hotel') {
+      const preview = assessChange({ repo, workItem }).metadata.changePreview;
+      assert.deepEqual(preview.paths, [file]);
+      assert.match(preview.issues[0].reason, /缺少配套 .meta/);
+    }
     put(file + '.meta', { uuid, importer: 'prefab' });
     references.push({ __uuid__: uuid });
   }
+  const pending = assessChange({ repo, workItem }).metadata.changePreview;
+  assert.ok(pending.issues.some(issue => /UUID 序列化绑定/.test(issue.reason)));
   put('assets/rescue.scene', references);
+  const linked = assessChange({ repo, workItem }).metadata.changePreview;
+  assert.ok(!linked.issues.some(issue => /UUID 序列化绑定/.test(issue.reason)));
+  assert.deepEqual(linked.issues.map(issue => issue.path), ['assets/rescue.scene']);
   // 使用可在 Node 中独立运行的加载逻辑验证状态恢复，Creator 导入与实际画面仍由引擎核验。
   put('assets/scripts/loader.mjs', `let loading = false;
 /** 加载中拒绝重复进入，失败后释放状态允许重试。 */
@@ -58,6 +68,7 @@ for (const name of ['Construction', 'Rooftop']) assert.equal(await enter(name, l
   const capture = spawnSync(process.execPath, [resolve('skills/app-workflow-control/scripts/capture-command.mjs'),
     '--repo', repo, '--work-item', workItem, '--unit', 'load', '--index', '1'], { encoding: 'utf8', windowsHide: true });
   assert.equal(capture.status, 0, capture.stderr);
+  assert.match(capture.stderr, /登记前.*缺少配套 \.meta.*rescue\.scene/);
   const result = await recordWorkResult({ repo, workItem });
   assert.equal(result.metadata.deliverySummary.files, 9);
   await completeUnit({ repo, workItem });

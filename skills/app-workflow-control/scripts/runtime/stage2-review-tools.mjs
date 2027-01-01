@@ -78,7 +78,7 @@ const config = {
     throw new WorkflowError('核心循环审阅须提供原型路径，盈利模式和 GDD 章节审阅只接收实际文档');
   },
   /** 末组冻结同一份文档中仍有效的前置分组决定。 */
-  prepare({ root, workItemPath, work, kind, ref, text }) {
+  prepare({ root, workItemPath, work, kind, ref, text, approved }) {
     // 同一份末组材料的盈利方案与前置决定共用本次读取，下一次请求重新核对。
     if (kind === 'monetization') return;
     const results = listProjectWorkshopReviewResults(root, workItemPath, work);
@@ -94,7 +94,7 @@ const config = {
       assertIdeaSelection(root, work, results, position.productPath, kind === 'gdd-game-loop' ? text : undefined);
       if (kind === 'game-camera') {
         if (position.cameraExemption) throw new WorkflowError('定位已确认固定平面豁免，如需选择游戏视角请先修订体验表达');
-        const { cameraRefs, ...panel } = readGameCamera(root, text);
+        const { cameraRefs, ...panel } = readGameCamera(root, text, approved ? { preview: false, approvedRefs: approved.basis?.cameraRefs } : undefined);
         return { ...panel, basis: { positioningRef: position.reviewRef, cameraRefs } };
       }
       // 固定平面不经过视角卡，流程也要直接绑定本轮用户选择的玩法。

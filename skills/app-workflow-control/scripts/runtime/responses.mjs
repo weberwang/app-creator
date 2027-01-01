@@ -262,7 +262,9 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const phase = visual?.stage ?? work?.moduleStage;
   const analysis = status === 'PASS' && !pendingBatch && !pendingDesign && productionAnalysis(repo, work, phase, exploration);
   if (work && ['PROPOSAL', 'REVIEW', 'IMPLEMENTING', 'VALIDATING'].includes(work.globalState)) {
-    composition.push('修改前按 skills/app-workflow-control/references/change-impact.md 先查影响范围，区分直接修改、同步修改和仅复验。显示变化检查宿主、布局、尺寸、位置、输入、适配和外观。'
+    composition.push('以最新正式文档为准。初审流程图、示意图和早期原型批准后只供回看，不因过时或缺失重做或退回。修改前按 skills/app-workflow-control/references/change-impact.md 先查上下游。每项改动随做随同步引用、配置、文档和测试，立即核验消费者。显示变化检查宿主、布局、尺寸、位置、输入、适配和外观。'
+      + (work.globalState === 'IMPLEMENTING' && !metadata.changePreview && !metadata.impact && !blocking.length
+        ? '记录结果前主动运行不带 --spec 的 assess-change，按 metadata.changePreview 补查新增影响、修复缺项并复验。' : '')
       + (graybox ? '灰盒占位可直接修改并复玩。确认后由 V2 设计稿适配实测玩法。' : '新增或修改正式显示物体须先出设计稿并确认，再制作和实现。'));
   }
   if (work?.stageId === 'scene-production' && !['COMPLETE', 'BLOCKED', 'RETURN'].includes(work.globalState)) {

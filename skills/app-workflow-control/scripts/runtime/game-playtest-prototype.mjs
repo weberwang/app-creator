@@ -2,6 +2,17 @@ import { extname } from 'node:path';
 import { WorkflowError } from './io.mjs';
 
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
+
+/** 已签署的原型只保留原项目相对路径，不再访问可能已经被删除或替换的演示文件。 */
+export function approvedPrototypeRef(ref) {
+  const path = ref?.path;
+  if (typeof path !== 'string' || /[\\\0]|^[a-z]:/iu.test(path) || extname(path).toLowerCase() !== '.html'
+    || path.split('/').some(part => !part || part === '.' || part === '..') || ref.inline || ref.text !== undefined) {
+    throw new WorkflowError('试玩决定须保留原 HTML 原型的项目相对路径');
+  }
+  return { path };
+}
+
 // 试玩卡的隔离环境不加载其他模块文件，入口内的常见静态或动态依赖应在送审前合并。
 const MODULE_DEPENDENCY = /(?:^|[;}\n])\s*(?:import\s*(?:['"]|[^()"'`;]*?\bfrom\s*['"])|export\s*(?:\*[^;]*?|\{[^}]*\})\s*from\s*['"])|\bimport\s*\(/m;
 

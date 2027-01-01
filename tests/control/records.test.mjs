@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -6,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { loadProfile } from '../../skills/app-workflow-control/scripts/runtime/validation.mjs';
-import { completeUnit, initializeWork, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { assessChange, completeUnit, initializeWork, inspect, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { prepareWorkRecords, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { validateEvidence } from '../../skills/app-workflow-control/scripts/runtime/artifacts.mjs';
 import { prepareImplementation } from './module-phase-fixture.mjs';
@@ -121,6 +122,54 @@ test('并行任务不填路径时共同核验未归属的差异，各自保留�
   assert.deepEqual(inspectWork(repo, loadWork(repo, workItem)).activeBatch, []);
 });
 
+test('实施中状态主动识别上下游和失效引用，预览不新增阻断或修改进度', async t => {
+  const fixture = await createFixture({ id: 'preview' });
+  const { repo, workPath: workItem } = fixture;
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const tasks = [unit('shared'), unit('consumer', { dependsOn: ['shared'], acceptanceCommands: ['node --check consumer.js'] }),
+    unit('other', { acceptanceCommands: ['node --check other.js'] })];
+  const work = loadWork(repo, workItem);
+  const systemCoverage = createSystemCoverage(repo, work, tasks);
+  systemCoverage.modules[1].dependsOn.push(systemCoverage.modules[0].moduleId);
+  await put(repo, 'lib/shared.dart', 'old');
+  await put(repo, 'lib/consumer.dart', "import 'shared.dart';");
+  await prepare(fixture, tasks, { systemCoverage });
+  assert.throws(() => assessChange({ repo, workItem }), /实施中的工程基线/);
+  await transitionWork({ repo, workItem, to: 'IMPLEMENTING', args: {} });
+  const statePath = work.evidenceRoot + '/execution-state.json';
+  const original = await readJson(repo, statePath);
+  const before = await readJson(repo, workItem);
+  assert.equal(assessChange({ repo, workItem }).metadata.changePreview.changedCount, 0);
+  await rm(resolve(repo, 'lib/shared.dart'));
+  const status = inspect({ repo, workItem });
+  assert.equal(status.status, 'PASS');
+  assert.equal(status.changed, false);
+  const preview = status.metadata.changePreview;
+  assert.equal(preview.incomplete, undefined);
+  assert.equal(preview.deletedCount, 1);
+  assert.equal(preview.verification.expanded, false);
+  assert.deepEqual(preview.verification.commands, ['node --version', 'node --check consumer.js']);
+  assert.match(preview.issues[0].reason, /仍被记录引用/);
+  assert.match(status.next.join(' '), /不带 --spec/);
+  const result = JSON.parse(execFileSync(process.execPath, [resolve('skills/app-workflow-control/scripts/workflow-control.mjs'),
+    'assess-change', '--repo', repo, '--work-item', workItem], { encoding: 'utf8' }));
+  const detail = result.metadata.changePreview;
+  assert.deepEqual(detail.paths, ['lib/shared.dart']);
+  assert.deepEqual(detail.consumers, ['lib/consumer.dart']);
+  assert.deepEqual(detail.modules.map(row => row.relation), ['direct', 'consumer']);
+  assert.ok(detail.issues.some(issue => issue.path === 'lib/consumer.dart' && issue.reason.includes('shared.dart')));
+  assert.ok(detail.recordReferences.some(row => row.field === '/executionUnits/0/paths/0'));
+  assert.deepEqual(await readJson(repo, workItem), before);
+  assert.deepEqual(await readJson(repo, statePath), original);
+  await put(repo, 'lib/shared.dart', 'old');
+  assert.equal(inspect({ repo, workItem }).metadata.changePreview, undefined);
+  // 恢复基线后再次改动超出原路径提示，扩大复验，不改变工作项授权或撤销决定。
+  await put(repo, 'extra/adapter.dart');
+  const expanded = inspect({ repo, workItem }).metadata.changePreview;
+  assert.equal(expanded.verification.expanded, true);
+  assert.ok(expanded.verification.commands.includes('node --check other.js'));
+});
+
 test('单任务从需求验证映射生成计划，零路径填报并按真实差异核验后续变动', async t => {
   const { repo, workPath: workItem } = await createFixture({ id: 'observed' });
   t.after(() => rm(repo, { recursive: true, force: true }));
@@ -136,12 +185,20 @@ test('单任务从需求验证映射生成计划，零路径填报并按真实�
   await put(repo, 'shared/loading.dart', 'helper');
   await put(repo, 'lib/entry.dart', 'entry');
   await put(repo, 'lib/.env', 'private');
+  const preview = assessChange({ repo, workItem }).metadata.changePreview;
+  assert.deepEqual(preview.paths.sort(), ['lib/entry.dart', 'lib/remove.dart', 'shared/loading.dart']);
+  assert.equal(preview.verification.expanded, true);
+  assert.equal(preview.incomplete, undefined);
   const outputFile = await put(repo, work.evidenceRoot + '/check.log', '测试日志');
   const reportPath = await putJson(repo, 'docs/current-report.json', {
     commandOutputs: [{ commandIndex: 1, exitCode: 0, outputFile }], evidence: [],
   });
   const recorded = await recordWorkResult({ repo, workItem, reportPath });
   assert.deepEqual(recorded.metadata.verification, { expanded: true, moduleIds: ['fixture-module-1'], commands: ['node --version'] });
+  await put(repo, 'lib/entry.dart', 'changed');
+  assert.match(inspect({ repo, workItem }).metadata.changePreview.rechecks[0].reason, /登记后工程已变化/);
+  await put(repo, 'lib/entry.dart', 'entry');
+  assert.deepEqual(inspect({ repo, workItem }).metadata.changePreview.rechecks, []);
   const result = await readJson(repo, recorded.metadata.resultPath);
   assert.deepEqual(result.files.sort(), ['lib/entry.dart', 'shared/loading.dart']);
   assert.deepEqual(result.deletedFiles, ['lib/remove.dart']);

@@ -66,7 +66,7 @@ export function readProjectReviewDiagram(repo, documentPath, text, kind) {
   return { refs, preview: { title, ...refs, previewData: preview.bytes.toString('base64') } };
 }
 
-/** 推进阶段时复核图件字节，即使引用它们的 Markdown 未改动。 */
+/** 待审卡须保留可用图件，正式批准后仅保存当次展示引用。 */
 export function assertProjectReviewDiagram(repo, binding) {
   if (binding === undefined) return;
   const { sourceRef, previewRef } = binding ?? {};

@@ -18,9 +18,8 @@ import { withWorkLock } from './work-lock.mjs';
 import { bindGameCameraSource, bindGameDisplaySource, bindMonetizationSource, bindWechatOperations, bindWorkSource, getWorkSource } from './work-source.mjs';
 import { approvedWechatOperations } from './wechat-operations-review.mjs';
 import { gameCameraExemption, GDD_FINAL_REVIEW, productFinalSections, PRODUCT_REVIEW_TITLES, productMonetizationScope, productReviewSource } from './product-spec-review.mjs';
-import { gamePlaytestHtml } from './game-playtest-prototype.mjs';
+import { approvedPrototypeRef } from './game-playtest-prototype.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
-import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
 import { gameContentPlan } from './game-content-plan.mjs';
 import { readCoverageSource } from './system-coverage.mjs';
 
@@ -105,7 +104,7 @@ function checkRef(repo, ref, label) {
   return { path: file.relative, content };
 }
 
-/** 只有独立说明可随卡片冻结，正式产品文档和原型仍必须核验实际文件。 */
+/** 只有独立说明可随卡片冻结，正式产品文档仍须核验实际文件。 */
 function reviewSource(repo, ref, label) {
   if (ref?.inline !== true) return checkRef(repo, ref, label);
   if (ref.path !== undefined || !ref.text?.trim()) throw new WorkflowError(label + '正文引用无效');
@@ -139,7 +138,6 @@ function readCardDecision(repo, work, decisionRef, label, { stage, directory, ki
     || record.decision !== 'APPROVED' || !isReviewDecisionIdentity(record)) {
     throw new WorkflowError(`${cardLabel}与当前审阅对象或人工确认不匹配`);
   }
-  assertProjectReviewDiagram(repo, record.basis?.reviewDiagram);
   return record;
 }
 
@@ -155,7 +153,7 @@ function checkCardApproval(repo, work, approval, target, label, card) {
   return record;
 }
 
-/** 从玩法组回查独立视角卡。定位组决定和所有候选图片必须仍与签署时相同。 */
+/** 从玩法组回查独立视角卡，恢复实际选择、镜头参数与关联的定位决定。 */
 function checkGameCamera(repo, work, text, positioningRef, cameraDecisionRef) {
   if (gameCameraExemption(text)) {
     if (cameraDecisionRef !== undefined) throw new WorkflowError('固定平面已豁免，核心玩法与流程不得引用游戏视角决定');
@@ -168,9 +166,9 @@ function checkGameCamera(repo, work, text, positioningRef, cameraDecisionRef) {
     throw new WorkflowError('游戏视角须在当前 GDD 产品方案确认后重新送审');
   }
   const source = checkRef(repo, record.targetRef, '游戏视角候选方案');
-  // 生产工作项频繁回查上游，只验原图和顺序，不为每次查询编码卡片预览。
+  // 对比图只供选定视角时使用，正式参数始终从候选清单和用户决定中核对。
   const json = new TextDecoder('utf-8', { fatal: true }).decode(source.content);
-  const { camera, cameraRefs, options } = readGameCamera(repo, json, { preview: false });
+  const { camera, cameraRefs, options } = readGameCamera(repo, json, { preview: false, approvedRefs: record.basis.cameraRefs });
   if (!isDeepStrictEqual(record.basis.cameraRefs, cameraRefs)) throw new WorkflowError('游戏视角候选图片已变化，须重新确认');
   const { selectedId, decision } = record;
   const option = options.find(item => item.id === selectedId);
@@ -289,8 +287,7 @@ function checkStageSpec(repo, work, phase, spec, inventory) {
     assertProjectGrilling(repo, work, spec);
   } else if (phase === 2) {
     const product = checkRef(repo, spec.productRef, '产品定义');
-    const prototype = checkRef(repo, spec.prototypeRef, '核心循环原型');
-    gamePlaytestHtml(prototype.path, prototype.content);
+    const prototype = approvedPrototypeRef(spec.prototypeRef);
     if (!['start', 'action', 'resolution', 'feedback', 'result', 'next'].every((key) => typeof spec.gameLoop?.[key] === 'string' && spec.gameLoop[key].trim())) {
       throw new WorkflowError('游戏循环须记录开始、动作、判定、反馈、结果和结算后的下一步');
     }
@@ -409,6 +406,11 @@ function checkCurrentReturnApprovals(repo, work, phase, spec, camera) {
         throw new WorkflowError('盈利模式已变化或重置后须重新确认当前决定');
       }
       continue;
+    }
+    // 原型文件可清理，仍须对照活动槽，防止同时改写阶段规格和决定中的试玩路径或说明。
+    if (prefix === 'core-loop-' && (!isDeepStrictEqual(slot.prototypeRef, approval.targetRef)
+      || !isDeepStrictEqual(slot.reviewRef, approval.reviewRef))) {
+      throw new WorkflowError('完整循环试玩与当前卡片登记的原型或说明不匹配');
     }
     // 视角没有单独的阶段字段，提交时还要对照活动表，拒绝旧轮次或已替换的候选。
     if (prefix === 'game-camera-' && (slot.schemaVersion !== VERSION || slot.workItemId !== work.workItemId

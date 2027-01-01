@@ -170,21 +170,8 @@ export function assertModuleDecision(repo, work, stage, kind, decisionRef) {
   if (!workItemPath) throw new WorkflowError('模块审阅须从实际工作项核对');
   if (!decisionRef && stage === 'V1' && work.moduleIncrementRef) return assertIncrementPlan(repo, work);
   if (!decisionRef && stage === 'V4' && work.moduleVerificationRef) return assertIncrementVerification(repo, work);
-  const record = JSON.parse(readReferenced(repo, decisionRef, '模块审阅决定', 1024 * 1024).bytes);
-  const { ref, manifest, choices } = loadManifest(repo, work, record.manifestRef?.path, kind, true, true);
-  if (stage !== manifest.stage || (stage === 'V1' && !(work.visual?.modulePlanRef ?? work.modulePlanRef))
-      || (stage === 'V2' && !isTargetReview(manifest))) {
-    throw new WorkflowError('审阅阶段或当前模块方案无效');
-  }
-  const binding = bindingFor(repo, workItemPath, work, ref, manifest);
-  const slot = currentSlot(binding);
-  const decision = currentDecision(binding, slot);
-  // 宿主在提交时单独登记本轮选择。仅拼接旧审批路径或伪造格式正确的消息编号，不能产生新授权。
-  if (slot?.decisionRef?.path !== decisionRef.path || !slot?.submission || !Number.isFinite(Date.parse(slot.submission.submittedAt))
-    || decision?.decision !== 'APPROVED' || decision.reviewId !== manifest.reviewId
-    || consumesReview(manifest, slot.invalidInputs ?? [])) {
-    throw new WorkflowError(stage + ' 需要当前版本的人工确认');
-  }
+  const { decision, manifest } = moduleApproval(repo, work, workItemPath, stage, kind, decisionRef);
+  const { choices } = validateManifest(repo, work, manifest, kind, true, undefined, { historical: true, approvedPlan: stage === 'V1' });
   if (stage === 'V1') {
     assertGrayboxAnswer(choices, decision);
     assertCombinedEntityReceipt(repo, combinedEntityPlan(repo, work), decision);
@@ -192,8 +179,57 @@ export function assertModuleDecision(repo, work, stage, kind, decisionRef) {
   return decision;
 }
 
-/** 校验清单身份，送审和提交时核验整批工件，预览时只重新读取当前选中的工件。 */
-export function loadManifest(repo, work, manifestPath, kind, verifyFiles = true, historical = false) {
+/** 先核实当前槽、正式方案和真实提交，再决定是否还需读取展示材料。 */
+function moduleApproval(repo, work, workItemPath, stage, kind, decisionRef) {
+  const record = JSON.parse(readReferenced(repo, decisionRef, '模块审阅决定', 1024 * 1024).bytes);
+  const { ref, manifest } = readManifest(repo, work, record.manifestRef?.path);
+  if (stage !== manifest?.stage || manifest.kind !== kind || manifest.workItemId !== work.workItemId
+      || (stage === 'V1' && !(work.visual?.modulePlanRef ?? work.modulePlanRef))
+      || (stage === 'V2' && !isTargetReview(manifest))) {
+    throw new WorkflowError('审阅阶段或当前模块方案无效');
+  }
+  const binding = bindingFor(repo, workItemPath, work, ref, manifest);
+  const slot = currentSlot(binding);
+  const decision = currentDecision(binding, slot);
+  // 宿主在提交时单独登记本轮选择。仅拼接旧审批路径或伪造格式正确的消息编号，不能产生新授权。
+  if (!approvedSubmission(slot, decision, manifest, decisionRef) || consumesReview(manifest, slot.invalidInputs ?? [])) {
+    throw new WorkflowError(stage + ' 需要当前版本的人工确认');
+  }
+  return { decision, manifest, slot };
+}
+
+/** 不能单凭历史查询标记或清单自填状态豁免首次送审材料。 */
+function approvedSubmission(slot, decision, manifest, decisionRef) {
+  return decision?.decision === 'APPROVED' && decision.reviewId === manifest.reviewId
+    && slot.decisionRef.path === decisionRef.path && slot.reviewStage === manifest.stage
+    && slot.reviewKind === manifest.kind && slot.reviewId === manifest.reviewId
+    && Number.isFinite(Date.parse(slot.submission?.submittedAt));
+}
+
+/** 工程差异只可排除批准槽原先登记的首图和图源，不能从后来改写的附件列表扩大范围。 */
+export function approvedPlanIllustrations(repo, work) {
+  const path = getWorkSource(work);
+  if (!path || !work.modulePlanDecisionRef || work.moduleIncrementRef) return [];
+  try {
+    const { slot, manifest } = moduleApproval(repo, work, path, 'V1', 'module-plan', work.modulePlanDecisionRef);
+    if (manifest.schemaVersion !== '1.0' || manifest.mode !== 'all' || manifest.items?.[0]?.id !== 'module-design-diagram'
+      || !manifest.items[0].artifacts?.some(ref => sameContentRef(repo, ref, work.visual?.modulePlanRef ?? work.modulePlanRef))
+      || slot.grayboxMode === 'partial') return [];
+    const entries = Object.entries(slot.previewSources ?? {});
+    if (entries.length !== 1) return [];
+    const [[image, sources]] = entries;
+    const diagrams = JSON.parse(sources);
+    if (!/\.(?:png|jpe?g|webp|gif)$/iu.test(image) || !Array.isArray(diagrams) || !diagrams.length
+      || diagrams.some(source => !/\.drawio$/iu.test(source))) return [];
+    return [image, ...diagrams].map(file => repoPath(repo, file, 'V1 模块示意图').relative);
+  } catch {
+    // 槽已失效或路径无法核实时保留全部工程差异，正式放行仍由阶段门报告具体原因。
+    return [];
+  }
+}
+
+/** 读取原始清单和目标卡身份，校验批准与首次送审复用同一份输入。 */
+function readManifest(repo, work, manifestPath) {
   const file = repoPath(repo, manifestPath, '阶段 5 审阅清单');
   if (!existsSync(file.absolute) || !lstatSync(file.absolute).isFile()) throw new WorkflowError('阶段 5 审阅清单不存在');
   const bytes = readFileSync(file.absolute);
@@ -202,12 +238,26 @@ export function loadManifest(repo, work, manifestPath, kind, verifyFiles = true,
   try { manifest = JSON.parse(bytes); } catch { throw new WorkflowError('阶段 5 审阅清单不是有效 JSON'); }
   const ref = { path: file.relative };
   assertTargetCard(repo, work, ref, manifest);
-  return { ...validateManifest(repo, work, manifest, kind, verifyFiles, undefined, historical), ref };
+  return { ref, manifest };
+}
+
+/** 校验清单身份，送审和提交时核验整批工件，预览时只重新读取当前选中的工件。 */
+export function loadManifest(repo, work, manifestPath, kind, verifyFiles = true, historical = false, preview = false) {
+  const { ref, manifest } = readManifest(repo, work, manifestPath);
+  let approvedPlan = false;
+  // 只有只读查询可以沿用原槽的批准。副本、已重置版本和新送审仍须提供完整展示材料。
+  if (preview && manifest?.stage === 'V1' && manifest.kind === 'module-plan' && getWorkSource(work)) {
+    const binding = bindingFor(repo, getWorkSource(work), work, ref, manifest);
+    const slot = currentSlot(binding);
+    approvedPlan = approvedSubmission(slot, currentDecision(binding, slot), manifest, slot?.decisionRef)
+      && !consumesReview(manifest, slot.invalidInputs ?? []);
+  }
+  return { ...validateManifest(repo, work, manifest, kind, verifyFiles, undefined, { historical, approvedPlan }), ref };
 }
 
 /** 解析清单只负责生成投影。工坊开卡、继续和提交必须另外回读本轮实际生产依据。 */
 export function loadReviewForWorkshop(repo, work, path, kind, verifyFiles = true, preview = false) {
-  const content = loadManifest(repo, work, path, kind, verifyFiles);
+  const content = loadManifest(repo, work, path, kind, verifyFiles, false, preview);
   if (['V2', 'V3', 'V4'].includes(content.manifest.stage)) {
     assertProductionIntegrity(repo, work);
     if (!isDesignProposal(work)) assertModuleDecision(repo, work, 'V1', 'module-plan', work.modulePlanDecisionRef);
@@ -253,7 +303,7 @@ function assertContentDelta(repo, work, manifest, first, includesRef) {
 }
 
 /** 纯内容增量沿用已验收的设计，新增操作和机制仍需完整方案图。 */
-function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, historical) {
+function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, { historical, approvedPlan }) {
   const level = getLevelPlan(repo, work);
   const content = level?.kind === 'content';
   const plan = work.visual?.modulePlanRef ?? work.modulePlanRef;
@@ -271,8 +321,8 @@ function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, histor
     if (manifest.mode !== 'all' || first.id !== 'level-content' || !first.description?.trim()) {
       throw new WorkflowError('纯扩关须整卡审阅，首项 level-content 说明关卡差异和回归范围，无需重画模块设计图');
     }
-  } else if (manifest.mode !== 'all' || first.id !== 'module-design-diagram' || !first.hasImage
-    || !first.artifacts?.some(({ path }) => /\.drawio$/i.test(path))) {
+  } else if (manifest.mode !== 'all' || first.id !== 'module-design-diagram'
+    || (!approvedPlan && (!first.hasImage || !first.artifacts?.some(({ path }) => /\.drawio$/i.test(path))))) {
     throw new WorkflowError('V1 模块方案须整卡审阅，首项须为模块设计图（module-design-diagram），包含预览图片和 .drawio 源文件');
   }
   const contentBatch = reviewModuleContent(repo, work, manifest, first, { reader, historical });
@@ -312,8 +362,10 @@ function assertPlanCard(repo, work, manifest, first, verifyFiles, reader, histor
 }
 
 /** 总览复用本轮已核验的清单，只做内容校验，打开详情时才渲染正文。 */
-function validateManifest(repo, work, manifest, kind, verifyFiles, reader, historical) {
+function validateManifest(repo, work, manifest, kind, verifyFiles, reader, { historical, approvedPlan }) {
   const read = reader ?? readReferenced;
+  // V1 获批后只解除展示图和随卡附件的文件依赖。方案、范围、灰盒及实体仍由各自的原件合同核验。
+  const verifyDisplay = verifyFiles && !approvedPlan;
   if (manifest?.schemaVersion !== '1.0' || manifest.workItemId !== work.workItemId) throw new WorkflowError('审阅清单与工作项不匹配');
   // 已通过的工作项和上游阶段仍须核对原材料，不能再次要求它们处于可开卡状态。
   if (!historical) {
@@ -338,7 +390,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
     if (item.imagePreview !== undefined && (manifest.kind !== 'asset-review' || item.image === undefined)) {
       throw new WorkflowError('审阅图片须在 image 中登记正式原图');
     }
-    if (verifyFiles && item.image !== undefined) {
+    if (verifyDisplay && item.image !== undefined) {
       // 缩略图仅由正式字节生成，清单夹带的独立预览不参与读取和归档。
       if (manifest.kind === 'asset-review') verifyAssetImage(repo, item.image, `审阅项 ${id} 的正式图片`, read);
       else imageType(read(repo, item.image, `审阅项 ${id} 的图片`, (isTargetReview(manifest) ? 16 : 15) * 1024 * 1024).bytes);
@@ -351,8 +403,8 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
       if (manifest.kind !== 'asset-review') throw new WorkflowError('音视频预览须使用 V2 正式资产卡片');
       if (verifyFiles) readV4Media(repo, item.media, read);
     }
-    const artifacts = reviewArtifacts(repo, item, verifyFiles, reader);
-    const children = item.children === undefined ? undefined : readReviewChildren(repo, item.children, seen, verifyFiles, reader);
+    const artifacts = reviewArtifacts(repo, item, verifyDisplay, reader);
+    const children = item.children === undefined ? undefined : readReviewChildren(repo, item.children, seen, verifyDisplay, reader);
     return { id, title: item.title, ...(item.description !== undefined
       ? { description: item.description, descriptionHtml: reader ? undefined : renderWorkshopMarkdown(item.description) } : {}),
       hasImage: item.image !== undefined, ...(item.image?.path && { imagePath: item.image.path }), ...(item.model !== undefined && { hasModel: true }),
@@ -377,7 +429,7 @@ function validateManifest(repo, work, manifest, kind, verifyFiles, reader, histo
     else if (work.visual?.modulePlanRef) assertModuleArtReady(repo, work);
   }
   let choices = !reader && (stage4ArtChoices(manifest) ?? moduleReviewChoices(manifest, items));
-  if (manifest.kind === 'module-plan') assertPlanCard(repo, work, manifest, items[0], verifyFiles, reader, historical);
+  if (manifest.kind === 'module-plan') assertPlanCard(repo, work, manifest, items[0], verifyFiles, reader, { historical, approvedPlan });
   // V2 首次开卡时分组可能尚未冻结。只在当前卡的展示副本补充已有的正式分组。
   if (!reader && !historical && manifest.kind === 'formal-design') {
     const feedback = workshopFeedbackPlan(repo, work, 'V2');
@@ -481,12 +533,19 @@ export function isCurrentReviewBatch(binding, work, slot, manifest, reader, { hi
   // 历史快照经 JSON 读回后没有路径绑定。V0 玩法选择和专项美术都要按原槽路径查找，不能串用同名工作项。
   if (['module-plan', 'module-art-design'].includes(kind) && !getWorkSource(work)) work = bindWorkSource({ ...work }, workItemPath);
   assertTargetCard(repo, work, binding.manifestRef, manifest);
-  const { v3, manifest: resolved, finalAcceptance } = validateManifest(repo, work, manifest, kind, true, reader, historical);
-  // 历史列表与继续制作同样只认新版独立决定，局部授权可回看但不能由此进入 V2。
-  if (kind === 'module-plan' && manifest.graybox && slot.decisionRef) {
-    const decision = currentDecision(binding, slot);
-    if (decision?.decision === 'APPROVED' && (decision.inheritedFrom || decision.grayboxMode !== manifest.graybox.mode)) return false;
+  let approvedPlan = false;
+  if (kind === 'module-plan' && slot.decisionRef) {
+    const active = currentSlot(binding);
+    const decision = currentDecision(binding, active);
+    if (!decision || active.generation !== slot.generation) return false;
+    if (decision.decision === 'APPROVED') {
+      if (!approvedSubmission(active, decision, manifest, slot.decisionRef)) return false;
+      // 局部授权可回看但不能由此进入 V2。
+      if (manifest.graybox && (decision.inheritedFrom || decision.grayboxMode !== manifest.graybox.mode)) return false;
+      approvedPlan = true;
+    }
   }
+  const { v3, manifest: resolved, finalAcceptance } = validateManifest(repo, work, manifest, kind, true, reader, { historical, approvedPlan });
   // 有阻断项的待审卡仍可打开和退回，但绝不能拿它的决定放行或发布。
   if (finalAcceptance && !finalAcceptance.canApprove && slot.decisionRef && currentDecision(binding, slot)?.decision === 'APPROVED') return false;
   if (slot.displayedImagePath !== displayedImagePath(resolved)) return false;

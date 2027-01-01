@@ -5,6 +5,14 @@ import { projectReviewRevision } from './project-review-revision.mjs';
 import { sameReviewMaterials } from './review-equivalence.mjs';
 import { loadWork } from './workflow.mjs';
 
+/** 联动候选只能用于服务端复核，待审卡和用户重新送审不得凭候选跳过展示材料校验。 */
+export function projectReviewSourceSlot(slot, reuseOnly) {
+  if (!slot || slot.decisionRef || !reuseOnly || !slot.reviewReset) return slot;
+  const candidate = slot.inheritanceCandidate;
+  if (!candidate?.decisionRef || typeof candidate.generation !== 'string') return slot;
+  return { ...slot, decisionRef: candidate.decisionRef, generation: candidate.generation };
+}
+
 /** 仅为有明确决定引用的下游留存候选。整阶段回退、直接撤回和再次重置都不能复活旧票。 */
 export function planProjectInheritance(slot, row, selected, work) {
   delete slot.inheritanceCandidate;
@@ -32,7 +40,7 @@ export function projectInheritanceSource(target, previous) {
   if (!previous.decisionRef) {
     if (!previous.reviewReset || !candidate?.decisionRef || typeof candidate.generation !== 'string'
       || target.revision !== candidate.revision) return;
-    source = { ...previous, decisionRef: candidate.decisionRef, generation: candidate.generation };
+    source = projectReviewSourceSlot(previous, true);
   } else if (previous.revision !== target.revision) {
     const renewal = work.transitionHistory?.findLast(row => row.resetProductStages?.includes(work.stageId));
     if (!renewal?.recheckStage || !(previous.revision < renewal.revision)
@@ -49,7 +57,7 @@ export async function restoreUnchangedReviews(root, workItemPath, work, rows, re
   const candidates = rows.filter(row => row.phaseId === work.stageId && (row.decision === 'APPROVED' || row.inheritanceCandidate)
     && !row.currentDecision && !row.recheckSource.unavailable && !row.recheckSource.materialChanged);
   if (!candidates.length) return;
-  // 只在写操作中按依赖顺序复核。复用原入口的正文、附件、路线及版本校验，不从只读查询写回。
+  // 只在写操作中按依赖顺序复核。沿用原决定时重新核验正文、路线及版本，不依赖历史演示文件。
   const config = stage === 1 ? (await import('./stage1-concept-review-tools.mjs')).stage1ReviewConfig
     : stage === 2 ? (await import('./stage2-review-tools.mjs')).stage2ReviewConfig
     : (await import('./stage3-review-tools.mjs')).stage3ReviewConfig;

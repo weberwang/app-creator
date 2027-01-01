@@ -94,7 +94,7 @@
 
 **核对** 源图不超过 16 MiB，预览不超过 2 MiB。配对校验不能替代用户核对图中业务路径。
 
-正文链接文字分别使用 `审阅图源文件`、`审阅图预览`。图件变化时同步更新对应材料再送审。仅改预览但沿用旧批准，不能证明用户审阅过当前版本。 参见[图件格式](../../app-workflow-control/references/game-project-stages.md#project-review-diagrams)和[图件校验](../../app-workflow-control/scripts/runtime/project-review-diagram.mjs)。
+正文链接文字分别使用 `审阅图源文件`、`审阅图预览`。送审时核对本轮图件。批准后以正式正文为准，初审图件不再要求同步或重新签署。旧批准不能证明用户看过新图。参见[图件格式](../../app-workflow-control/references/game-project-stages.md#project-review-diagrams)和[图件校验](../../app-workflow-control/scripts/runtime/project-review-diagram.mjs)。
 
 <a id="decision-b10"></a>
 

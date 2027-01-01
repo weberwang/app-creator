@@ -14,6 +14,13 @@ export function capturedCommandPath(repo, work, unit, index, { next = false } = 
   return `${root.relative}/${index}${attempt > 1 ? '-' + attempt : ''}.json`;
 }
 
+/** 修改中预检和正式登记共用命令身份判断，不能将另一单元的通过结果归给本次修改。 */
+export function matchesCapture(capture, work, unit, index) {
+  return capture?.schemaVersion === 'command-capture-v1' && capture.command === unit.acceptanceCommands[index - 1]
+    && capture.unitId === unit.unitId && capture.workItemId === work.workItemId && capture.commandIndex === index
+    && capture.implementationPackageRef === work.implementationPackageRef.path;
+}
+
 /** 直接从真实采集结果归集验证事实，不推断证据类别、用户确认或质量结论。 */
 export function capturedReport(repo, work, unit, digest) {
   const evidence = [];
@@ -21,9 +28,7 @@ export function capturedReport(repo, work, unit, digest) {
     const outputFile = capturedCommandPath(repo, work, unit, index + 1);
     requireFile(repo, outputFile, `请先用 capture-command 采集第 ${index + 1} 条命令，当前记录`);
     const capture = readCommandCapture(repo, outputFile);
-    if (capture?.schemaVersion !== 'command-capture-v1' || capture.command !== command
-        || capture.unitId !== unit.unitId || capture.workItemId !== work.workItemId || capture.commandIndex !== index + 1
-        || capture.implementationPackageRef !== work.implementationPackageRef.path) {
+    if (!matchesCapture(capture, work, unit, index + 1)) {
       throw new WorkflowError('命令采集与本轮实际任务不一致：' + outputFile);
     }
     if (capture.inputDigest !== digest) throw new WorkflowError('采集后工程内容已变化，请重新运行受影响命令：' + command, 'VERIFICATION_STALE');

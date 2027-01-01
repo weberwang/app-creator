@@ -7,6 +7,7 @@ import { productionIdentity } from './production-scope.mjs';
 import { assertLevelRelease } from './level-production.mjs';
 import { needsGraybox } from './game-graybox.mjs';
 import { buildChangeScope } from './change-scope.mjs';
+import { previewEdits } from './change-preview.mjs';
 import { recordReferenceLocations } from './change-peers.mjs';
 import { rateProductionAnalysis } from './production-analysis.mjs';
 import { assertRequirementExploration } from './requirement-exploration.mjs';
@@ -192,7 +193,7 @@ function inspectWorkCore(repo, work, options) {
 }
 
 /** 在适用的来源版本中运行原有只读诊断，不更改最终工作项。 */
-function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, historical = false }) {
+function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, historical = false, onExecution }) {
   const returning = work.globalState === 'RETURN';
   const blocked = returning ? work.returnRecord : work.globalState === 'BLOCKED' ? work.blockedRecord : null;
   const blocking = blocked ? [blocked.reason] : [];
@@ -269,6 +270,7 @@ function inspectWorkCoreInContext(repo, work, { strict, checkFunctionBaseline, h
       const execution = inspectExecution(repo, work, { requireComplete: work.globalState !== 'IMPLEMENTING' && !recoveringImplementation, historical });
       if (work.workItemType === 'FOUNDATION') assertFoundationDesignPack(repo, work, execution.pack);
       activeBatch = execution.activeBatch;
+      onExecution?.(execution);
       if (strict && work.globalState === 'IMPLEMENTING' && activeBatch.length) {
         blocking.push(`执行批次尚未全部完成：${activeBatch.join(', ')}`);
       }
@@ -776,7 +778,7 @@ async function advanceVisualLocked({ repo, workItem, to, decision, groups }) {
 }
 
 /** 预览和锁内登记使用同一份分组来源，避免返工过程中漏掉先前的使用方。 */
-function changeGroups(repo, work, records) {
+export function changeGroups(repo, work, records) {
   // 刚退到 V2 时新分组还未交接，仍能从原清单追查受影响的邻组和消费者。
   const previous = work.moduleRevision?.previousGroupsRef;
   const current = work.visual?.stage === 'V2' && work.visual.targetProgressRef
@@ -790,6 +792,11 @@ function changeGroups(repo, work, records) {
 /** 所有工作项都能在实际修改前预览依赖。读取已有清单，既不写入锁也不推进阶段。 */
 export function assessChange({ repo, workItem, spec }) {
   const work = loadWork(repo, workItem);
+  // 开工后直接用内容差异复查，不必为了补查新增文件另写修改计划。
+  if (spec === undefined) {
+    const changePreview = previewEdits(repo, workItem, work, changeGroups, { detailed: true });
+    return response({ repo, work, status: 'PASS', metadata: { changePreview }, next: [changePreview.next] });
+  }
   const plan = readJson(repo, spec, '修改计划');
   if (needsFoundationData(work) && Object.hasOwn(plan, 'entityDraft')) {
     const draft = plan.entityDraft === null ? null : readJson(repo, plan.entityDraft, '实体修改草案');
@@ -955,10 +962,21 @@ export async function reviseModule({ repo, workItem, spec }) {
 /** status 与 check 共用只读诊断，不执行工作命令也不改 JSON。 */
 export function inspect({ repo, workItem, check = false }) {
   const work = loadWork(repo, workItem);
-  const result = inspectWork(repo, work, { strict: check });
+  // 复用本次已经核实的执行状态。内部轮询、正式验收和无活动批次的状态查询不重复扫描工程。
+  let execution, changePreview;
+  const result = inspectWorkCore(repo, work, { strict: check, checkFunctionBaseline: true, onExecution: value => { execution = value; } });
+  if (!check && execution?.activeBatch.length && work.globalState === 'IMPLEMENTING') {
+    try { changePreview = previewEdits(repo, workItem, work, changeGroups, { execution }); }
+    catch (error) {
+      changePreview = { incomplete: error.message, next: '未能完整核对工程差异，先检查变更来源并重新执行 assess-change。' };
+    }
+    if (changePreview) result.next.unshift(changePreview.next + '用不带 --spec 的 assess-change 查看引用和关联工作项。');
+  }
   // 状态只提供当前适用的规范目录，制作时按本次对象重新解析，避免整批应用局部设置。
   const visualStandards = visualStandardsFor(repo, work, { inventory: true });
   const imageRoutes = readImageRoutePolicy(repo, work);
   const impactPlan = currentImpactPlan(repo, work, currentModuleStage(work));
-  return response({ repo, ...result, work, metadata: { ...(impactPlan && { impactPlan }), mode: check ? 'check' : 'status', ...(visualStandards && { visualStandards }), ...(result.activeBatch ? { activeBatch: result.activeBatch } : {}), ...(imageRoutes ? { imageRoutes } : {}), ...inspectStatusRoutes(repo, work) } });
+  return response({ repo, ...result, work, metadata: { ...(changePreview && { changePreview }), ...(impactPlan && { impactPlan }),
+    mode: check ? 'check' : 'status', ...(visualStandards && { visualStandards }), ...(result.activeBatch ? { activeBatch: result.activeBatch } : {}),
+    ...(imageRoutes ? { imageRoutes } : {}), ...inspectStatusRoutes(repo, work) } });
 }

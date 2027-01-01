@@ -8,7 +8,7 @@ import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
 import { assertProjectGrilling } from './project-grilling.mjs';
 import { GAME_STACKS, STAGES, STAGE2_MONETIZATION_OPTIONS, VERSION } from './constants.mjs';
 import { fileIdentityKey, repoPath, WorkflowError } from './io.mjs';
-import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
+import { approvedPrototypeRef } from './game-playtest-prototype.mjs';
 import { PRD_FINAL_REVIEW, productFinalSections, productMonetizationScope, productReviewSource } from './product-spec-review.mjs';
 import { assertGameProjectReady } from './game-project.mjs';
 import { assertTechnicalRouteApproval } from './stage3-technical-routes.mjs';
@@ -46,7 +46,6 @@ export function productConceptApprovals(repo, work, ref, record = checkedDecisio
   if (initial.kind) throw new WorkflowError('立项变更复核必须绑定初次构想决定');
   if (initial.targetRef?.inline) checkedInlineText(initial.targetRef, initial.inlineText);
   else checkedFile(repo, initial.targetRef);
-  assertProjectReviewDiagram(repo, initial.basis?.reviewDiagram);
   return { approval: { ...initial, cardDecisionRef: initialRef }, finalApproval: { ...record, cardDecisionRef: ref } };
 }
 
@@ -78,18 +77,16 @@ function inspectStageUnchecked(repo, work, number, cache) {
     const kind = [undefined, PRD_FINAL_REVIEW, 'technical-plan'][number - 1];
     const record = checkedDecision(repo, work, ref, number, kind);
     if (number === 1) assertProjectGrilling(repo, work, { ...currentProductReview(work, stage), ...productConceptApprovals(repo, work, ref, record) });
-    // 选用交互原型时决定同时引用原型与 PRD，任一内容变化都使最终确认失效。
+    // 附原型的末组决定把正式 PRD 记在 reviewRef，原型只核对历史引用，不再作为产品依据读取。
     const productRef = number === 2 && record.reviewRef ? record.reviewRef : record.targetRef;
-    if (number === 2 && record.reviewRef) checkedFile(repo, record.targetRef);
+    if (number === 2 && record.reviewRef) approvedPrototypeRef(record.targetRef);
     const text = number === 1 && record.targetRef?.inline
       ? checkedInlineText(record.targetRef, record.inlineText) : checkedFile(repo, productRef);
-    assertProjectReviewDiagram(repo, record.basis?.reviewDiagram);
     if (record.basis?.globalDataDraftRef) checkedFile(repo, record.basis.globalDataDraftRef);
     if (number === 2) {
       // 盈利说明与 PRD 可独立修改，冻结后仍需核对原始方案及各章节所依据的同一次选择。
       const choiceRef = record.basis?.monetizationRef;
       const choice = checkedDecision(repo, work, choiceRef, 2, 'monetization');
-      assertProjectReviewDiagram(repo, choice.basis?.reviewDiagram);
       if (!STAGE2_MONETIZATION_OPTIONS.some(({ id }) => id === choice.selectedId)) return false;
       const selectionDetails = checkedLanguageDecision(choice);
       if (choice.targetRef?.inline) checkedInlineText(choice.targetRef, choice.inlineText);
@@ -101,8 +98,8 @@ function inspectStageUnchecked(repo, work, number, cache) {
         if (basis?.path !== choiceRef.path) return false;
         const actual = productReviewSource(sectionKind, text, productRef).ref;
         if (section.targetRef?.path !== actual.path) return false;
-        assertProjectReviewDiagram(repo, section.basis?.reviewDiagram);
       }
+      productReviewSource(PRD_FINAL_REVIEW, text, productRef);
       // 仅在整份 PRD 与前置分组都匹配后，交给本次模块初始化使用。
       cache.set('channels', productMonetizationScope(PRD_FINAL_REVIEW, text, choice.selectedId));
       cache.set('monetization', choice.selectedId);

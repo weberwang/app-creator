@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs';
 import { STAGES, VERSION } from './constants.mjs';
 import { repoPath, requireFile, WorkflowError } from './io.mjs';
 import { checkedInlineText, readReviewSlot, reviewLocation } from './project-review-storage.mjs';
-import { assertProjectReviewDiagram } from './project-review-diagram.mjs';
 import { projectReviewRevision } from './project-review-revision.mjs';
 import { isReviewDecisionIdentity } from './workshop-review-decision.mjs';
 import { getWorkSource } from './work-source.mjs';
@@ -31,7 +30,6 @@ function assertCriticalDecision(repo, work, approval, finalApproval) {
     || record.stage !== 1 || record.workItemId !== work.workItemId || record.projectId !== work.projectId
     || record.stack !== work.stack || record.targetRef?.text !== slot.conceptRef?.text
     || record.targetRef?.path !== slot.conceptRef?.path || !isReviewDecisionIdentity(record)) throw invalid();
-  assertProjectReviewDiagram(repo, record.basis?.reviewDiagram);
   if (slot.conceptRef.inline) checkedInlineText(slot.conceptRef, record.inlineText);
   else requireFile(repo, slot.conceptRef.path, '立项构想');
 }

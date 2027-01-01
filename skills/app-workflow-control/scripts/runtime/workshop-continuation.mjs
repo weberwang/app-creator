@@ -31,7 +31,7 @@ const activeSummaries = new Map();
 
 /** 专项操作由受控动作标识选择说明，不持久化自动生成的话术。 */
 const ACTION_INSTRUCTIONS = {
-  'module-repair': '回读本轮返修原因、审阅意见和指定批次。若仍待返修，从当前进度继续修改、验证并在原工坊重新送审。若已在处理或已有新稿，只报告进度。不得重复重置或代替用户确认。',
+  'module-repair': '回读本轮返修原因、审阅意见和指定批次。若仍待返修，从当前进度继续修改、验证并在原工坊重新送审。修改时一并同步受影响的引用、配置和测试，每项改完立即复验消费者。若已在处理或已有新稿，只报告进度。不得重复重置或代替用户确认。',
   'stage-reset': '先回读重置后的工作项和当前阶段，按重置原因修订受影响内容，在原工坊重新送审。不得重复重置、沿用失效决定、代替用户确认或自动发布。',
   'review-reopen': '已回退到上一步审阅，请等待用户修改并提交。',
   'draft-reset': '已重置当前审阅草稿，请等待用户提交。',
@@ -184,7 +184,9 @@ export function continuationInstruction(entry, work, record) {
     : entry.intent === 'revise' && /visual-tuning[\\/]|visualSettings/.test(record?.feedback ?? '')
       ? '先按 art-direction.md 核对精调意见。可直接采用的精调稿用 imageRef 和 tuningRef 重新送审，保留原始生图记录，无需重新生图。控件、动效和三维参数回填对应项 visualSettings 并展示更新结果。运行预览只能作为修改意见，需回工程复验。'
       : '';
-  return guidance + choices + visual + continuationAction(entry, work, record);
+  // 先按原决定划定可修改范围，避免将同步依赖误解为已批准下一阶段。
+  const sync = entry.intent === 'revise' ? '修改时同步核对上下游引用、配置、文档与测试，每项改完立即复验实际消费者。' : '';
+  return guidance + choices + visual + sync + continuationAction(entry, work, record);
 }
 
 /** 领取时根据真实来源和请求类别恢复操作，不读取历史聊天副本。 */

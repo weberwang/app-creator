@@ -5,7 +5,8 @@ import { collectWorkReferencePaths, loadPackage } from './runtime/artifacts.mjs'
 import { readJson, repoPath, WorkflowError } from './runtime/io.mjs';
 import { changeDigest, engineeringChanges } from './runtime/deletion-baseline.mjs';
 import { pathMatch } from './runtime/validation.mjs';
-import { inspectWork, loadWork } from './runtime/workflow.mjs';
+import { changeGroups, inspectWork, loadWork } from './runtime/workflow.mjs';
+import { captureNotice, previewEdits } from './runtime/change-preview.mjs';
 import { assertRunnableCommand } from './runtime/runnable-command.mjs';
 import { withFoundationSubmission } from './runtime/foundation-evolution.mjs';
 import { capturedCommandPath } from './runtime/command-capture.mjs';
@@ -35,7 +36,16 @@ function captureCommand(args) {
   // 常规自动采集严格绑定命令运行前的工程内容。自定义输出仍由执行报告关联。
   if (args[8] !== '--output') {
     const state = readJson(repo, work.evidenceRoot + '/execution-state.json', '执行状态');
-    binding.inputDigest = changeDigest(engineeringChanges(repo, work, pack, state));
+    const observed = engineeringChanges(repo, work, pack, state);
+    binding.inputDigest = changeDigest(observed);
+    // 在登记之前就指出遗漏，不额外运行下游命令或以预览结果替代正式校验。
+    try {
+      const preview = previewEdits(repo, args[3], work, changeGroups, { execution: { pack, state }, observed });
+      const notice = captureNotice(preview, unit.unitId, index);
+      if (notice) console.warn(notice);
+    } catch {
+      console.warn('本次未能完整核对关联修改，请在登记前执行 assess-change 补查。');
+    }
   }
   if (!pathMatch(output.relative, `${repoPath(repo, work.evidenceRoot).relative}/**`)) throw new WorkflowError('命令输出必须位于 evidenceRoot');
   const key = (path) => process.platform === 'win32' ? path.toLowerCase() : path;

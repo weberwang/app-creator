@@ -70,6 +70,11 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
     }
     const result = await approve(callStage2ReviewTool, '2', { kind: PRD_FINAL_REVIEW, briefPath, prototypePath });
     if (prototypePath) {
+      // 一经批准即可清理演示材料。末组仍须以正式 PRD 和同轮分组决定推进。
+      for (const path of [prototypePath, 'diagrams/journey.drawio', 'diagrams/journey.png']) await rm(join(repo, path));
+      const reviewed = callStage2ReviewTool(repo, 'read_stage2_review', { ...scope, kind: PRD_FINAL_REVIEW, briefPath, prototypePath });
+      assert.deepEqual(reviewed.approval, result.approval);
+      assert.equal(reviewed.prototypeHtml, undefined);
       // 暂停期间原地更新说明，恢复后复核当前材料并沿用原决定。
       await transitionWork({ repo, workItem: workPath, to: 'BLOCKED', args: { reason: '等待立项材料核对' } });
       await put(repo, conceptPath, '新目标与场景');
@@ -85,9 +90,15 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
   await put(repo, 'diagrams/architecture.png', syntheticDesignPng('技术', 6, 6));
   const architecturePath = await put(repo, 'proposal/architecture.md', '接口与状态。\n\n[审阅图源文件](../diagrams/architecture.drawio)\n[审阅图预览](../diagrams/architecture.png)');
   const technical = await approve(callStage3ReviewTool, '3', { architecturePath });
+  await rm(join(repo, 'diagrams/architecture.png'));
+  assert.deepEqual((await callStage3ReviewTool(repo, 'read_stage3_review', { ...scope, architecturePath })).approval, technical.approval);
   await advanceProjectReviewStage(repo, { ...scope, decisionRef: technical.decisionRef });
   const project = loadWork(repo, workPath);
   assert.deepEqual([1, 2, 3].map((number) => inspectProductStage(repo, project, number)), [true, true, true]);
+  assert.ok(listProjectWorkshopReviewResults(repo, workPath, project).every(row => !row.sourceChanged && !row.recheckSource.unavailable));
+  await put(repo, briefPath, document.replace('## 验证证据与验收', '## 缺少验收'));
+  assert.deepEqual([2, 3].map(number => inspectProductStage(repo, project, number)), [false, false]);
+  await put(repo, briefPath, document);
   // 同路径修改原型展示文案不改变已批准的用户选择。
   await put(repo, prototypePath, prototypeHtml.replace('准备出发', '开始'));
   assert.deepEqual([2, 3].map((number) => inspectProductStage(repo, project, number)), [true, true]);
@@ -121,6 +132,10 @@ test('非游戏生产依据项目阶段决定并复验来源，独立项目不�
   assert.deepEqual([1, 2, 3].map((number) => inspectProductStage(repo, reset, number)), [true, false, false]);
   await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: firstPrd }), /当前轮次/);
   await assert.rejects(create('paused'), /尚未完成/);
+  // 明确退回后再次送审，需要重新备好文档中声明的图件。
+  await put(repo, 'diagrams/journey.drawio', diagram);
+  await put(repo, 'diagrams/journey.png', syntheticDesignPng('用户流程', 6, 6));
+  await put(repo, 'diagrams/architecture.png', syntheticDesignPng('技术', 6, 6));
   await confirmPrd();
   await assert.rejects(advanceProjectReviewStage(repo, { ...scope, decisionRef: technical.decisionRef }), /当前轮次/);
   const replacement = await approve(callStage3ReviewTool, '3', { architecturePath });

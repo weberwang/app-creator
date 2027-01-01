@@ -7,6 +7,7 @@ import { assertEngineeringReviews } from '../../skills/app-workflow-control/scri
 import { callStage5ReviewTool, readStage5Submission, reopenStage5Review, STAGE5_REVIEW_UI } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation } from '../../skills/app-workflow-control/scripts/runtime/workshop-continuation-routing.mjs';
 import { slotPath } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-records.mjs';
+import { approvedPlanIllustrations } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-validation.mjs';
 import { advanceVisual, initializeWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { createFixture, frozenReview, prepareFormalVisualFixture, prepareReviewAnalysis, put, putJson, readWork, runEngineeringStage } from './controller-fixture.mjs';
 import { prepareImplementation } from './module-phase-fixture.mjs';
@@ -84,7 +85,7 @@ test('可见 V1 按当前批次阻止退回、换版待审及已确认附件变�
   assert.equal(loadWork(repo, workItem).visual.stage, 'V2');
 });
 
-test('V1 确认后跨证据目录推进 V2，同一交接能恢复并打开正式稿', async (t) => {
+test('V1 确认后示意图变化不影响跨目录交接、推进 V2 和打开正式稿', async (t) => {
   const context = await setup(t, 'PAGE');
   const { repo, workItem, show, submit, propose } = context;
   const old = process.env.WORKSHOP_CONTINUATION_STATE_DIR;
@@ -92,7 +93,11 @@ test('V1 确认后跨证据目录推进 V2，同一交接能恢复并打开正�
   t.after(() => { if (old === undefined) delete process.env.WORKSHOP_CONTINUATION_STATE_DIR; else process.env.WORKSHOP_CONTINUATION_STATE_DIR = old; });
   await prepareFormalVisualFixture(context);
   await propose();
-  const result = await submit(await show('V1', 'module-plan', 'plan'));
+  const planCard = await show('V1', 'module-plan', 'plan');
+  const result = await submit(planCard);
+  const image = 'cards/plan/screen.png', source = 'cards/plan/module-design.drawio';
+  await put(repo, image, '不再可显示的图片');
+  await rm(join(repo, source));
   const wrapped = await attachWorkshopContinuation('submit_stage5_review', {}, { structuredContent: result });
   const { projectPath, workItemPath, requestId } = wrapped.structuredContent.workshopContinuation;
   const request = { projectPath, workItemPath, requestId, claimId: randomUUID() };
@@ -102,12 +107,24 @@ test('V1 确认后跨证据目录推进 V2，同一交接能恢复并打开正�
   await advanceVisual({ repo, workItem, to: 'V2', decision: result.decisionRef.path });
   const after = loadWork(repo, workItem);
   assert.notEqual(before.evidenceRoot, after.evidenceRoot);
+  assert.deepEqual(approvedPlanIllustrations(repo, after), [image, source]);
   assert.ok((await callWorkshopContinuation('claim_workshop_continuation', request)).claimed);
   const card = await show('V2', 'formal-design', 'design');
   const ready = await attachWorkshopContinuationReceipt(repo, 'show_stage5_review', {}, previous,
     { _meta: { ui: STAGE5_REVIEW_UI }, structuredContent: card });
   const receipt = ready.structuredContent.continuationReceipt;
   assert.equal((await callWorkshopContinuation('ack_workshop_continuation_opened', receipt)).status, 'opened');
+  // 清单后加的附件不能成为工程差异的排除项，失去提交记录时也不能单凭旧决定排除原图。
+  const manifest = await readWork(repo, 'cards/plan.json');
+  manifest.items[0].artifacts.push({ path: 'assets/production.drawio' });
+  await putJson(repo, 'cards/plan.json', manifest);
+  assert.deepEqual(approvedPlanIllustrations(repo, after), [image, source]);
+  const path = slotPath({ ...planCard, evidenceRoot: before.evidenceRoot });
+  const slot = await readWork(repo, path);
+  delete slot.submission;
+  await putJson(repo, path, slot);
+  assert.deepEqual(approvedPlanIllustrations(repo, after), []);
+  await assert.rejects(show('V2', 'formal-design', 'new'), /当前版本的人工确认/);
 });
 
 test('非视觉 V1 退回阻止生产，V4 退回或追加待审版本阻止通过', async (t) => {

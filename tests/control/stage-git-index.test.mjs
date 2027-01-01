@@ -146,7 +146,8 @@ test('交付范围只认工程文件及正式组资源，排除控制记录、�
   const sourceRef = put('lib/widget.dart', '正式组件');
   const assetRef = put('assets/sword.png', Buffer.from([0, 2, 7, 6]));
   work.productionGroupsRef = put('lib/groups.json', { workItemId: 'shop', groups: [{ sourceRef, art: [{ kind: 'asset', assetRef }] }] });
-  put(resultPath, { status: 'PASS', workItemId: 'shop', unitId: 'unit', files: [
+  // 路径位于栈默认目录之外不会自动取消认领。按真实记录标出仅参与影响核查的其他写者文件。
+  put(resultPath, { status: 'PASS', workItemId: 'shop', unitId: 'unit', unattributedFiles: ['other/api.js'], files: [
     ...ignored, path, 'lib/plan.json', 'lib/pack.json', 'lib/proof.json', 'lib/groups.json', resultPath,
   ] });
   const basis = verifyStage(repo, put, workItem, work, pack);
@@ -156,6 +157,7 @@ test('交付范围只认工程文件及正式组资源，排除控制记录、�
   const result = commitVerifiedStage(repo, workItem, work, pack);
   assert.equal(result.status, 'committed', result.reason);
   assert.deepEqual(result.ignored, ['assets/ignored.png']);
+  assert.ok(result.isolated.includes('other/api.js'));
   assert.deepEqual(names(git), [assetRef.path, path, sourceRef.path]);
 });
 

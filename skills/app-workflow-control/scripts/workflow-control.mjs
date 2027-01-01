@@ -199,7 +199,7 @@ export async function main(argv = process.argv.slice(2)) {
     return output(args.write ? exportCurrentRequirements(repo, result) : result);
   }
   if (command === 'assess-change') {
-    requireText(args.spec, '--spec');
+    if (args.spec !== undefined) requireText(args.spec, '--spec');
     return output(assessChange({ repo, workItem: args['work-item'], spec: args.spec }));
   }
   if (command === 'revise-module') {

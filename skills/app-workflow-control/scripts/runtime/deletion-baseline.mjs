@@ -4,6 +4,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { dirname, resolve } from 'node:path';
 import { readJson, repoPath, WorkflowError } from './io.mjs';
 import { assertOwnedPath, loadProfile, pathMatch, protectedDeliveryPath } from './validation.mjs';
+import { unityGuid } from './preview-unity-links.mjs';
+import { omitReviewIllustrations } from './review-illustrations.mjs';
 
 /** 读取路径状态；不存在与悬空链接必须区分。 */
 function statOrNull(path) {
@@ -80,19 +82,25 @@ function emptyCreatorSettings(path, value) {
 }
 
 /** 分块计算摘要，避免大素材占满内存。读取期间内容或身份有变时停止签发快照。 */
-function inventoryIdentity(repo, row, buffer) {
+function inventoryIdentity(repo, row, buffer, stack) {
   const fd = openSync(resolve(repo, row.path), 'r');
   try {
     const hash = createHash('sha256');
-    let size;
-    while ((size = readSync(fd, buffer, 0, buffer.length, null))) hash.update(buffer.subarray(0, size));
+    let size, guid;
+    while ((size = readSync(fd, buffer, 0, buffer.length, null))) {
+      // Unity 场景引用的是资源标识。删除或重导入后只能从开工快照反查旧标识，不保存元数据正文。
+      if (stack === 'unity' && row.path.endsWith('.meta') && guid === undefined) {
+        guid = unityGuid(buffer.toString('utf8', 0, Math.min(size, 4096))) ?? '';
+      }
+      hash.update(buffer.subarray(0, size));
+    }
     for (const current of [fstatSync(fd), lstatSync(resolve(repo, row.path))]) {
       if (String(current.dev) !== row.dev || String(current.ino) !== row.ino || row.size !== current.size
         || row.modified !== current.mtimeMs || row.changed !== current.ctimeMs) {
         throw new WorkflowError('核对期间文件已变化：' + row.path, 'CONCURRENT_MODIFICATION');
       }
     }
-    return [row.dev, row.ino, row.size, row.modified, row.changed, hash.digest('hex'), row.links];
+    return [row.dev, row.ino, row.size, row.modified, row.changed, hash.digest('hex'), row.links, ...(guid ? [guid] : [])];
   } finally { closeSync(fd); }
 }
 
@@ -123,7 +131,7 @@ export function engineeringInventory(repo, work, pack) {
     || ignored.some(root => pathMatch(path, root)) || /(?:^|\/)(?:\.cache|__pycache__|\.idea|\.vscode)(?:\/|$)/.test(path)));
   return Object.fromEntries(files.filter(({ path }) => roots.some(pattern => pathMatch(path, pattern))
     || /\.(?:[cm]?[jt]sx?|dart|cs|lua[u]?|cpp|[ch]|hpp|py|go|rs|kt|java|swift|vue|css|scss|shader|prefab|scene|unity|meta|png|webp|jpg|svg|glb|wav|mp3)$/i.test(path))
-    .map(row => [row.path, inventoryIdentity(repo, row, buffer)]));
+    .map(row => [row.path, inventoryIdentity(repo, row, buffer, work.stack)]));
 }
 
 /** 以文件内容和硬链接身份为准，编辑器仅重写时间戳不会触发回归。 */
@@ -140,6 +148,7 @@ export function engineeringChanges(repo, work, pack, state) {
     if (prior?.length === 5 && prior.every((value, index) => value === current[index])) continue;
     if (!isEditorRefresh(repo, work, pack, path, prior, current)) changes.set(path, current[5] + ':' + current[6]);
   }
+  omitReviewIllustrations(repo, work, pack, changes);
   return Object.fromEntries(changes);
 }
 

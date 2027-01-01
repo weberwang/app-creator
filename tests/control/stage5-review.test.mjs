@@ -4,7 +4,7 @@ import { access, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { listGenericWorkshopReviewResults, resetGenericWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
+import { listGenericWorkshopReviewResults, readStage5Submission, resetGenericWorkshopReview } from '../../skills/app-workflow-control/scripts/runtime/stage5-review-tools.mjs';
 import { withWorkLock } from '../../skills/app-workflow-control/scripts/runtime/work-lock.mjs';
 import { waitForReviewCleanup } from '../../skills/app-workflow-control/scripts/runtime/review-submission.mjs';
 import { assertWorldReviewCards } from '../../skills/app-workflow-control/scripts/runtime/v3-world-review.mjs';
@@ -61,6 +61,29 @@ test('V1 设计图随已绑定的当前方案送审，换版后旧卡不能代�
   work.visual.modulePlanRef = await frozenReview(repo, other);
   await putJson(repo, workPath, work);
   await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /modulePlanRef|变化/);
+});
+
+test('V1 待审仍须图源和附件，批准后仅展示材料缺失不影响阶段核验', async (t) => {
+  const { repo, workPath, manifest, reportPath, diagramPath, call, save } = await setup(t);
+  const card = await call('show_stage5_review');
+  for (const path of [diagramPath, reportPath, manifest.items[0].image.path]) {
+    const bytes = await readFile(join(repo, path));
+    await rm(join(repo, path));
+    await assert.rejects(call('submit_stage5_review', { token: card.token, decision: 'APPROVED' }), /不存在/);
+    await writeFile(join(repo, path), bytes);
+  }
+  await call('submit_stage5_review', { token: card.token, decision: 'APPROVED' });
+  for (const path of [reportPath, manifest.items[0].image.path]) await rm(join(repo, path));
+  const work = loadWork(repo, workPath);
+  assert.doesNotThrow(() => assertEngineeringReviews(repo, work));
+  assert.equal(call('read_stage5_review').decision, 'APPROVED');
+  assert.equal(readStage5Submission(card.token).decision, 'APPROVED');
+  assert.throws(() => call('read_stage5_review_image', { token: card.token, itemId: manifest.items[0].id }), /审阅图片不存在/);
+  // 保留方案原件却在清单中解除绑定，同样不能借已有批准推进。
+  manifest.items[0].artifacts = manifest.items[0].artifacts.filter(ref => ref.path !== work.visual.modulePlanRef.path);
+  await save();
+  assert.throws(() => assertEngineeringReviews(repo, work), /modulePlanRef/);
+  assert.throws(() => call('read_stage5_review'), /modulePlanRef/);
 });
 
 // V1 退修会阻断推进，使用独立项目验证 V2，不能覆盖未处理的退修记录。

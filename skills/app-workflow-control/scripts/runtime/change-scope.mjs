@@ -88,7 +88,7 @@ export function checkActionScope(repo, preview, data, actions, complete = false)
 }
 
 /** 只读推导本次调整的可见影响；工作项、分组、实际文件或关联工作项变化后先前判断即过期。 */
-export function buildChangeScope(repo, workItem, work, spec, data, records) {
+export function buildChangeScope(repo, workItem, work, spec, data, records, changedKeys) {
   checkImpactFields(spec, ['scope', 'reason', 'groupIds', 'relatedGroupIds', 'paths', 'relatedWorkItemPaths', 'assessment', 'changes', 'newModule', 'refreshPlan', 'repairCause'], '修改计划');
   if (typeof spec.reason !== 'string' || !spec.reason.trim()) throw new WorkflowError('须说明修改原因 reason');
   if (spec.scope !== undefined && !['production', 'implementation'].includes(spec.scope)) throw new WorkflowError('修订范围 scope 无效');
@@ -140,7 +140,7 @@ export function buildChangeScope(repo, workItem, work, spec, data, records) {
   }
   // 只有只读预览需要收集引用位置，不把反查结果写进返修归档或当作新的审批条件。
   records?.set(workItem, work);
-  const engineering = engineeringScope(repo, subject, keys, records);
+  const engineering = engineeringScope(repo, subject, keys, records, changedKeys);
   // 活动批次可以拆分和新增文件，已有交付、其他批次及授权边界仍须逐项核对。
   if (route?.phase === 'V3' && route.action === 'return' && work.globalState === 'IMPLEMENTING'
       && !direct.length && route.rows.every(row => row.kind === 'fix')) {

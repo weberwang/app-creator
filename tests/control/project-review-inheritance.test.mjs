@@ -211,6 +211,8 @@ test('游戏盈利说明改写后重新提交实际规格，GDD、试玩和技�
   const { repo, workPath, reset, confirm, show, advance, technical, consumer } = await boundProject(t, 'phaser');
   const specPath = loadWork(repo, workPath).gameStageRefs[2].path;
   const spec = await readWork(repo, specPath);
+  // 联动复核只需原批准和同一份正式文档，不能因演示原型已清理要求用户重新试玩。
+  await rm(join(repo, spec.prototypeRef.path));
   await reset('monetization');
   await put(repo, 'docs/business.md', '本版可免费游玩全部矿区。');
   spec.monetizationReview = (await confirm('monetization')).approval;

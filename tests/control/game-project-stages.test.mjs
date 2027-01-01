@@ -218,8 +218,8 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     workItemPath: projectPath, kind: 'core-loop', briefPath: loopBrief, prototypePath: prototypeRef.path,
   });
   assert.deepEqual(existingLoop.decisionRef, approvedLoop.decisionRef);
-  // 原路径更新流程图后，正式提交仍能使用已有的 GDD 确认和试玩决定。
-  writeFileSync(join(repo, flowPreview), syntheticDesignPng('游戏循环修订', 6, 6));
+  // 删除原型和流程图后，阶段推进、进度检查和基础工程绑定仍读取正式产品定义。
+  for (const path of [flowSource, flowPreview, prototypeRef.path, cameraDecision.basis.cameraRefs[0].path]) rmSync(join(repo, path));
   const technicalStage = passed(submit('product', {
     ...definition, approval: approvedLoop.approval,
   }));
@@ -384,6 +384,10 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
   write(repo, '.workflow-control/work-items/unrelated-broken.json', '{');
   const created = passed(call('init', '--stack', 'phaser', '--type', 'FOUNDATION', '--id', 'foundation', '--objective', '架构回读',
     '--design-image-method', 'prompt-handoff'));
+  // 后续测试显式退回产品定义并送审新一轮材料。
+  write(repo, flowSource, flowSourceText);
+  writeFileSync(join(repo, flowPreview), flowPreviewBytes);
+  write(repo, prototypeRef.path, prototypeHtml);
   assert.deepEqual(created.metadata.gameCamera, technicalStage.metadata.gameCamera);
   assert.deepEqual(created.metadata.gameDisplay, technicalStage.metadata.gameDisplay);
   assert.ok(created.next.some((step) => step.includes('只推荐画法，确认后用三张草图探索不同的配色、光影和氛围组合')));
@@ -422,18 +426,22 @@ test('从零游戏按人工确认推进 1–3，阶段 4 结构必须通过并�
     assert.match(target.promptFocus, /横屏 · 1920×1080 · 按高适配/);
     assert.doesNotMatch(target.promptFocus, /侧视采矿|左右移动和跳跃/);
   }
-  // 原路径替换有效候选图不影响已选视角。破损图必须拦截，不能沿用缓存。
+  // 过期的对比图不影响已选视角。实际候选清单损坏时仍须拦截，不能沿用缓存。
   const sidePath = join(repo, 'docs/side.png');
-  const side = readFileSync(sidePath);
   writeFileSync(sidePath, syntheticDesignPng('修改的侧视', 640, 360));
   assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));
   assert.equal(getWorkGameCamera(foundation).selectedId, 'top');
   writeFileSync(sidePath, '损坏的视角图');
-  assert.throws(() => assertGameProjectReady(repo, foundation), /审阅图片必须是 PNG/);
-  assert.throws(() => resolveWorkshopImageTargets(repo, scope), /审阅图片必须是 PNG/);
+  assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));
+  assert.deepEqual(resolveWorkshopImageTargets(repo, scope).targets, targets);
+  const cameraPath = join(repo, cameraDecision.targetRef.path);
+  const cameraSource = readFileSync(cameraPath);
+  writeFileSync(cameraPath, '{');
+  assert.throws(() => assertGameProjectReady(repo, foundation), /游戏视角清单/);
+  assert.throws(() => resolveWorkshopImageTargets(repo, scope), /游戏视角清单/);
   assert.equal(getWorkGameCamera(foundation), undefined);
   assert.equal(getWorkGameDisplay(foundation), undefined);
-  writeFileSync(sidePath, side);
+  writeFileSync(cameraPath, cameraSource);
   assert.doesNotThrow(() => assertGameProjectReady(repo, foundation));
   const report = {
     schemaVersion: '1.0', workItemId: 'foundation', stack: 'phaser', templateVersion: template.templateVersion,

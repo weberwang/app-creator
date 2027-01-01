@@ -110,13 +110,20 @@ function checkImage(bytes, type, path) {
   }
 }
 
-/** 送审与回读共用相同的项目路径和总量约束，仅送审构建预览。 */
-function imageReader(root) {
+/** 初次送审检查实际图件。批准后只核对历史引用身份，工程采用的是已选镜头和参数。 */
+function imageReader(root, approvedRefs) {
   const seen = [];
   let total = 0;
   return path => {
     const type = typeof path === 'string' && imageTypes.get(posix.extname(path).toLowerCase());
-    if (!type || /[:?#]/u.test(path)) throw new WorkflowError('视角图须使用项目内 PNG、JPEG 或 WebP 文件路径');
+    if (!type || /[:?#\\\0]/u.test(path) || posix.isAbsolute(path) || path.split('/').some(part => !part || part === '.' || part === '..')) {
+      throw new WorkflowError('视角图须使用项目内 PNG、JPEG 或 WebP 文件路径');
+    }
+    if (approvedRefs !== undefined) {
+      if (approvedRefs[seen.length]?.path !== path || seen.includes(path)) throw new WorkflowError('游戏视角候选图片已变化，须核对签署依据');
+      seen.push(path);
+      return { ref: { path } };
+    }
     const file = readReference(root, path, new Set(), imageLimit);
     if (!file || file.path !== path || file.bytes.length > imageLimit) {
       throw new WorkflowError('视角图路径无效、文件不存在或超过 2 MiB：' + path);
@@ -213,7 +220,7 @@ function readCandidate(item, dimension, used, read, refs, preview) {
 }
 
 /** 只解析本轮送审的 JSON 原文，图片由控制器在同一次读取中产生预览和登记路径。 */
-export function readGameCamera(root, text, { preview = true } = {}) {
+export function readGameCamera(root, text, { preview = true, approvedRefs } = {}) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > 64 * 1024) throw new WorkflowError('游戏视角清单须为 64 KiB 以内的 JSON 文本');
   let source;
   try { source = JSON.parse(text.replace(/^\uFEFF/u, '')); }
@@ -235,8 +242,10 @@ export function readGameCamera(root, text, { preview = true } = {}) {
   }
   const used = { ids: new Set(), labels: new Set(), plans: new Set() };
   const cameraRefs = [];
-  const read = imageReader(root);
+  if (approvedRefs !== undefined && (preview || !Array.isArray(approvedRefs))) throw new WorkflowError('视角图历史引用只能用于已批准方案回读');
+  const read = imageReader(root, approvedRefs);
   const candidates = source.candidates.map(item => readCandidate(item, dimension, used, read, cameraRefs, preview));
+  if (approvedRefs && approvedRefs.length !== cameraRefs.length) throw new WorkflowError('视角图数量与签署记录不符');
   // 按清单中的推荐顺序呈现，推荐顺序不决定用户选中的主视角。
   const recommendations = recommendedIds.map(id => {
     const choice = candidates.find(item => item.id === id);

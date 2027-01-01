@@ -6,7 +6,7 @@ import { basename, dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { createSystemCoverage } from './system-coverage-fixture.mjs';
 import { putFoundationDataFixture } from './controller-fixture.mjs';
-import { completeUnit, initializeWork, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
+import { completeUnit, initializeWork, inspect, inspectWork, loadWork, transitionWork } from '../../skills/app-workflow-control/scripts/runtime/workflow.mjs';
 import { prepareWorkRecords, recordWorkResult } from '../../skills/app-workflow-control/scripts/runtime/records.mjs';
 import { assertReportedChanges, engineeringInventory, freezeDeletionBaseline, validateDeletedFiles } from '../../skills/app-workflow-control/scripts/runtime/deletion-baseline.mjs';
 
@@ -159,12 +159,16 @@ test('静默成功命令不填文件清单或报告即可登记，采集后修�
   const original = `${active.evidenceRoot}/commands/one/1.json`;
   const first = await readFile(resolve(repo, original), 'utf8');
   await put(repo, 'lib/one.dart', '改动');
+  const early = inspect({ repo, workItem: workPath });
+  assert.equal(early.status, 'PASS');
+  assert.deepEqual(early.metadata.changePreview.rechecks, [{ unitId: 'one', index: 1, command, reason: '采集后工程已变化' }]);
   await assert.rejects(recordWorkResult({ repo, workItem: workPath }), /采集后工程内容已变化/);
   const reportPath = `${active.evidenceRoot}/manual.json`;
   await put(repo, reportPath, JSON.stringify({ commandOutputs: [{ commandIndex: 1, outputFile: original }], evidence: [] }));
   await assert.rejects(recordWorkResult({ repo, workItem: workPath, reportPath }), /采集后工程内容已变化/);
   const retry = capture();
   assert.equal(retry.status, 0, retry.stderr);
+  assert.deepEqual(inspect({ repo, workItem: workPath }).metadata.changePreview.rechecks, []);
   assert.equal(await readFile(resolve(repo, original), 'utf8'), first);
   const result = await recordWorkResult({ repo, workItem: workPath });
   assert.equal(result.metadata.deliverySummary.files, 1);

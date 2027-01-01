@@ -4,9 +4,29 @@
 
 ## 读取变更影响
 
-修改工作流记录前先按[记录联动规则](../../app-creator-workflow/references/change-impact.md#record-sync)盘点。已有工作项可用 `assess-change` 的 `paths` 指明原文件。普通路径预览的 `metadata.impact.recordReferences` 逐项返回引用文件 `path`、字段位置 `field`（JSON Pointer）及被引用路径 `sourcePath`。例如规则被实施包引用、实施包又被工作项引用时，两处都列出。命中只表示需要核对，不代表可直接改写。
+由代理按当前阶段执行只读检查，无需用户运行命令。
 
-预览只覆盖本次读取的工作项、实施包、生产分组和集成范围等结构化记录。即使结果为空，也要检索自定义路径、跨栈交接、正文链接、抄录的规则值及代码中的实际读取点。同步后按盘点结果逐处验证，必要时再运行 `status` 和 `check`。
+- **修改前**核对来源和使用方，改工作流记录按[记录联动规则](../../app-creator-workflow/references/change-impact.md#record-sync)盘点。已有工作项可用 `assess-change --spec <变更文件>` 预览拟改范围。按路径查询时在 `paths` 指明相关文件，`metadata.impact.recordReferences` 逐项返回引用文件 `path`、字段位置 `field`（JSON Pointer）及被引用路径 `sourcePath`。例如规则被实施包引用、实施包又被工作项引用时，两处都列出。命中只表示需要核对，不代表可直接改写。
+- **每项逻辑改动完成后**立即核对真实差异。进入 `IMPLEMENTING` 后，首批实现也用 `assess-change --repo . --work-item <工作项路径>`，省略 `--spec`，读取 `metadata.changePreview`。同一差异已有 `status` 返回的 `metadata.changePreview` 时直接复用。尚无实施基线时沿用拟改范围预览，结合原件、实际改动和引用逐项回查。没有工作项时直接查项目。
+
+所有技术栈均先处理 `issues` 中的缺项。状态和常规命令采集先检查本轮文件和相关配置。出现 `resourceCheck: pending` 时，立即运行不带 `--spec` 的 `assess-change`，反查未修改的使用方。按 `consumers`、`recordReferences` 和 `relatedWorkItems` 同步受影响的入口。使用方仅参加影响评估与复验，不会被自动认领为交付。`checked` 只表示已执行静态检查，仍需处理问题和实测运行行为。
+
+| 技术栈 | 修改时核对的典型引用 |
+| --- | --- |
+| Unity | 资源和 .meta 配对、GUID 重复或变化、场景与预制体绑定 |
+| Cocos | 脚本、资源和 .meta 配对、场景 UUID 绑定、动态加载决策 |
+| Phaser、Three.js | 脚本导入、加载器使用的静态资源路径 |
+| Flutter | Dart 导入、pubspec.yaml 资源与字体、资源加载路径 |
+| Expo、Taro | 本地模块、图片、应用图标或标签栏资源 |
+| ESP32 | CMake 源文件、嵌入资源、可定位的本地头文件 |
+| Node.js | 模块依赖、package.json 的服务与命令入口 |
+| Roblox | Rojo 工程映射、可定位的 Luau 模块 |
+
+运行时拼接、定制路径映射、远端资源及外部包无法仅凭本地文件确认，按各栈实际构建、测试或已授权的运行入口补验。不得用静态检查代替编辑器、设备和人工验收。
+
+按 `verification` 核对受影响模块和命令，`expanded` 表示无法准确归属，需要扩大回归。`rechecks` 列出本批待复验的采集和登记结果。常规命令采集时也会提示未处理的风险，不自动执行其他命令。出现 `incomplete` 时先修复读取问题再复查。预览只读，不代替正式验收。
+
+预览不能穷尽依赖。即使结果为空，也要检索自定义路径、跨栈交接、正文链接、抄录的规则值及代码中的实际读取点。对照下一步的输入、引用和验收条件，立即同步受影响的现行文档、源码、配置、资源引用、消费者与测试，修复后复查。范围扩大时补查新增依赖，不等 `check` 或送审才处理。保留已签原件，人工验收和外部写入等仍按原规则取得确认或授权。
 
 普通规则只按固定路径引用，见[系统与模块覆盖](../../app-creator-workflow/references/system-module-coverage.md#接入现有机器合同)。先读源文件最新正文。仅同步文档时，给 `assess-change` 传 `{"reason":"同步重试规则说明","paths":["docs/retry.md"]}`。返回 `metadata.impact.documentsOnly` 表示输入全是已登记的日常文档。按 `documents`、`modules[].paths`、`verifications` 和 `relatedWorkItems` 核对实际依赖，补查未登记的使用方。代理直接原地同步有关文件，纯文档修改到此结束，不执行 `revise-module`。没有实施包时直接从项目检索引用，不为维护文档创建计划。
 
@@ -14,7 +34,7 @@
 
 新增、修改、撤回需求，删除工作项，重置、退回审阅，或发现实现偏差时，先列出改前、改后、原决定、实际消费者及可复用证据。区分审阅决定、输入有效性、工程进度和验收证据。上游暂未确认时，保留独立进度，暂停使用待核实的输入。禁止把历史通过当作本版验收。
 
-`assess-change` 的 `metadata.impact.impactPlan` 按对象列出处理动作、依据和下一步。阶段 5 以外也可提交 `paths` 和 `changes` 做只读归属分析，返回 `assess-only`，实际修改仍走所属阶段入口。`revise-module` 在锁内重算并归档依据，`status`、`check` 及模块卡从当前待处理差异重建计划。影响计划不能替代审批或授权。
+`assess-change --spec` 的 `metadata.impact.impactPlan` 按对象列出处理动作、依据和下一步。阶段 5 以外也可提交 `paths` 和 `changes` 做只读归属分析，返回 `assess-only`，实际修改仍走所属阶段入口。`revise-module` 在锁内重算并归档依据，`status`、`check` 及模块卡从当前待处理差异重建计划。影响计划不能替代审批或授权。
 
 | 动作 | 处理方式 |
 | --- | --- |
@@ -58,7 +78,7 @@
 
 确有冲突时，在现有影响评估中合并列明原决定、拟改差异和受影响的使用方。按归属定位阶段 1 项目目标、阶段 2 产品承诺、阶段 3 架构与模块职责或阶段 4 共享数据与全局视觉。一次整理本批已知差异，只提交实质改变的审阅项，沿[联动复核](review-reuse.md)处理依赖，不从阶段 1 顺序重走。范围不清时只澄清影响判断的分歧，继续独立工作。
 
-实施前把本批需求与来源写入现有任务范围，用 `systemCoverage.requirementsRef` 绑定本批材料，保留原需求编号和适用的原始依据。不要为保持文档同步而覆盖已签署的 GDD、PRD、架构图、原型或阶段 4 回读。冻结依据缺失或引用错绑时先核实和恢复原件，不用模块说明代替批准或绕过原始来源校验。
+实施前把本批需求与来源写入现有任务范围，用 `systemCoverage.requirementsRef` 绑定本批材料，保留原需求编号和有效决定。以最新正式文档核对代码和运行行为。初次审阅的流程图、示意图、镜头对比图、HTML 原型和 V1 模块设计图完成确认后不再强制同步，不把它们登记为日常复验依据。正式文档、实际资源或签署决定缺失、引用错绑时仍须核实。历史批准只证明当时的决定。
 
 ### 一次登记本批差异
 
