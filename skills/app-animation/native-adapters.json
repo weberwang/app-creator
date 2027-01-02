@@ -64,6 +64,12 @@
   },
   "sharedWorkflows": [
     {
+      "id": "ui-game-copy",
+      "path": "../app-domain-toolkit/references/ui-game-copy.md",
+      "stacks": ["unity", "cocos", "phaser", "threejs", "roblox"],
+      "onDemand": true
+    },
+    {
       "id": "editor-display-authoring",
       "path": "../app-domain-toolkit/references/editor-display-authoring.md",
       "stacks": ["unity", "cocos", "roblox"]

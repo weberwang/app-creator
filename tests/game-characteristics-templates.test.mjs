@@ -102,6 +102,9 @@ for (const [stack, skill] of Object.entries(STACKS)) {
       if (name === 'TDD.md') assert.match(actual, /首关的装配入口.*不预制后续关卡/);
       if (name === 'qa-plan.md') assert.match(actual, /首关试玩.*扩关时再验证跨关解锁/);
       verifyReference(project, path, fragment);
+      // 从实际生成的策划与验收模板打开同一套规则，检查安装后的路径和章节。
+      if (name === 'GDD.md') verifyReference(project, path, '表达选择', 'ui-game-copy.md');
+      if (name !== 'TDD.md') verifyReference(project, path, '检查与返修', 'ui-game-copy.md');
       if (name !== 'GDD.md') verifyReference(project, path, 'regression');
       for (const contentFragment of contentFragments) verifyReference(project, path, contentFragment, 'game-content-playtesting.md');
       // 从实际生成文档可发现对应分流、替换交接及单次审查，不能仅检查源模板存在。

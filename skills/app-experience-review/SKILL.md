@@ -7,7 +7,7 @@ description: "从玩家或用户视角推演游戏和应用的完整使用路径
 
 在产品方案收敛前做[全路径功能探索](#whole-journey-exploration)，产品或核心循环方案形成后复用已有[玩家视角方案审查](../app-domain-toolkit/references/game-characteristics.md#player-review)及核心循环验证。阶段 5 在关键功能草案形成后、显示需求确认前推演受影响路径和关键节点，冻结 V1 前核对所选方案。把影响核心行为、数据、接口或制作方式的结论写回 V1，把表现要求交给 V2。用户也可独立要求审查既有方案、玩法或使用流程。
 
-游戏项目按[心流体验设计与验证](#game-flow-experience)检查核心循环和受影响的游玩路径。收到「无聊」「太难」「不够爽」等自然语言反馈时，直接按[试玩反馈诊断](references/task-details.md#playtest-feedback)定位和交接。非游戏项目沿同一推演方法审查任务理解、操作连续性、完成结果和异常恢复。
+游戏按[心流体验](#game-flow-experience)和[文字必要性审查](../app-domain-toolkit/references/ui-game-copy.md#检查与返修)推演核心循环和受影响路径。收到「无聊」「太难」「不够爽」等自然语言反馈时，直接按[试玩反馈诊断](references/task-details.md#playtest-feedback)定位和交接。非游戏项目沿同一推演方法审查任务理解、操作连续性、完成结果和异常恢复。
 
 评审完整游戏或实质改变的核心体验时，按[完整体验曲线](../app-domain-toolkit/references/complete-game-experience.md#experience-curve)追踪玩家从初次上手到收尾或回访的知识、选择、挑战与感受，重点推演相邻内容间的衔接，并将高风险节点交给正式内容试玩。
 

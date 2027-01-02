@@ -13,9 +13,9 @@ Cocos 按 `app-stack-cocos/references/resource-policy.md` 确认内容规模与�
 
 游戏按[特点识别](../app-domain-toolkit/references/game-characteristics.md#identify)、[玩法探索](../app-domain-toolkit/references/game-design-exploration.md#explore)选择[关卡](../app-domain-toolkit/references/game-content-playtesting.md#levels)和[音效](../app-audio/references/sfx-production.md#design)要求。客户端涉及[应用音频](../app-domain-toolkit/references/app-audio.md)或[渠道接入](../app-release/references/channel-platform-integration.md)时写清范围与限制。
 
-需要独立委派策划且宿主提供对应角色时，游戏玩法、系统和数值交给 `game_designer`，应用、设备 GUI 和无界面服务的产品需求交给 `product_planner`。游戏数值按[游戏数值平衡](../app-game-balance/SKILL.md)深化，叙事、任务对白或分支可单独交给 `narrative_designer`。由主代理协调决定、文件所有权和验收，角色不可用时沿宿主现有流程处理。
+独立委派时，游戏玩法、系统和数值交给 `game_designer`，应用、设备 GUI 和无界面服务的产品需求交给 `product_planner`。游戏数值按[游戏数值平衡](../app-game-balance/SKILL.md)深化，叙事、任务对白或分支可单独交给 `narrative_designer`。主代理协调决策、文件归属和验收，缺角色沿宿主流程处理。
 
-多区域场景或多状态、多步骤用户流程按[分批生产](../app-domain-toolkit/references/incremental-production.md)明确实际总范围、可验证路径、关键状态与步骤、异常及本批边界；只向用户澄清会影响目标、范围或体验的取舍，避免把状态或步骤机械拆成独立工作项。
+多区域场景或多状态、多步骤用户流程按[分批生产](../app-domain-toolkit/references/incremental-production.md)明确实际总范围、可验证路径、关键状态与步骤、异常及本批边界；只澄清影响目标、范围或体验的取舍，不按状态或步骤机械拆项。
 
 先区分新产品探索、既有产品/GDD增量策划和用户明确要求的市场验证，再形成匹配范围的设计与验收。尊重已确认的设计事实，不默认把普通策划变成MVP商业实验。
 
@@ -27,7 +27,7 @@ Cocos 按 `app-stack-cocos/references/resource-policy.md` 确认内容规模与�
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)，遵守原生适配顺序、格式及授权边界。
 
-阶段 2 按[最小充分信息表达](../app-domain-toolkit/references/ui-copy-principles.md#minimum-information)明确用户所需信息、操作、条件及后果。无界面服务仅核对调用方、接口、数据、任务、错误合同与验收。
+游戏先按[无文字直觉式引导](../app-domain-toolkit/references/ui-game-copy.md#表达选择)设计首轮。阶段 2 按[最小充分信息表达](../app-domain-toolkit/references/ui-copy-principles.md#minimum-information)明确用户所需信息、操作、条件及后果。无界面服务仅核对调用方、接口、数据、任务、错误合同与验收。
 
 首次全局视觉设计或生成方向候选前，必须按[通用分析的统一执行要求](../app-creator-workflow/references/professional-conventions.md#product-market-research)完成市场、竞品、受众与参考分析，并交接设计依据；仅制作设计稿时也须完成。已有有效结论经来源时效与本批适用性核对后直接复用，只补查缺失或变化部分；局部视觉增量沿用同一要求，不能将参考分析视为可选。市场实验仍按用户明确范围执行。
 

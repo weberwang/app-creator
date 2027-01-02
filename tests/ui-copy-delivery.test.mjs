@@ -1,4 +1,4 @@
-/** 验证五栈单独安装后，文案原则由各入口加载同一公共来源。 */
+/** 验证游戏与应用单独安装后，文案原则由各入口加载同一公共来源。 */
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,9 +7,10 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { installSkills, SOURCE_ROOT } from '../packages/installer/install-project-skills.mjs';
 
-const STACKS = ['unity', 'cocos', 'phaser', 'threejs', 'flutter'];
+const STACKS = ['unity', 'cocos', 'phaser', 'threejs', 'roblox', 'flutter'];
 const CAPABILITIES = ['app-product-planning', 'app-ui-layout', 'app-asset-workflow', 'app-feedback', 'app-ui-code-sketch'];
 const PRINCIPLES = 'app-domain-toolkit/references/ui-copy-principles.md';
+const GAME_COPY = 'app-domain-toolkit/references/ui-game-copy.md';
 
 /** 读取安装目录中的真实文件，避免只检查维护仓库中的引用。 */
 function read(skillsRoot, path) {
@@ -28,6 +29,7 @@ for (const stack of STACKS) {
     assert.equal(read(skillsRoot, PRINCIPLES), read(join(SOURCE_ROOT, 'skills'), PRINCIPLES));
     const profile = JSON.parse(read(skillsRoot, `app-stack-${stack}/profile.json`));
     assert.ok(profile.sharedCapabilities.includes('ui-copy-principles'));
+    assert.equal(profile.sharedCapabilities.includes('ui-game-copy'), stack !== 'flutter');
     for (const other of STACKS.filter((name) => name !== stack)) {
       assert.ok(!existsSync(join(skillsRoot, `app-stack-${other}`)));
     }
@@ -46,7 +48,26 @@ for (const stack of STACKS) {
         assert.equal(documents[0].content, read(skillsRoot, PRINCIPLES));
         // Flutter 仅共享表达原则，不引入游戏专用的阶段与运行绑定规范。
         if (stack === 'flutter') {
-          assert.ok(!result.documents.some((document) => document.path.endsWith('/ui-game-copy.md')));
+          assert.ok(!result.documents.some((document) => document.path === GAME_COPY));
+          assert.throws(() => loadNativeMode({ skillsRoot, stack, capability, sourceSkill: route.sourceSkill,
+            references: [GAME_COPY] }), /未声明公共参考/);
+        }
+      }
+    }
+    if (stack === 'flutter') return;
+    // 通过真实读取器请求两节，避免技能只在源码里能打开，安装后无法按需读取。
+    const gameCapabilities = ['app-product-planning', 'app-gameplay-development', 'app-ui-layout',
+      'app-asset-workflow', 'app-animation', 'app-audio', 'app-feedback', 'app-quality-review'];
+    if (stack === 'roblox') gameCapabilities.push('app-creator-workflow');
+    for (const capability of gameCapabilities) {
+      const manifest = JSON.parse(read(skillsRoot, `${capability}/native-adapters.json`));
+      for (const { sourceSkill } of manifest.adapters[stack]) {
+        const sections = ['表达选择', '检查与返修'];
+        const result = loadNativeMode({ skillsRoot, stack, capability, sourceSkill,
+          references: sections.map(section => GAME_COPY + '#' + section) });
+        const docs = result.documents.filter(document => document.path === GAME_COPY);
+        for (const section of sections) {
+          assert.ok(docs.some(doc => doc.section === section && doc.content.trim()), `${stack}/${sourceSkill}/${section}`);
         }
       }
     }

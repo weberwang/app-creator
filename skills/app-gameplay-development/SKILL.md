@@ -25,6 +25,8 @@ V1 先按[玩法类型](../app-domain-toolkit/references/module-design/game-type
 
 按[正式游戏方案](../app-creator-workflow/references/workflow.md#game-module-implementation)实现本批场景和关卡，不受稿件取景限制。致命错误只做防错和测试。
 
+灰盒阶段就按[无文字引导](../app-domain-toolkit/references/ui-game-copy.md#表达选择)让玩家动手试。若需自动教学提示，只在目标可操作且玩家长时间没有有效操作时短暂出现，不阻断输入。按玩法节奏判断停顿，排除暂停、加载、观察周期和规则要求的等待。操作完成或条件失效即撤，重试、换场清掉旧计时与提示。验证自主完成、停滞后继续和中途离开三条路径。
+
 核对机制组合、触发顺序、互斥、进度与恢复，明确状态归属及验收用例。实质歧义用 [grilling](../grilling/SKILL.md) 澄清并更新产品资料。通过[模块阶段门禁](../app-workflow-control/references/version-visual-gate.md#v1-确认方案)后进入 V2。
 
 按[核心事件](../app-feedback/SKILL.md#自主判断特效与生产范围)处理操作手感（Game Feel）与表现反馈（Juice）。V1 推演成功、拒绝、打断与重试。V2 按组配置响应、容错、节奏和视听触觉反馈，判定参数归玩法。V3 实测连续操作与恢复，按需[同条件调优](../app-feedback/references/game-feel.md#选用与交付)。V4 按试玩反馈返修。扩关复用配置，节奏或密度变化时重验。

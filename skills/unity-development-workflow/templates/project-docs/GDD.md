@@ -38,6 +38,8 @@
 | 实际特点 | 规则及来源 | 功能/对象 | 关键风险 | 可观察验收预期 |
 | --- | --- | --- | --- | --- |
 
+按[无文字直觉式引导](../.agents/skills/app-domain-toolkit/references/ui-game-copy.md#表达选择)描述首个安全尝试、可发现的线索、成败反馈和独立再用的机会。做[文字必要性审查](../.agents/skills/app-domain-toolkit/references/ui-game-copy.md#检查与返修)，仅记录仍需文字的缺口。临时引导按需注明触发与撤除条件。
+
 ## 关卡与内容设计
 
 涉及关卡或内容时，按[关卡生产](../../../app-domain-toolkit/references/game-content-playtesting.md#levels)记录当前范围，复用既有设计与编号。闯关游戏列出全版目标与依赖，先制作首关和必要的复用能力。首关全部场景经 V4 人工验收并归档后再分批扩关。按[内容分流](../../../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)在 V1 分析玩法、场景及每个新关卡，含玩法 UI 与纯数据扩关。首关约束正式关卡批次。V1 仍按首版全量玩法生成 graybox-checklist，跨模块集成每种机制、变体及关键组合，从正常入口实测完整循环。局部验证不可替代，取得工坊试玩确认或明确跳过授权后进入相关 V2。前期只记录内容需求，不逐物件拆图生图。

@@ -8,7 +8,7 @@
 
 帧动画按[设计理念说明](../resources/frame-animation/references/intent-driven-design.md#方案完成后阐述设计理念)记录目标感受、动作依据及节奏取舍。正式模块沿用 V1 已定目标，V2 在已有授权内自主制作。独立委托如要求先确认动作方案，按该委托范围执行。
 
-游戏画面中的内容按[游戏内文案](../../cocos-game-ui-layout/references/game-copy.md)贯穿策划、效果图和实现：内部规格分开保存，图片/图标/数字/符号优先，文字只补充必要语义；生成前指定可见文字范围，正式场景沿用同一表达，不把策划详细说明复制到画面。此规则不影响拆解标注、流程说明或用户主动要求的布局预览。
+策划、效果图和实现沿用同一份[玩家可见表达](../../cocos-game-ui-layout/references/game-copy.md#表达选择)。先用场景和操作反馈引导玩家，生成前明确必要文字的范围，正式场景不照搬内部规格。此规则不影响拆解标注、流程说明或用户主动要求的布局预览。
 
 > 通用工作流步骤见[完整规范](../../app-domain-toolkit/references/reference-domain-visual-review.md#图片优先的确认方式)。
 

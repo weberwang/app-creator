@@ -29,15 +29,15 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 - **工坊**。「请求 AI 修复」用 `app-diagnosing-bugs`。回复不开卡。改稿复用有效确认。[代理确认](../app-workflow-control/references/chat-review.md)先查 `read_workshop_chat`，撤回用 `purpose=revise`。首开 `show_app_workshop`，仅明确重开传 `reopen: true`。原卡 `refresh_app_workshop`。`projectPath` 绝对路径，送审平铺 `review` 和材料。[图示优先，附评分与点选](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。
 - **独立素材**。UI 单图、预览、改稿先按[美术与控件规则](../app-asset-workflow/references/style-and-production.md#icon-copy-check)校验再委派。按需[压缩](../app-image-optimization/SKILL.md)或[批检 PNG](../app-asset-workflow/references/technical-processing.md#raster-batch-review)，接入查栈与消费者。静态 GLB 减面或 LOD 才读 `app-meshoptimize/SKILL.md`。
 - **方案与工程**。阶段 5 V1–V3 用[持续模式](references/workflow.md#stage5-persistent)。首次确认 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)，增改先评估，V2.1 新稿确认后生产，V3 实测，V4 用户定稿。程序只绘纯色底，游戏禁 SaaS 风。[按组复用](references/workflow.md#state-design-reuse)。[工程选型](references/specialist-routing.md#planning-and-foundation)先[核实工具](../app-domain-toolkit/references/tool-capability-verification.md)。
-- **游戏默认设计**。阶段 1–4（创意按需）和 V1、V2 无具体要求时[推荐一案](references/workflow.md#game-recommended-design)。
+- **游戏**默认[无文字直觉式引导](../app-domain-toolkit/references/ui-game-copy.md#表达选择)。阶段 1–4（创意按需）及 V1、V2 无要求时[推荐一案](references/workflow.md#game-recommended-design)。
 - **显示与玩法**。按[增量](../app-domain-toolkit/references/reference-domain-display-ownership.md#新增显示元素的增量约束)和[默认中心锚点](../app-domain-toolkit/references/reference-domain-display-ownership.md#ui-与二维显示元素的默认锚点)处理增改。V1 [完整灰盒](../app-workflow-control/references/game-graybox.md)用户试玩确认或明确跳过后进 V2。查[方案探索](../app-domain-toolkit/references/game-design-exploration.md#explore)、[实现路线](../app-domain-toolkit/references/game-design-exploration.md#implementation-routes)与[游戏特点](../app-domain-toolkit/references/game-characteristics.md)。按需查[视觉生产](references/specialist-routing.md#visual-and-content)、[编辑器规范](../app-domain-toolkit/references/editor-display-authoring.md)、[游戏音效](../app-audio/references/sfx-production.md#design)和[App 音频](../app-domain-toolkit/references/app-audio.md)。
 - **迭代、交接与发布**。性能、资源溯源、产物清理、项目升级与交接见[迭代与分发](references/specialist-routing.md#maintenance-and-release)。限时游戏或单问题原型读[游戏原型与设计维护](references/game-production-extensions.md)。发布按[渠道接入](../app-release/references/channel-platform-integration.md)创建独立 `RELEASE` 工作项。
 
-按项目选 `app-stack-*` 和 `profile.json`。Node.js 指实际服务端进程，七阶段使用非视觉合同。ESP32 指设备自带屏幕 GUI。其他引擎查[引擎参考入口](references/other-game-engines.md)。
+选 `app-stack-*` 和 `profile.json`。Node.js 服务端七阶段用非视觉合同。ESP32 限自带屏 GUI。[其他引擎](references/other-game-engines.md)。
 
 ## 交接与状态
 
-- 按[交接](references/handoffs.md)分工，沿用控制器 Schema、模板及有效记录。
+- 按[交接](references/handoffs.md)分工，沿用 Schema、模板和有效记录。
 - 查[岗位与技能](references/game-team-skills.md)的入口、边界与栈能力。[可玩切片](references/game-slice-production.md)串联 V1 路径、V2 资产和 V3 复验。[心流交接](references/game-team-skills.md#game-flow-role-handoff)明确体验目标与试玩标准。
 - `status/check` 只读。工程通过后仅自动本地提交代码和资源。手工提交、推送、全局安装技能、改源技能仓库、真机、签名、上传、外部写入、付费、破坏性操作及发布须明确授权。
 - 分报[结构、工程和人工视觉结论](references/verification.md#三类验收结论)。截图由用户检查，自动分析须明确授权。失败先评估再修复、复验，目标或范围失效用 `RETURN`。

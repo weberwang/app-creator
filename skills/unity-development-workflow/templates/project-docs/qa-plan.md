@@ -30,6 +30,8 @@
 
 ## 人工试玩与调参闭环
 
+按[文字必要性审查](../.agents/skills/app-domain-toolkit/references/ui-game-copy.md#检查与返修)记录首次行动、是否依赖说明及能否独立再用。对已设计的临时引导，复测正常操作不触发、长时间无有效操作才出现、完成或离开即撤。终验复查正式画面空间与无障碍，人工结论单列。
+
 涉及人工试玩或调参时，按[试玩与调参](../../../app-domain-toolkit/references/game-content-playtesting.md#playtest)复用现有记录，分别填写观察、体验反馈和调整假设；空间与必要功能验证后按[联合单次审查](../../../app-domain-toolkit/references/game-design-exploration.md#review)交用户修改或确认，尚未取得的结论保持未确认，不自动复审。首关试玩覆盖适用的完成、失败、重试、读档和换场。首关验收后，扩关时再验证跨关解锁、进度传递和难度衔接。
 
 | 试玩版本/条件/任务 | 客观观察及原始证据 | 体验反馈 | 调整假设/参数版本 | 复验结果 | 未确认项 |

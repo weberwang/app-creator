@@ -197,7 +197,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const projectDraft = isGame && drafting && work.workItemType === 'PROJECT'
     ? {
       'commercial-initiation': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给一套同类游戏的原创推荐构想。',
-      'requirements-scope': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给出一套原创推荐 GDD。先写定位与体验表达，创意确认或跳过后再完善同一份 GDD 的核心流程。在「内容与进程」用表格列出内容类别、本版规模和解锁条件。区分预计规模、待定和明确最低交付目标。首版渠道含微信小游戏时，在持续游玩设计另起一行写「微信运营类型：主玩法类型」，按 game-live-ops.md 选类型，末组自动生成运营多选题。',
+      'requirements-scope': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给出一套原创推荐 GDD。按 skills/app-domain-toolkit/references/ui-game-copy.md#表达选择 设计安全的首次尝试和成败反馈。GDD 与 HTML 原型按同文档的「检查与返修」核对文字必要性，试玩说明留在工坊。先写定位与体验表达，创意确认或跳过后再完善同一份 GDD 的核心流程。在「内容与进程」用表格列出内容类别、本版规模和解锁条件。区分预计规模、待定和明确最低交付目标。首版渠道含微信小游戏时，在持续游玩设计另起一行写「微信运营类型：主玩法类型」，按 game-live-ops.md 选类型，末组自动生成运营多选题。',
       'global-baseline': '结合已确认玩法、试玩结果、目标平台和固定架构模板，形成一套推荐技术方案，已决定的路线直接沿用，未决路线在技术方案原卡选择。在「模块规划」后按 skills/app-workflow-control/references/game-content-plan.md 填写「内容扩展规划」，确认首批和扩展能力。后续编号在首批验收后确定。',
     }[work.stageId] : undefined;
   const foundationDraft = drafting && work.workItemType === 'FOUNDATION' && work.stageId === 'foundation-engineering'
@@ -361,7 +361,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(metadata.visualStandards?.length ? ['按 metadata.visualStandards 中的对象和范围读取 artRef、technicalRef 与 settingsRef。当前对象优先于模块、同类和全项目。同一属性只取首个适用值，沿用精调稿，不重复调色。V3 回写实际工程参数，V4 用真实运行结果复验。'] : []),
       ...(persistent ? [persistent] : []),
       ...(finalAcceptance && ['REVIEW', 'IMPLEMENTING', 'VALIDATING'].includes(work.globalState)
-        ? ['按 skills/app-workflow-control/references/game-final-acceptance.md 核对 7.1 至 7.7。使用 metadata.finalAcceptance 和本轮用例证据，修复后按原条件复测，VALIDATING 时整卡送审一次，等待用户试玩确认。'] : []),
+        ? ['按 skills/app-workflow-control/references/game-final-acceptance.md 核对 7.1 至 7.7。7.2 区分独立上手和提示后完成，7.4 按 skills/app-domain-toolkit/references/ui-game-copy.md#检查与返修 核对文字必要性、引导撤除和可玩空间。使用 metadata.finalAcceptance 和本轮用例证据，修复后按原条件复测，VALIDATING 时整卡送审一次，等待用户试玩确认。'] : []),
       // 游戏和非游戏都先确定路线，避免默认推荐覆盖尚未答复的选择。
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
         ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。已决定的路线直接沿用。有多条可行路线且仍待决定时，按推荐实现编写正文，引用 [技术路线](./technical-routes.json) 的 technicalRoutes，直接送 stage3_review 同卡选择，无需先在聊天提问。ROUTES_SELECTED 时仅按已选实现同步 routeSyncRequired 对应章节并登记 applied，带 previousReview 调用 refresh_app_workshop 的 stage3_review。校验一致后沿用原决定自动 APPROVED，直接推进。仅新增选项、待决问题或超范围改动回原卡询问。只有 APPROVED 可冻结。'] : []),

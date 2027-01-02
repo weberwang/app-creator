@@ -31,9 +31,9 @@ Cocos 按 `app-stack-cocos/references/resource-policy.md` 复查动态依据、�
 
 非游戏客户端按[App 音频工作流](../app-domain-toolkit/references/app-audio.md)只检查本批已启用的用途：提示的重复与静音、内容播放的进度／切页／中断、录音或语音的取消与结果归属，以及适用的平台通知。文件技术、实际行为和用户人工听感分别记录；不强制无音频 App 制作素材，也不把未验证的权限、后台或原生运行能力标为通过。
 
-游戏方案阶段先按[玩家视角方案审查](../app-domain-toolkit/references/game-characteristics.md#player-review)推演创意和完整循环，记录问题、依据与假设。实现前追踪处理结论，V1 及后续真人试玩验证假设。
+按游戏[玩家视角](../app-domain-toolkit/references/game-characteristics.md#player-review)推演创意和循环，记录问题、依据和假设。实现前跟进，V1 起真人试玩。设计和终验做[文字必要性审查](../app-domain-toolkit/references/ui-game-copy.md#检查与返修)。
 
-完整游戏或关键体验重做时，按[正式内容试玩](../app-domain-toolkit/references/complete-game-experience.md#formal-content-playtest)在 V3 检查代表内容，阶段 6 验证高风险衔接，阶段 7 按[七项验收](../app-workflow-control/references/game-final-acceptance.md)核对同一候选的连续与压力路径、真实参与者观察。引用原证据，区分工程、体验、人工显示和未覆盖项。局部改动复验受影响路径。
+完整游戏或核心体验重做按[正式内容试玩](../app-domain-toolkit/references/complete-game-experience.md#formal-content-playtest)在 V3 检查代表内容，阶段 6 验证高风险衔接，阶段 7 按[七项验收](../app-workflow-control/references/game-final-acceptance.md)核对同一候选的连续与压力路径、真实参与者观察。沿用证据，分报工程、体验、人工显示和缺口。局部复验受影响路径。
 
 V1 按[完整灰盒](../app-workflow-control/references/game-graybox.md)从正常入口实测首版全部机制与联动，适用项 100%，缺口补齐复验。
 

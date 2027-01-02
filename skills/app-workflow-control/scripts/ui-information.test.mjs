@@ -94,6 +94,35 @@ test('工具栏、等待态、删除确认和辅助文字按具体用途决定',
   verify(plan);
 });
 
+/** 游戏无字控件从方案贯通出图与运行，辅助语义不得回填为画面文字。 */
+test('游戏首关保留无字重试图标和读屏名称，拒绝额外教学文案', () => {
+  const spec = { id: 'retry', stateId: 'first', semantic: { action: 'restart', object: 'puzzle' },
+    presentation: { icons: ['retry-loop'], visibleText: [], stateFeedback: 'press' }, accessibleName: '重新尝试本关' };
+  const plan = page(spec);
+  verify(plan);
+  const controlSpecs = plannedControls(plan);
+  const inputs = { artifact: { kind: '游戏 HUD', purpose: '首关拼图' }, stateId: 'first', mode: 'explore', controlSpecs,
+    sections: [{ id: 'retry', origin: 'decision', text: '角落仅绘制回转箭头图标。', iconMeaning: 'retry-loop',
+      visibleTextIndexes: [], accessibleName: spec.accessibleName }], requiredVisibleText: [] };
+  const { prompt, issues } = prepareGenerationPrompt(inputs);
+  assert.deepEqual(issues, []);
+  assert.ok(!prompt.includes(spec.accessibleName));
+  const row = { stateId: 'first', generationInputs: inputs, prompt, observedVisibleText: [] };
+  assertDesignControls('', {}, { controlSpecs }, row);
+  // 仅有图标时仍须验证命中区和真实布局，不预留文字空槽。
+  const layout = { bounds: { x: 0, y: 0, width: 48, height: 48 }, icon: { x: 8, y: 8, width: 32, height: 32 } };
+  const group = { id: 'main', kind: 'hud', stateIds: ['first'], compactControls: [{ id: 'retry', stateId: 'first', ...layout }] };
+  const actual = { id: 'retry', iconMeaning: 'retry-loop', visibleText: [], accessibleName: spec.accessibleName, stateFeedback: 'press',
+    visible: true, hitBounds: layout.bounds, layout };
+  /** 以同一组控件读数复验，防止空清单在运行阶段被当作未指定。 */
+  const observe = () => assertControlObservations(plan, [{ groupId: 'main', stateId: 'first', controls: [actual] }], { groups: [group] });
+  observe();
+  actual.visibleText.push('点击这里重新开始');
+  assert.throws(observe, /visibleText/);
+  inputs.sections[0].text += '顶部添加文字「拖动拼片」。';
+  assert.ok(prepareGenerationPrompt(inputs).issues.length);
+});
+
 /** 同屏同组才合并说明，共享模板跨模块核对，数值不同仍允许复用。 */
 test('标题与正文、相邻控件重复说明按状态和用途隔离，跨页共享表达核对模板', () => {
   const title = { id: 'title', stateId: 'error', interactive: false, semantic: { action: 'show', object: 'upload', group: 'error' },

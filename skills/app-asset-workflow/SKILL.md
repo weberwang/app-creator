@@ -7,7 +7,7 @@ description: 规划、生成、拆解、修订和导入游戏与应用视觉素�
 
 Cocos 规划或转换前读 `app-stack-cocos/references/resource-policy.md`。
 
-增改正式显示物体先出设计稿。游戏 V1 灰盒直接用占位物试错。
+增改正式显示物体先出设计稿。游戏 V1 灰盒用占位物试错。游戏新稿优先无字引导。
 
 按[公共执行协议](../app-creator-workflow/references/professional-execution.md)执行。查[文案](../app-domain-toolkit/references/ui-copy-principles.md)与[字体](references/font-production.md)，Unity、Cocos、Roblox 遵循[编辑器优先](../app-domain-toolkit/references/editor-display-authoring.md)。
 

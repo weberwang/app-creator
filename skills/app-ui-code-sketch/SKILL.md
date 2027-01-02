@@ -9,7 +9,7 @@ description: "在真实生产骨架上制作低保真Flutter代码草图，校�
 
 执行前阅读[公共执行协议](../app-creator-workflow/references/professional-execution.md)。以下共用步骤不能跳过所选原生适配规定的操作顺序、资源格式与平台边界；必要的用户确认按协议执行。
 
-涉及用户可见文案时，先读取[通用文案原则](../app-domain-toolkit/references/ui-copy-principles.md)，再组织草图中的真实内容。
+涉及用户可见文案时，先读取[通用文案原则](../app-domain-toolkit/references/ui-copy-principles.md)，再组织草图中的真实内容。若草图用于验证游戏操作，按[游戏表达选择](../app-domain-toolkit/references/ui-game-copy.md#表达选择)用可操作对象和即时反馈验证玩家能否自行发现玩法。可见文案可以为空，保留无障碍名称。
 
 ## 输入
 
@@ -18,7 +18,7 @@ description: "在真实生产骨架上制作低保真Flutter代码草图，校�
 ## 共用操作步骤
 
 1. 确认已有Flutter应用入口、路由、主题、字体和可用生产组件；在现有工程上延伸，不另建脱离生产环境的Demo项目。
-2. 按[UI 相对布局与定位](../app-ui-layout/references/relative-layout.md)将页面拆成语义区块，按用户优先级放入真实文案和代表性数据，标出页面跳转、状态变化和暂时占位的逻辑。
+2. 按[UI 相对布局与定位](../app-ui-layout/references/relative-layout.md)将页面拆成语义区块，按用户优先级放入必要的真实文案和代表性数据。将页面跳转、状态变化和暂时占位的逻辑标在交接说明中，避免用画面注释提示测试者如何操作。
 3. 使用低保真颜色、简单形状和系统/现成组件表达结构；保持可访问标签和真实点击目标，不用整屏静态图替代布局。
 4. 覆盖加载、空、错误、长文案和系统字体变化，检查滚动、键盘、安全区、返回行为及最小点击区域。
 5. 在项目实际Flutter运行入口执行最小构建/目标模拟环境检查，把页面截图和待确认问题交用户人工查看。

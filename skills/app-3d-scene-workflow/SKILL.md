@@ -19,7 +19,7 @@ description: "指导 3D 场景布局、灰模验证、建模与材质、引擎�
 
 确定玩家入口、目标、途中必须看见或操作的对象。布局表约定单位、坐标轴、原点和地面高度。固定部件记录位置、尺寸、朝向及枢轴，程序化内容记录生成边界、组合限制和可玩性条件。为门槛、拼接端和交互点保留锚点，写清主相机和实际通行净宽。
 
-按[关卡技能](references/task-details.md#场景交接与续作)推演视线、空间和挑战。
+按[关卡技能](references/task-details.md#场景交接与续作)推演视线、空间和挑战。用出生朝向、通路和明暗做[无文字引导](../app-domain-toolkit/references/ui-game-copy.md#表达选择)，如让拉杆和受控闸门同时入镜。
 
 在空间规格 `environment` 冻结[灯光、阴影与天空目标](../app-workflow-control/references/environment-rendering.md#v1)及主目标画质档位的帧预算。
 

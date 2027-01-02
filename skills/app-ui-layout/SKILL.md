@@ -27,8 +27,6 @@ V1 先推导[界面与 HUD 的信息承载](../app-domain-toolkit/references/mod
 
 按本次增量应用[设计依据](../app-asset-workflow/references/interface-intent.md#design-basis)，先理解用户、任务、使用压力与真实行为，区分硬约束、视觉方向和可探索细节；只补受影响事实，不等待全项目完成分析。
 
-游戏 HUD、菜单、弹窗和关卡结算按下文[游戏界面设计规则](#game-ui-design-rules)交接状态、操作、布局与反馈，并沿用相同的验收条件。
-
 开始新界面或实质调整前，回读本批[功能状态反馈方案](../app-feedback/references/interaction-feedback.md#feature-feedback-design)。发现冷却、就绪、处理进度或其他会影响下一步的状态没有可见线索时，先补齐现有方案与适用状态，再确定布局和表现。
 
 按[布局与适配验证](references/task-details.md#布局与适配验证)和[紧凑布局](references/relative-layout.md#compact-controls)从真实内容推导控件与底板尺寸。复用项目字号、间距和组件变体。用窄屏、长文本、空态和错误态验证边界、滚动、焦点及命中。
@@ -37,7 +35,7 @@ V1 先推导[界面与 HUD 的信息承载](../app-domain-toolkit/references/mod
 
 ### 游戏界面设计规则
 
-游戏 HUD、菜单和结算按[游戏界面与结算示例](references/task-details.md#游戏界面与结算示例)核对主次操作、信息层级、反馈与异常恢复。
+游戏先按[表达选择](../app-domain-toolkit/references/ui-game-copy.md#表达选择)设计无字引导。HUD、菜单、弹窗和关卡结算按[游戏界面与结算示例](references/task-details.md#游戏界面与结算示例)交接并验收状态、主次操作、布局、反馈与异常恢复。
 
 ## 关键边界
 

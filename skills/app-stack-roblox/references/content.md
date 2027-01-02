@@ -18,6 +18,8 @@ Terrain 是世界空间对象，按当前 Studio/Terrain API 的实际能力与�
 
 ## GUI 与世界
 
+按[表达选择](../../app-domain-toolkit/references/ui-game-copy.md#表达选择)先在 Place 中引导玩家发现目标。例如让玩家从出生点就能看见一组逐级升高的宽平台，跳空后能立即再试，落稳时脚下的踏板亮起。无需给每个平台加 `BillboardGui` 操作说明。
+
 声明 `SCENE` 中世界对象与常驻 HUD 的宿主；弹窗、抽屉等独立瞬态层由 `DISPLAY_LAYER` 绑定真实 hostId/layerType，复用代码与资源时分别验证实际宿主。每个关卡是否为不同 Place 取决于实际内容及运行边界，不由关卡数量强制决定。
 
 GUI 以实际 `ScreenGui`、父级、位置约束、尺寸、层序、屏幕安全区及真实输入命中定义；区分 Edit 的配置模板和运行期间的 PlayerGui 克隆。世界空间以 studs、相机投影、碰撞和遮挡约束为准；不把二维设计像素当作世界单位。按目标 PC、移动、手柄等选择 Roblox 实际支持的尺寸、方向和输入，不套用其他技术栈的固定画布或原生启动页。

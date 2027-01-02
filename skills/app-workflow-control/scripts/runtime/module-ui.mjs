@@ -1,3 +1,4 @@
+import { GAME_STACKS } from './constants.mjs';
 import { DISPLAY_KINDS } from './change-groups.mjs';
 import { WorkflowError } from './io.mjs';
 import { requireOneOf, requireText } from './validation.mjs';
@@ -190,11 +191,15 @@ export function summarizeUIPlan(plan) {
 /** 在已有阶段提示中分配制作和验证职责，复用宿主的展示层无需重复声明继承的交互。 */
 export function uiGuidance(work, stage) {
   if (!work.visual || work.visual.designIntent === 'proposal' || work.workflowMode === 'light') return;
+  // 灰盒可跳过正式美术流程，仍须在方案和实测中核对玩家能否独立操作。
+  const game = GAME_STACKS.includes(work.stack);
   return {
-    V1: UI_COMPONENT_RULE + '按 skills/app-domain-toolkit/references/ui-copy-principles.md#minimum-information 逐状态为全部可见控件登记 controls，分开 semantic、presentation 和 accessibleName。同一信息只表达一次，使用正式方案文案，图文方向已定时填写 presentation.arrangement，同尺寸按钮共用 compactGroup。按 skills/app-workflow-control/references/ui-data-input.md 将数据生成的 UI、HUD 条目按集合标为 dynamic-container。新增交互按实际平台登记 inputTargets，移动端优先触摸与常用手势，保留简单操作入口。',
+    V1: UI_COMPONENT_RULE + (game ? '先按 skills/app-domain-toolkit/references/ui-game-copy.md#表达选择 设计场景与操作反馈。能直接发现的玩法不加说明，无字控件传 visibleText: []，保留读屏语义。' : '')
+      + '按 skills/app-domain-toolkit/references/ui-copy-principles.md#minimum-information 逐状态为全部可见控件登记 controls，分开 semantic、presentation 和 accessibleName。同一信息只表达一次，使用正式方案文案，图文方向已定时填写 presentation.arrangement，同尺寸按钮共用 compactGroup。按 skills/app-workflow-control/references/ui-data-input.md 将数据生成的 UI、HUD 条目按集合标为 dynamic-container。新增交互按实际平台登记 inputTargets，移动端优先触摸与常用手势，保留简单操作入口。',
     V2: '同一控件沿用同一组件标识，只交付一套结构和局部状态差异。选中、禁用或冷却不另拆组件。'
       + '从 presentation 确定图形与唯一可见文字清单，交稿核对 observedVisibleText。按 skills/app-ui-layout/references/target-layout.md#compact-geometry 标记 compactFrame，直接原生实现登记 compactControls，按上下或左右排列复算净距和整体居中，多行登记 textLines。数据集合用原生容器和带稳定键的模板，按组绑定数据依赖与 inputTargets，处理重排、滚动和手势冲突，实例不单独拆图。',
-    V3: '连续切换状态，核对同一父容器更新原控件，禁止按状态轮换整套组件或重复绑定事件。'
+    V3: (game ? '验证正常游玩无多余教学。已设计的临时引导只在长时间无有效操作时出现，完成或离开即撤。' : '')
+      + '连续切换状态，核对同一父容器更新原控件，禁止按状态轮换整套组件或重复绑定事件。'
       + '逐态回读真实控件的图标、可见文字、stateFeedback 和读屏名称。在获准环境验证目标平台的主要操作、取消和焦点恢复，检查适用的空态、增删、重排和滚动。把实测 itemCounts、inputTargets 合入已有观察。按 skills/app-ui-layout/references/target-layout.md#compact-geometry 回读 controls[].layout 与各语言 localizedLayouts，动态数值可补测 valueLayouts。核对排列方向、间距、居中和越界。收到 layoutRepair 时在已批准范围内自行修正源布局并重新采集复验，不能改写读数。真机运行另需明确授权。',
     V4: '请用户结合实际界面确认图文层级、间距和信息是否清晰、简洁，操作对象、费用、条件和后果是否明确。',
   }[stage];
