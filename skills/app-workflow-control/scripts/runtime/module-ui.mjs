@@ -3,6 +3,9 @@ import { WorkflowError } from './io.mjs';
 import { requireOneOf, requireText } from './validation.mjs';
 import { assertNoInlineInstances, assertProductionContainers } from './v3-dynamic-content.mjs';
 
+/** 游戏和应用按交互职责划分组件，标签或控件换状态时保留原有结构和输入归属。 */
+export const UI_COMPONENT_RULE = '界面按职责组织，禁止按状态拆分组件。每组 Tabs 或底部导航只用一个父容器，以当前选中项驱动样式和内容。禁止为每种选中结果复制整组控件再轮换显隐。';
+
 /** 编辑器负责结构，运行时只决定实例生命周期。工坊确认后续作和普通阶段提示共用此规则。 */
 export const EDITOR_DISPLAY_RULE = '项目有可视化编辑器时，按 skills/app-domain-toolkit/references/editor-display-authoring.md#编辑器优先 把固定结构保存在正式场景或可编辑模板中。弹窗、Toast 和列表条目按需实例化模板，禁止运行时逐个拼装固定控件。';
 
@@ -188,9 +191,11 @@ export function summarizeUIPlan(plan) {
 export function uiGuidance(work, stage) {
   if (!work.visual || work.visual.designIntent === 'proposal' || work.workflowMode === 'light') return;
   return {
-    V1: '按 skills/app-domain-toolkit/references/ui-copy-principles.md#minimum-information 逐状态为全部可见控件登记 controls，分开 semantic、presentation 和 accessibleName。同一信息只表达一次，使用正式方案文案，图文方向已定时填写 presentation.arrangement，同尺寸按钮共用 compactGroup。按 skills/app-workflow-control/references/ui-data-input.md 将数据生成的 UI、HUD 条目按集合标为 dynamic-container。新增交互按实际平台登记 inputTargets，移动端优先触摸与常用手势，保留简单操作入口。',
-    V2: '从 presentation 确定图形与唯一可见文字清单，交稿核对 observedVisibleText。按 skills/app-ui-layout/references/target-layout.md#compact-geometry 标记 compactFrame，直接原生实现登记 compactControls，按上下或左右排列复算净距和整体居中，多行登记 textLines。数据集合用原生容器和带稳定键的模板，按组绑定数据依赖与 inputTargets，处理重排、滚动和手势冲突，实例不单独拆图。',
-    V3: '逐态回读真实控件的图标、可见文字、stateFeedback 和读屏名称。在获准环境验证目标平台的主要操作、取消和焦点恢复，检查适用的空态、增删、重排和滚动。把实测 itemCounts、inputTargets 合入已有观察。按 skills/app-ui-layout/references/target-layout.md#compact-geometry 回读 controls[].layout 与各语言 localizedLayouts，动态数值可补测 valueLayouts。核对排列方向、间距、居中和越界。收到 layoutRepair 时在已批准范围内自行修正源布局并重新采集复验，不能改写读数。真机运行另需明确授权。',
+    V1: UI_COMPONENT_RULE + '按 skills/app-domain-toolkit/references/ui-copy-principles.md#minimum-information 逐状态为全部可见控件登记 controls，分开 semantic、presentation 和 accessibleName。同一信息只表达一次，使用正式方案文案，图文方向已定时填写 presentation.arrangement，同尺寸按钮共用 compactGroup。按 skills/app-workflow-control/references/ui-data-input.md 将数据生成的 UI、HUD 条目按集合标为 dynamic-container。新增交互按实际平台登记 inputTargets，移动端优先触摸与常用手势，保留简单操作入口。',
+    V2: '同一控件沿用同一组件标识，只交付一套结构和局部状态差异。选中、禁用或冷却不另拆组件。'
+      + '从 presentation 确定图形与唯一可见文字清单，交稿核对 observedVisibleText。按 skills/app-ui-layout/references/target-layout.md#compact-geometry 标记 compactFrame，直接原生实现登记 compactControls，按上下或左右排列复算净距和整体居中，多行登记 textLines。数据集合用原生容器和带稳定键的模板，按组绑定数据依赖与 inputTargets，处理重排、滚动和手势冲突，实例不单独拆图。',
+    V3: '连续切换状态，核对同一父容器更新原控件，禁止按状态轮换整套组件或重复绑定事件。'
+      + '逐态回读真实控件的图标、可见文字、stateFeedback 和读屏名称。在获准环境验证目标平台的主要操作、取消和焦点恢复，检查适用的空态、增删、重排和滚动。把实测 itemCounts、inputTargets 合入已有观察。按 skills/app-ui-layout/references/target-layout.md#compact-geometry 回读 controls[].layout 与各语言 localizedLayouts，动态数值可补测 valueLayouts。核对排列方向、间距、居中和越界。收到 layoutRepair 时在已批准范围内自行修正源布局并重新采集复验，不能改写读数。真机运行另需明确授权。',
     V4: '请用户结合实际界面确认图文层级、间距和信息是否清晰、简洁，操作对象、费用、条件和后果是否明确。',
   }[stage];
 }

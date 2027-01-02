@@ -210,25 +210,72 @@ test('V2 只在游戏模块准备新视觉方案时提示单套原创推荐设�
   assert.equal(hasRecommendation({ ...work, visual: { ...work.visual, moduleDesignRef: { path: 'approved-design.json' } } }), false);
 });
 
-test('应用分阶段核对任务、输入边界与人工体验，无界面服务不接收设计任务', () => {
+test('应用分阶段核对任务、导航、输入边界与人工体验，游戏共用组件状态规则，无界面服务不接收设计任务', () => {
   const base = { stageId: 'scene-production', workItemType: 'PAGE', workflowMode: 'standard', globalState: 'PROPOSAL' };
   /** 经控制器读取各阶段指令，排除仅在单个美术辅助函数中生效的情况。 */
   const guide = (stack, stage, changes = {}) => response({ status: 'PASS', work: {
     ...base, stack, visual: { stage, modulePlanRef: { path: 'plan.json' } }, ...changes,
   } }).next.join(' ');
+  /** 项目定义和技术方案尚无页面，防止导航规划只在已有页面时出现。 */
+  const projectGuide = (stack, stageId = 'requirements-scope', globalState = 'PROPOSAL') => guide(stack, undefined, {
+    stageId, globalState, workItemType: 'PROJECT', visual: undefined,
+  });
+  /** 游戏和应用都应在同一父容器内切换状态，只有应用需要规划一级导航。 */
+  function checkComponents(stack, baseline, plan, draft, implementation) {
+    const container = ['禁止按状态拆分组件', 'Tabs', '父容器'];
+    for (const [phase, hints, terms] of [
+      ['技术方案', baseline, container], ['V1', plan, container],
+      ['V2', draft, ['状态差异', '组件标识']], ['V3', implementation, ['切换', '同一父容器']],
+    ]) {
+      for (const term of terms) assert.ok(hints.includes(term), `${stack} ${phase}缺少「${term}」提示`);
+    }
+  }
   for (const stack of ['flutter', 'expo', 'taro', 'esp32']) {
-    assert.match(guide(stack, 'V1'), /app-task-design.*任务频率.*权限受限.*失败与恢复/);
+    const plan = guide(stack, 'V1');
+    assert.match(plan, /app-task-design.*任务频率.*权限受限.*失败与恢复/);
     const draft = guide(stack, 'V2');
     assert.match(draft, /已确认稿只核对还原与适配.*composition.*信息分组.*constraints.*输入限制/);
     assert.doesNotMatch(draft, /玩法焦点|gameStyle|游戏 App 禁用/);
-    assert.match(guide(stack, 'V3', { globalState: 'IMPLEMENTING' }), /长内容.*键盘遮挡.*焦点顺序.*输入保留/);
+    const implementation = guide(stack, 'V3', { globalState: 'IMPLEMENTING' });
+    assert.match(implementation, /长内容.*键盘遮挡.*焦点顺序.*输入保留/);
+    const baseline = projectGuide(stack, 'global-baseline', 'INTAKE');
+    checkComponents(stack, baseline, plan, draft, implementation);
+    const navigation = ['一级入口', '底部导航', '共用', '独立导航页'];
+    for (const [phase, hints, terms] of [
+      ['项目范围', projectGuide(stack), navigation],
+      ['技术方案', baseline, ['底部导航', '唯一宿主']],
+      ['页面方案', plan, navigation],
+      ['页面设计', draft, ['底部导航', '复用']],
+      ['页面实现', implementation, ['底部导航', '切换', '返回']],
+    ]) {
+      for (const term of terms) assert.ok(hints.includes(term), `${stack} ${phase}缺少「${term}」提示`);
+    }
     const review = guide(stack, 'V4', { globalState: 'VALIDATING' });
     assert.match(review, /请用户按目标显示尺寸完成一次常用任务.*从中断处继续/);
     assert.doesNotMatch(review, /写进实际提示词|可绘制均匀纯色/);
   }
   assert.doesNotMatch(guide('flutter', 'V4', { visual: { stage: 'V4', designIntent: 'proposal' } }), /完成一次常用任务/);
+  const visualRules = /底部导航|按状态拆分组件|组件标识|同一父容器/;
+  assert.doesNotMatch(projectGuide('nodejs'), visualRules);
+  assert.doesNotMatch(projectGuide('nodejs', 'global-baseline', 'INTAKE'), visualRules);
+  const stages = [['V1', 'PROPOSAL'], ['V2', 'PROPOSAL'], ['V3', 'IMPLEMENTING']];
   for (const stack of ['nodejs', 'esp32']) {
-    assert.doesNotMatch(guide(stack, 'V1', { workItemType: 'MODULE', visual: undefined, moduleStage: 'V1' }), /app-task-design|同屏信息/);
+    for (const [moduleStage, globalState] of stages) {
+      const hints = guide(stack, moduleStage, { workItemType: 'MODULE', visual: undefined, moduleStage, globalState });
+      if (moduleStage === 'V1') assert.doesNotMatch(hints, /app-task-design|同屏信息/);
+      assert.doesNotMatch(hints, visualRules);
+    }
+  }
+  for (const stack of ['cocos', 'threejs', 'unity', 'phaser', 'roblox']) {
+    const baseline = projectGuide(stack, 'global-baseline', 'INTAKE');
+    const scene = stages.map(([stage, globalState]) => guide(stack, stage, {
+      workItemType: 'SCENE', globalState, visual: { stage, designRoute: 'game-ui' },
+    }));
+    checkComponents(stack, baseline, ...scene);
+    // 游戏可用底部导航举例，但不能要求套用应用的一级入口和路由规划。
+    for (const hints of [projectGuide(stack), baseline, ...scene]) {
+      assert.doesNotMatch(hints, /一级入口|独立导航页|各标签的内容路由/);
+    }
   }
 });
 

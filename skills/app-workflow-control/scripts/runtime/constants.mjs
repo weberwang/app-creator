@@ -45,8 +45,10 @@ export const STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'flu
 export const GAME_STACKS = Object.freeze(['unity', 'cocos', 'phaser', 'threejs', 'roblox']);
 /** 可使用应用视觉方向卡的技术栈，设备项目只在有界面时启用。 */
 export const APP_STYLE_STACKS = Object.freeze(['flutter', 'expo', 'esp32', 'taro']);
+/** 从产品流程到逐页出稿共用同一导航约束，避免把不同标签的选中状态拆成多套页面框架。 */
+export const APP_NAVIGATION_RULE = '先区分并列的一级入口、下级页面和页内操作。采用底部导航时，各一级入口共用一套导航框架，切换标签只切换内容与选中状态，不为每个标签另建独立导航页。';
 /** 定调与模块设计都从当前任务决定密度，不把代表页布局推广到所有页面。 */
-export const APP_TASK_RULE = '按 skills/app-asset-workflow/references/interface-intent.md#app-task-design 结合平台和任务频率，确定同屏信息、常用入口与结果反馈。';
+export const APP_TASK_RULE = '按 skills/app-asset-workflow/references/interface-intent.md#app-task-design 结合平台和任务频率，确定同屏信息、常用入口与结果反馈。' + APP_NAVIGATION_RULE;
 /** 仅用于新制应用整屏图，避免将流程说明画入当态或改变已确认的拆件。 */
 export const APP_FRAME_RULE = '把当前任务的同屏信息、分组和状态线索写进实际提示词。阅读保证行宽和节奏，比较对齐数值与单位，录入保留标签与就近反馈，设备区分读数与设置值。只采用本页适用的取舍。'
   + '按内容关系使用列表、分隔或独立卡片，避免层层套卡和装饰挤占常用入口。复用品牌字阶、图标和功能色，状态不只靠颜色区分。';

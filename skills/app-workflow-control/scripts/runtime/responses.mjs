@@ -1,11 +1,11 @@
-import { editorGuidance, uiGuidance } from './module-ui.mjs';
+import { editorGuidance, UI_COMPONENT_RULE, uiGuidance } from './module-ui.mjs';
 import { canFreezeIncrement, engineeringIncrement } from './module-increment.mjs';
 import { needsGraybox } from './game-graybox.mjs';
 import { feedbackGuidance } from './module-feedback.mjs';
 import { artRepairGuidance, moduleArtGuidance } from './module-art.mjs';
 import { needsVisualTarget, readTargetJson, readTargetSteps, TARGET_STEPS } from './target-records.mjs';
 import { targetReviewProgress } from './target-review.mjs';
-import { APP_FRAME_RULE, APP_STYLE_STACKS, APP_TASK_RULE, ASSET_LAYERING_RULE, GAME_BACKGROUND_RULE, GAME_FRAME_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
+import { APP_FRAME_RULE, APP_NAVIGATION_RULE, APP_STYLE_STACKS, APP_TASK_RULE, ASSET_LAYERING_RULE, GAME_BACKGROUND_RULE, GAME_FRAME_RULE, GAME_STACKS, GAME_STYLE_RULE, GAME_VISIBLE_STATE_RULE, STAGES, STAGE_LABELS } from './constants.mjs';
 import { sceneOwner } from './v3-scene-routing.mjs';
 import { persistentModuleInstruction, workflowMode } from './task-policy.mjs';
 import { explorationInstruction, pendingExploration, requirementExploration } from './requirement-exploration.mjs';
@@ -187,6 +187,13 @@ export function response({ status, work = null, changed = false, blocking = [], 
   const direct = work?.visual?.designSource?.kind === 'figma-direct';
   // 只在方案准备阶段提示默认推荐，已进入审阅的方案继续按原决定推进。
   const drafting = ['INTAKE', 'BASELINE', 'PROPOSAL'].includes(work?.globalState);
+  // 游戏与应用共用控件状态规则，只有应用规划 PRD 页面层级和平台路由。
+  const projectUI = (isApp || isGame) && drafting && work.workItemType === 'PROJECT'
+    ? {
+      'requirements-scope': isApp && '有界面时，在 PRD 用户流程图标明默认入口、页面归属与返回路径。' + APP_NAVIGATION_RULE,
+      'global-baseline': UI_COMPONENT_RULE + (isApp
+        ? '采用底部导航时，在模块规划中标明唯一宿主、各标签的内容路由与返回策略。复用已有框架或平台原生导航，业务页不再各建底栏。' : ''),
+    }[work.stageId] : undefined;
   const projectDraft = isGame && drafting && work.workItemType === 'PROJECT'
     ? {
       'commercial-initiation': '缺少具体设计要求时，按 skills/app-creator-workflow/references/workflow.md#game-recommended-design 给一套同类游戏的原创推荐构想。',
@@ -359,6 +366,7 @@ export function response({ status, work = null, changed = false, blocking = [], 
       ...(work?.workItemType === 'PROJECT' && work.stageId === 'global-baseline' && work.globalState !== 'COMPLETE'
         ? ['按 skills/app-architecture/references/task-details.md#方案取舍与依赖 逐目标检查制作和运行方式。已决定的路线直接沿用。有多条可行路线且仍待决定时，按推荐实现编写正文，引用 [技术路线](./technical-routes.json) 的 technicalRoutes，直接送 stage3_review 同卡选择，无需先在聊天提问。ROUTES_SELECTED 时仅按已选实现同步 routeSyncRequired 对应章节并登记 applied，带 previousReview 调用 refresh_app_workshop 的 stage3_review。校验一致后沿用原决定自动 APPROVED，直接推进。仅新增选项、待决问题或超范围改动回原卡询问。只有 APPROVED 可冻结。'] : []),
       ...(projectDraft ? [projectDraft] : []),
+      ...(projectUI ? [projectUI] : []),
       ...(wechatOperations?.selected.length ? ['按 metadata.wechatOperations.steps 交接微信小游戏已选能力。按 app-release/references/wechat-operations.md 落实入口、降级和核对记录，未选项不接入，禁止自动发布或发送消息。'] : []),
       ...(expansion ? [expansionStep(expansion)] : []),
       ...(operations ? [operations] : []),

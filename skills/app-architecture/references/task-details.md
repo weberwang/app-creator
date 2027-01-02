@@ -27,6 +27,10 @@
 
 游戏要持续制作关卡、波次或任务时，按[内容制作方式与关卡编辑器选型](../../app-domain-toolkit/references/level-assembly.md#authoring-route)比较一次实际修改的成本。比如策划只调刷怪间隔时，可直接改表并校验预览。还需调整出生位置时，评估沿用场景编辑器摆点、表内引用点位的做法。把共用路线写进现有技术方案，V1 只细化本批来源、消费者和差异。
 
+游戏和应用都按[交互职责划分组件](../../app-workflow-control/references/ui-data-input.md#component-state)。同一控件由一个组件处理状态变化。每组 Tabs 或底部导航只设一个父容器，选中项由路由或容器状态统一驱动。禁止为每种状态分别创建组件、预制体或页面。
+
+非游戏 App 按 PRD 的用户流程规划[共享导航与页面归属](../../app-workflow-control/references/function-dependencies.md#导航框架与共享路由)。采用底部导航时，指定唯一宿主和路由配置来源，列出各标签对应的内容、下级路由及返回策略。平台原生标签页可以分别注册路由，禁止再为每个页面创建一套底栏。已有多套重复导航时，归并到现有主框架，保留各栏目的业务入口和返回路径。
+
 从零游戏在技术方案的 `## 模块规划` 后紧接 `## 内容扩展规划`，按[首批与扩展方式](../../app-workflow-control/references/game-content-plan.md)逐类写明负责模块、首批内容编号、扩展方式和首批验收用例。说明可复用的资源、接口和依赖，随技术方案统一确认。后续批次的编号、数量、实际依赖和差异在首批 V4 验收归档后再定。
 
 在每条路径内按 [C01 技术方案选型顺序](../../app-creator-workflow/references/professional-conventions.md#solution-selection)核对用户指定和既有实现，仅对剩余缺口依次评估官方、成熟社区、自研。找到可复用组件只解决该路径的能力来源，不能据此略过其他可行路径。结合[架构模块契约](../../app-creator-workflow/references/professional-conventions.md#architecture-module-contracts)记录来源、适用版本、测试性、迁移成本、被拒方案和复审条件。选择自研时须说明官方和社区方案的具体缺口。

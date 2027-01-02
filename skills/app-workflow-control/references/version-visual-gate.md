@@ -123,6 +123,8 @@ V1 放行前按 [D20 最终确认与版本封存](../../app-creator-workflow/ref
 
 ### 分组与变体
 
+游戏 UI、HUD 和应用控件遵循[同一控件的状态切换](ui-data-input.md#component-state)。同一职责保留一组结构，在 `stateIds` 列出适用状态，局部差异写入 `variants`。若两组只因当前标签、按钮状态或列表筛选条件不同而分开，合并到原组件后再交付。保留各状态的触发条件、输入限制和验收路径。
+
 对照完整稿和 V1 的业务路径，按宿主、职责、使用范围、结构和变化条件分组。公共框架、操作区、内容、HUD、游戏世界、独立资源和逻辑分开维护，稳定标识贯穿生产、实现与返修。新页面可复用现有设计系统，共用部件只拆解一次。按[拆图粒度](visual-target.md#asset-layering)核对哪些局部要独立复用或运行时调整。状态数量不决定出图数量。按依赖安排独立工作，不逐组审批。
 
 分组文件可从[两步表单示例](../templates/production-groups.json)开始，按[分组结构](../schemas/production-groups.schema.json)填写并替换示例路径。游戏世界单列 `world`，声明常驻 HUD 时另列 `hud`。独立挂载到 HUD 的模块必须有 `hud` 组，界面按需登记 `ui`。纯界面复用宿主世界。二维底稿供 `visual-target --step assets --groups` 读取。`visual-stage --to V3 --groups` 只接受 V2.5 返回的正式路径，绑定 `productionGroupsRef`。所有文件引用使用项目相对路径。
