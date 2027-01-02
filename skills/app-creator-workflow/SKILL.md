@@ -26,7 +26,7 @@ description: 开发或迭代游戏、Flutter、Expo 或 Taro 应用、ESP32 自�
 
 选[任务主责](references/task-routing.md#task-ownership)。独立产物或验证才协作。续作核对停点、版本、消费者和约束，[联动修复并复用审阅](../app-workflow-control/references/review-reuse.md)。
 
-- **工坊**。「请求 AI 修复」用 `app-diagnosing-bugs`。回复不开卡。改稿复用有效确认。[撤回](../app-workflow-control/references/chat-review.md)先查 `read_workshop_chat`（`purpose=revise`）。首开 `show_app_workshop`，仅明确重开传 `reopen: true`。原卡 `refresh_app_workshop`。`projectPath` 用绝对路径，送审加 `review` 并平铺材料。[图示优先，附评分，卡内点选](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。
+- **工坊**。「请求 AI 修复」用 `app-diagnosing-bugs`。回复不开卡。改稿复用有效确认。[代理确认](../app-workflow-control/references/chat-review.md)先查 `read_workshop_chat`，撤回用 `purpose=revise`。首开 `show_app_workshop`，仅明确重开传 `reopen: true`。原卡 `refresh_app_workshop`。`projectPath` 绝对路径，送审平铺 `review` 和材料。[图示优先，附评分与点选](../app-workflow-control/references/stage5-review-cards.md#review-presentation)，长文折叠。
 - **独立素材**。UI 单图、预览、改稿先按[美术与控件规则](../app-asset-workflow/references/style-and-production.md#icon-copy-check)校验再委派。按需[压缩](../app-image-optimization/SKILL.md)或[批检 PNG](../app-asset-workflow/references/technical-processing.md#raster-batch-review)，接入查栈与消费者。静态 GLB 减面或 LOD 才读 `app-meshoptimize/SKILL.md`。
 - **方案与工程**。阶段 5 V1–V3 用[持续模式](references/workflow.md#stage5-persistent)。首次确认 V1 [方案](../app-domain-toolkit/references/module-design/overview.md)，增改先评估，V2.1 新稿确认后生产，V3 实测，V4 用户定稿。程序只绘纯色底，游戏禁 SaaS 风。[按组复用](references/workflow.md#state-design-reuse)。[工程选型](references/specialist-routing.md#planning-and-foundation)先[核实工具](../app-domain-toolkit/references/tool-capability-verification.md)。
 - **游戏默认设计**。阶段 1–4（创意按需）和 V1、V2 无具体要求时[推荐一案](references/workflow.md#game-recommended-design)。

@@ -27,8 +27,12 @@ test('异步的聊天提交不会改变并发卡片、失败后的请求或同�
 test('正式决定拒绝伪造来源、缺失聊天标记和非标准引用，原卡片引用可直接核对', () => {
   const panel = newReviewDecisionIdentity();
   const chat = withChatReviewDecision(newReviewDecisionIdentity);
+  const agent = withChatReviewDecision(newReviewDecisionIdentity, true);
+  assert.equal(agent.decisionSource, 'agent');
+  assert.ok(isReviewDecisionIdentity(agent));
   assert.ok(isReviewDecisionIdentity({ userMessageRef: panel.userMessageRef }));
   for (const invalid of [
+    { ...agent, decisionSource: 'chat' }, { userMessageRef: agent.userMessageRef }, { ...agent, userMessageRef: 'codex-agent:fake' },
     null, {}, { ...panel, decisionSource: 'chat' }, { ...chat, decisionSource: 'panel' },
     { userMessageRef: chat.userMessageRef }, { ...panel, decisionSource: null },
     { ...panel, userMessageRef: [panel.userMessageRef] }, { ...chat, userMessageRef: chat.userMessageRef + ' ' },

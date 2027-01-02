@@ -70,6 +70,55 @@ test('普通聊天和暂停、跳过、继续均只读，缺少表单能力和�
   }
 });
 
+test('无表单时代理可逐题确认，保留真实渠道和单次交接，撤回须核对原范围', async (t) => {
+  const scope = await project(t);
+  await withChatMcp(scope.projectPath, async (call) => {
+    const { snapshot } = await concept(call, scope, { conceptText: '选定集合地点。\n\n### 单选：地点\n- 港口（推荐）\n- 车站' });
+    const target = await pending(call, scope);
+    const proposal = { ...target, intent: 'approve', delegated: true };
+    const choiceAnswers = [{ groupId: 'q1', optionIds: ['o2'] }];
+    await call(request, { ...proposal, delegated: 'true' }, /delegated/);
+    await call(request, proposal, /每一项选择/);
+    await call(request, { ...proposal, choiceAnswers: [{ groupId: 'q1', optionIds: ['o3'] }] }, /无效/);
+    const input = { ...proposal, choiceAnswers };
+    const edit = { editorId: snapshot.editorSession, draftId: randomUUID() };
+    await call('set_workshop_review_editing', { ...edit, editing: true });
+    assert.equal((await call(request, input)).status, 'editing');
+    await call('set_workshop_review_editing', { ...edit, editing: false });
+    const result = await call(request, input);
+    assert.equal(result.decision, 'APPROVED');
+    assert.equal(result.decisionSource, 'agent');
+    assert.match(result.approval.userMessageRef, /^codex-agent:/);
+    assert.deepEqual(result.choiceAnswers, choiceAnswers);
+    const repeated = await call(request, input);
+    assert.equal(repeated.status, 'already-decided');
+    assert.equal(repeated.workshopContinuation.requestId, result.workshopContinuation.requestId);
+    assert.equal((await call(request, { ...proposal, choiceAnswers: [{ groupId: 'q1', optionIds: ['o1'] }] })).status, 'conflict');
+    const old = await call('call_workshop_inline_review', { editorId: snapshot.editorSession, name: 'submit_stage1_concept_review',
+      arguments: { token: snapshot.token, decision: 'APPROVED', choiceAnswers } }, /已在聊天|已有审阅决定/);
+    assert.equal(old.diagnostic.code, 'REVIEW_DECIDED');
+    const history = await call('read_workshop_history', scope);
+    assert.equal(history.records[0].decisionSource, 'agent');
+
+    // 撤回按已决定的版本和原因预览，不允许预览后更换原因。
+    const { targetId } = await call(inspect, { ...scope, purpose: 'revise' });
+    const revise = { ...scope, targetId, intent: 'revise', delegated: true, feedback: '改为线上集合' };
+    const preview = await call(request, revise);
+    assert.equal(preview.status, 'preview');
+    assert.match(preview.impact, /线上集合/);
+    assert.equal((await call(inspect, scope)).reviews[0].decision, 'APPROVED');
+    const apply = { ...revise, impactId: preview.impactId };
+    await call(request, { ...apply, feedback: '撤回其他选项' }, /预览/);
+    assert.equal((await call(request, apply)).status, 'reset');
+    assert.equal((await call(request, input)).status, 'stale');
+    const next = await pending(call, scope);
+    const rejected = await call(request, { ...next, delegated: true, intent: 'revise', feedback: '补充时间' });
+    assert.equal(rejected.decision, 'REJECTED');
+    assert.equal(rejected.decisionSource, 'agent');
+    assert.equal(rejected.feedback, '补充时间');
+  }, { capabilities: {}, compact: true });
+});
+
 test('取消、拒绝、未勾选和非法回复不修改当前版本，原生确认只签一次并可走完整立项门禁', async (t) => {
   const scope = await project(t);
   const { projectPath: repo, workItemPath } = scope;
@@ -423,6 +472,7 @@ test('V2 媒体原件不能在聊天代签，纯文字返修不改变决定或�
   await withChatMcp(repo, async (call, enqueue) => {
     const target = await pending(call, scope, 'asset-review');
     assert.equal((await call(request, { ...target, intent: 'approve' })).status, 'card-required');
+    assert.equal((await call(request, { ...target, intent: 'approve', delegated: true })).status, 'card-required');
     enqueue(accept({ feedback }));
     const result = await call(request, { ...target, intent: 'revise', feedback });
     assert.equal(result.feedbackOnly, true);

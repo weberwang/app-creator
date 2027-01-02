@@ -161,6 +161,56 @@ test('模块卡片一次统一确认并封存所有实体', { timeout: 15000 }, 
   assert.doesNotThrow(() => assertFinalizedModuleEntityReview(frozen));
 });
 
+/** 无原生表单时显式代理逐项确认，封存仍需独立核对当前版本和完整性。 */
+test('MCP 代理只确认指定实体并按当前版本封存，未授权仍需原生表单', { timeout: 15000 }, async (t) => {
+  const { repo } = await workspaces(t);
+  const target = { planPath: 'plan.json', reviewPath: 'evidence/review.json' };
+  const file = join(repo, target.planPath);
+  await writeFile(file, JSON.stringify(registrationPlan()));
+  const decide = 'request_v1_entity_decision';
+  const finalize = 'finalize_v1_entity_review';
+  const [{ tools }, listed] = request(repo, [{ method: 'tools/list' }, tool('list_v1_entities', target)]);
+  for (const name of [decide, finalize]) {
+    const { properties } = tools.find((item) => item.name === name).inputSchema;
+    assert.equal(properties.delegated.type, 'boolean');
+    assert.equal(properties.reviewVersion.type, 'string');
+  }
+  const { reviewVersion, entities: [{ key }] } = success(listed);
+  const confirm = { ...target, reviewVersion, key, action: 'confirm' };
+  const delegated = { ...target, reviewVersion, delegated: true };
+  const [native, early, ...invalid] = request(repo, [
+    tool(decide, confirm),
+    tool(finalize, delegated),
+    tool(decide, { ...confirm, delegated: true, reviewVersion: 'stale' }),
+    ...['edit_field', 'delete_field'].map((action) => tool(decide, { ...delegated, key, action, fieldId: 'status' })),
+  ]);
+  assert.match(native.content[0].text, /MCP_CLIENT_ELICITATION_UNAVAILABLE/);
+  assert.match(early.content[0].text, /尚未全部确认/);
+  assert.ok(invalid.every((result) => result.isError));
+  assert.equal(inspectEntityReview(repo, target).entities[0].status, 'pending');
+
+  success(request(repo, [tool(decide, { ...confirm, delegated: true })])[0]);
+  assert.equal(inspectEntityReview(repo, target).entities[0].status, 'confirmed');
+  // 在逐项确认完成后检查版本，防止前面的完整性校验掩盖版本遗漏。
+  const [manual, missing, stale] = request(repo, [
+    tool(finalize, target),
+    tool(finalize, { ...target, delegated: true }),
+    tool(finalize, { ...delegated, reviewVersion: 'stale' }),
+  ]);
+  assert.match(manual.content[0].text, /MCP_CLIENT_ELICITATION_UNAVAILABLE/);
+  assert.ok(missing.isError && stale.isError);
+  assert.equal(inspectEntityReview(repo, target).finalizedAt, null);
+  success(request(repo, [tool(finalize, delegated)])[0]);
+  const frozen = JSON.parse(await readFile(file, 'utf8'));
+  assertFinalizedModuleEntityReview(frozen);
+  const { confirmations, finalizationDecisionRef } = frozen.entityReview;
+  const agentRef = /^codex-agent:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+  assert.deepEqual(confirmations.map((item) => item.key), [key]);
+  assert.match(confirmations[0].decisionRef, agentRef);
+  assert.match(finalizationDecisionRef, agentRef);
+  assert.notEqual(confirmations[0].decisionRef, finalizationDecisionRef);
+});
+
 /** 实体卡可直接读取草案，在生成审阅行之前也要拒绝广告临时状态。 */
 test('独立实体审阅不接受广告请求或展示状态', async (t) => {
   const { repo } = await workspaces(t);

@@ -272,7 +272,11 @@ test('V4 修改意见不能定稿，换版后仅接受当前运行批次的实�
   assert.notDeepEqual(work.moduleRunRef, initial.moduleRunRef);
   const approved = await moduleDecision(repo, workPath, 'V4');
   assert.equal(check(approved).decision, 'APPROVED');
-  assert.throws(() => check(rejected), /须绑定当前 evidenceRef/);
+  // 旧决定先被当前轮次校验拦截。用有效决定单独检查错绑证据，避免前一道检查掩盖路径校验。
+  assert.throws(() => check(rejected), /V4 需要当前版本的人工确认/);
+  const mismatched = loadWork(repo, workPath);
+  mismatched.evidenceRef = { path: await putJson(repo, 'other-run.json', { workItemId: work.workItemId }) };
+  assert.throws(() => assertModuleDecision(repo, mismatched, 'V4', 'runtime-acceptance', approved), /须绑定当前 evidenceRef/);
   await putJson(repo, work.evidenceRef.path, { workItemId: work.workItemId, version: 3 });
   assert.equal(check(approved).decision, 'APPROVED');
 });

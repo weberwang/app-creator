@@ -40,6 +40,14 @@ function applyCancellation(session) {
   if (session.plan.checkedFlows) session.plan.checkedFlows = [];
 }
 
+test('D19 逐项代理确认的回执不能用于批准实体删除影响', () => {
+  const { session, request } = deletionFixture({ global: false });
+  const input = { planVersion: request.deletionPlan.version, cancelImpactIds: ['remove-feature'] };
+  assert.throws(() => approveEntityDeletionPlan(session, request, input,
+    'codex-agent:91af31ce-5f58-47dd-a054-132a9623ea96'), /缺少用户实际审阅决定/);
+  assert.equal(request.deletionPlan.approval, undefined);
+});
+
 test('D19 批准前已有实体共用验收条目时不能取消', () => {
   for (const global of [false, true]) {
     const { session, request } = deletionFixture({ global, shared: true });

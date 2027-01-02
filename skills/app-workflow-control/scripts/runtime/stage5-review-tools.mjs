@@ -708,7 +708,7 @@ function listReviewRoot(repo, workItemPath, work, evidenceRoot, { phaseId: reque
         ...(record.items && { items: record.items }),
         ...(decision?.inheritedFrom && { approvalSource: 'inherited' }),
         ...(decision && { userMessageRef: decision.userMessageRef, decisionRef: slot.decisionRef,
-          decisionSource: reviewDecisionSource(decision.userMessageRef) }),
+          decisionSource: reviewDecisionSource(decision.userMessageRef), choiceAnswers: decision.choiceAnswers }),
         manifestRef: slot.manifestRef, workItemPath: canonicalWorkItem, evidenceRoot,
         ...(slot.decompositionDecisionRef && { decompositionDecisionRef: slot.decompositionDecisionRef }),
         decisionKey: decisionKey(slot),

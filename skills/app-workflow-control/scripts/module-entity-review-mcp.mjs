@@ -45,7 +45,8 @@ import { SHOW_V0_REVIEW, SUBMIT_V0_REVIEW, V0_REVIEW_UI, submitV0Review } from '
 import { pendingReviewSnapshot } from './runtime/workshop-pending-review.mjs';
 import { previousWorkshopReview } from './runtime/workshop-review-results.mjs';
 import { callWorkshopChat, chatReviewTools } from './runtime/workshop-chat-review.mjs';
-import { currentReviewDecisionSource } from './runtime/workshop-review-decision.mjs';
+import { ACTION, acceptedContent, decisionForm, entityFormInput } from './runtime/module-entity-form.mjs';
+import { currentReviewDecisionSource, delegatedOption, newReviewDecisionIdentity, withChatReviewDecision } from './runtime/workshop-review-decision.mjs';
 import { checkProjectContinuation, resumeInheritedProject, resumeRouteContinuation, workshopContinuationTools } from './runtime/workshop-continuation.mjs';
 import { advanceWorkshopProjectTool, attachWorkshopContinuation, attachWorkshopContinuationReceipt, callWorkshopContinuation,
   isWorkshopContinuationTool, prepareWorkshopContinuation, prepareWorkshopContinuationTool,
@@ -63,21 +64,6 @@ const TOOL = Object.freeze({
   resolve: 'resolve_v1_entity_decision',
   finalize: 'finalize_v1_entity_review',
 });
-
-/** 一项用户决定对应一次原生表单，避免由模型填写用户意见。 */
-const ACTION = Object.freeze({
-  review: 'review', confirm: 'confirm', editEntity: 'edit_entity', addEntity: 'add_entity',
-  editField: 'edit_field', deleteField: 'delete_field', addField: 'add_field',
-});
-
-/** 原生审阅表单的操作选项由用户从实体的当前快照中选择。 */
-const REVIEW_OPERATIONS = new Map([
-  ['新增属性', ACTION.addField],
-  ['修改数据项', ACTION.editField],
-  ['删除数据项', ACTION.deleteField],
-  ['确认当前实体', ACTION.confirm],
-]);
-const NO_FIELD = '无需选择数据项';
 
 const SUPPORTED_PROTOCOLS = new Set(['2025-06-18', '2025-11-25']);
 const repo = process.cwd();
@@ -258,8 +244,9 @@ const toolDefinitions = [
   {
     name: TOOL.decide,
     title: '确认或修改数据实体',
-    description: '打开包含新增、逐项修改、删除和确认的 Codex 原生表单。常规审阅使用 review 动作。',
+    description: '常规审阅用 review 打开原生表单。代理逐项确认用 action=confirm、delegated=true 和当前版本、实体标识。',
     inputSchema: schema({
+      projectPath: { type: 'string' }, delegated: delegatedOption,
       action: { type: 'string', enum: Object.values(ACTION) },
       reviewVersion: { type: 'string', minLength: 1 },
       key: { type: 'string', description: '当前实体的稳定标识。' },
@@ -288,8 +275,8 @@ const toolDefinitions = [
   {
     name: TOOL.finalize,
     title: '冻结已确认的数据实体',
-    description: '核对所有实体和修改请求，并在 Codex 原生表单取得最终确认后封存。',
-    inputSchema: schema({}, []),
+    description: '核对逐项确认和修改请求后独立封存。代理封存须传 delegated=true 和当前 reviewVersion。',
+    inputSchema: schema({ projectPath: { type: 'string' }, delegated: delegatedOption, reviewVersion: { type: 'string', minLength: 1 } }, []),
   },
   ...appWorkshopTools,
   ...chatReviewTools,
@@ -346,12 +333,6 @@ const refreshRegistry = createWorkshopRefresh();
 function result(value, text = JSON.stringify(value)) {
   const structuredContent = value && typeof value === 'object' && !Array.isArray(value) ? value : { value };
   return { content: [{ type: 'text', text }], structuredContent };
-}
-
-/** 展示实际属性的固定网格，原生表单使用纯文本。 */
-function entityText(entity) {
-  const details = (entity.attributes ?? []).map(({ name, value }) => `${name}：${typeof value === 'string' ? value : JSON.stringify(value)}`);
-  return [`实体：${entity.name}`, `说明：${entity.description}`, ...details, '', formatEntityGrid(entity)].join('\n');
 }
 
 /** 对话以等宽文本呈现网格，工具数据仍提供全部实体的结构化状态。 */
@@ -458,108 +439,6 @@ function decisionContext(state, args) {
   return { entity };
 }
 
-/** 用可读字段名和稳定标识生成数据项选项，重名属性也能分别操作。 */
-function fieldChoices(entity) {
-  // 行号保证选项唯一，字段名和标识中包含括号时也不会拼出相同的键。
-  return new Map(entity.fields.map(({ id, name }, index) => [`${index + 1}. ${name || id}（${id}）`, id]));
-}
-
-/** 同一张原生表单提供新增输入、数据项操作和本实体确认。 */
-function entityReviewForm(entity) {
-  const choices = fieldChoices(entity);
-  const operations = [...REVIEW_OPERATIONS.keys()].filter((name) => choices.size
-    || ![ACTION.editField, ACTION.deleteField].includes(REVIEW_OPERATIONS.get(name)));
-  return {
-    mode: 'form',
-    message: `请选择操作。新增属性时填写说明；修改或删除时选择数据项。\n\n${entityText(entity)}`,
-    requestedSchema: {
-      type: 'object',
-      properties: {
-        operation: { type: 'string', title: '操作', enum: operations },
-        ...(choices.size && { field: { type: 'string', title: '数据项', enum: [NO_FIELD, ...choices.keys()], default: NO_FIELD } }),
-        description: { type: 'string', title: '新增或修改说明', description: '新增或修改属性时填写自然语言。' },
-      },
-      required: ['operation'],
-    },
-  };
-}
-
-/** 将菜单提交转成既有单项决定，操作目标来自真实表单答复。 */
-function selectedReviewAction(args, response, entity) {
-  const content = acceptedContent(response);
-  if (!content) return null;
-  const action = REVIEW_OPERATIONS.get(content.operation);
-  if (!action) throw new Error('请选择有效的审阅操作');
-  const fieldId = fieldChoices(entity).get(content.field);
-  const usesField = [ACTION.editField, ACTION.deleteField].includes(action);
-  if (usesField && !fieldId) throw new Error('请选择要操作的数据项');
-  if (!usesField && fieldId) throw new Error('请选择「无需选择数据项」后提交');
-  // 用户已经输入的说明不能因误选确认或删除而被悄悄丢弃。
-  if ([ACTION.confirm, ACTION.deleteField].includes(action) && typeof content.description === 'string' && content.description.trim()) {
-    throw new Error('请用新增或修改操作提交已填写的说明');
-  }
-  return {
-    args: { ...args, action, ...(usesField && { fieldId }) },
-    response: { action: response.action, content: { description: content.description, confirm: true } },
-  };
-}
-
-/** 按操作生成简单原生表单，实际名称、类型和说明来自当前实体版本。 */
-function decisionForm(args, context) {
-  const { entity, field } = context;
-  if (args.action === ACTION.review) return entityReviewForm(entity);
-  const descriptions = {
-    [ACTION.confirm]: '请确认以下数据实体。',
-    [ACTION.editEntity]: '请填写修改后的实体说明。',
-    [ACTION.addEntity]: '请用自然语言说明要新增的数据实体。',
-    [ACTION.editField]: `请修改属性「${field?.name ?? ''}」的说明。可以在说明中提出类型、名称或约束的调整。`,
-    [ACTION.deleteField]: `请确认删除属性「${field?.name ?? ''}」。`,
-    [ACTION.addField]: '请用自然语言说明要新增的属性。',
-  };
-  const confirmation = args.action === ACTION.confirm || args.action === ACTION.deleteField;
-  const properties = confirmation
-    ? { confirm: { type: 'boolean', title: '确认', description: '勾选后提交本次决定。', default: false } }
-    : { description: {
-      type: 'string', title: '说明', description: '使用自然语言填写。', minLength: 1,
-      ...((args.action === ACTION.editEntity || args.action === ACTION.editField)
-        && { default: args.action === ACTION.editEntity ? entity.description : field.meaning }),
-    } };
-  return {
-    mode: 'form',
-    message: `${descriptions[args.action]}${entity ? `\n\n${entityText(entity)}` : ''}`,
-    requestedSchema: { type: 'object', properties, required: [confirmation ? 'confirm' : 'description'] },
-  };
-}
-
-/** 只接受来自宿主的有效表单返回，取消和拒绝保持当前审阅状态。 */
-function acceptedContent(response) {
-  if (!response || !['accept', 'decline', 'cancel'].includes(response.action)) throw new Error('用户表单响应无效');
-  if (response.action !== 'accept') return null;
-  const content = response.content;
-  if (!content || typeof content !== 'object' || Array.isArray(content)) throw new Error('用户表单内容无效');
-  return content;
-}
-
-/** 将真实表单响应转换为存储层接受的用户决定，拒绝无效或隐式确认。 */
-function decisionInput(args, response, context) {
-  const content = acceptedContent(response);
-  if (!content) return null;
-  const confirmation = args.action === ACTION.confirm || args.action === ACTION.deleteField;
-  if (confirmation && content.confirm !== true) throw new Error('用户尚未勾选确认');
-  if (!confirmation && (typeof content.description !== 'string' || !content.description.trim())) throw new Error('用户说明不能为空');
-  if (args.action === ACTION.editEntity
-    && content.description.replace(/\r\n?/g, '\n') === context.entity.description.replace(/\r\n?/g, '\n')) {
-    throw new Error('实体说明尚未修改');
-  }
-  if (args.action === ACTION.addEntity) return { reviewVersion: args.reviewVersion, description: content.description };
-  const base = { reviewVersion: args.reviewVersion, key: args.key };
-  if (args.action === ACTION.confirm) return { ...base, description: context.entity.description };
-  if (args.action === ACTION.editEntity) return { ...base, description: content.description };
-  if (args.action === ACTION.editField) return { ...base, fieldChange: { action: 'edit', fieldId: args.fieldId, description: content.description } };
-  if (args.action === ACTION.deleteField) return { ...base, fieldChange: { action: 'delete', fieldId: args.fieldId } };
-  return { ...base, fieldChange: { action: 'add', description: content.description } };
-}
-
 /** 旧协议用空对象声明表单能力，新协议只声明 URL 模式时不能向客户端发起表单。 */
 function supportsNativeForm() {
   const capability = clientCapabilities?.elicitation;
@@ -574,50 +453,57 @@ function requireNativeForm() {
   }
 }
 
-/** 先核对当前快照，再等待用户通过宿主原生表单作出真实决定。 */
+/** 代理只确认当前实体，增删和编辑继续由原生表单收集实际操作。 */
 async function requestDecision(workspace, target, args, signal) {
-  requireNativeForm();
+  if (args.delegated && args.action !== ACTION.confirm) throw new Error('代理仅支持确认当前实体，请使用 confirm');
+  if (!args.delegated) requireNativeForm();
   const state = await inspectEntityReview(workspace, target);
   const context = decisionContext(state, args);
-  const form = decisionForm(args, context);
-  // 原生表单可能从未打开过面板，先按本次实际送审稿建立历史，再等用户决定。
   await recordEntityHistory(workspace, target, state);
-  const response = await askClient('elicitation/create', form, signal);
-  if (signal.aborted) throw new Error('请求已取消');
-  const selected = args.action === ACTION.review ? selectedReviewAction(args, response, context.entity) : { args, response };
-  const input = selected && decisionInput(selected.args, selected.response, context);
-  if (!input) return result({ decision: response.action, recorded: false }, '用户取消或拒绝了本次操作。');
-  // 实际记录前重新核对版本，表单展示后发生修改时由用户重新审阅。
-  const current = await inspectEntityReview(workspace, target);
-  decisionContext(current, args);
-  if (signal.aborted) throw new Error('请求已取消');
-  const reference = `codex-elicitation:${randomUUID()}`;
+  let input;
+  if (args.delegated) {
+    input = { reviewVersion: args.reviewVersion, key: args.key, description: context.entity.description };
+  } else {
+    const response = await askClient('elicitation/create', decisionForm(args, context), signal);
+    signal.throwIfAborted();
+    input = entityFormInput(args, response, context);
+    if (!input) return result({ decision: response.action, recorded: false }, '用户取消或拒绝了本次操作。');
+  }
+  // 等待表单或记录历史期间可能换版，写入前再次核对目标。
+  decisionContext(await inspectEntityReview(workspace, target), args);
+  signal.throwIfAborted();
+  const { userMessageRef: reference } = withChatReviewDecision(newReviewDecisionIdentity, args.delegated);
   const updated = await recordEntityDecision(workspace, target, input, reference, { signal });
   await recordEntityHistory(workspace, target, updated.state, updated.operation, input, reference);
   return result(updated);
 }
 
-/** 全部数据项就绪后显示独立的最终确认表单，真实提交后才封存。 */
-async function requestFinalization(workspace, target, signal) {
-  requireNativeForm();
+/** 代理须指明已核对的版本，封存仍独立检查逐项确认和待回写请求。 */
+async function requestFinalization(workspace, target, args, signal) {
+  if (!args.delegated) requireNativeForm();
   const state = await inspectEntityReviewForFinalization(workspace, target);
+  if ((args.delegated || args.reviewVersion !== undefined) && args.reviewVersion !== state.reviewVersion) {
+    throw new Error('请提供当前方案版本 reviewVersion，重新核对后封存');
+  }
   await recordEntityHistory(workspace, target, state);
-  const response = await askClient('elicitation/create', {
-    mode: 'form',
-    message: state.reviewScope === 'global'
-      ? `阶段 4 的 ${state.entities.length} 个全局数据实体已审阅。请统一确认。`
-      : `当前模块的 ${state.entities.length} 个数据实体已审阅。请最终确认并封存 V1。`,
-    requestedSchema: {
-      type: 'object',
-      properties: { confirm: { type: 'boolean', title: '最终确认', description: '勾选后提交，封存当前方案。', default: false } },
-      required: ['confirm'],
-    },
-  }, signal);
-  if (signal.aborted) throw new Error('请求已取消');
-  const content = acceptedContent(response);
-  if (!content) return result({ decision: response.action, recorded: false }, '当前方案保持待最终确认。');
-  if (content.confirm !== true) throw new Error('请勾选最终确认后提交');
-  const reference = `codex-elicitation:${randomUUID()}`;
+  if (!args.delegated) {
+    const response = await askClient('elicitation/create', {
+      mode: 'form',
+      message: state.reviewScope === 'global'
+        ? `阶段 4 的 ${state.entities.length} 个全局数据实体已审阅。请统一确认。`
+        : `当前模块的 ${state.entities.length} 个数据实体已审阅。请最终确认并封存 V1。`,
+      requestedSchema: {
+        type: 'object',
+        properties: { confirm: { type: 'boolean', title: '最终确认', description: '勾选后提交，封存当前方案。', default: false } },
+        required: ['confirm'],
+      },
+    }, signal);
+    if (signal.aborted) throw new Error('请求已取消');
+    const content = acceptedContent(response);
+    if (!content) return result({ decision: response.action, recorded: false }, '当前方案保持待最终确认。');
+    if (content.confirm !== true) throw new Error('请勾选最终确认后提交');
+  }
+  const { userMessageRef: reference } = withChatReviewDecision(newReviewDecisionIdentity, args.delegated);
   const sealed = await finalizeEntityReview(workspace, target, { reviewVersion: state.reviewVersion, decisionRef: reference }, { signal });
   await recordEntityHistory(workspace, target, sealed, 'finalize', {}, reference);
   return result(sealed);
@@ -650,7 +536,7 @@ async function completeTool(name, args, signal, grading) {
   const output = await (!grouped && name !== 'submit_stage3_review' && name !== 'submit_stage4_style_review' && name.startsWith('submit_')
     ? withWorkshopTabSubmission(args, () => dispatchTool(name, args, signal)) : dispatchTool(name, args, signal, grading));
   const committed = name.startsWith('submit_') && !output.isError && output.structuredContent?.decisionRef;
-  if (committed && output.structuredContent.decisionSource === 'chat' && currentReviewDecisionSource() === 'panel') {
+  if (committed && ['chat', 'agent'].includes(output.structuredContent.decisionSource) && currentReviewDecisionSource() === 'panel') {
     // 另一窗口已在聊天中确认。旧卡即使提交相同决定，也不能再次代发该交接。
     return failure(new WorkflowError('该稿件已在聊天中完成审阅，请返回阶段详情查看原决定。', 'REVIEW_DECIDED'), name);
   }
@@ -759,7 +645,7 @@ async function dispatchTool(name, args, signal, grading) {
       requestId: args.requestId, keys: args.keys, fieldIds: args.fieldIds,
     }, { binding }), binding));
   }
-  return requestFinalization(workspace, target, signal);
+  return requestFinalization(workspace, target, args, signal);
 }
 
 /** 标签草稿绑定实际工作区、审阅入口与源稿快照。 */
@@ -960,9 +846,9 @@ async function dispatch(message) {
         protocolVersion: SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18',
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: 'app-creator-workshop', version: serverVersion },
-        instructions: '需要展示时每轮只调用一次 show_app_workshop。已有卡需更新或继续送审只调用一次 refresh_app_workshop，普通回复和状态查询不开卡。仅用户明确要求再开时用 show_app_workshop 并传 reopen:true。查看项目传 projectPath，送审传 review 及相应用途的平铺参数。阶段 1 用 stage1_concept_review 传 conceptText，阶段 2 用 stage2_review 分组确认，游戏最后送可玩原型。阶段 3 用 stage3_review，未决技术路线在正文引用 [技术路线](./technical-routes.json) 后直接同卡选择。ROUTES_SELECTED 时按选择同步受影响章节，带 previousReview 刷新原卡，校验一致自动 APPROVED 后沿用原领取凭据推进，只有新待决问题才再次审阅。阶段 4 全局实体用 stage4_global_entities，视觉稿用 art_review。阶段 5 的 V0 待决建议用 v0_review 和正式模块 workItemPath 送审，卡内确认自动保存。V1–V3 使用持续模式，V1 方案须人工确认。V2.1 新设计稿与必要差异图用 stage5_review 整批送审，用户确认后再拆解，原样复用已确认稿免重审。V4 停止自主推进并送审。工程、集成、验收和本地候选用 workflow_evidence_review。签名、发布需单独授权。'
-          + ' 已确定的联动修订自行同步和复验，送审返回 approvalSource=inherited 和 APPROVED 时按原引用继续，不重复开卡或通知。单独的 reused 只表示复用窗口。用户明确重置的本项、新取舍与人工验收仍由本人决定。'
-          + ' 聊天审阅先查 read_workshop_chat（紧凑模式用 read_workshop 的 query）。聊天明确改变已确认内容，即使未说重审，修改前也须传 purpose=revise，按原阶段和批次定位已决定的 targetId，多目标有歧义先澄清。调用 request_workshop_chat_review 传 intent=revise 和 feedback，由本人确认影响范围。收到 reset 后按 resubmit 修订并重新送审，不带旧 previousReview，等待新确认。讨论、继续、暂停或跳过不代表批准。'
+        instructions: '需要展示时每轮只调用一次 show_app_workshop。已有卡需更新或继续送审只调用一次 refresh_app_workshop，普通回复和状态查询不开卡。仅用户明确要求再开时用 show_app_workshop 并传 reopen:true。查看项目传 projectPath，送审传 review 及相应用途的平铺参数。阶段 1 用 stage1_concept_review 传 conceptText，阶段 2 用 stage2_review 分组确认，游戏最后送可玩原型。阶段 3 用 stage3_review，未决技术路线在正文引用 [技术路线](./technical-routes.json) 后直接同卡选择。ROUTES_SELECTED 时按选择同步受影响章节，带 previousReview 刷新原卡，校验一致自动 APPROVED 后沿用原领取凭据推进，只有新待决问题才再次审阅。阶段 4 全局实体用 stage4_global_entities，视觉稿用 art_review。阶段 5 的 V0 待决建议用 v0_review 和正式模块 workItemPath 送审，卡内确认自动保存。V1–V3 使用持续模式，V1 方案须确认。V2.1 新设计稿与必要差异图用 stage5_review 整批送审，用户确认后再拆解，原样复用已确认稿免重审。V4 停止自主推进并送审。工程、集成、验收和本地候选用 workflow_evidence_review。签名、发布需单独授权。'
+          + ' 已确定的联动修订自行同步和复验，送审返回 approvalSource=inherited 和 APPROVED 时按原引用继续，不重复开卡或通知。单独的 reused 只表示复用窗口。重置项和新取舍须重新确认。授权范围内的工坊操作可由代理确认，不能代替人工体验、视觉验收或受保护操作授权。'
+          + ' 聊天审阅先查 read_workshop_chat（紧凑模式用 read_workshop 的 query）。聊天明确改变已确认内容，即使未说重审，修改前也须传 purpose=revise，按原阶段和批次定位已决定的 targetId，多目标有歧义先澄清。调用 request_workshop_chat_review 传 intent=revise 和 feedback，先核对影响范围。代理操作传 delegated=true，撤回时核对预览后带 impactId 再提交。收到 reset 后按 resubmit 修订并重新送审，不带旧 previousReview，等待新确认。讨论、继续、暂停或跳过不代表批准。'
           + ' 收到工坊交接后，先生成并私下保存独立的随机 UUIDv4 作为 claimId，带 requestId 和 claimId 调用 claim_workshop_continuation，响应丢失时原样重试。读回实际决定或请求并执行当前允许的工作。游戏和非游戏立项确认后均先完成 Grilling。非游戏项目用 advance_workshop_project_review 登记各阶段最终决定，立项附 grillingRef 和 grillingAfterUserMessageRef。阶段 2 使用 PRD 用户问题与产品价值的决定。后续送审沿用原工坊，在刷新工具中传入 previousReview 的 workItemPath、requestId、claimId。修改意见修订后刷新同一节点同一批次的新版本。实际阻塞或终点完成用 record_workshop_continuation 登记。以卡片实际展示和控制器证据推进。',
       } });
       return;

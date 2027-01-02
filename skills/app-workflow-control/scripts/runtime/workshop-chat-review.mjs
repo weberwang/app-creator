@@ -6,9 +6,11 @@ import { chatReviewForm } from './workshop-chat-form.mjs';
 import { pendingReviewSnapshot, resubmissionReview } from './workshop-pending-review.mjs';
 import { applyWorkshopReviewReset, previewWorkshopReviewReset } from './workshop-review-results.mjs';
 import { reviewSubmitTool } from './workshop-editor-tools.mjs';
-import { withChatReviewDecision } from './workshop-review-decision.mjs';
+import { choiceAnswersSchema } from './project-review-choices.mjs';
+import { readResetPreview } from './workshop-reset-previews.mjs';
+import { delegatedOption, withChatReviewDecision } from './workshop-review-decision.mjs';
 
-/** 模型可提议操作与可编辑的初值，不能传入用户答复、提交凭据或确认来源。 */
+/** 操作必须定位到项目内的具体工作项，不能传入决定凭据或伪造来源。 */
 const destination = {
   projectPath: { type: 'string', description: '项目绝对路径。' },
   workItemPath: { type: 'string', description: '已明确的项目内工作项相对路径。' },
@@ -31,15 +33,18 @@ export const chatReviewTools = [{
     properties: { ...destination, purpose: { type: 'string', enum: ['inspect', 'revise', 'continue', 'pause', 'skip'],
       description: '撤回原决定用 revise。日常增改用 inspect 核对本模块，沿用已有确认与绑定。' } } },
 }, {
-  name: 'request_workshop_chat_review', title: '在聊天中请求用户审阅',
+  name: 'request_workshop_chat_review', title: '在聊天中提交审阅',
   description: '确认、退稿、撤回或重审前先查 read_workshop_chat。撤回原确认再改稿时用已决定的 targetId 请求 revise 并传 feedback。明确的日常规则同步不调用此工具。' +
-    '由用户在宿主表单确认，取消不写入。撤回或修改已批准的内容会先预览受影响范围。不得用作实际验收、删除、导出或发布授权。',
+    '默认使用宿主表单，取消不写入。授权代理用 delegated=true 并明确提供各项选择。撤回时先核对影响，再带返回的 impactId 提交。不得用作实际验收、删除、导出或发布授权。',
   annotations: { readOnlyHint: false, destructiveHint: true },
   inputSchema: { type: 'object', required: ['projectPath', 'workItemPath', 'targetId', 'intent'], additionalProperties: false,
     properties: { ...destination, targetId: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' },
+      delegated: delegatedOption,
+      impactId: { type: 'string', description: '代理撤回时回传本次预览的编号，目标和原因须保持一致。' },
+      choiceAnswers: { ...choiceAnswersSchema, description: '代理确认文字选择题时，按本轮题号和选项编号逐题作答。' },
       intent: { type: 'string', enum: ['approve', 'revise', 'undo', 'recheck'] },
       feedback: { type: 'string', maxLength: 4000, description: '修改或撤回已确认内容时必填，原因限 1000 字。退回待审稿时可预填修改意见。' },
-      selectedId: { type: 'string', description: '用户提议的候选，实际选择以本人表单为准。' },
+      selectedId: { type: 'string', description: '候选标识。代理提交时直接采用，原生表单中作为初值。' },
       selectionDetails: { type: 'object', properties: selection, additionalProperties: false } } },
 }];
 
@@ -47,7 +52,10 @@ export const chatReviewTools = [{
 const awaiting = new Set();
 
 /** 嵌套的候选初值也只允许声明字段，不能夹带技术方案、确认或删除授权。 */
-function validateProposal({ intent, feedback, selectedId, selectionDetails: details }) {
+function validateProposal({ intent, feedback, selectedId, selectionDetails: details, delegated, impactId, choiceAnswers }) {
+  if (delegated !== undefined && typeof delegated !== 'boolean') throw new WorkflowError('代理标识必须为布尔值');
+  if (impactId !== undefined && (!delegated || !['revise', 'undo'].includes(intent))) throw new WorkflowError('仅代理撤回可使用预览编号');
+  if (choiceAnswers !== undefined && (!delegated || intent !== 'approve')) throw new WorkflowError('仅代理确认可提交分组选择');
   if (feedback !== undefined && (!['revise', 'undo'].includes(intent) || feedback.length > 4000)) {
     throw new WorkflowError('修改意见请单独退回，不能和批准或重审合并');
   }
@@ -85,6 +93,7 @@ function decided(target, input) {
   const conflict = (input.intent === 'approve' && !approved) || (input.intent === 'revise' && approved)
     || (input.feedback && input.feedback.trim() !== summary.feedback)
     || (input.selectedId && input.selectedId !== summary.selectedId)
+    || (input.choiceAnswers && !isDeepStrictEqual(input.choiceAnswers, summary.choiceAnswers))
     || (input.selectionDetails && !isDeepStrictEqual(input.selectionDetails, summary.selectionDetails));
   const message = conflict ? '本轮已有不同的决定，未覆盖原记录。请先核对原决定及撤回影响。'
     : summary.workshopContinuation ? '本轮已有决定，请沿用原记录和续作进度。' : '本轮已有决定，暂未查到续作。请回读工坊进度，不要重新签署。';
@@ -107,7 +116,7 @@ function locate(input, host) {
   if (input.intent === 'revise' && summary.pendingFeedback && input.feedback?.trim() === summary.pendingFeedback.feedback) {
     return { stopped: unchanged('already-feedback', '本轮已收到相同意见，原稿仍然待审。', target) };
   }
-  if (summary.entityReview) return { stopped: unchanged('entity-review', '请通过实体专用表单逐项审阅并单独封存。', target) };
+  if (summary.entityReview) return { stopped: unchanged('entity-review', '请通过实体专用工具逐项审阅并单独封存。', target) };
   if (input.intent === 'recheck') {
     if (!summary.canRecheck) return { stopped: unchanged('card-required', summary.reason || '当前没有可直接重审的稿件。', target) };
   } else if (summary.stale) return { stopped: unchanged('stale', summary.reason, target) };
@@ -156,16 +165,26 @@ async function ask(initial, form, host, signal) {
   signal.throwIfAborted();
   if (!content) return;
   if (content.confirm !== true || Object.keys(content).some((key) => !Object.hasOwn(form.requestedSchema.properties, key))) {
-    throw new WorkflowError('请本人核对表单并明确勾选确认');
+    throw new WorkflowError('请核对表单并明确勾选确认');
   }
   return content;
 }
 
 /** 撤回沿用单卡依赖分析与原子回退，仅使相关决定失效，保留文件、无关决定和原历史。 */
 async function resetDecision(initial, input, host, signal) {
-  const { context: { repo, item, work }, target } = initial;
+  const { context: { repo, item }, target } = initial;
   const reason = input.feedback?.trim();
   if (!reason || reason.length > 1000) throw new WorkflowError('撤回决定或修改已批准内容前，请提供 1 至 1000 字的原因');
+  if (input.impactId) {
+    // 预览只授权同一项目、工作项、原决定和原因。锁内还会复算下游范围，旧预览不能确认新影响。
+    const saved = readResetPreview(repo, input.impactId);
+    if (saved.mode !== 'review' || saved.result || saved.input.reviewId !== target.row.id
+      || saved.input.workItemPath !== item.path || saved.input.reason !== reason) {
+      throw new WorkflowError('撤回预览与当前目标或原因不符，请重新预览');
+    }
+    if (saved.locks.some(path => host.isEditing(repo, path))) return unchanged('editing', '受影响的工作项有未提交草稿。', target);
+    return commitReset(initial, input, host, signal, input.impactId, reason);
+  }
   const preview = await previewWorkshopReviewReset(repo, { workItemPath: item.path, reviewId: target.row.id, reason });
   const affected = new Set([item.path, ...preview.affectedReviews.map((entry) => entry.workItemPath),
     ...preview.affectedStages.map((stage) => stage.workItemPath)]);
@@ -182,21 +201,30 @@ async function resetDecision(initial, input, host, signal) {
     '保留其他 ' + preview.retainedReviews.length + ' 项审阅。',
     ...preview.warnings,
   ].join('\n');
+  if (input.delegated) {
+    return { ...unchanged('preview', '请核对撤回范围，确认后用相同参数和 impactId 再次提交。', target), impact, impactId: preview.token };
+  }
   if (impact.length > 5000) return unchanged('card-required', '涉及的下游较多，请在工坊查看完整回退范围后确认。', target);
   const answer = await ask(initial, confirmation(impact, '我已核对影响范围，确认撤回并重新审阅'), host, signal);
   if (!answer) return unchanged('cancelled', '已取消，原决定不变。');
   const stop = revalidate(initial, input, host);
   if (stop || editing()) return stop || busy;
-  const result = await withChatReviewDecision(() => applyWorkshopReviewReset(repo, preview.token, signal));
+  return commitReset(initial, input, host, signal, preview.token, reason);
+}
+
+/** 两种渠道共用锁内范围复核、历史和重新送审提示。 */
+async function commitReset(initial, input, host, signal, token, reason) {
+  const { context: { repo, item, work }, target } = initial;
+  const result = await withChatReviewDecision(() => applyWorkshopReviewReset(repo, token, signal), input.delegated);
   notifyChange(initial, host);
   if (input.intent === 'revise') {
-    // 重置只撤回旧签名。即使原槽已显示待审，也必须送入修订后的正文或清单，再由用户核对。
+    // 重置只撤回旧签名。即使原槽已显示待审，也必须送入修订后的正文或清单，再单独核对。
     const { stageId, visualStage, kind, batchId } = target.summary;
     const review = resubmissionReview(work, target.row);
     const resubmit = { workItemPath: item.path, stageId, visualStage, kind, batchId, review };
     return { status: 'reset', recorded: true, ...result, reason, resubmit,
       message: '已撤回原决定。按意见修订同一项和批次，用最新材料调用 refresh_app_workshop 重新送审，当前对话没有原卡时用 show_app_workshop。'
-        + '不要传旧 previousReview。回读新稿的 PENDING，等用户重新确认后再推进。' };
+        + '不要传旧 previousReview。回读新稿的 PENDING，重新确认后再推进。' };
   }
   return { status: 'reset', recorded: true, ...result, reason, message: '已撤回受影响的决定。请按原因修订并重新送审，原交接不再作为放行依据。' };
 }
@@ -213,7 +241,7 @@ function reopen(initial, host, signal, recheckKey) {
 async function recheckReview(initial, input, host, signal) {
   const { target } = initial;
   const prompt = '为「' + target.row.title + '」按已变化的材料重新送审。旧版不再用于放行，新稿仍需单独审阅。';
-  const answer = await ask(initial, confirmation(prompt, '确认重新送审'), host, signal);
+  const answer = input.delegated || await ask(initial, confirmation(prompt, '确认重新送审'), host, signal);
   if (!answer) return unchanged('cancelled', '已取消重新送审。');
   const stop = revalidate(initial, input, host);
   if (stop) return stop;
@@ -224,13 +252,13 @@ async function recheckReview(initial, input, host, signal) {
 
 /** 只返回真实提交产生的公开字段；资产的纯反馈没有决定文件，也不能领取推进任务。 */
 function submitted(value) {
-  const { decision, decisionRef, decisionSource, approval, feedback, feedbackOnly, selectedId,
+  const { decision, decisionRef, decisionSource, approval, feedback, feedbackOnly, selectedId, choiceAnswers,
     selectionDetails, routeSyncRequired, workshopContinuation } = value;
   if (feedbackOnly) return { status: 'feedback', recorded: false, decision: 'PENDING', decisionSource, feedback, feedbackOnly,
     message: '已记录本轮返修意见，原稿仍然待审。' };
   if (!decisionRef) throw new WorkflowError('未取得可核对的正式决定，请回读工坊状态');
   return { status: 'recorded', recorded: true, decision, decisionRef,
-    decisionSource, approval, feedback, selectedId, selectionDetails, routeSyncRequired, workshopContinuation };
+    decisionSource, approval, feedback, selectedId, choiceAnswers, selectionDetails, routeSyncRequired, workshopContinuation };
 }
 
 /** 整卡申请只能调用从真实资源映射出来的提交器，复用原来的草稿事务、版本锁、历史和交接登记。 */
@@ -251,14 +279,19 @@ async function submitDecision(initial, input, host, signal) {
   if (proposal.cardRequired) return unchanged('card-required', proposal.cardRequired, target);
   const before = revalidate(initial, input, host);
   if (before) return before;
-  const content = await ask(initial, proposal.form, host, signal);
-  if (!content) return unchanged('cancelled', '未确认本次操作，审阅状态不变。');
-  const args = proposal.submission(content);
-  // 并发裁决比较本人最终提交的意见和选项，不能拿模型预填的候选代替。
-  initial.confirmed = { ...input, feedback: args.feedback, selectedId: args.selectedId, selectionDetails: args.selectionDetails };
+  let args = proposal.delegatedSubmission;
+  if (!args) {
+    const content = await ask(initial, proposal.form, host, signal);
+    if (!content) return unchanged('cancelled', '未确认本次操作，审阅状态不变。');
+    args = proposal.submission(content);
+  }
+  signal.throwIfAborted();
+  // 并发裁决只比较当前渠道最终提交的意见和选项。
+  initial.confirmed = { ...input, feedback: args.feedback, selectedId: args.selectedId,
+    selectionDetails: args.selectionDetails, choiceAnswers: args.choiceAnswers };
   const stop = revalidate(initial, initial.confirmed, host);
   if (stop) return stop;
-  const output = await withChatReviewDecision(() => host.submit(submit, { token: snapshot.token, ...args }, signal));
+  const output = await withChatReviewDecision(() => host.submit(submit, { token: snapshot.token, ...args }, signal), input.delegated);
   if (output.isError) throw new WorkflowError(output.content?.[0]?.text || '审阅提交失败');
   notifyChange(initial, host, output.structuredContent?.feedbackOnly);
   return submitted(output.structuredContent);
@@ -283,13 +316,17 @@ async function resolveConcurrentReview(initial, input, host, signal, error) {
   throw error;
 }
 
-/** 任何写入都须先取得宿主表单的真实响应。连接、轮次元数据和模型提供的文本本身没有批准权限。 */
+/** 代理须显式指定，缺失表单、表单取消和只读查询都不自动转为代理确认。 */
 export async function callWorkshopChat(name, input, host, signal) {
   if (name === 'read_workshop_chat') return readWorkshopChat(input, host.isEditing);
   validateProposal(input);
   const initial = locate(input, host);
   if (initial.stopped) return initial.stopped;
-  if (!host.ask) return unchanged('card-required', '宿主未提供聊天确认表单，请在原审阅卡继续。', initial.target);
+  signal.throwIfAborted();
+  if (input.impactId && input.intent === 'revise' && !signedReview(initial.target.row.decision)) {
+    throw new WorkflowError('预览编号只能用于撤回原决定');
+  }
+  if (!input.delegated && !host.ask) return unchanged('card-required', '宿主未提供聊天确认表单，请在原审阅卡继续。', initial.target);
   const key = initial.target.roundId;
   if (awaiting.has(key)) return unchanged('awaiting-confirmation', '该轮已有待处理的确认表单，请先完成或取消它。');
   awaiting.add(key);

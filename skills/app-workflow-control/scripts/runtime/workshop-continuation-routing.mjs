@@ -199,7 +199,7 @@ function resetHandoff(name, args, value) {
     return { node: [stageId, visualStage ?? '', 'stage-reset'].join('/'), intent: 'task', dedupeKey: args.token,
       payload: { action: 'stage-reset', context: { targetStage, revision: String(revision) } },
       summary: [`已重置阶段「${title}」。${actual}`, `重置原因「${reason}」`,
-        '请回读当前工作项，按原因修订受影响内容并重新送审。不要重复重置或代替用户确认。'].join('\n') };
+        '请回读当前工作项，按原因修订受影响内容并重新送审。不要重复重置或超出委托范围确认。'].join('\n') };
   }
   const { reviewId, reason, review: { stageId, visualStage, kind, title, batchId } } = value;
   // 专项卡在审阅列表和送审入口使用不同名称，回执按送审入口的节点核对。

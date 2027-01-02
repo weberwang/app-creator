@@ -10,11 +10,19 @@
 | --- | --- |
 | 询问、比较、讨论假设、要求给方案 | 直接回答。需要当前依据时只读查询，不改审阅状态。 |
 | “继续”“先暂停”“这项先跳过” | 分别查 `purpose: "continue"`、`"pause"`、`"skip"`。保留原决定。继续只领取已有的可执行请求，暂停停止当前推进，跳过时只做不依赖该项的工作。 |
-| “确认这版”“选 B” | 定位待审稿，明确对应的候选后请求 `approve`。选择和确认以用户实际提交的表单为准。 |
+| “确认这版”“选 B” | 定位待审稿，明确对应的候选后请求 `approve`。可按明确答复或委托范围代为提交。 |
 | 对待审稿说“先改这里”“可以，但还要改……” | 明确退回待审稿时按 `revise` 处理，传修改意见初值 `feedback`。日常规则修改直接同步。含糊的建议先澄清，不直接记成退回。 |
 | 已确认后说“把单人改成双人”“默认语言改成英语” | 阶段 5 按下节分流，已明确的决定直接同步。其他阶段按实际依赖复核。 |
 | 改口、撤销已签署的决定 | 查**已决定版本**的标识。用 `undo` 并传原因。对已批准内容提出 `revise` 也先预览回退范围。撤回后以新稿重审，原决定仅供回看。 |
 | 原材料已换版 | 核对最早变化的依据。有 `canRecheck` 才可请求 `recheck`，只建立新一轮待审。涉及阶段回退时走[阶段重置](workshop-stage-reset.md)。 |
+
+## 代理确认
+
+用户已明确决定或委托代理在指定范围内决定时，调用 `request_workshop_chat_review` 并传 `delegated: true`。代理可以确认、退回修改、撤回原决定或发起重审，无需本人另签。服务端记录 `decisionSource: "agent"`，历史显示“代理确认”。没有委托且选择尚未明确时使用表单。不要把讨论、继续、取消表单或缺少表单能力解释为委托。
+
+- 先核对当前稿件和候选。单选传 `selectedId`，语言和方向按下文传完整的 `selectionDetails`。文字卡有分组选择题时，按本轮 `choiceGroups` 逐题传 `choiceAnswers`，如 `[{"groupId":"q1","optionIds":["o2"]}]`，不得用推荐标记代填。
+- 代理撤回或修改已批准的内容时，首次返回 `preview`，核对 `impact` 中的失效范围。范围在委托内时，以相同参数附上 `impactId` 再提交。超出范围先问用户。只预览不会撤回决定。
+- 代理操作不代表实际体验、视觉验收、删除影响审批或发布授权。返回 `card-required` 时按原卡要求办理，不得伪造用户答复。实体使用[逐项确认与独立封存](../../app-creator-workflow/references/module-entity-review.md#entity-review-finalization)。
 
 ## 已确认后从聊天改稿
 
@@ -25,14 +33,14 @@
 1. **先查后改**。写正文、清单、图稿或实现前，按下节查询并传 `purpose: "revise"`。即使工作已推进或另有待审稿，也要从 `reviews` 定位受影响的原阶段和批次。只恢复已确认行为的修复、按已选路线同步正文及不改变决定的讨论不触发撤回。
 2. **确认影响**。对标有 `revisionIntent: "revise"` 的原决定，用最新的 `targetId` 请求 `request_workshop_chat_review`，传 `intent: "revise"` 和用户的修改要求 `feedback`。收到 `reset` 才修改。取消时保留原稿和决定。已换稿按 `canRecheck` 或阶段重置处理，不强行撤回失效版本。
 3. **主动送回新稿**。`reset` 仅表示撤回。按 `resubmit` 核对工作项、阶段、类别和批次，沿用原入口与批次标识。内联稿传完整新正文，文件稿更新正文和引用。已有卡调用 `refresh_app_workshop`，当前对话没有卡用 `show_app_workshop`，传对应的 `review` 和新材料，不带已失效的 `previousReview`。无直接入口的冻结记录按原阶段重新准备材料。
-4. **回读并等待**。核对新稿已进入 `PENDING`，由用户再次审阅。仅撤回、刷新总览、原版仍为 `APPROVED` 或用户提出修改均不能放行新稿。新的正式决定通过控制器核验后才继续依赖项，未受影响的决定保留。
+4. **回读并等待**。核对新稿已进入 `PENDING`，由用户或获授权的代理重新审阅。仅撤回、刷新总览、原版仍为 `APPROVED` 或用户提出修改均不能放行新稿。新的正式决定通过控制器核验后才继续依赖项，未受影响的决定保留。
 
 ## 定位和确认
 
 1. 在紧凑工具目录用 `read_workshop`，传 `query: "read_workshop_chat"`、项目绝对路径 `projectPath` 和已知的项目相对路径 `workItemPath`。完整目录直接调用 `read_workshop_chat`。普通查询不打开、刷新或替换卡片。
 2. 以项目、工作项、阶段、模块、审阅类别和批次确定用户所指的稿件。遇到 `choose-work-item`、`choose-review` 或多项可继续工作时，先按已明确的对象缩小范围。仍有歧义时列出差异让用户选，不能猜最近一项。无待审时先核对已有决定与控制器状态。
-3. 明确确认、改稿、撤回或重审时，调用 `request_workshop_chat_review`，平铺传入 `projectPath`、`workItemPath`、所选行的 `targetId` 和 `intent`。可传 `selectedId`、`selectionDetails` 建议候选，或在退回、撤回时传 `feedback`。客户端语言用 `languages`、`defaultLanguage` 和布尔值 `allowLanguageSwitch`。按设备语言初始化，未匹配时默认英语。仅多语言项目可开启设置中的手动切换。游戏阶段 2 首卡还要单选屏幕朝向和设计分辨率。仅有明确选择时可预填 `selectionDetails.orientation`，实际决定以用户提交的 `portrait` 或 `landscape` 为准。禁止传入提交令牌、伪造消息引用、用户签名或确认值。
-4. 宿主确认表单会显示工作项、稿件与操作。只有本人勾选并提交才能写入。取消、拒绝表单、连接中断时按实回读，不将取消表单解释成否决稿件。缺少可信表单能力时返回 `card-required`，告知原因并引导使用原卡。不要反复弹表单。
+3. 明确确认、改稿、撤回或重审时，调用 `request_workshop_chat_review`，平铺传入 `projectPath`、`workItemPath`、所选行的 `targetId` 和 `intent`。可传 `selectedId`、`selectionDetails` 建议候选，或在退回、撤回时传 `feedback`。客户端语言用 `languages`、`defaultLanguage` 和布尔值 `allowLanguageSwitch`。按设备语言初始化，未匹配时默认英语。仅多语言项目可开启设置中的手动切换。游戏阶段 2 首卡还要单选屏幕朝向和设计分辨率。仅有明确选择时可预填 `selectionDetails.orientation`，实际决定以本次提交的 `portrait` 或 `landscape` 为准。禁止传入提交令牌、伪造消息引用、用户签名或确认值。
+4. 未指定代理时，宿主表单显示工作项、稿件与操作，勾选并提交后写入。取消、拒绝表单、连接中断时按实回读，不将取消表单解释成否决稿件。缺少可信表单能力时返回 `card-required`，告知原因并引导使用原卡。不要反复弹表单。
 5. `editing` 表示原卡仍有输入。请用户先处理原卡草稿，不能从聊天推测或代交。页面内可查看旧草稿，关闭页面会失去未提交的内容。不同进程无法互查窗口占用，聊天表单不会合并另一窗口的附件。
 6. 并发提交时只回读原决定和续作。收到 `busy` 表示另一项操作尚未完成，稍后重新查询。收到 `stale`、`conflict` 或 `already-decided` 时先核对原结果，禁止覆盖、自动重提或改投新稿。
 

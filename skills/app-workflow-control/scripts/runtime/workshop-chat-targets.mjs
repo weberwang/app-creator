@@ -20,7 +20,7 @@ export function signedReview(decision) {
   return decision === 'APPROVED' || decision === 'ROUTES_SELECTED';
 }
 
-/** 公开标识只用于定位。决定必须经宿主确认，服务端仍要重读同一轮的真实材料。 */
+/** 公开标识只用于定位。决定必须通过审阅入口确认，服务端仍要重读同一轮的真实材料。 */
 function targetKey(parts) {
   return recordKey(...parts);
 }
@@ -74,6 +74,7 @@ function describeReview(context, row, rows, isEditing) {
   const summary = { targetId, title: row.title, stageId: row.phaseId, visualStage: row.visualStage, kind,
     ...(row.reviewId && { batchId: row.reviewId }), decision: row.decision, decisionSource: row.decisionSource ?? reviewDecisionSource(row.userMessageRef),
     current, pending, ...(editing && { editing }), ...(row.selectedId && { selectedId: row.selectedId }),
+    ...(row.choiceAnswers && { choiceAnswers: row.choiceAnswers }),
     ...(row.feedback && { feedback: row.feedback }), ...(row.selectionDetails && { selectionDetails: row.selectionDetails }),
     ...(stale && { stale, reason: recheck?.message || row.reason || '审阅依据已变化，请先核对上游。' }),
     ...(pending && entities.has(kind) && { entityReview: true }),
@@ -124,11 +125,11 @@ function revisionAction(reviews) {
   const [row] = reviews;
   if (row.editing) return { status: 'editing', message: '请先处理原卡未提交的输入或附件。' };
   if (row.stale) return { status: 'stale', message: row.reason };
-  if (row.entityReview) return { status: 'entity-review', message: '请通过实体专用表单修改并重新封存。' };
+  if (row.entityReview) return { status: 'entity-review', message: '请通过实体专用工具修改并重新封存。' };
   if (row.pendingFeedback) return { status: 'feedback', message: '本轮已有资产修改意见，请核对并合并新要求，不重复提交相同意见。' };
   if (row.revisionIntent || row.pending) return { status: 'revise', targetId: row.targetId, intent: 'revise',
     message: row.revisionIntent
-      ? '仅撤回原决定时调用 request_workshop_chat_review，传本次 targetId、intent=revise 和 feedback。用户确认影响范围后修订原批次并重新送审，等待新确认。'
+      ? '仅撤回原决定时调用 request_workshop_chat_review，传本次 targetId、intent=revise 和 feedback。确认影响范围后修订原批次并重新送审，等待新确认。'
       : '按本轮修改意见请求 revise，修订同一批次后重新送审。' };
   if (row.decision === 'REJECTED') return { status: 'feedback', message: '按已退回的意见修订同一批次并重新送审。' };
   return { status: 'blocked', message: '请先在工坊核对当前阶段和可回退范围，不沿用旧确认修改。' };

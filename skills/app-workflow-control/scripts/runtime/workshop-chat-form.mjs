@@ -2,6 +2,7 @@ import { STAGE_LABELS } from './constants.mjs';
 import { WorkflowError } from './io.mjs';
 import { PRODUCT_REVIEW_TITLES } from './product-spec-review.mjs';
 import { MAX_FEEDBACK_LENGTH } from './project-review-schema.mjs';
+import { checkedReviewChoices } from './project-review-choices.mjs';
 import { languageSelection } from './stage2-languages.mjs';
 import { normalizeRouteChoices } from './stage3-technical-routes.mjs';
 
@@ -27,7 +28,7 @@ function requiresMedia(items, kind) {
 }
 
 /** 先区分独立授权与文字意见，再校验是否允许批准，不能因卡片有单选项就放行。 */
-function cardReason(snapshot, kind, revise) {
+function cardReason(snapshot, kind, revise, delegated) {
   if (['entity-review', 'foundation-data'].includes(kind)) return '请在实体审阅卡逐项核对并完成实体决定。';
   if (snapshot.styleSourceChoice) return '请在原卡选择参考来源后再审阅画法。';
   if (snapshot.tabReview?.edits?.some(edit => edit.operation === 'delete' || edit.change)) {
@@ -35,7 +36,7 @@ function cardReason(snapshot, kind, revise) {
   }
   if (snapshot.decision !== 'PENDING') return '审阅已变化，请刷新工坊并打开当前待审卡。';
   // 聊天表单无法表达逐题单选和多选，不能把整卡勾选当作用户接受推荐。
-  if (!revise && snapshot.choiceGroups?.length) return '请回原卡逐题选择后再确认。';
+  if (!revise && !delegated && snapshot.choiceGroups?.length) return '请回原卡逐题选择后再确认。';
   if (['core-loop', 'runtime-acceptance', 'final-acceptance'].includes(kind) || snapshot.prototypeRef
     || snapshot.prototypeHtml || snapshot.closeVersion || snapshot.comparison) {
     return revise ? undefined : '请在原卡核对实际原型、运行结果或验收证据后确认。';
@@ -179,12 +180,12 @@ function inputFields(snapshot, kind, proposal) {
   return {};
 }
 
-/** 宿主返回的内容仍不可信，按原表单逐项复核类型、必填项和候选，禁止夹带路径或授权。 */
+/** 两种渠道均按本轮字段逐项复核，只有宿主原生表单要求勾选。 */
 function validateAnswer(content, properties, required) {
   if (!content || typeof content !== 'object' || Array.isArray(content)
     || ![Object.prototype, null].includes(Object.getPrototypeOf(content))
     || Object.keys(content).some(key => !Object.hasOwn(properties, key))) throw new WorkflowError('审阅表单字段无效');
-  if (!Object.hasOwn(content, 'confirm') || content.confirm !== true) throw new WorkflowError('请明确勾选后提交本次审阅决定');
+  if (properties.confirm && (!Object.hasOwn(content, 'confirm') || content.confirm !== true)) throw new WorkflowError('请明确勾选后提交本次审阅决定');
   for (const [key, field] of Object.entries(properties)) {
     if (key === 'confirm' || (!required.includes(key) && !Object.hasOwn(content, key))) continue;
     const value = content[key];
@@ -225,12 +226,25 @@ export function chatReviewForm(snapshot, proposal) {
   if (!['approve', 'revise'].includes(intent)) throw new WorkflowError('请明确选择确认或退回修改');
   const kind = snapshot.reviewKind ?? snapshot.kind ?? proposal.kind ?? (snapshot.conceptText ? 'concept' : undefined);
   const revise = intent === 'revise';
-  const cardRequired = cardReason(snapshot, kind, revise);
+  const cardRequired = cardReason(snapshot, kind, revise, proposal.delegated);
   if (cardRequired) return { cardRequired };
   const decision = revise ? 'REJECTED' : 'APPROVED';
   const routes = kind === 'technical-plan' && snapshot.technicalRoutes ? savedRoutes(snapshot, decision) : undefined;
   const properties = inputFields(snapshot, kind, proposal);
   const recommendation = kind === 'global-style' && !revise ? styleRecommendation(snapshot, proposal) : undefined;
+  if (proposal.delegated) {
+    // 代理直接提交本次给出的字段，不模拟宿主勾选，也不把未提供的选项或推荐值当成答复。
+    const content = {};
+    for (const key of Object.keys(properties)) {
+      const value = ['selectedId', 'feedback'].includes(key) ? proposal[key] : proposal.selectionDetails?.[key];
+      content[key] = key === 'languages' && Array.isArray(value) ? value.join(', ') : value;
+    }
+    validateAnswer(content, properties, Object.keys(properties));
+    const choices = snapshot.choiceGroups?.length ? { groups: snapshot.choiceGroups } : undefined;
+    const { choiceAnswers } = checkedReviewChoices(choices, decision, proposal.choiceAnswers);
+    return { delegatedSubmission: { decision, ...answerFields(snapshot, kind, content, decision),
+      ...routes?.args, ...recommendation?.args, ...(choiceAnswers && { choiceAnswers }) } };
+  }
   const action = routes?.action ?? (revise ? '退回修改' : recommendation ? '确认推荐方向' : kind === 'version-scope' ? '确认本版交付范围并结束内容扩展'
     : properties.selectedId ? '确认所选方案' : '确认本轮全部审阅内容');
   const subject = [STAGE_LABELS[stageId], visualStage, title ?? snapshot.reviewLabel, snapshot.title].filter(Boolean).map(display);

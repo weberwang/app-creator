@@ -75,6 +75,20 @@ test('游戏聊天确认必须显式选定屏幕方向，非游戏不能夹带�
   assert.throws(() => review('monetization', { options, ...languagePanel() }, { selectionDetails: { orientation: 'portrait' } }), /屏幕朝向/);
 });
 
+test('代理提交必须明确给出各项选择，不代填语言或方向，也不能用文字意见触发删除', () => {
+  const panel = { options: STAGE2_MONETIZATION_OPTIONS, ...languagePanel(undefined, 'phaser') };
+  const selectionDetails = { languages: ['en'], defaultLanguage: 'en', allowLanguageSwitch: false, orientation: 'portrait' };
+  const input = { delegated: true, selectedId: 'none', selectionDetails };
+  assert.deepEqual(review('monetization', panel, input).delegatedSubmission,
+    { decision: 'APPROVED', selectedId: 'none', selectionDetails });
+  for (const key of Object.keys(selectionDetails)) {
+    const partial = { ...selectionDetails };
+    delete partial[key];
+    assert.throws(() => review('monetization', panel, { ...input, selectionDetails: partial }), /缺失|无效/);
+  }
+  assert.throws(() => review('concept', {}, { delegated: true, intent: 'revise', feedback: '删除「名称」[global-entity:name]' }), /删除操作/);
+});
+
 test('盈利模式与多语言取自有效答复，保留项目扩展语言并禁止跨候选、重复和默认语言缺失', () => {
   const options = STAGE2_MONETIZATION_OPTIONS;
   const panel = languagePanel({ languages: ['zh-CN', 'fr'], defaultLanguage: 'fr' });

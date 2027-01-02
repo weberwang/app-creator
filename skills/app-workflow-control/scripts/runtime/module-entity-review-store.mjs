@@ -1,3 +1,4 @@
+import { reviewDecisionSource } from './workshop-review-decision.mjs';
 import { recordKey } from './reference-keys.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -356,14 +357,14 @@ function withReviewLock(repo, target, operation) {
   return withModuleEntityLock(repo, requireText(workItemId, '实体所属工作项'), lockReview);
 }
 
-/** 所有审阅和封存决议都要来自 Codex 中的真实用户提交。 */
+/** 审阅和封存共用同一套渠道校验，代理也必须有可核对的决定引用。 */
 function assertCodexDecisionRef(decisionRef) {
   if (!isEntityReviewDecisionRef(decisionRef)) {
     throw new WorkflowError('缺少实际 Codex 审阅决议引用');
   }
 }
 
-/** 原生表单确认后提交实际决定；用户填写期间不会锁住文件。 */
+/** 确认后提交实际决定，表单等待期间不锁住文件。 */
 export function recordEntityDecision(repo, target, input, decisionRef, { signal } = {}) {
   assertCodexDecisionRef(decisionRef);
   return withReviewLock(repo, target, async (paths, session) => {
@@ -372,6 +373,10 @@ export function recordEntityDecision(repo, target, input, decisionRef, { signal 
     if (input.reviewVersion !== session.reviewVersion) throw new WorkflowError('模块方案已更新，请重新读取并确认当前版本');
     const previousReview = !session.exists && session.plan.entityReview ? structuredClone(session.review) : undefined;
     const operation = submitReview(session, input, decisionRef);
+    // 同轮文案编辑不一定换版，防止代理确认因说明变化被当成修改请求写回。
+    if (reviewDecisionSource(decisionRef) === 'agent' && operation !== OPERATION.confirm) {
+      throw new WorkflowError('实体内容或操作已变化，请重新核对后代理确认');
+    }
     await rememberEntityRequests(repo, session.plan, paths.review, session.review);
     // 先保留仍有效的确认，再作废旧快照，防止上一轮快照绕过当前待处理请求。
     if (previousReview) await atomicWriteJson(repo, paths.review, previousReview);

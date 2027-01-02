@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { WorkflowError } from './io.mjs';
-import { isEntityReviewDecisionRef } from './module-entity-review.mjs';
+import { isEntityUserDecisionRef } from './module-entity-review.mjs';
 
 /** 删除影响表单由 V1 与阶段 3 共用同一输入结构。 */
 export const entityDeletionImpactInput = {
@@ -104,7 +104,7 @@ export function approveEntityDeletionPlan(session, request, input, decisionRef) 
   if (!isDeepStrictEqual(current.protectedEntries, plan.protectedEntries) || !isDeepStrictEqual(current.sharedEntries, plan.sharedEntries)) {
     throw new WorkflowError('删除影响方案已变化，请重新读取后确认');
   }
-  if (!isEntityReviewDecisionRef(decisionRef)) throw new WorkflowError('缺少用户实际审阅决定');
+  if (!isEntityUserDecisionRef(decisionRef)) throw new WorkflowError('缺少用户实际审阅决定');
   const chosen = input.cancelImpactIds;
   if (!Array.isArray(chosen) || new Set(chosen).size !== chosen.length
     || chosen.some((id) => typeof id !== 'string' || !plan.impacts.some((impact) => impact.id === id))) {
@@ -117,7 +117,7 @@ export function approveEntityDeletionPlan(session, request, input, decisionRef) 
 /** 结清前核对真实回写，未明确取消的功能和验收条目必须仍然存在。 */
 export function assertEntityDeletionApplied(session, request) {
   const plan = request?.deletionPlan;
-  if (!plan || !isEntityReviewDecisionRef(plan.approval?.decisionRef) || !Array.isArray(plan.approval.cancelImpactIds)
+  if (!plan || !isEntityUserDecisionRef(plan.approval?.decisionRef) || !Array.isArray(plan.approval.cancelImpactIds)
     || !Array.isArray(plan.protectedEntries) || !Array.isArray(plan.impacts)) {
     throw new WorkflowError('删除实体前需要用户确认影响方案');
   }

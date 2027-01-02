@@ -5,7 +5,7 @@ description: 管理游戏、应用、设备 GUI 和服务的八阶段工作项�
 
 # 统一工作流控制面
 
-「请求 AI 修复」先用 `app-diagnosing-bugs`。参数平铺，`read_workshop` 用 `query`。[聊天审阅](references/chat-review.md)先查 `read_workshop_chat`，撤回用 `purpose=revise`。回复、查询不开卡。每轮首开用 `show_app_workshop`，仅明确重开传 `reopen: true`。原卡用一次 `refresh_app_workshop`。图示优先，产出附评分，长文折叠。
+「请求 AI 修复」先用 `app-diagnosing-bugs`。参数平铺，`read_workshop` 用 `query`。[聊天审阅](references/chat-review.md)先查 `read_workshop_chat`，撤回用 `purpose=revise`。受托确认传 `delegated=true`。回复、查询不开卡。每轮首开 `show_app_workshop`，仅明确重开传 `reopen: true`。原卡一次 `refresh_app_workshop`。图示优先，产出附评分，长文折叠。
 
 ## 状态和边界
 

@@ -1,3 +1,4 @@
+import { reviewDecisionSource } from './workshop-review-decision.mjs';
 import { WorkflowError } from './io.mjs';
 import { renderWorkshopMarkdown } from './app-workshop-markdown.mjs';
 
@@ -71,9 +72,14 @@ export function hasEntityConfirmation(review, entity) {
     && typeof confirmation.decisionRef === 'string' && confirmation.decisionRef.trim());
 }
 
-/** 用户决定可来自 Codex 原生表单或 Codex 内嵌面板的主动提交。 */
-export function isEntityReviewDecisionRef(value) {
+/** 删除影响审批仍走原有表单或面板，不能复用代理确认实体的回执。 */
+export function isEntityUserDecisionRef(value) {
   return typeof value === 'string' && /^codex-(?:elicitation|panel):[\w-]+$/.test(value);
+}
+
+/** 逐项确认和封存还接受标准代理引用，不能把任意代理说明当成确认。 */
+export function isEntityReviewDecisionRef(value) {
+  return isEntityUserDecisionRef(value) || reviewDecisionSource(value) === 'agent';
 }
 
 /** 数据实体的修改与新增完成回写、且当前版本全部确认后，才允许冻结 V1 方案。 */

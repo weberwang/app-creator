@@ -48,7 +48,7 @@ export function draftInstructions(row) {
   return '现在自动出设计新稿，无需等我再次要求生图。按原项目图片路线和扣分原因修改选中图及必要依赖，保留原件。'
     + route + '每轮用 refresh_app_workshop 提交完整原量表评分，quality 带 target、draftKey 和 draftChanges，禁止同稿提分。'
     + '读取 qualityChange.draft，仅 status=continue 时用回执的新 draftKey 自动继续，只改仍未达标项，每次请求最多'
-    + maxRounds + '轮。达标、无提升、缺证据、需人工判断或受阻就停，报告实际情况并等待用户确认。禁止代签、代填人工分、擅自付费或发布。';
+    + maxRounds + '轮。达标、无提升、缺证据、需人工判断或受阻就停，报告实际情况并等待确认。禁止超出委托范围确认、代填人工分、擅自付费或发布。';
 }
 
 /** 文件改名、换目录、交换两张旧图都不能算新稿，未变条目可以原样沿用。 */

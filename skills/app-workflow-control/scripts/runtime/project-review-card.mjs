@@ -217,6 +217,7 @@ function projectReviewResultsAtRoot(repo, workItemPath, work, phase) {
         ...(record?.userText ? { summary: record.userText } : {}),
         ...(record?.decision === 'REJECTED' ? { feedback: record.userText } : {}),
         ...(record?.selectedId ? { selectedId: record.selectedId } : {}),
+        ...(record?.choiceAnswers && { choiceAnswers: record.choiceAnswers }),
         ...(cameraExemption && { cameraExemption }),
         ...((item.stage === 3 || item.kind === 'monetization' || item.kind === 'game-camera') && record?.selectionDetails && { selectionDetails: record.selectionDetails }),
         ...(slot.decisionRef && { reviewRef: slot.decisionRef, userMessageRef: record.userMessageRef,
